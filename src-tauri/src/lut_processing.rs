@@ -5,11 +5,12 @@ use crate::android_integration::{
 };
 use anyhow::anyhow;
 use image::{DynamicImage, GenericImageView, Rgb, Rgb32FImage};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs::{File, copy, create_dir_all, read_dir};
 use std::io::{BufRead, BufReader, Cursor};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use base64::{Engine as _, engine::general_purpose};
 use mozjpeg_rs::{Encoder, Preset};
@@ -43,6 +44,16 @@ pub struct MovedLuts {
     pub entries: Vec<LutEntry>,
     /// `(from, to)` paths, so an edit or favourite naming a moved LUT can follow it.
     pub moved: Vec<(String, String)>,
+}
+
+/// A photo's finishing LUT as the Library shows it (`lut_mark`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct LutMark {
+    pub name: String,
+    /// The fingerprint of the table the edit embeds; absent for an edit that names only the
+    /// LUT's file (before `1.115.1`, or a LUT too large to embed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -560,27 +571,15 @@ pub fn generate_identity_lut_image(size: u32) -> DynamicImage {
 
 pub fn convert_image_to_cube_lut(image: &DynamicImage, size: u32) -> Result<Vec<u8>, String> {
     let f32_image = image.to_rgb32f();
-    let mut out = String::new();
-
-    out.push_str(&format!("LUT_3D_SIZE {}\n", size));
-    out.push_str("DOMAIN_MIN 0.0 0.0 0.0\n");
-    out.push_str("DOMAIN_MAX 1.0 1.0 1.0\n");
-
+    let mut data = Vec::with_capacity((size as usize).pow(3) * 3);
     for z in 0..size {
         for y in 0..size {
             for x in 0..size {
-                let pixel = f32_image.get_pixel(x, z * size + y);
-                out.push_str(&format!(
-                    "{:.6} {:.6} {:.6}\n",
-                    pixel[0].clamp(0.0, 1.0),
-                    pixel[1].clamp(0.0, 1.0),
-                    pixel[2].clamp(0.0, 1.0)
-                ));
+                data.extend(f32_image.get_pixel(x, z * size + y).0);
             }
         }
     }
-
-    Ok(out.into_bytes())
+    Ok(cube_bytes(&Lut { size, data }))
 }
 
 pub fn get_or_load_lut(state: &AppState, path: &str) -> Result<Arc<Lut>, String> {
@@ -647,6 +646,166 @@ pub fn lut_for_adjustments(state: &AppState, adjustments: &serde_json::Value) ->
     adjustments["lutPath"]
         .as_str()
         .and_then(|path| get_or_load_lut(state, path).ok())
+}
+
+/// The fingerprint of a LUT (`custom_profile::table_fingerprint`); `None` for one larger than an
+/// edit can embed.
+fn lut_fingerprint(lut: &Lut) -> Option<String> {
+    crate::custom_profile::table_fingerprint(&lut.data, lut.size)
+}
+
+/// Fingerprints of embedded tables by their text's hash: photos of a folder often share a LUT.
+static EMBEDDED_FINGERPRINTS: LazyLock<Mutex<HashMap<blake3::Hash, Option<String>>>> =
+    LazyLock::new(Default::default);
+/// Fingerprints of LUT files by path, kept while the file's size and modified time stay the same.
+static FILE_FINGERPRINTS: LazyLock<Mutex<HashMap<PathBuf, StampedFingerprint>>> =
+    LazyLock::new(Default::default);
+const EMBEDDED_FINGERPRINT_CACHE_LIMIT: usize = 256;
+
+/// A LUT file's size and modified time, and its fingerprint when it had them.
+type StampedFingerprint = ((u64, Option<std::time::SystemTime>), Option<String>);
+
+/// The fingerprint of an embedded LUT (`lutData` of `size`); `None` when it is unreadable.
+fn embedded_fingerprint(data: &str, size: u32) -> Option<String> {
+    let key = blake3::hash(format!("{size}:{data}").as_bytes());
+    if let Some(fingerprint) = EMBEDDED_FINGERPRINTS.lock().unwrap().get(&key) {
+        return fingerprint.clone();
+    }
+    let fingerprint = unembed_lut(data, size)
+        .ok()
+        .and_then(|lut| lut_fingerprint(&lut));
+    let mut cache = EMBEDDED_FINGERPRINTS.lock().unwrap();
+    if cache.len() >= EMBEDDED_FINGERPRINT_CACHE_LIMIT {
+        cache.clear();
+    }
+    cache.insert(key, fingerprint.clone());
+    fingerprint
+}
+
+/// The edit's finishing LUT as the Library shows it (the thumbnail mark, the Info panel): its
+/// name, and the fingerprint of the table it embeds; `None` without a LUT.
+pub fn lut_mark(adjustments: &serde_json::Value) -> Option<LutMark> {
+    let path = adjustments["lutPath"]
+        .as_str()
+        .filter(|path| !path.is_empty());
+    let data = adjustments["lutData"]
+        .as_str()
+        .filter(|data| !data.is_empty());
+    if path.is_none() && data.is_none() {
+        return None;
+    }
+    let name = adjustments["lutName"]
+        .as_str()
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            path.and_then(|path| Path::new(path).file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| "LUT".to_string());
+    let size = adjustments["lutSize"].as_u64().map(|size| size as u32);
+    let fingerprint = data
+        .zip(size)
+        .and_then(|(data, size)| embedded_fingerprint(data, size));
+    Some(LutMark { name, fingerprint })
+}
+
+/// The fingerprint of the LUT file at `path`, read again only when the file changed.
+fn file_fingerprint(path: &Path) -> Option<String> {
+    let metadata = std::fs::metadata(path).ok()?;
+    let stamp = (metadata.len(), metadata.modified().ok());
+    if let Some((cached_stamp, fingerprint)) = FILE_FINGERPRINTS.lock().unwrap().get(path)
+        && *cached_stamp == stamp
+    {
+        return fingerprint.clone();
+    }
+    let fingerprint = parse_lut_file(&path.to_string_lossy())
+        .ok()
+        .and_then(|lut| lut_fingerprint(&lut));
+    FILE_FINGERPRINTS
+        .lock()
+        .unwrap()
+        .insert(path.to_path_buf(), (stamp, fingerprint.clone()));
+    fingerprint
+}
+
+/// The LUT folder's LUTs by fingerprint (one path each), so a photo's embedded LUT is known as
+/// one of the user's whatever its file is called.
+#[tauri::command]
+pub async fn list_lut_fingerprints(
+    app_handle: AppHandle,
+) -> Result<HashMap<String, String>, String> {
+    crate::blocking_command::run_blocking(move || {
+        Ok(list_luts(app_handle)?
+            .into_iter()
+            .filter_map(|entry| {
+                file_fingerprint(Path::new(&entry.path))
+                    .map(|fingerprint| (fingerprint, entry.path))
+            })
+            .collect())
+    })
+    .await
+}
+
+/// The fingerprint of an edit's embedded LUT (`lutData`, `lutSize`).
+#[tauri::command]
+pub fn embedded_lut_fingerprint(data: String, size: u32) -> Option<String> {
+    embedded_fingerprint(&data, size)
+}
+
+/// `lut` as a `.cube` file: its size, the 0–1 domain and one RGB line per lattice point.
+fn cube_bytes(lut: &Lut) -> Vec<u8> {
+    let mut out = format!(
+        "LUT_3D_SIZE {}\nDOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\n",
+        lut.size
+    );
+    for rgb in lut.data.chunks_exact(3) {
+        out.push_str(&format!(
+            "{:.6} {:.6} {:.6}\n",
+            rgb[0].clamp(0.0, 1.0),
+            rgb[1].clamp(0.0, 1.0),
+            rgb[2].clamp(0.0, 1.0)
+        ));
+    }
+    out.into_bytes()
+}
+
+/// Writes an embedded LUT into `dir` as `<name>.cube` (`name (n).cube` on a clash).
+fn save_embedded_lut_in(dir: &Path, name: &str, data: &str, size: u32) -> Result<PathBuf, String> {
+    let lut = unembed_lut(data, size)?;
+    let stem = crate::naming::clean_file_stem(
+        Path::new(name.trim())
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_default(),
+    );
+    let path = unique_destination(dir, if stem.is_empty() { "LUT" } else { &stem }, "cube");
+    std::fs::write(&path, cube_bytes(&lut)).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Save to my LUTs: a photo's embedded LUT (made on another computer) as a `.cube` file in
+/// `group`'s folder of the LUT folder, named after the LUT. Returns the new file's path.
+#[tauri::command]
+pub async fn save_embedded_lut(
+    app_handle: AppHandle,
+    name: String,
+    data: String,
+    size: u32,
+    group: String,
+) -> Result<String, String> {
+    crate::blocking_command::run_blocking(move || {
+        let data_dir = app_handle
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?;
+        let luts_dir = get_luts_dir(&data_dir).map_err(|e| e.to_string())?;
+        let dir = lut_group_dir(&luts_dir, &group)?;
+        let path = save_embedded_lut_in(&dir, &name, &data, size)?;
+        log::info!("Saved the embedded LUT {}", path.display());
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -948,6 +1107,59 @@ mod tests {
         }
         assert!(unembed_lut("not a table", lut.size).is_err());
         assert!(unembed_lut(&embedded, lut.size + 1).is_err());
+    }
+
+    #[test]
+    fn a_saved_embedded_lut_is_the_same_lut_as_the_photo_embeds() {
+        let lut = warm_lut();
+        let embedded = embed_lut(&lut).unwrap();
+        let dir = std::env::temp_dir().join(format!("tir-luts-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let saved = save_embedded_lut_in(&dir, "Warm Film.cube", &embedded, lut.size).unwrap();
+        assert_eq!(saved, dir.join("Warm Film.cube"));
+        let again = save_embedded_lut_in(&dir, "Warm Film.cube", &embedded, lut.size).unwrap();
+        assert_eq!(again, dir.join("Warm Film (1).cube"));
+
+        // The saved file, the original and the embedded copy share one fingerprint.
+        let fingerprint = lut_fingerprint(&lut).unwrap();
+        assert_eq!(file_fingerprint(&saved).as_ref(), Some(&fingerprint));
+        assert_eq!(
+            embedded_fingerprint(&embedded, lut.size).as_ref(),
+            Some(&fingerprint)
+        );
+        let mut other = lut.clone();
+        other.data[4] = 0.25;
+        assert_ne!(lut_fingerprint(&other).as_ref(), Some(&fingerprint));
+
+        assert!(save_embedded_lut_in(&dir, "Broken", "not a table", lut.size).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_library_mark_names_the_lut_and_fingerprints_its_table() {
+        let lut = warm_lut();
+        let embedded = embed_lut(&lut).unwrap();
+        let mark = lut_mark(&serde_json::json!({
+            "lutName": "Warm.cube",
+            "lutPath": "/elsewhere/luts/Warm.cube",
+            "lutData": embedded,
+            "lutSize": lut.size,
+        }))
+        .unwrap();
+        assert_eq!(mark.name, "Warm.cube");
+        assert_eq!(mark.fingerprint, lut_fingerprint(&lut));
+
+        // An edit naming only the file (before 1.115.1) has a name but no fingerprint.
+        let path_only = lut_mark(&serde_json::json!({ "lutPath": "/elsewhere/luts/Old.cube" }));
+        assert_eq!(
+            path_only,
+            Some(LutMark {
+                name: "Old.cube".to_string(),
+                fingerprint: None
+            })
+        );
+        assert_eq!(lut_mark(&serde_json::json!({ "lutPath": null })), None);
     }
 
     /// A temporary `luts/` folder with `warm.cube` in it and `cool.cube` in group `Film`.

@@ -74,6 +74,9 @@ export enum Invokes {
   RemoveLut = 'remove_lut',
   MoveLutsToGroup = 'move_luts_to_group',
   GenerateLutPreviews = 'generate_lut_previews',
+  ListLutFingerprints = 'list_lut_fingerprints',
+  EmbeddedLutFingerprint = 'embedded_lut_fingerprint',
+  SaveEmbeddedLut = 'save_embedded_lut',
   CreateFolder = 'create_folder',
   CreateVirtualCopy = 'create_virtual_copy',
   CullImages = 'cull_images',
@@ -563,10 +566,18 @@ export interface Folder {
   imageCount?: number;
 }
 
-/** What the Library shows about a photo's edit (Rust `EditState`); `is_upscaled` is absent when off. */
+/** A photo's finishing LUT as the Library shows it (Rust `LutMark`). */
+export interface LutMark {
+  name: string;
+  /** The fingerprint of the table the edit embeds; absent when the edit names only the LUT's file. */
+  fingerprint?: string;
+}
+
+/** What the Library shows about a photo's edit (Rust `EditState`); `is_upscaled` and `lut` are absent when off. */
 export interface ImageEditState {
   is_edited: boolean;
   is_upscaled?: boolean;
+  lut?: LutMark | null;
 }
 
 export interface ImageFile extends ImageEditState {

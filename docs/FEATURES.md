@@ -780,6 +780,11 @@ details are in `RELEASE_NOTES.MD`.
 - A chosen LUT travels with the photo: its table is embedded in the edit
   and XMP (up to 65³), so the look renders without the LUT file; a LUT
   that cannot be found is left out instead of darkening the photo.
+  Looks → LUTs recognises the photo's LUT by its contents; one this
+  computer lacks shows at the top in italics with Intensity, its eye and
+  Save to my LUTs (a `.cube` into a chosen group). Such photos carry a
+  LUT mark on their Library thumbnail, and the Info panel names the
+  photo's LUT ("not in your LUTs" when missing).
 - Consolidated EXIF export controls with optional GPS removal.
 - Complete readable EXIF preservation for JPEG and TIFF (TIFF exports write
   their EXIF and GPS blocks while encoding, with UTF-8 text), and EXIF in

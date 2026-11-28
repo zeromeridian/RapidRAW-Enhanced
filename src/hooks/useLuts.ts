@@ -1,10 +1,10 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { create } from 'zustand';
-import { Invokes } from '../components/ui/AppProperties';
+import { Invokes, LutMark } from '../components/ui/AppProperties';
 import { useEditorStore } from '../store/useEditorStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useEditorActions } from './useEditorActions';
@@ -30,10 +30,80 @@ const SUPPORTED_LUT_EXTENSIONS = ['cube', '3dl', 'png', 'jpg', 'jpeg', 'tif', 't
 
 interface LutState {
   entries: LutEntry[];
+  /** The LUT folder's LUTs by fingerprint (`list_lut_fingerprints`), path each; null until listed. */
+  fingerprints: Record<string, string> | null;
 }
 
 /** The LUT folder as Looks → LUTs and Save as LUT's group list see it. */
-export const useLutStore = create<LutState>(() => ({ entries: [] }));
+export const useLutStore = create<LutState>(() => ({ entries: [], fingerprints: null }));
+
+const refreshFingerprints = async () => {
+  try {
+    useLutStore.setState({ fingerprints: await invoke<Record<string, string>>(Invokes.ListLutFingerprints) });
+  } catch (err) {
+    console.error('Failed to list LUT fingerprints:', err);
+  }
+};
+
+/** The LUT folder as listed after a change, its fingerprints listed again. */
+const setEntries = (entries: LutEntry[]) => {
+  useLutStore.setState({ entries });
+  return refreshFingerprints();
+};
+
+let areFingerprintsRequested = false;
+
+/** The LUT folder's LUTs by fingerprint, listed the first time a view asks for them. */
+export function useLutFingerprints() {
+  const fingerprints = useLutStore((state) => state.fingerprints);
+  useEffect(() => {
+    if (areFingerprintsRequested) return;
+    areFingerprintsRequested = true;
+    refreshFingerprints();
+  }, []);
+  return fingerprints;
+}
+
+/**
+ * Whether the photo's LUT (`mark`) is embedded in its edit but not in this computer's LUT folder:
+ * it renders, and Looks → LUTs offers to save it. False until the folder is listed.
+ */
+export const isLutNotSaved = (mark: LutMark | null | undefined, fingerprints: Record<string, string> | null) =>
+  !!mark?.fingerprint && fingerprints !== null && fingerprints[mark.fingerprint] === undefined;
+
+interface AppliedLut {
+  /** The listed LUT the photo's is: by path, else by the table the edit embeds. */
+  path: string | null;
+  /** The photo embeds a LUT this computer's LUT folder does not have. */
+  isNotSaved: boolean;
+}
+
+/** The photo's LUT as Looks → LUTs shows it. */
+export function useAppliedLut(entries: ReadonlyArray<LutEntry>, adjustments: Adjustments): AppliedLut {
+  const fingerprints = useLutFingerprints();
+  const { lutPath, lutData, lutSize } = adjustments;
+  const isListed = !!lutPath && entries.some((entry) => entry.path === lutPath);
+  const [embedded, setEmbedded] = useState<{ data: string; fingerprint: string | null } | null>(null);
+
+  useEffect(() => {
+    if (isListed || !lutData || !lutSize) return;
+    let isActive = true;
+    invoke<string | null>(Invokes.EmbeddedLutFingerprint, { data: lutData, size: lutSize })
+      .then((fingerprint) => {
+        if (isActive) setEmbedded({ data: lutData, fingerprint });
+      })
+      .catch((err) => console.error('Failed to read the embedded LUT:', err));
+    return () => {
+      isActive = false;
+    };
+  }, [isListed, lutData, lutSize]);
+
+  if (isListed) return { path: lutPath ?? null, isNotSaved: false };
+  const fingerprint = embedded && embedded.data === lutData ? embedded.fingerprint : null;
+  if (!fingerprint || !fingerprints) return { path: null, isNotSaved: false };
+  const path = fingerprints[fingerprint] ?? null;
+  return { path, isNotSaved: path === null };
+}
 
 /** The edit without a finishing LUT. */
 const withoutLut = (adjustments: Adjustments): Adjustments => ({
@@ -52,7 +122,7 @@ export function useLuts() {
 
   const refreshList = useCallback(async () => {
     try {
-      useLutStore.setState({ entries: await invoke<LutEntry[]>(Invokes.ListLuts) });
+      await setEntries(await invoke<LutEntry[]>(Invokes.ListLuts));
     } catch (err) {
       console.error('Failed to list LUTs:', err);
     }
@@ -60,11 +130,28 @@ export function useLuts() {
 
   const clearLut = useCallback(() => setAdjustments(withoutLut, t('ui.lut.historyRemove')), [setAdjustments, t]);
 
-  /** Chooses `entry` as the photo's LUT, or removes it when it is the current one. */
-  const selectLut = (entry: LutEntry) => {
+  /** Chooses `entry` as the photo's LUT, or removes it when it is the photo's LUT (`isApplied`). */
+  const selectLut = (entry: LutEntry, isApplied: boolean) => {
     setLutPreviewOverride(null);
-    if (useEditorStore.getState().adjustments.lutPath === entry.path) clearLut();
+    if (isApplied) clearLut();
     else handleLutSelect(entry.path);
+  };
+
+  /**
+   * Save to my LUTs: the photo's embedded LUT into `group`'s folder as a `.cube` file named after
+   * it. The edit stays as it is; Looks → LUTs then finds the new file by its table.
+   */
+  const saveEmbeddedLut = async (group: string) => {
+    const { lutName, lutData, lutSize } = useEditorStore.getState().adjustments;
+    if (!lutData || !lutSize) return;
+    const name = lutName || 'LUT';
+    try {
+      await invoke<string>(Invokes.SaveEmbeddedLut, { name, data: lutData, size: lutSize, group });
+      await refreshList();
+      toast.success(t('ui.lut.embeddedSaved', { name }));
+    } catch (err) {
+      toast.error(t('ui.lut.embeddedSaveFailed', { error: String(err) }));
+    }
   };
 
   /** Copies LUT files into `luts/`, or into `group`. */
@@ -100,7 +187,7 @@ export function useLuts() {
         }
       }
 
-      useLutStore.setState({ entries: await invoke<LutEntry[]>(Invokes.ImportLuts, { sourcePaths, group }) });
+      await setEntries(await invoke<LutEntry[]>(Invokes.ImportLuts, { sourcePaths, group }));
     } catch (err) {
       console.error('Failed to import LUTs:', err);
       toast.error(t('ui.lut.importFailed'));
@@ -109,7 +196,7 @@ export function useLuts() {
 
   const removeLut = async (entry: LutEntry) => {
     try {
-      useLutStore.setState({ entries: await invoke<LutEntry[]>(Invokes.RemoveLut, { path: entry.path }) });
+      await setEntries(await invoke<LutEntry[]>(Invokes.RemoveLut, { path: entry.path }));
       if (useEditorStore.getState().adjustments.lutPath === entry.path) clearLut();
     } catch (err) {
       console.error('Failed to remove LUT:', err);
@@ -126,7 +213,7 @@ export function useLuts() {
         paths: entries.map((entry) => entry.path),
         group,
       });
-      useLutStore.setState({ entries: result.entries });
+      setEntries(result.entries);
       const newPathOf = new Map(result.moved);
       const lutPath = useEditorStore.getState().adjustments.lutPath;
       const newLutPath = lutPath ? newPathOf.get(lutPath) : undefined;
@@ -158,6 +245,7 @@ export function useLuts() {
     refreshList,
     selectLut,
     clearLut,
+    saveEmbeddedLut,
     importLuts,
     removeLut,
     moveToGroup,

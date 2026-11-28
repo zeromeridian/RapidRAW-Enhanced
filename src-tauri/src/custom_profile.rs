@@ -284,6 +284,25 @@ pub(crate) fn encode_table(values: &[f32], size: u32) -> Result<String, String> 
     Ok(general_purpose::STANDARD.encode(compressed))
 }
 
+/// A table's identity at the precision `encode_table` stores it, so a LUT file and an edit's
+/// embedded copy of it match whatever the file is called (Looks → LUTs, the Library's LUT mark).
+/// `None` for a table `encode_table` cannot store.
+pub(crate) fn table_fingerprint(values: &[f32], size: u32) -> Option<String> {
+    if values.len() != table_len(size).ok()? {
+        return None;
+    }
+    let bytes: Vec<u8> = size
+        .to_le_bytes()
+        .into_iter()
+        .chain(
+            values
+                .iter()
+                .flat_map(|value| quantize(*value).to_le_bytes()),
+        )
+        .collect();
+    Some(blake3::hash(&bytes).to_hex()[..32].to_string())
+}
+
 /// A stored table back to its values, in any `FORMAT_VERSION` (`encode_table`).
 pub(crate) fn decode_table(encoded: &str, size: u32, version: u32) -> Result<Vec<f32>, String> {
     if version > FORMAT_VERSION {

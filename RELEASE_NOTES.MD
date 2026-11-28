@@ -5,6 +5,28 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.126.0-dev-embedded-lut — 2026-11-28
+
+### Looks
+
+- **A LUT that came with a photo from another computer can be saved to
+  your LUTs.** A photo carries its LUT in its edit, so it looks the
+  same everywhere, but until now that LUT was invisible on a computer
+  that did not have its file. Looks → LUTs now shows it at the top, in
+  italics, with its Intensity and show/hide eye, and a **Save to my
+  LUTs** button that writes it as a `.cube` file into the group you
+  pick.
+- **Looks → LUTs recognises a photo's LUT by its contents**, not by
+  where the file was on the other computer, so a LUT you already have,
+  even under another name, shows as selected with its controls.
+
+### Library
+
+- **Photos whose LUT is not in your LUTs are marked** with a small LUT
+  icon on their thumbnail; point at it for the LUT's name.
+- The Info panel shows the photo's LUT under File Information, with
+  "not in your LUTs" when this computer does not have it.
+
 ## 1.125.6-fix-xmp-read-keeps-edits — 2026-11-28
 
 ### Import

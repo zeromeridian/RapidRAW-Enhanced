@@ -1049,6 +1049,8 @@
         "dimensions": "{{width}} × {{height}} px • {{megapixels}} MP",
         "dimensionsNoMp": "{{width}} × {{height}} px",
         "emptyDimensions": "- × - px",
+        "lut": "LUT: {{name}}",
+        "lutNotSaved": "not in your LUTs",
         "title": "File Information",
         "virtualCopy": "Virtual Copy"
       },
@@ -2884,6 +2886,8 @@
       "selectImageFile": "Select an image file"
     },
     "lut": {
+      "embeddedSaveFailed": "Could not save the LUT: {{error}}",
+      "embeddedSaved": "“{{name}}” saved to your LUTs",
       "empty": "No LUTs yet — import some",
       "filterLabel": "LUT Files",
       "hideLut": "Hide the LUT (it stays in the edit)",
@@ -2893,7 +2897,10 @@
       "importLuts": "Import LUTs…",
       "intensity": "Intensity",
       "moveFailed": "Could not move the LUT: {{error}}",
+      "notSaved": "Embedded in this photo; not in your LUTs.",
+      "notSavedMark": "The LUT “{{name}}” is embedded in this photo but not in your LUTs. Open the photo and save it in Looks → LUTs.",
       "removeLut": "Remove LUT",
+      "saveToLuts": "Save to my LUTs",
       "showLut": "Show the LUT",
       "unsupportedFormat": "Unsupported file format(s) detected: .{{ext}}"
     },

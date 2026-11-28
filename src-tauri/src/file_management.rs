@@ -103,12 +103,15 @@ fn compute_thumbnail_cache_hash(
     Some(hasher.finalize().to_hex().to_string())
 }
 
-/// What the Library shows about an image's edit: the edited mark and the Super Resolution tag.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// What the Library shows about an image's edit: the edited mark, the Super Resolution tag and
+/// the finishing LUT (its mark when the LUT is not in this computer's LUT folder, the Info panel).
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 pub struct EditState {
     is_edited: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     is_upscaled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lut: Option<crate::lut_processing::LutMark>,
 }
 
 impl EditState {
@@ -120,6 +123,7 @@ impl EditState {
                 tonemapper_override,
             ),
             is_upscaled: crate::ai_upscale::is_enabled(adjustments),
+            lut: crate::lut_processing::lut_mark(adjustments),
         }
     }
 }
@@ -181,7 +185,7 @@ fn emit_image_metadata_loaded(
     app_handle: &AppHandle,
     path: &str,
     rating: u8,
-    edit: EditState,
+    edit: &EditState,
     tags: &Option<Vec<String>>,
     xmp_stack: &Option<XmpStackMetadata>,
 ) {
@@ -192,6 +196,7 @@ fn emit_image_metadata_loaded(
             "rating": rating,
             "is_edited": edit.is_edited,
             "is_upscaled": edit.is_upscaled,
+            "lut": edit.lut,
             "tags": tags,
             "xmpStack": xmp_stack
         }),
@@ -291,7 +296,7 @@ pub fn start_metadata_workers(app_handle: tauri::AppHandle) {
                     &app_clone,
                     &item.virtual_path,
                     metadata.rating,
-                    metadata.edit,
+                    &metadata.edit,
                     &metadata.tags,
                     &metadata.xmp_stack,
                 );
@@ -2058,7 +2063,7 @@ fn render_next_edit_refresh(app_handle: &AppHandle) {
                     &settings,
                 ) && manager.is_latest_live_update(&path, generation)
                 {
-                    emit_thumbnail_generated(app_handle, &path, &thumbnail_path, rating, edit);
+                    emit_thumbnail_generated(app_handle, &path, &thumbnail_path, rating, &edit);
                 }
             }
             Err(error) => {
@@ -4225,7 +4230,7 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
                             &path_to_process,
                             &thumbnail_path,
                             rating,
-                            edit,
+                            &edit,
                         );
                     } else if let Some((thumbnail_path, _, _)) = result
                         && let Err(error) = crate::library_catalog::record_thumbnail(
@@ -4415,7 +4420,7 @@ fn emit_thumbnail_generated(
     path: &str,
     thumbnail_path: &str,
     rating: u8,
-    edit: EditState,
+    edit: &EditState,
 ) {
     if let Err(error) = crate::library_catalog::record_thumbnail(app_handle, path, thumbnail_path) {
         eprintln!("Failed to update thumbnail catalog for {path}: {error}");
@@ -4428,6 +4433,7 @@ fn emit_thumbnail_generated(
             "rating": rating,
             "is_edited": edit.is_edited,
             "is_upscaled": edit.is_upscaled,
+            "lut": edit.lut,
         }),
     );
 }
@@ -4456,7 +4462,7 @@ pub async fn regenerate_thumbnails(
                 &app_handle,
                 &settings,
             ) {
-                emit_thumbnail_generated(&app_handle, &path, &thumbnail_path, rating, edit);
+                emit_thumbnail_generated(&app_handle, &path, &thumbnail_path, rating, &edit);
                 generated += 1;
             } else {
                 log::warn!("Failed to regenerate thumbnail for '{path}'");
@@ -5303,7 +5309,7 @@ fn save_metadata_and_update_thumbnail_blocking(
                 &path_clone,
                 &thumbnail_path,
                 rating,
-                edit,
+                &edit,
             );
         }
 
@@ -5693,7 +5699,7 @@ pub async fn apply_preset_batch(
                             &path,
                             &thumbnail_path,
                             rating,
-                            edit,
+                            &edit,
                         );
                     }
                 }
@@ -5968,7 +5974,7 @@ pub async fn apply_auto_adjustments_to_paths(
                 );
 
                 if let Some((thumbnail_path, rating, edit)) = result {
-                    emit_thumbnail_generated(&app_handle, path, &thumbnail_path, rating, edit);
+                    emit_thumbnail_generated(&app_handle, path, &thumbnail_path, rating, &edit);
                 }
 
                 increment_thumbnail_progress(&state, &app_handle);

@@ -8,6 +8,7 @@ import {
   Maximize2,
   CloudOff,
   Layers,
+  Blend,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
@@ -30,6 +31,7 @@ import { getImageDimensions } from '../../../utils/imageDimensions';
 import { CLOUD_THUMBNAIL_RETRY_MS } from '../../../hooks/useThumbnails';
 import { useCtrlClickMenuGuard } from '../../../hooks/useCtrlClickMenuGuard';
 import { toggleStacksOfPaths } from '../../../hooks/useLibraryActions';
+import { isLutNotSaved, useLutFingerprints } from '../../../hooks/useLuts';
 
 type StackDropEdge = 'before' | 'after';
 
@@ -160,6 +162,7 @@ const ThumbnailComponent = ({
   aspectRatio: thumbnailAspectRatio,
   isEdited,
   isUpscaled,
+  lut,
   number,
   exif,
   isCloudPlaceholder,
@@ -180,6 +183,7 @@ const ThumbnailComponent = ({
   const exifOverlay = useSettingsStore((s) => s.appSettings?.exifOverlay || ExifOverlay.Off);
   const displayEditIcon = useSettingsStore((s) => s.appSettings?.displayEditIcon ?? true);
   const showEditIcon = isEdited && displayEditIcon;
+  const lutFingerprints = useLutFingerprints();
 
   const [showPlaceholder, setShowPlaceholder] = useState(false);
   const [layers, setLayers] = useState<ImageLayer[]>([]);
@@ -291,11 +295,14 @@ const ThumbnailComponent = ({
 
   const hasEditIcon = !!showEditIcon;
   const hasUpscaleIcon = !!isUpscaled;
+  // The photo carries a LUT this computer's LUT folder does not have (Looks → LUTs saves it).
+  const hasLutIcon = isLutNotSaved(lut, lutFingerprints);
   const hasColorLabel = !!colorLabel;
   const hasRating = rating > 0;
   // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
   const hasGroupBadge = !!groupBadgeLabel && !stackVisual;
-  const hasAnyOverlay = hasEditIcon || hasUpscaleIcon || hasColorLabel || hasRating || hasGroupBadge;
+  const hasIconBefore = hasEditIcon || hasUpscaleIcon || hasLutIcon;
+  const hasAnyOverlay = hasIconBefore || hasColorLabel || hasRating || hasGroupBadge;
 
   return (
     <div
@@ -446,9 +453,20 @@ const ThumbnailComponent = ({
 
           <div
             className={clsx(
+              'text-white flex items-center transition-all duration-200 ease-out overflow-hidden',
+              hasLutIcon ? 'max-w-3 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
+              hasLutIcon && (hasEditIcon || hasUpscaleIcon) ? 'ml-1.5' : 'ml-0',
+            )}
+            data-tooltip={hasLutIcon ? t('ui.lut.notSavedMark', { name: lut.name }) : undefined}
+          >
+            <Blend size={12} />
+          </div>
+
+          <div
+            className={clsx(
               'flex items-center justify-center shrink-0 transition-all duration-200 ease-out overflow-hidden',
               hasColorLabel ? 'max-w-3 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-              hasColorLabel && (hasEditIcon || hasUpscaleIcon) ? 'ml-1.5' : 'ml-0',
+              hasColorLabel && hasIconBefore ? 'ml-1.5' : 'ml-0',
             )}
           >
             <div
@@ -461,7 +479,7 @@ const ThumbnailComponent = ({
             className={clsx(
               'flex items-center gap-0.5 shrink-0 transition-all duration-200 ease-out overflow-hidden',
               hasRating ? 'max-w-7 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-              hasRating && (hasEditIcon || hasUpscaleIcon || hasColorLabel) ? 'ml-1.5' : 'ml-0',
+              hasRating && (hasIconBefore || hasColorLabel) ? 'ml-1.5' : 'ml-0',
             )}
           >
             <Text variant={TextVariants.small} color={TextColors.white}>
@@ -474,7 +492,7 @@ const ThumbnailComponent = ({
             className={clsx(
               'flex items-center shrink-0 transition-all duration-200 ease-out overflow-hidden rounded-sm',
               hasGroupBadge ? 'max-w-10 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-              hasGroupBadge && (hasEditIcon || hasUpscaleIcon || hasColorLabel || hasRating) ? 'ml-1.5' : 'ml-0',
+              hasGroupBadge && (hasIconBefore || hasColorLabel || hasRating) ? 'ml-1.5' : 'ml-0',
             )}
             data-tooltip={groupBadgeLabel}
           >
@@ -1313,6 +1331,7 @@ const RowComponent = ({
                 exif={imageFile.exif}
                 isEdited={imageFile.is_edited}
                 isUpscaled={imageFile.is_upscaled}
+                lut={imageFile.lut}
                 number={row.firstNumber + indexInRow}
                 aspectRatio={thumbnailAspectRatio}
                 isCloudPlaceholder={imageFile.is_cloud_placeholder}

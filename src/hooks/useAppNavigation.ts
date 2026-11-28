@@ -98,6 +98,7 @@ const mergeKnownImageState = (files: ImageFile[], known: ImageFile[]) => {
       rating: previous.rating,
       is_edited: previous.is_edited,
       is_upscaled: previous.is_upscaled,
+      lut: previous.lut,
       tags: previous.tags,
       xmpStack: previous.xmpStack,
       metadataPending: previous.metadataPending,

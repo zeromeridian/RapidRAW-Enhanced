@@ -133,6 +133,7 @@ export function useTauriListeners({
               ...img,
               is_edited: edit.is_edited,
               is_upscaled: edit.is_upscaled,
+              lut: edit.lut,
               tags: metadata?.tags ?? img.tags,
               rating: metadata?.rating ?? img.rating,
               xmpStack: metadata ? metadata.xmpStack : img.xmpStack,
@@ -233,7 +234,7 @@ export function useTauriListeners({
       }),
       listen('thumbnail-generated', (event: any) => {
         if (!isEffectActive) return;
-        const { path, thumbnailPath, rating, is_edited, is_upscaled, data } = event.payload;
+        const { path, thumbnailPath, rating, is_edited, is_upscaled, lut, data } = event.payload;
 
         if (thumbnailPath) {
           thumbnailBuffer.current[path] = convertFileSrc(thumbnailPath.replace(/\\/g, '/'));
@@ -246,7 +247,7 @@ export function useTauriListeners({
           ratingBuffer.current[path] = rating;
         }
         if (is_edited !== undefined) {
-          editStatusBuffer.current[path] = { is_edited, is_upscaled };
+          editStatusBuffer.current[path] = { is_edited, is_upscaled, lut };
         }
         if (thumbnailPath || data || rating !== undefined || is_edited !== undefined) {
           scheduleFlush();
@@ -259,8 +260,8 @@ export function useTauriListeners({
       }),
       listen('image-metadata-loaded', (event: any) => {
         if (!isEffectActive) return;
-        const { path, rating, is_edited, is_upscaled, tags, xmpStack } = event.payload;
-        metadataBuffer.current[path] = { rating, is_edited, is_upscaled, tags, xmpStack };
+        const { path, rating, is_edited, is_upscaled, lut, tags, xmpStack } = event.payload;
+        metadataBuffer.current[path] = { rating, is_edited, is_upscaled, lut, tags, xmpStack };
         scheduleFlush();
       }),
       listen('ai-model-download-start', (event: any) => {

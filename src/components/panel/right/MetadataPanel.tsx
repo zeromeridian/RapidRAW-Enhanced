@@ -15,6 +15,7 @@ import { useLibraryStore } from '../../../store/useLibraryStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useProcessStore } from '../../../store/useProcessStore';
 import { useLibraryActions } from '../../../hooks/useLibraryActions';
+import { isLutNotSaved, useLutFingerprints } from '../../../hooks/useLuts';
 import { getDisplayFilename } from '../../../utils/outputNaming';
 import { getImageDimensions } from '../../../utils/imageDimensions';
 import { isImageFlagTag } from '../../../utils/imageFlags';
@@ -286,6 +287,7 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
   const imageRatings = useLibraryStore((s) => s.imageRatings);
   const appSettings = useSettingsStore((s) => s.appSettings);
   const thumbnails = useProcessStore((s) => s.thumbnails);
+  const lutFingerprints = useLutFingerprints();
 
   const { handleRate, handleSetColorLabel, handleTagsChanged, handleUpdateExif } = useLibraryActions();
 
@@ -299,7 +301,10 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
   }, [editorImage, imageList, libraryActivePath]);
 
   const rating = selectedImage ? imageRatings[selectedImage.path] || 0 : 0;
-  const tags = selectedImage ? imageList.find((img) => img.path === selectedImage.path)?.tags || [] : [];
+  const listedImage = selectedImage ? imageList.find((img) => img.path === selectedImage.path) : undefined;
+  const tags = listedImage?.tags || [];
+  const lutMark = listedImage?.lut ?? null;
+  const isLutMissing = isLutNotSaved(lutMark, lutFingerprints);
   const liveThumbnailUrl = selectedImage ? thumbnails[selectedImage.path] : undefined;
 
   // Develop changes only the photo being edited; the Library changes its whole selection.
@@ -514,6 +519,19 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
                   <Text variant={TextVariants.small} color={TextColors.secondary} className="truncate drop-shadow-sm">
                     {selectedImage.exif?.DateTimeOriginal || '-'}
                   </Text>
+                  {lutMark && (
+                    <Text
+                      variant={TextVariants.small}
+                      color={TextColors.secondary}
+                      className="truncate drop-shadow-sm"
+                      data-tooltip={isLutMissing ? t('ui.lut.notSaved') : undefined}
+                    >
+                      {t('editor.metadata.fileInfo.lut', { name: lutMark.name })}
+                      {isLutMissing && (
+                        <span className="text-accent"> · {t('editor.metadata.fileInfo.lutNotSaved')}</span>
+                      )}
+                    </Text>
+                  )}
                 </div>
               </div>
             </div>
