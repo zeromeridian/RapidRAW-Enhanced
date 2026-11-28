@@ -1855,6 +1855,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   useEffect(() => {
     if (!isCropping || !selectedImage?.width) {
       setCrop(null);
+      lastValidCropRef.current = null;
       return;
     }
 
@@ -1879,6 +1880,9 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       };
       setCrop(pct);
       lastValidCropRef.current = pct;
+    } else {
+      // Another photo without a crop: never commit the previous photo's frame.
+      lastValidCropRef.current = null;
     }
   }, [isCropping, adjustments.crop, adjustments.orientationSteps, selectedImage, liveRotation]);
 
@@ -2174,7 +2178,10 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   );
 
   const handleCropComplete = useCallback(
-    (_: any, pc: PercentCrop) => {
+    (_: any, completedCrop: PercentCrop) => {
+      // ReactCrop reports its own last crop, which skips what `handleCropChange` kept
+      // (a drag held inside the rotated photo, a crop below the minimum size).
+      const pc = lastValidCropRef.current ?? completedCrop;
       if (!pc.width || !pc.height || !selectedImage?.width) {
         return;
       }

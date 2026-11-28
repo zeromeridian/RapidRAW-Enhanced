@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.126.2-fix-v1-7-1-fixes — 2026-11-28
+
+### Develop
+
+- **Leaving Crop keeps the crop exactly where you placed it.** After a
+  drag that ran into the photo's edge (also on a rotated photo) or below
+  the smallest crop size, the saved crop could differ from the frame
+  you saw.
+
 ## 1.126.1-fix-v1-7-1-fixes — 2026-11-28
 
 ### Export
