@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.126.1-fix-v1-7-1-fixes — 2026-11-28
+
+### Export
+
+- **16-bit TIFFs keep their full precision.** They were written with
+  only about 11 bits of real detail, so smooth highlights such as skies
+  could show fine banding after strong edits in another program. This
+  applies to exports and to copies opened in an external editor,
+  including Open as Layers.
+
 ## 1.126.0-dev-embedded-lut — 2026-11-28
 
 ### Looks

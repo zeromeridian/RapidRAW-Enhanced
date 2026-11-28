@@ -2082,6 +2082,21 @@ fn apply_halation(
     return contrast_reduced + halation_glow * amount * 2.5;
 }
 
+// A colour as 16-bit codes, for the `rgba16uint` output of 16-bit renders
+// (`gpu_processing::high_precision_shader_source`). NaN is tested on its bits,
+// since a compiler may fold `x != x` away, and becomes 0, the code it got before.
+fn encode_unorm16(color: vec4<f32>) -> vec4<u32> {
+    let is_nan = (bitcast<vec4<u32>>(color) & vec4<u32>(0x7fffffffu)) > vec4<u32>(0x7f800000u);
+    let finite = select(color, vec4<f32>(0.0), is_nan);
+    return vec4<u32>(round(clamp(finite, vec4<f32>(0.0), vec4<f32>(1.0)) * 65535.0));
+}
+
+// Every write to `output_texture` goes through here, so the 16-bit variant
+// can swap this one store for integer codes.
+fn store_output(coords: vec2<u32>, color: vec4<f32>) {
+    textureStore(output_texture, coords, color);
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let out_dims = vec2<u32>(textureDimensions(output_texture));
@@ -2327,13 +2342,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         composite_rgb_linear = apply_calibrations(composite_rgb_linear, absolute_coord);
     }
     if (SAMPLE_PROBE == SAMPLE_PROBE_HSL) {
-        textureStore(output_texture, id.xy, hsl_probe(composite_rgb_linear));
+        store_output(id.xy, hsl_probe(composite_rgb_linear));
         return;
     }
     composite_rgb_linear = apply_hsl_panel(composite_rgb_linear, final_hsl, absolute_coord_i);
     let point_coords = point_color_coords(composite_rgb_linear);
     if (SAMPLE_PROBE == SAMPLE_PROBE_POINT_COLOR) {
-        textureStore(output_texture, id.xy, vec4<f32>(point_coords.x / 360.0, point_coords.y, point_coords.z, 1.0));
+        store_output(id.xy, vec4<f32>(point_coords.x / 360.0, point_coords.y, point_coords.z, 1.0));
         return;
     }
     composite_rgb_linear = apply_point_colors(composite_rgb_linear, point_coords);
@@ -2425,12 +2440,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     if (SAMPLE_PROBE == SAMPLE_PROBE_CURVE) {
-        textureStore(output_texture, id.xy, curve_probe(base_srgb));
+        store_output(id.xy, curve_probe(base_srgb));
         return;
     }
     var final_rgb = apply_all_curves(base_srgb, CURVE_OWNER_PHOTO);
     if (SAMPLE_PROBE == SAMPLE_PROBE_MASK_CURVE) {
-        textureStore(output_texture, id.xy, curve_probe(final_rgb));
+        store_output(id.xy, curve_probe(final_rgb));
         return;
     }
 
@@ -2468,7 +2483,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         // (the mask preview).
         let l = zone_tint_oklab(final_rgb).x;
         let weight_l = zone_tint_weight_lightness(l, zone_smoothing_factor);
-        textureStore(output_texture, id.xy, vec4<f32>(l, weight_l, 0.0, 1.0));
+        store_output(id.xy, vec4<f32>(l, weight_l, 0.0, 1.0));
         return;
     }
     final_rgb = apply_zone_tints(final_rgb, absolute_coord, is_raw, zone_smoothing_factor);
@@ -2543,7 +2558,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         final_rgb += dither(id.xy) * dither_amount;
     }
 
-    textureStore(output_texture, id.xy, vec4<f32>(clamp(final_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), original_alpha));
+    store_output(id.xy, vec4<f32>(clamp(final_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), original_alpha));
 }
 
 // Bakes a custom profile (`custom_profile::bake_lattice`): each lattice point, a shaper-encoded

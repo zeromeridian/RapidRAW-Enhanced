@@ -32,6 +32,9 @@ pub enum RenderOutputPrecision {
     SixteenBit,
 }
 
+/// The 16-bit output's storage format: 16-bit integer codes, read back unchanged.
+const HIGH_PRECISION_OUTPUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Uint;
+
 /// A render that returns, instead of finished pixels, the colour a targeted adjustment
 /// reads at its stage of `shader.wgsl` (its `SAMPLE_PROBE_*` constants).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -813,8 +816,19 @@ pub(crate) fn image_shader_source() -> String {
     )
 }
 
+/// The 16-bit output shader: `main` writes 16-bit integer codes (`rgba16uint`)
+/// through `store_output`, so 16-bit TIFFs keep full precision (half floats keep
+/// only 11 bits, steps of about 32 codes near white).
 fn high_precision_shader_source() -> String {
-    image_shader_source().replace("rgba8unorm, write>", "rgba16float, write>")
+    image_shader_source()
+        .replace(
+            "output_texture: texture_storage_2d<rgba8unorm, write>",
+            "output_texture: texture_storage_2d<rgba16uint, write>",
+        )
+        .replace(
+            "textureStore(output_texture, coords, color);",
+            "textureStore(output_texture, coords, encode_unorm16(color));",
+        )
 }
 
 /// A custom profile's table as a 3D texture, in full float: its shaper-encoded values are
@@ -1264,7 +1278,7 @@ impl GpuPipelines {
             let mut bind_group_layout_entries = self.main_bgl_entries.clone();
             bind_group_layout_entries[1].ty = wgpu::BindingType::StorageTexture {
                 access: wgpu::StorageTextureAccess::WriteOnly,
-                format: wgpu::TextureFormat::Rgba16Float,
+                format: HIGH_PRECISION_OUTPUT_FORMAT,
                 view_dimension: wgpu::TextureViewDimension::D2,
             };
             let high_precision_bgl =
@@ -1622,7 +1636,7 @@ impl GpuProcessor {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba16Float,
+                    format: HIGH_PRECISION_OUTPUT_FORMAT,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::STORAGE_BINDING
                         | wgpu::TextureUsages::COPY_SRC,
@@ -2176,16 +2190,10 @@ impl GpuProcessor {
 
                                 for sample in 0..(tile_width as usize * 4) {
                                     let source_byte_offset = (source_pixel_offset * 4 + sample) * 2;
-                                    let bits = u16::from_ne_bytes([
+                                    final_pixels[final_row_offset + sample] = u16::from_ne_bytes([
                                         processed_tile_data[source_byte_offset],
                                         processed_tile_data[source_byte_offset + 1],
                                     ]);
-                                    let value = f16::from_bits(bits).to_f32();
-                                    final_pixels[final_row_offset + sample] = if value.is_finite() {
-                                        (value.clamp(0.0, 1.0) * u16::MAX as f32).round() as u16
-                                    } else {
-                                        0
-                                    };
                                 }
                             }
                         }
@@ -2771,10 +2779,27 @@ mod tests {
     #[test]
     fn high_precision_shader_keeps_shared_transfer_and_changes_storage_format() {
         let source = high_precision_shader_source();
-        assert!(source.contains("texture_storage_2d<rgba16float, write>"));
+        assert!(source.contains("texture_storage_2d<rgba16uint, write>"));
         assert!(!source.contains("texture_storage_2d<rgba8unorm, write>"));
+        assert!(source.contains("textureStore(output_texture, coords, encode_unorm16(color));"));
+        assert!(!source.contains("textureStore(output_texture, coords, color);"));
         assert!(source.contains("override HIGH_PRECISION_OUTPUT: u32 = 0u"));
         assert!(source.contains("base_srgb = linear_to_srgb"));
+    }
+
+    /// The 16-bit variant stores integer codes, so a write to `output_texture` left
+    /// outside `store_output` fails to type-check here (the 8-bit shader is validated in
+    /// `image_processing_shader_parses_and_validates`).
+    #[test]
+    fn high_precision_shader_parses_and_validates() {
+        let module = wgpu::naga::front::wgsl::parse_str(&high_precision_shader_source())
+            .expect("16-bit WGSL should parse");
+        wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("16-bit WGSL should validate");
     }
 
     /// A tone curve through `points` (0–255), as the editor sends it.
@@ -3044,6 +3069,68 @@ mod tests {
             linear(pixel[1]),
             linear(pixel[2]),
         ])
+    }
+
+    #[test]
+    fn sixteen_bit_output_keeps_full_precision_near_white() {
+        let Some(context) = headless_gpu_context() else {
+            eprintln!("No GPU adapter; skipping the 16-bit precision test.");
+            return;
+        };
+        // A fine ramp near white: about one 16-bit code per pixel, where half floats
+        // step by 32 codes.
+        let (width, height) = (2048, 2);
+        let image =
+            image::DynamicImage::ImageRgb32F(image::ImageBuffer::from_fn(width, height, |x, _| {
+                let value = 0.9 + 0.1 * x as f32 / (width - 1) as f32;
+                image::Rgb([value, value, value])
+            }));
+        let input = upload_test_image(&context, &image);
+        let processor = super::GpuProcessor::new(context, width, 256).expect("processor");
+        let mask_view = processor.mask_texture_view(&[], width, height);
+        let request = super::RenderRequest {
+            adjustments: AllAdjustments::default(),
+            mask_bitmaps: &[],
+            lut: None,
+            profile: None,
+            roi: None,
+            probe: None,
+            motion_blur: Default::default(),
+        };
+        let super::RenderedPixels::U16(pixels) = processor
+            .run(
+                super::RenderInput::from_cache(&input),
+                &mask_view,
+                request,
+                false,
+                false,
+                super::RenderOutputPrecision::SixteenBit,
+            )
+            .expect("render")
+            .0
+        else {
+            unreachable!("16-bit render");
+        };
+        let reds: Vec<u16> = pixels[..width as usize * 4]
+            .iter()
+            .step_by(4)
+            .copied()
+            .collect();
+        let unclipped: Vec<u16> = reds.iter().copied().filter(|&v| v < u16::MAX).collect();
+        assert!(
+            unclipped.iter().any(|&v| v > 60_000),
+            "the ramp should render near white: {:?}…",
+            &unclipped[unclipped.len().saturating_sub(4)..]
+        );
+        let largest_step = unclipped
+            .windows(2)
+            .map(|w| w[0].abs_diff(w[1]))
+            .max()
+            .unwrap_or(0);
+        assert!(
+            largest_step < 16,
+            "steps of {largest_step} codes near white"
+        );
     }
 
     #[test]
