@@ -758,6 +758,11 @@ details are in `RELEASE_NOTES.MD`.
   Display P3 convert into sRGB, 10-bit files keep their precision, and
   rotation follows the file; HDR gain maps are ignored and HDR (PQ/HLG)
   files open with a notice that their HDR curve is not decoded.
+- JPEG, PNG, TIFF, WebP and JPEG XL files are read with their embedded
+  colour profile (Display P3, Adobe RGB, ProPhoto and others convert into
+  sRGB, colours beyond it are clipped), in Develop, thumbnails and export;
+  sRGB-tagged and untagged files, the app's own exports included, keep
+  their exact values; grey, CMYK and unreadable profiles are ignored.
 - OM System `.ORI` files (the unprocessed original kept beside a
   computational shot) are listed and open as RAW.
 - A versioned ThisIsRAW XMP payload carries the complete editable adjustment

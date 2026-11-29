@@ -50,7 +50,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedHeif> {
     let info = container::parse(bytes)?;
     let coded = decode_coded(bytes)?;
     let oriented = container::apply_transforms(coded, &info);
-    let image = colour::to_working_space(oriented.into_rgb32f(), info.colour.as_ref())?;
+    let image = colour::to_working_space(oriented.into_rgb32f(), info.colour.as_ref());
     Ok(DecodedHeif {
         image: DynamicImage::ImageRgb32F(image),
         is_hdr: colour::is_hdr(info.colour.as_ref()),

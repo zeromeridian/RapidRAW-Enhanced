@@ -53,6 +53,11 @@ use crate::tagging::{
 
 pub const THUMBNAIL_RENDERER_VERSION: &str = "gpu-adjustments-v1";
 
+/// Part of the thumbnail key of non-RAW files only: since Plan item 58 (`1.127.0`) they are
+/// read with their embedded colour profile, so their thumbnails are made again while RAW
+/// thumbnails keep their key.
+const NON_RAW_THUMBNAIL_VERSION: &str = "embedded-colour-profile-v1";
+
 fn resolve_thumbnail_cache_dir(app_handle: &AppHandle) -> std::result::Result<PathBuf, String> {
     let cache_dir = app_handle
         .path()
@@ -100,6 +105,9 @@ fn compute_thumbnail_cache_hash(
         settings.auto_apply_lens_profile,
     );
     hasher.update(render_key.as_bytes());
+    if !is_raw_file(path_str) {
+        hasher.update(NON_RAW_THUMBNAIL_VERSION.as_bytes());
+    }
     Some(hasher.finalize().to_hex().to_string())
 }
 

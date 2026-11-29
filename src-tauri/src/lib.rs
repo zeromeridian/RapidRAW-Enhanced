@@ -20,6 +20,7 @@ mod blend_pad;
 mod blocking_command;
 mod cache_codec;
 mod cache_utils;
+mod colour_profile;
 mod culling;
 mod custom_profile;
 mod denoising;

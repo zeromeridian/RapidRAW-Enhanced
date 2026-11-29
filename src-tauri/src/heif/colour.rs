@@ -1,15 +1,13 @@
 //! Converts a decoded HEIF image from its own colour space into the working space of non-RAW
 //! images (sRGB-encoded values in 0–1), the same way on every platform (owner decision
-//! 2026-11-18, Plan item 48).
+//! 2026-11-18, Plan item 48), through the shared `colour_profile` conversion.
 
 use super::container::ColourInfo;
-use anyhow::{Result, anyhow};
+use crate::colour_profile;
 use image::Rgb32FImage;
 use moxcms::{
-    CicpColorPrimaries, CicpProfile, ColorProfile, DataColorSpace, Layout, MatrixCoefficients,
-    TransferCharacteristics, TransformOptions,
+    CicpColorPrimaries, CicpProfile, ColorProfile, MatrixCoefficients, TransferCharacteristics,
 };
-use rayon::prelude::*;
 
 /// ITU-T H.273 transfer characteristics of HDR curves: PQ (SMPTE ST 2084) and HLG.
 const HDR_TRANSFERS: [u8; 2] = [16, 18];
@@ -33,14 +31,7 @@ pub fn is_hdr(colour: Option<&ColourInfo>) -> bool {
 /// 2026-11-18; HDR decoding deferred).
 fn source_profile(colour: Option<&ColourInfo>) -> Option<ColorProfile> {
     match colour? {
-        ColourInfo::Icc(icc) => match ColorProfile::new_from_slice(icc) {
-            Ok(profile) if profile.color_space == DataColorSpace::Rgb => Some(profile),
-            Ok(_) => None,
-            Err(e) => {
-                log::warn!("Ignoring the unreadable ICC profile of a HEIF image: {e}");
-                None
-            }
-        },
+        ColourInfo::Icc(icc) => colour_profile::icc_profile(icc),
         ColourInfo::Nclx { primaries, .. } => {
             let primaries = CicpColorPrimaries::try_from(*primaries).ok()?;
             if matches!(
@@ -63,81 +54,18 @@ fn source_profile(colour: Option<&ColourInfo>) -> Option<ColorProfile> {
 
 /// Converts `image` into the working space. Colours outside sRGB are clipped to it, as for
 /// every other non-RAW image.
-pub fn to_working_space(image: Rgb32FImage, colour: Option<&ColourInfo>) -> Result<Rgb32FImage> {
-    let Some(source) = source_profile(colour) else {
-        return Ok(image);
-    };
-    let options = TransformOptions {
-        prefer_fixed_point: false,
-        ..TransformOptions::default()
-    };
-    let transform = source
-        .create_transform_f32(Layout::Rgb, &ColorProfile::new_srgb(), Layout::Rgb, options)
-        .map_err(|e| anyhow!("Failed to convert the HEIF colour profile: {e}"))?;
-
-    let (width, height) = image.dimensions();
-    let row = width as usize * 3;
-    let source_values = image.into_raw();
-    let mut converted = vec![0.0f32; source_values.len()];
-    converted
-        .par_chunks_mut(row)
-        .zip(source_values.par_chunks(row))
-        .try_for_each(|(out, input)| {
-            transform.transform(input, out)?;
-            out.iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0));
-            Ok::<_, moxcms::CmsError>(())
-        })
-        .map_err(|e| anyhow!("Failed to convert the HEIF colour profile: {e}"))?;
-
-    Rgb32FImage::from_raw(width, height, converted)
-        .ok_or_else(|| anyhow!("Converted HEIF image has the wrong size"))
+pub fn to_working_space(image: Rgb32FImage, colour: Option<&ColourInfo>) -> Rgb32FImage {
+    colour_profile::to_working_space(image, source_profile(colour).as_ref())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::colour_profile::tests::{assert_close, p3_to_srgb};
     use image::Rgb;
-
-    fn srgb_decode(v: f32) -> f32 {
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    }
-
-    fn srgb_encode(v: f32) -> f32 {
-        if v <= 0.0031308 {
-            v * 12.92
-        } else {
-            1.055 * v.powf(1.0 / 2.4) - 0.055
-        }
-    }
-
-    /// Display P3 to sRGB by the published linear matrix (both D65).
-    fn p3_to_srgb(rgb: [f32; 3]) -> [f32; 3] {
-        let m = [
-            [1.224_940_2, -0.224_940_4, 0.0],
-            [-0.042_056_955, 1.042_057, 0.0],
-            [-0.019_637_555, -0.078_636_05, 1.098_273_6],
-        ];
-        let lin = rgb.map(srgb_decode);
-        let mut out = [0.0; 3];
-        for (i, row) in m.iter().enumerate() {
-            let v = row[0] * lin[0] + row[1] * lin[1] + row[2] * lin[2];
-            out[i] = srgb_encode(v.clamp(0.0, 1.0));
-        }
-        out
-    }
 
     fn single(rgb: [f32; 3]) -> Rgb32FImage {
         Rgb32FImage::from_pixel(2, 2, Rgb(rgb))
-    }
-
-    fn assert_close(actual: [f32; 3], expected: [f32; 3]) {
-        for (a, e) in actual.iter().zip(expected) {
-            assert!((a - e).abs() < 3e-3, "{actual:?} vs {expected:?}");
-        }
     }
 
     #[test]
@@ -153,8 +81,8 @@ mod tests {
                 transfer: 13,
             },
         ] {
-            let out = to_working_space(single(colour), Some(&info)).unwrap();
-            assert_close(out.get_pixel(1, 1).0, expected);
+            let out = to_working_space(single(colour), Some(&info));
+            assert_close(out.get_pixel(1, 1).0, expected, 3e-3);
         }
     }
 
@@ -173,7 +101,7 @@ mod tests {
             }),
             Some(ColourInfo::Icc(b"not a profile".to_vec())),
         ] {
-            let out = to_working_space(single(colour), info.as_ref()).unwrap();
+            let out = to_working_space(single(colour), info.as_ref());
             assert_eq!(out.get_pixel(0, 0).0, colour);
         }
     }
@@ -184,7 +112,7 @@ mod tests {
             primaries: 9,
             transfer: 16,
         };
-        let out = to_working_space(single([0.0, 1.0, 0.0]), Some(&info)).unwrap();
+        let out = to_working_space(single([0.0, 1.0, 0.0]), Some(&info));
         assert!(
             out.pixels()
                 .flat_map(|p| p.0)

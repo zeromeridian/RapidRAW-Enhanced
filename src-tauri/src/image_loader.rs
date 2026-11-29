@@ -2,6 +2,7 @@ use crate::Cursor;
 use crate::app_settings::{AppSettings, load_settings};
 use crate::app_state::{AppState, LoadedImage};
 use crate::cache_utils::{DecodeFingerprint, DecodeNotice, DecodedImage};
+use crate::colour_profile;
 use crate::exif_processing;
 use crate::file_management::{parse_virtual_path, read_file_mapped};
 use crate::formats::{is_heif_file, is_raw_file};
@@ -13,7 +14,7 @@ use crate::mask_generation::{MaskDefinition, SubMask, generate_mask_bitmap};
 use anyhow::{Context, Result, anyhow};
 use base64::{Engine as _, engine::general_purpose};
 use exif::Tag;
-use image::{DynamicImage, GenericImageView, ImageReader, imageops};
+use image::{DynamicImage, GenericImageView, ImageDecoder, ImageReader, imageops};
 use rawler::Orientation;
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -441,7 +442,20 @@ pub fn load_image_with_orientation(
 
     check_cancel()?;
 
-    let image = reader.decode().context("Failed to decode image")?;
+    let mut decoder = reader.into_decoder().context("Failed to decode image")?;
+    let icc = decoder.icc_profile().ok().flatten();
+    let image = DynamicImage::from_decoder(decoder).context("Failed to decode image")?;
+    check_cancel()?;
+
+    let source_profile = icc.as_deref().and_then(colour_profile::icc_profile);
+    let image = if source_profile.is_some() {
+        DynamicImage::ImageRgb32F(colour_profile::to_working_space(
+            image.into_rgb32f(),
+            source_profile.as_ref(),
+        ))
+    } else {
+        image
+    };
     check_cancel()?;
 
     let orientation = exif_processing::read_exif(bytes).and_then(|exif| {
@@ -987,4 +1001,77 @@ pub async fn load_image(
         is_raw,
         decode_notice: decoded.notice,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::colour_profile::tests::{assert_close, p3_to_srgb};
+    use crate::export_processing::SRGB_ICC_PROFILE;
+    use image::codecs::{jpeg::JpegEncoder, png::PngEncoder, tiff::TiffEncoder, webp::WebPEncoder};
+    use image::{ExtendedColorType, ImageEncoder, Rgb, RgbImage};
+    use moxcms::ColorProfile;
+
+    const COLOUR: [u8; 3] = [153, 102, 77];
+    const FORMATS: [&str; 4] = ["jpeg", "png", "tiff", "webp"];
+
+    fn write<E: ImageEncoder>(mut encoder: E, icc: Option<&[u8]>, image: &RgbImage) {
+        if let Some(icc) = icc {
+            encoder.set_icc_profile(icc.to_vec()).unwrap();
+        }
+        encoder
+            .write_image(
+                image.as_raw(),
+                image.width(),
+                image.height(),
+                ExtendedColorType::Rgb8,
+            )
+            .unwrap();
+    }
+
+    /// Big enough for the TIFF decoder, which caps tag sizes by the image's pixel buffer
+    /// (`image`'s `TiffDecoder::set_limits`), to read a whole profile.
+    const SIZE: u32 = 128;
+
+    fn encode(format: &str, icc: Option<&[u8]>) -> Vec<u8> {
+        let image = RgbImage::from_pixel(SIZE, SIZE, Rgb(COLOUR));
+        let mut out = Cursor::new(Vec::new());
+        match format {
+            "jpeg" => write(JpegEncoder::new_with_quality(&mut out, 100), icc, &image),
+            "png" => write(PngEncoder::new(&mut out), icc, &image),
+            "tiff" => write(TiffEncoder::new(&mut out), icc, &image),
+            "webp" => write(WebPEncoder::new_lossless(&mut out), icc, &image),
+            _ => unreachable!(),
+        }
+        out.into_inner()
+    }
+
+    fn centre(bytes: &[u8]) -> [f32; 3] {
+        load_image_with_orientation(bytes, None)
+            .unwrap()
+            .into_rgb32f()
+            .get_pixel(SIZE / 2, SIZE / 2)
+            .0
+    }
+
+    #[test]
+    fn display_p3_files_convert_in_every_format() {
+        let p3 = ColorProfile::new_display_p3().encode().unwrap();
+        let expected = p3_to_srgb(COLOUR.map(|v| v as f32 / 255.0));
+        for format in FORMATS {
+            let tolerance = if format == "jpeg" { 0.012 } else { 3e-3 };
+            assert_close(centre(&encode(format, Some(&p3))), expected, tolerance);
+        }
+    }
+
+    #[test]
+    fn srgb_tagged_files_read_as_untagged_ones() {
+        for format in FORMATS {
+            assert_eq!(
+                centre(&encode(format, Some(SRGB_ICC_PROFILE))),
+                centre(&encode(format, None)),
+                "{format}"
+            );
+        }
+    }
 }

@@ -485,10 +485,7 @@ mod tests {
         };
         let expected = |rgb| {
             let image = Rgb32FImage::from_pixel(1, 1, image::Rgb(unit(rgb)));
-            colour::to_working_space(image, Some(&p3))
-                .unwrap()
-                .get_pixel(0, 0)
-                .0
+            colour::to_working_space(image, Some(&p3)).get_pixel(0, 0).0
         };
         assert_close(pixel(&decoded.image, 8, 16), expected(LEFT), "left");
         assert_close(pixel(&decoded.image, 56, 16), expected(RIGHT), "right");

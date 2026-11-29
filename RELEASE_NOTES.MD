@@ -5,6 +5,21 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.127.0-dev-embedded-colour-profiles — 2026-11-28
+
+### Files
+
+- **JPEG, PNG, TIFF, WebP and JPEG XL photos show their true colours.**
+  ThisIsRAW now reads the colour profile stored in the file, so Display
+  P3 photos (from iPhones and many cameras) and Adobe RGB or ProPhoto
+  photos no longer look dull or shifted; they match what other viewers
+  show. Their thumbnails are made again.
+- **Note:** existing edits of such photos look different when you open
+  them, more saturated, as the photo really is. Photos without a profile
+  or with an sRGB profile, RAW files and files exported from ThisIsRAW
+  are not affected. Files you already exported stay as they are until
+  you export them again.
+
 ## 1.126.3-fix-v1-7-1-fixes — 2026-11-28
 
 ### Library
