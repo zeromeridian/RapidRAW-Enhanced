@@ -231,6 +231,9 @@ interface UIState {
   setImageSelectHandler: (handler: ((path: string) => void) | null) => void;
   keywordSelectHandler: ((tag: string) => void) | null;
   setKeywordSelectHandler: (handler: ((tag: string) => void) | null) => void;
+  // Leaves an album or keyword view for the folder shown before it
+  collectionLeaveHandler: (() => void) | null;
+  setCollectionLeaveHandler: (handler: (() => void) | null) => void;
   // Open state of the Tagging panel sections that the user has toggled, by section id
   taggingSectionsOpen: Record<string, boolean>;
   toggleTaggingSection: (section: string, defaultOpen: boolean) => void;
@@ -390,6 +393,8 @@ export const useUIStore = create<UIState>((set, get) => ({
   setImageSelectHandler: (handler) => set({ imageSelectHandler: handler }),
   keywordSelectHandler: null,
   setKeywordSelectHandler: (handler) => set({ keywordSelectHandler: handler }),
+  collectionLeaveHandler: null,
+  setCollectionLeaveHandler: (handler) => set({ collectionLeaveHandler: handler }),
   taggingSectionsOpen: {},
   toggleTaggingSection: (section, defaultOpen) =>
     set((state) => ({

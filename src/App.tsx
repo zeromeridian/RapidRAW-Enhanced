@@ -311,6 +311,7 @@ function App() {
     handleSelectSubfolder,
     handleSelectAlbum,
     handleSelectKeyword,
+    handleLeaveCollectionView,
     handleOpenFolder,
     handleOpenContainingFolder,
     handleNavBack,
@@ -350,6 +351,12 @@ function App() {
     setKeywordSelectHandler(handleSelectKeyword);
     return () => setKeywordSelectHandler(null);
   }, [handleSelectKeyword]);
+
+  useEffect(() => {
+    const { setCollectionLeaveHandler } = useUIStore.getState();
+    setCollectionLeaveHandler(handleLeaveCollectionView);
+    return () => setCollectionLeaveHandler(null);
+  }, [handleLeaveCollectionView]);
 
   const { displayList: sortedImageList, badges: groupBadgeInfo } = useSortedLibrary();
   useImagePreloader(sortedImageList);

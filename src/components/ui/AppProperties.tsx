@@ -583,6 +583,8 @@ export interface ImageEditState {
 export interface ImageFile extends ImageEditState {
   modified: number;
   path: string;
+  /** The source file's size in bytes; missing in catalog snapshots saved before `1.127.1`. */
+  size?: number;
   rating: number;
   tags: Array<string> | null;
   exif: { [key: string]: string } | null;

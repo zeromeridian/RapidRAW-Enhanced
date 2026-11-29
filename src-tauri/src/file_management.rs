@@ -399,6 +399,9 @@ impl fmt::Display for ReadFileError {
 pub struct ImageFile {
     pub path: String,
     modified: u64,
+    /// The source file's size in bytes; missing in catalog snapshots saved before `1.127.1`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
     #[serde(flatten)]
     edit: EditState,
     rating: u8,
@@ -2309,6 +2312,20 @@ struct ListingTask {
     sidecars: Vec<Option<String>>,
 }
 
+/// The modification time in seconds (0 when unknown) and the size of a listed file.
+fn listed_file_stamp(path: &Path) -> (u64, Option<u64>) {
+    let Ok(metadata) = fs::metadata(path) else {
+        return (0, None);
+    };
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    (modified, Some(metadata.len()))
+}
+
 /// Lists one image and its virtual copies. Returns nothing once a newer listing started.
 fn list_image_entries(
     task: ListingTask,
@@ -2327,12 +2344,7 @@ fn list_image_entries(
         path_buf,
         sidecars,
     } = task;
-    let modified = fs::metadata(&path_buf)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let (modified, size) = listed_file_stamp(&path_buf);
 
     let is_cloud_placeholder = is_cloud_placeholder(&path_buf);
 
@@ -2396,6 +2408,7 @@ fn list_image_entries(
         file_results.push(ImageFile {
             path: virtual_path,
             modified,
+            size,
             edit: metadata.edit,
             tags: metadata.tags,
             exif: None,
@@ -2841,12 +2854,7 @@ pub fn get_album_images(
                 return None;
             }
 
-            let modified = fs::metadata(&source_path)
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
+            let (modified, size) = listed_file_stamp(&source_path);
 
             let is_virtual_copy = virtual_path.contains("?vc=");
             let is_cloud_placeholder = is_cloud_placeholder(&source_path);
@@ -2877,6 +2885,7 @@ pub fn get_album_images(
             Some(ImageFile {
                 path: virtual_path.clone(),
                 modified,
+                size,
                 edit: metadata.edit,
                 tags: metadata.tags,
                 exif: None,

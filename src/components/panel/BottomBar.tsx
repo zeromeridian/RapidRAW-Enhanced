@@ -1006,15 +1006,12 @@ export default function BottomBar({
             </>
           )}
 
-          <div
-            className={clsx(
-              'flex items-center transition-all duration-300 ease-out overflow-hidden',
-              showSelectionCounter ? 'max-w-xs opacity-100' : 'max-w-0 opacity-0',
-            )}
-          >
+          <div className="flex items-center">
             <div className="h-5 w-px bg-surface mr-4"></div>
             <Text as="span" className="whitespace-nowrap">
-              {t('ui.bottomBar.imagesSelected', { current: numSelected, total })}
+              {showSelectionCounter
+                ? t('ui.bottomBar.imagesSelected', { current: numSelected, total })
+                : t('ui.bottomBar.imagesInView', { count: total })}
             </Text>
           </div>
         </div>

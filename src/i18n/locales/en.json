@@ -1488,6 +1488,7 @@
         "label": "Filters",
         "rating": "Rating: {{value}}"
       },
+      "leaveCollectionView": "Back to the folder",
       "search": {
         "addFilterOrSearch": "Add filter or search...",
         "indexingImages": "Indexing Images...",
@@ -2821,6 +2822,8 @@
   "ui": {
     "bottomBar": {
       "customizeToolbar": "Customize Toolbar",
+      "imagesInView_one": "{{count}} image",
+      "imagesInView_other": "{{count}} images",
       "imagesSelected": "{{current}} of {{total}} images selected",
       "selectBy": {
         "clear": "Clear selection",

@@ -19,7 +19,10 @@ details are in `RELEASE_NOTES.MD`.
   folder (never its subfolders) without adding it to the Library; editor
   round trips still show only their photo.
 - The Metadata panel shows the camera (make and model, the make not
-  repeated) above the lens.
+  repeated) above the lens, and the file size under the dimensions.
+- The Library bottom bar always shows the number of photos in view (after
+  filters, search and collapsed stacks), or "N of M images selected" with
+  more than one selected.
 - Lightroom-style **Lights Out** in Library and Develop: **L** cycles Normal →
   Lights Dim → Lights Out (**Shift+L** backward, both configurable; Escape
   restores Normal first). One fading layer darkens everything except the
@@ -503,7 +506,9 @@ details are in `RELEASE_NOTES.MD`.
 - Library-wide **Keyword List** in the Tagging panel (tree, counts, search,
   checkboxes that add or remove a keyword for the selection, a separate AI tag
   group); clicking a keyword shows every library photo with it or its child
-  keywords. Library-wide rename, move, merge, and delete as a cancellable
+  keywords; clicking it again, or the × beside the view name in the
+  Library header (also for albums), returns to the previous folder.
+  Library-wide rename, move, merge, and delete as a cancellable
   background job. The Tagging panel is available in the editor and next to
   the Library grid (stays open across restarts; drop photos on a keyword to
   tag them). Collapsible

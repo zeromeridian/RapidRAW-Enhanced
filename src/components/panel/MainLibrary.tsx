@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
   Rows3,
   ListFilter,
+  X,
 } from 'lucide-react';
 import CullingView from './library/CullingView';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -50,6 +51,7 @@ import ImportProgress from './library/ImportProgress';
 import MetadataFilterBar, { useMetadataFilterLabels } from './library/MetadataFilterBar';
 import { MetadataField } from '../../utils/metadataFilter';
 import { getActiveFilterCriteria } from '../../utils/libraryFilters';
+import { isCollectionView } from '../../utils/libraryViews';
 
 export interface ColumnWidths {
   thumbnail: number;
@@ -212,6 +214,7 @@ export default function MainLibrary(props: MainLibraryProps) {
     [storedFilterCriteria, isMetadataFilterBarOpen],
   );
   const toggleMetadataFilterBar = useUIStore((state) => state.toggleMetadataFilterBar);
+  const collectionLeaveHandler = useUIStore((state) => state.collectionLeaveHandler);
   const { fieldLabel, valueLabel } = useMetadataFilterLabels();
 
   useEffect(() => {
@@ -620,6 +623,16 @@ export default function MainLibrary(props: MainLibraryProps) {
                 </Text>
               ) : (
                 <p className="text-sm invisible select-none pointer-events-none h-5 overflow-hidden"></p>
+              )}
+              {isCollectionView(props.currentFolderPath) && (
+                <button
+                  className="shrink-0 rounded-sm p-0.5 text-text-secondary transition-colors hover:bg-surface hover:text-text-primary"
+                  data-tooltip={t('library.header.leaveCollectionView')}
+                  onClick={() => collectionLeaveHandler?.()}
+                  type="button"
+                >
+                  <X size={14} />
+                </button>
               )}
               {props.isLoading && props.pendingFolderPath && (
                 <Text className="flex shrink-0 items-center gap-1.5 text-text-secondary">

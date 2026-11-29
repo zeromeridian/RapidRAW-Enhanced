@@ -197,7 +197,7 @@ export default function LibraryView({
             thumbnailAspectRatio={thumbnailAspectRatio}
             thumbnailSize={thumbnailSize}
             onThumbnailSizeChange={setThumbnailSize}
-            totalImages={imageList.length}
+            totalImages={sortedImageList.length}
           />
         )}
       </div>

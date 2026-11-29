@@ -66,6 +66,7 @@ export default function KeywordListSection({ targetPaths }: KeywordListSectionPr
   const keywordJob = useProcessStore((state) => state.keywordJob);
   const setProcess = useProcessStore((state) => state.setProcess);
   const keywordSelectHandler = useUIStore((state) => state.keywordSelectHandler);
+  const collectionLeaveHandler = useUIStore((state) => state.collectionLeaveHandler);
   const isAiGroupOpen = useUIStore((state) => state.taggingSectionsOpen[AI_GROUP_SECTION] ?? false);
   const toggleTaggingSection = useUIStore((state) => state.toggleTaggingSection);
   const [query, setQuery] = useState('');
@@ -257,8 +258,10 @@ export default function KeywordListSection({ targetPaths }: KeywordListSectionPr
             'grow min-w-0 text-left truncate text-sm transition-colors hover:text-accent',
             activeKeyword === tag ? 'text-accent' : 'text-text-primary',
           )}
-          data-tooltip={t('editor.tagging.showKeywordImages')}
-          onClick={() => keywordSelectHandler?.(tag)}
+          data-tooltip={
+            activeKeyword === tag ? t('library.header.leaveCollectionView') : t('editor.tagging.showKeywordImages')
+          }
+          onClick={() => (activeKeyword === tag ? collectionLeaveHandler?.() : keywordSelectHandler?.(tag))}
           type="button"
         >
           {name}

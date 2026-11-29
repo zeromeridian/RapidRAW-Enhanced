@@ -5,6 +5,20 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.127.1-fix-library-small-fixes — 2026-11-28
+
+### Library
+
+- **The bottom bar always shows how many photos are in view.** It
+  counts what the grid shows after filters and search; with more than
+  one photo selected it shows "N of M images selected" as before.
+- **The Info panel shows the file size** under the dimensions in File
+  Information.
+- **Leaving a keyword view.** After clicking a keyword in the Keyword
+  List, a × beside "Keyword: …" in the Library header (also in album
+  views) takes you back to the folder you were in; clicking the
+  highlighted keyword again does the same.
+
 ## 1.127.0-dev-embedded-colour-profiles — 2026-11-28
 
 ### Files

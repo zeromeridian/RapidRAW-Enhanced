@@ -760,6 +760,17 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     [handleSelectSubfolder, handleSelectAlbum, handleSelectKeyword],
   );
 
+  /** Leaves an album or keyword view for the folder shown before it, or the first library folder. */
+  const handleLeaveCollectionView = useCallback(() => {
+    const { navHistory, navIndex, rootPaths } = useLibraryStore.getState();
+    const previousFolder =
+      navHistory
+        .slice(0, Math.max(navIndex, 0))
+        .reverse()
+        .find((item) => item.type === 'folder')?.path ?? rootPaths[0];
+    if (previousFolder) void handleSelectSubfolder(previousFolder);
+  }, [handleSelectSubfolder]);
+
   const handleNavBack = useCallback(() => handleNavStep(-1), [handleNavStep]);
   const handleNavForward = useCallback(() => handleNavStep(1), [handleNavStep]);
 
@@ -978,6 +989,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     handleSelectSubfolder,
     handleSelectAlbum,
     handleSelectKeyword,
+    handleLeaveCollectionView,
     handleOpenFolder,
     handleOpenContainingFolder,
     handleNavBack,

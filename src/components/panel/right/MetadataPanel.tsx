@@ -20,6 +20,7 @@ import { getDisplayFilename } from '../../../utils/outputNaming';
 import { getImageDimensions } from '../../../utils/imageDimensions';
 import { isImageFlagTag } from '../../../utils/imageFlags';
 import { exifText, formatCameraName } from '../../../utils/exifValues';
+import { formatBytes } from '../../../utils/formatBytes';
 import {
   USER_TAG_PREFIX,
   formatKeyword,
@@ -516,6 +517,11 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
                         })
                       : t('editor.metadata.fileInfo.emptyDimensions')}
                   </Text>
+                  {listedImage?.size !== undefined && (
+                    <Text variant={TextVariants.small} color={TextColors.secondary} className="truncate drop-shadow-sm">
+                      {formatBytes(listedImage.size, t, 1)}
+                    </Text>
+                  )}
                   <Text variant={TextVariants.small} color={TextColors.secondary} className="truncate drop-shadow-sm">
                     {selectedImage.exif?.DateTimeOriginal || '-'}
                   </Text>
