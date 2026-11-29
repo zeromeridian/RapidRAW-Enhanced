@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.126.3-fix-v1-7-1-fixes — 2026-11-28
+
+### Library
+
+- **Faster first thumbnails of unedited RAWs on hard disks.** On an
+  external or internal hard disk, ThisIsRAW no longer reads each whole
+  RAW file ahead when the thumbnail comes from the small preview inside
+  the file; only photos that need a full decode are read ahead.
+
 ## 1.126.2-fix-v1-7-1-fixes — 2026-11-28
 
 ### Develop

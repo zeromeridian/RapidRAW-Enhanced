@@ -3652,6 +3652,18 @@ pub fn generate_thumbnail_data(
     preloaded_image: Option<&DynamicImage>,
     app_handle: &AppHandle,
 ) -> anyhow::Result<DynamicImage> {
+    generate_thumbnail_data_with(path_str, gpu_context, preloaded_image, app_handle, || {})
+}
+
+/// As `generate_thumbnail_data`, running `before_decode` just before the source file is
+/// read for a full decode (not for an embedded RAW preview or a cached base image).
+fn generate_thumbnail_data_with(
+    path_str: &str,
+    gpu_context: Option<&GpuContext>,
+    preloaded_image: Option<&DynamicImage>,
+    app_handle: &AppHandle,
+    before_decode: impl FnOnce(),
+) -> anyhow::Result<DynamicImage> {
     let (source_path, sidecar_path) = parse_virtual_path(path_str);
     let source_path_str = source_path.to_string_lossy().to_string();
     let is_raw = is_raw_file(&source_path_str);
@@ -3759,6 +3771,7 @@ pub fn generate_thumbnail_data(
                 )?
                 .into_owned()
             } else {
+                before_decode();
                 let mmap_guard;
                 let vec_guard;
 
@@ -3937,6 +3950,7 @@ pub fn generate_thumbnail_data(
         )?
         .into_owned()
     } else {
+        before_decode();
         match read_file_mapped(&source_path) {
             Ok(mmap) => image_loader::load_and_composite(
                 &mmap,
@@ -4043,8 +4057,9 @@ fn generate_single_thumbnail_and_cache(
     )
 }
 
-/// As `generate_single_thumbnail_and_cache`, running `before_render` only when the
-/// thumbnail must actually be rendered (not on a cache hit or for a cloud placeholder).
+/// As `generate_single_thumbnail_and_cache`, running `before_decode` only when the
+/// thumbnail needs a full decode of the source (`generate_thumbnail_data_with`): not on a
+/// cache hit, for a cloud placeholder or when the embedded RAW preview is used.
 #[allow(clippy::too_many_arguments)]
 fn generate_single_thumbnail_and_cache_with(
     path_str: &str,
@@ -4054,7 +4069,7 @@ fn generate_single_thumbnail_and_cache_with(
     force_regenerate: bool,
     app_handle: &AppHandle,
     settings: &AppSettings,
-    before_render: impl FnOnce(),
+    before_decode: impl FnOnce(),
 ) -> Option<(String, u8, EditState)> {
     let (source_path, sidecar_path) = parse_virtual_path(path_str);
 
@@ -4096,7 +4111,6 @@ fn generate_single_thumbnail_and_cache_with(
         return None;
     }
 
-    before_render();
     let target_width = settings.thumbnail_resolution.unwrap_or(720);
 
     // Every adjusted thumbnail must use the same GPU adjustment pipeline as
@@ -4111,7 +4125,13 @@ fn generate_single_thumbnail_and_cache_with(
     };
     let gpu_context = gpu_context.or(initialized_gpu_context.as_ref());
 
-    match generate_thumbnail_data(path_str, gpu_context, preloaded_image, app_handle) {
+    match generate_thumbnail_data_with(
+        path_str,
+        gpu_context,
+        preloaded_image,
+        app_handle,
+        before_decode,
+    ) {
         Ok(thumb_image) => match encode_thumbnail(&thumb_image, target_width) {
             Ok(thumb_data) => {
                 if let Err(error) = fs::write(&cache_path, &thumb_data) {
@@ -4201,9 +4221,10 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
                     crate::gpu_processing::get_or_init_gpu_context(&state, &app_clone).ok();
 
                 if let Ok(cache_dir) = get_thumb_cache_dir(&app_clone) {
-                    // Prefetch only for a real render: on Linux it reads the whole
-                    // source, which a valid cached thumbnail does not need.
-                    let prefetch_on_render = || {
+                    // Prefetch only for a full decode: on Linux it reads the whole
+                    // source, which neither a cached thumbnail nor the embedded RAW
+                    // preview (a small part of the file) needs.
+                    let prefetch_before_decode = || {
                         if manager_clone.rotational_disk.load(Ordering::Relaxed) {
                             let _io_permit = manager_clone.io_gate.lock().unwrap();
                             prefetch_source_file(&path_to_process);
@@ -4217,7 +4238,7 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
                         false,
                         &app_clone,
                         &worker_settings,
-                        prefetch_on_render,
+                        prefetch_before_decode,
                     );
 
                     let may_publish = foreground_generation.is_some_and(|generation| {
