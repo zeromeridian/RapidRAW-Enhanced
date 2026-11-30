@@ -468,6 +468,14 @@ details are in `RELEASE_NOTES.MD`.
   lens of fixed-lens cameras (Ricoh GR, Fujifilm X100) through the camera's
   mount; **Auto Lens Correction** in the right-click Productivity menu turns
   it on for the photo or a whole selection.
+- **Auto Straighten** (`1.129.0`, upstream's detector with a fork addition
+  for a lone horizon): a wand button beside the Crop panel's angle levels the
+  photo by its straight lines (vertical and horizontal edges, or one long
+  horizon) and sets the fine crop angle, the crop refitted as the angle
+  slider does; photos without clear lines are left alone. Cmd/Ctrl+Shift+S
+  (rebindable) opens Crop and runs it; Productivity → Auto Straighten in the
+  right-click menus, the bottom bar and the menu bar's Develop menu levels a
+  whole selection in the background. Separate from Auto Geometry.
 - **Two lens corrections, old edits unchanged** (`1.102.0`): new edits use
   upstream's Lensfun model (sensor-size-aware distortion, chromatic
   aberration per radius, vignetting interpolated over focal length,

@@ -28,6 +28,7 @@ export type PhotoCommand =
   | 'autoAdjust'
   | 'autoLensCorrection'
   | 'autoStack'
+  | 'autoStraighten'
   | 'collage'
   | 'convertNegative'
   | 'createVirtualCopy'
@@ -105,7 +106,7 @@ const findAlbum = (nodes: AlbumItem[], albumId: string): Album | null => {
 
 export function usePhotoCommands({ refreshImageList }: { refreshImageList(): Promise<void> }) {
   const { t } = useTranslation();
-  const { handleAutoAdjustments, applyAdjustmentsToPaths } = useEditorActions();
+  const { handleAutoAdjustments, handleAutoStraighten, applyAdjustmentsToPaths } = useEditorActions();
 
   return useMemo(() => {
     const setUI = useUIStore.getState().setUI;
@@ -200,6 +201,22 @@ export function usePhotoCommands({ refreshImageList }: { refreshImageList(): Pro
           ),
       },
       autoStack: { canRun: () => true, run: (paths) => openCaptureTimeStackModal(paths) },
+      // The photo open in Develop is levelled live in its Crop panel; the others in the background.
+      autoStraighten: {
+        canRun: canEdit,
+        run: (paths) => {
+          const openPath = useEditorStore.getState().selectedImage?.path;
+          const others = paths.filter((path) => path !== openPath);
+          if (others.length < paths.length) void handleAutoStraighten();
+          if (others.length > 0)
+            void runBatchEdit(
+              Invokes.ApplyAutoStraightenToPaths,
+              others,
+              'contextMenus.toasts.failedAutoStraighten',
+              'Failed to auto straighten paths:',
+            );
+        },
+      },
       collage: {
         canRun: (paths) => hasCount(paths, COLLAGE_PHOTOS),
         run: (paths) =>
@@ -334,5 +351,5 @@ export function usePhotoCommands({ refreshImageList }: { refreshImageList(): Pro
     };
 
     return { commands, readXmpFromFolder };
-  }, [applyAdjustmentsToPaths, handleAutoAdjustments, refreshImageList, t]);
+  }, [applyAdjustmentsToPaths, handleAutoAdjustments, handleAutoStraighten, refreshImageList, t]);
 }

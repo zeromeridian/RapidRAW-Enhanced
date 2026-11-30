@@ -5,6 +5,28 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.129.0-dev-auto-straighten — 2026-11-30
+
+### Develop
+
+- **Auto Straighten.** A new wand button beside the angle in the Crop
+  panel levels the photo by its straight lines: building edges, door
+  frames, poles, or a lone sea horizon. It sets the crop angle and fits
+  the crop to it, just as turning the angle yourself does; Escape in Crop
+  undoes it with the rest of your crop changes. A photo without clear
+  lines is left as it is, with a short note.
+- **Shortcut:** Cmd/Ctrl+Shift+S (change it in Settings → Shortcuts).
+  It also opens the Crop panel, so you see the result.
+- Auto Geometry in Lens & Geometry is unchanged.
+
+### Library and batch
+
+- **Auto Straighten many photos at once:** Productivity → Auto
+  Straighten in the right-click menu of thumbnails and of the photo in
+  Develop, a new button in the bottom bar's Productivity group, and
+  Develop → Auto Straighten in the menu bar. Each photo gets its own
+  angle and crop; photos without clear lines are left untouched.
+
 ## 1.128.1-dev-cancel-ai-tasks — 2026-11-30
 
 ### Develop

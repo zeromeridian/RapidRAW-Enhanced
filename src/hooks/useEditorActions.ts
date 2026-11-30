@@ -104,6 +104,7 @@ export const applyBatchEditToPaths = async (
   command:
     | Invokes.ApplyAutoAdjustmentsToPaths
     | Invokes.ApplyAutoLensCorrectionToPaths
+    | Invokes.ApplyAutoStraightenToPaths
     | Invokes.UpgradeLensCorrectionForPaths,
   paths: string[],
 ) => {
@@ -194,6 +195,38 @@ export function useEditorActions() {
       toast.error(`Failed to apply auto adjustments: ${err}`);
     }
   }, [setAdjustments, t]);
+
+  /**
+   * Levels the photo open in Develop by its fine crop angle (Plan item 53). It runs in the Crop panel,
+   * whose refit (`Editor.tsx`) fits the crop to the new angle as the angle slider does; Escape there
+   * undoes it with the rest of the crop session.
+   */
+  const handleAutoStraighten = useCallback(async () => {
+    const { selectedImage, isAutoStraightening, adjustments } = useEditorStore.getState();
+    if (!selectedImage?.isReady || isAutoStraightening) return;
+    const ui = useUIStore.getState();
+    if (ui.activeRightPanel !== Panel.Crop) ui.setRightPanel(Panel.Crop);
+    setEditor({ isAutoStraightening: true, isStraightenActive: false, liveRotation: null });
+    try {
+      const rotation = await invoke<number | null>(Invokes.CalculateAutoStraighten, { jsAdjustments: adjustments });
+      // The photo or the panel changed meanwhile: the angle no longer belongs here.
+      if (
+        useEditorStore.getState().selectedImage?.path !== selectedImage.path ||
+        useUIStore.getState().activeRightPanel !== Panel.Crop
+      ) {
+        return;
+      }
+      if (rotation === null) {
+        toast.info(t('editor.crop.autoStraightenNoLines'));
+        return;
+      }
+      setAdjustments((prev: Adjustments) => ({ ...prev, rotation }), t('editor.crop.autoStraighten'));
+    } catch (err) {
+      toast.error(t('editor.crop.autoStraightenFailed', { error: String(err) }));
+    } finally {
+      setEditor({ isAutoStraightening: false });
+    }
+  }, [setAdjustments, setEditor, t]);
 
   const handleLutSelect = useCallback(
     async (path: string) => {
@@ -515,6 +548,7 @@ export function useEditorActions() {
     setAdjustments,
     handleRotate,
     handleAutoAdjustments,
+    handleAutoStraighten,
     handleLutSelect,
     setLutPreviewOverride,
     handleResetAdjustments,

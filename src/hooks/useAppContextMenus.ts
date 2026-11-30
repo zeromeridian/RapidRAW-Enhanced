@@ -48,6 +48,7 @@ import {
   SwatchBook,
   FileSearch,
   ExternalLink,
+  Wand2,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
@@ -445,6 +446,10 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
               label: t('contextMenus.editor.autoLensCorrection'),
               icon: Aperture,
             }),
+            photoCommandOption('autoStraighten', paths, {
+              label: t('contextMenus.editor.autoStraighten'),
+              icon: Wand2,
+            }),
             photoCommandOption('denoise', paths, { label: t('contextMenus.editor.denoise'), icon: Grip }),
             ...aiBaseTools(t).map(({ key, icon, label, removeLabel, enable, remove }) =>
               editorState.adjustments[key]
@@ -703,6 +708,10 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
             photoCommandOption('autoLensCorrection', finalSelection, {
               label: t('contextMenus.thumbnail.autoLensCorrection', { count: selectionCount }),
               icon: Aperture,
+            }),
+            photoCommandOption('autoStraighten', finalSelection, {
+              label: t('contextMenus.thumbnail.autoStraighten', { count: selectionCount }),
+              icon: Wand2,
             }),
             photoCommandOption('upgradeLensCorrection', finalSelection, {
               label: t('contextMenus.thumbnail.upgradeLensCorrection', { count: selectionCount }),

@@ -287,6 +287,7 @@ export const MENU_BAR: MenuDefinition[] = [
       command('applyPreset', 'menuBar.items.applyPreset'),
       command('autoAdjust', 'contextMenus.editor.autoAdjust'),
       command('autoLensCorrection', 'contextMenus.editor.autoLensCorrection'),
+      action('auto_straighten', 'contextMenus.editor.autoStraighten'),
       command('upgradeLensCorrection', 'menuBar.items.upgradeLensCorrection'),
       SEPARATOR,
       action('show_original', 'menuBar.items.showOriginal'),

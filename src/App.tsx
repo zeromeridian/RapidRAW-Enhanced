@@ -521,6 +521,7 @@ function App() {
     handleRenameFiles,
     handleToggleFullScreen,
     handleZoomChange,
+    photoCommands,
   });
 
   const menuBar = useMenuBar({

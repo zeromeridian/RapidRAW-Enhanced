@@ -88,6 +88,8 @@ export interface EditorState {
   overlayMode: OverlayMode;
   overlayRotation: number;
   isStraightenActive: boolean;
+  /** Auto Straighten is looking for lines in the open photo. */
+  isAutoStraightening: boolean;
   isWbPickerActive: boolean;
   /** The colour mixer or tone curve pipette acting on the photo, or null. */
   targetedAdjustment: TargetedAdjustment | null;
@@ -194,6 +196,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   overlayRotation: 0,
   transformedOriginalUrl: null,
   isStraightenActive: false,
+  isAutoStraightening: false,
   isWbPickerActive: false,
   targetedAdjustment: null,
   activePointColorId: null,

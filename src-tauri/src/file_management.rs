@@ -5913,6 +5913,114 @@ pub async fn apply_auto_adjustments_to_paths(
     paths: Vec<String>,
     app_handle: AppHandle,
 ) -> Result<(), String> {
+    edit_decoded_paths(
+        paths,
+        app_handle,
+        "auto adjustments",
+        |decoded, metadata| {
+            let auto_adjustments_json = auto_results_to_json(&perform_auto_analysis(decoded.image));
+
+            // Auto Adjust keeps the tone mapper an unedited photo shows.
+            crate::tone_mapping::apply_default_tone_mapper(
+                &mut metadata.adjustments,
+                is_raw_file(decoded.source_path),
+            );
+            if metadata.adjustments.is_null() {
+                metadata.adjustments = serde_json::json!({});
+            }
+
+            if let (Some(existing_map), Some(auto_map)) = (
+                metadata.adjustments.as_object_mut(),
+                auto_adjustments_json.as_object(),
+            ) {
+                for (k, v) in auto_map {
+                    if k == "sectionVisibility" {
+                        if let Some(existing_vis_val) = existing_map.get_mut(k) {
+                            if let (Some(existing_vis), Some(auto_vis)) =
+                                (existing_vis_val.as_object_mut(), v.as_object())
+                            {
+                                for (vis_k, vis_v) in auto_vis {
+                                    existing_vis.insert(vis_k.clone(), vis_v.clone());
+                                }
+                            }
+                        } else {
+                            existing_map.insert(k.clone(), v.clone());
+                        }
+                    } else {
+                        existing_map.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+            true
+        },
+    )
+}
+
+/// Levels every path by its fine crop angle and refits its crop (Productivity →
+/// Auto Straighten, Plan item 53). A photo without lines to trust is left as it is.
+#[tauri::command]
+pub async fn apply_auto_straighten_to_paths(
+    paths: Vec<String>,
+    app_handle: AppHandle,
+) -> Result<(), String> {
+    edit_decoded_paths(paths, app_handle, "auto straighten", |decoded, metadata| {
+        let is_raw = is_raw_file(decoded.source_path);
+        // The defaults Develop shows an unedited photo with, so it is analysed
+        // and saved as it looks there.
+        crate::tone_mapping::apply_default_tone_mapper(&mut metadata.adjustments, is_raw);
+        apply_default_lens_profile(
+            &mut metadata.adjustments,
+            &metadata.exif,
+            decoded.source_path,
+            decoded.settings,
+        );
+
+        // The crop is in pixels of the full decode Develop works in; a fast RAW
+        // decode is smaller.
+        let (width, height) = decoded.image.dimensions();
+        let scale = if is_raw {
+            crate::raw_processing::get_fast_demosaic_scale_factor(decoded.bytes, width, height)
+        } else {
+            1.0
+        };
+        let full_size = (
+            (width as f32 / scale).round() as u32,
+            (height as f32 / scale).round() as u32,
+        );
+
+        let analysis_adjustments = crate::lens_correction::with_lens_profile(
+            &decoded.source_path.to_string_lossy(),
+            &metadata.adjustments,
+        )
+        .into_owned();
+        crate::auto_straighten::straighten_adjustments(
+            decoded.image,
+            is_raw,
+            full_size,
+            &analysis_adjustments,
+            &mut metadata.adjustments,
+        )
+    })
+}
+
+/// A photo decoded once for a batch edit.
+struct DecodedForEdit<'a> {
+    image: &'a DynamicImage,
+    bytes: &'a [u8],
+    source_path: &'a Path,
+    settings: &'a AppSettings,
+}
+
+/// Decodes every path (fast RAW development) on the edit refresh pool, off Develop's
+/// global pool, lets `edit` change its sidecar (`false`: nothing to change, nothing
+/// written), saves it with its XMP and renders its thumbnail from the same decode, with
+/// the thumbnail progress. Runs in the background; `what` names the edit in the log.
+fn edit_decoded_paths(
+    paths: Vec<String>,
+    app_handle: AppHandle,
+    what: &'static str,
+    edit: impl Fn(&DecodedForEdit, &mut ImageMetadata) -> bool + Send + Sync + 'static,
+) -> Result<(), String> {
     let state = app_handle.state::<AppState>();
     add_to_thumbnail_queue(&state, paths.len(), &app_handle);
 
@@ -5936,10 +6044,10 @@ pub async fn apply_auto_adjustments_to_paths(
 
         let gpu_context = gpu_processing::get_or_init_gpu_context(&state, &app_handle).ok();
 
-        // Full decodes, so on the edit refresh pool, off Develop's global pool.
-        let analyse_all = || {
+        let edit_all = || {
             paths.par_iter().for_each(|path| {
-                let loaded_image: Option<DynamicImage> = (|| -> Result<DynamicImage, String> {
+                // `Ok(None)`: unchanged, so its thumbnail stays.
+                let edited = (|| -> Result<Option<DynamicImage>, String> {
                     let (source_path, sidecar_path) = parse_virtual_path(path);
                     let source_path_str = source_path.to_string_lossy().to_string();
 
@@ -5953,41 +6061,15 @@ pub async fn apply_auto_adjustments_to_paths(
                     )
                     .map_err(|e| e.to_string())?;
 
-                    let auto_results = perform_auto_analysis(&image);
-                    let auto_adjustments_json = auto_results_to_json(&auto_results);
-
                     let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-
-                    // Auto Adjust keeps the tone mapper an unedited photo shows.
-                    crate::tone_mapping::apply_default_tone_mapper(
-                        &mut existing_metadata.adjustments,
-                        is_raw_file(&source_path),
-                    );
-                    if existing_metadata.adjustments.is_null() {
-                        existing_metadata.adjustments = serde_json::json!({});
-                    }
-
-                    if let (Some(existing_map), Some(auto_map)) = (
-                        existing_metadata.adjustments.as_object_mut(),
-                        auto_adjustments_json.as_object(),
-                    ) {
-                        for (k, v) in auto_map {
-                            if k == "sectionVisibility" {
-                                if let Some(existing_vis_val) = existing_map.get_mut(k) {
-                                    if let (Some(existing_vis), Some(auto_vis)) =
-                                        (existing_vis_val.as_object_mut(), v.as_object())
-                                    {
-                                        for (vis_k, vis_v) in auto_vis {
-                                            existing_vis.insert(vis_k.clone(), vis_v.clone());
-                                        }
-                                    }
-                                } else {
-                                    existing_map.insert(k.clone(), v.clone());
-                                }
-                            } else {
-                                existing_map.insert(k.clone(), v.clone());
-                            }
-                        }
+                    let decoded = DecodedForEdit {
+                        image: &image,
+                        bytes: &file_bytes,
+                        source_path: &source_path,
+                        settings: &settings,
+                    };
+                    if !edit(&decoded, &mut existing_metadata) {
+                        return Ok(None);
                     }
 
                     let _ = save_metadata(
@@ -5996,10 +6078,20 @@ pub async fn apply_auto_adjustments_to_paths(
                         &mut existing_metadata,
                         xmp_sync_for_path(&settings, path),
                     );
-                    Ok(image)
-                })()
-                .map_err(|e| eprintln!("Failed to apply auto adjustments to {}: {}", path, e))
-                .ok();
+                    Ok(Some(image))
+                })();
+
+                let loaded_image = match edited {
+                    Ok(None) => {
+                        increment_thumbnail_progress(&state, &app_handle);
+                        return;
+                    }
+                    Ok(Some(image)) => Some(image),
+                    Err(e) => {
+                        eprintln!("Failed to apply {} to {}: {}", what, path, e);
+                        None
+                    }
+                };
 
                 let result = generate_single_thumbnail_and_cache(
                     path,
@@ -6019,8 +6111,8 @@ pub async fn apply_auto_adjustments_to_paths(
             })
         };
         match edit_refresh_pool() {
-            Some(pool) => pool.install(analyse_all),
-            None => analyse_all(),
+            Some(pool) => pool.install(edit_all),
+            None => edit_all(),
         }
     });
 

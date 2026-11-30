@@ -18,6 +18,7 @@ import {
   toggleStacksOfPaths,
   useLibraryActions,
 } from './useLibraryActions';
+import type { PathCommand, PhotoCommand } from './usePhotoCommands';
 import { findToggleTargetStack } from '../utils/imageStacks';
 import { ImageFlag } from '../utils/imageFlags';
 import { KEYWORD_SET_SIZE, getActiveKeywordSet, getKeywordSets } from '../utils/keywords';
@@ -72,6 +73,8 @@ interface KeyboardShortcutsProps {
   handleRenameFiles(paths: string[]): void;
   handleToggleFullScreen(): void;
   handleZoomChange(zoomValue: number, fitToWindow?: boolean): void;
+  /** The right-click menus' photo commands, for the keys that run one on the selection. */
+  photoCommands: Record<PhotoCommand, PathCommand>;
 }
 
 export const useKeyboardShortcuts = ({
@@ -85,6 +88,7 @@ export const useKeyboardShortcuts = ({
   handleRenameFiles,
   handleToggleFullScreen,
   handleZoomChange,
+  photoCommands,
 }: KeyboardShortcutsProps) => {
   const { handleRotate, handleCopyAdjustments, handlePasteAdjustments, handleResetEdit, setAdjustments } =
     useEditorActions();
@@ -604,6 +608,13 @@ export const useKeyboardShortcuts = ({
           }
         },
       },
+      auto_straighten: {
+        shouldFire: () => photoCommands.autoStraighten.canRun(getActionPaths()),
+        execute: (e: KeyboardEvent) => {
+          e.preventDefault();
+          photoCommands.autoStraighten.run(getActionPaths());
+        },
+      },
       rate_0: {
         shouldFire: () => true,
         execute: (e: KeyboardEvent, s: ReturnType<typeof getStoreState>) =>
@@ -905,6 +916,7 @@ export const useKeyboardShortcuts = ({
       shortcutRunner = null;
     };
   }, [
+    photoCommands,
     handleBackToLibrary,
     handleClearSelection,
     handleDeleteSelected,

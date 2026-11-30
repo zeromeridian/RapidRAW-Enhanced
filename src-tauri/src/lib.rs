@@ -15,6 +15,7 @@ mod ai_upscale;
 mod android_integration;
 mod app_settings;
 mod app_state;
+mod auto_straighten;
 mod baseline_exposure;
 mod blend_pad;
 mod blocking_command;
@@ -2796,6 +2797,7 @@ pub fn run() {
             generate_uncropped_preview,
             preview_geometry_transform,
             geometry_analysis::analyze_geometry,
+            auto_straighten::calculate_auto_straighten,
             guided_perspective::get_guided_perspective_frame,
             get_log_file_path,
             frontend_log,
@@ -2930,6 +2932,7 @@ pub fn run() {
             file_management::reset_adjustments_for_paths,
             file_management::apply_auto_lens_correction_to_paths,
             file_management::apply_auto_adjustments_to_paths,
+            file_management::apply_auto_straighten_to_paths,
             file_management::handle_import_presets_from_file,
             file_management::handle_import_legacy_presets_from_file,
             file_management::handle_import_presets_from_files,

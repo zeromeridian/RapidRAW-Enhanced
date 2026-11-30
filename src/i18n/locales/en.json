@@ -351,6 +351,7 @@
     "editor": {
       "autoAdjust": "Auto Adjust Image",
       "autoLensCorrection": "Auto Lens Correction",
+      "autoStraighten": "Auto Straighten",
       "cancel": "Cancel",
       "colorLabel": "Color Label",
       "confirmReset": "Confirm Reset",
@@ -426,6 +427,8 @@
       "autoAdjust_other": "Auto Adjust Images",
       "autoLensCorrection_one": "Auto Lens Correction",
       "autoLensCorrection_other": "Auto Lens Correction",
+      "autoStraighten_one": "Auto Straighten Image",
+      "autoStraighten_other": "Auto Straighten Images",
       "upgradeLensCorrection_one": "Use Updated Lens Correction",
       "upgradeLensCorrection_other": "Use Updated Lens Correction",
       "collage_one": "Frame Image",
@@ -482,6 +485,7 @@
       "failedAddToAlbum": "Failed to add to album: {{err}}",
       "failedApplyAuto": "Failed to apply auto adjustments: {{err}}",
       "failedApplyAutoLensCorrection": "Failed to apply auto lens correction: {{err}}",
+      "failedAutoStraighten": "Failed to auto straighten: {{err}}",
       "failedChangeIcon": "Failed to change icon: {{err}}",
       "failedUpgradeLensCorrection": "Failed to update the lens correction: {{err}}",
       "failedCopy": "Failed to copy files: {{err}}",
@@ -673,6 +677,9 @@
       },
       "geometryHeading": "Geometry",
       "autoGeometryFailed": "Automatic geometry correction failed: {{error}}",
+      "autoStraighten": "Auto Straighten",
+      "autoStraightenFailed": "Auto Straighten failed: {{error}}",
+      "autoStraightenNoLines": "No straight lines found to level the photo by",
       "labels": {
         "analyzing": "Analyzing…",
         "auto": "Auto",
@@ -773,6 +780,7 @@
         "auto": "Automatically balance rotation and vertical and horizontal perspective",
         "autoStrength": "How much of the automatic perspective correction to apply; leveling always stays complete",
         "compositionOverlay": "Composition Overlay",
+        "autoStraighten": "Auto Straighten: level the photo by its straight lines or horizon",
         "constrainCrop": "Automatically zoom to prevent empty edges after geometry corrections",
         "flipHoriz": "Flip image horizontally",
         "flipVert": "Flip image vertically",
@@ -2521,6 +2529,7 @@
     },
     "keybinds": {
       "actions": {
+        "auto_straighten": "Auto Straighten",
         "brush_size_down": "Decrease brush size",
         "brush_size_up": "Increase brush size",
         "color_label_blue": "Color label: Blue",

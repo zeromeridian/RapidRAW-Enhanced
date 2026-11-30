@@ -24,6 +24,7 @@ import {
   Ungroup,
   Users,
   SwatchBook,
+  Wand2,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -50,6 +51,7 @@ import { useUIStore } from '../../store/useUIStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { COLOR_LABELS } from '../../utils/adjustments';
 import { applyBatchEditToPaths } from '../../hooks/useEditorActions';
+import { runShortcutAction } from '../../hooks/useKeyboardShortcuts';
 import { findImageStack, findToggleTargetStack, unstackImagePaths } from '../../utils/imageStacks';
 import {
   getStackTargetPath,
@@ -118,6 +120,7 @@ interface StarRatingProps {
 const PRODUCTIVITY_TOOLBAR_IDS = [
   'applyPreset',
   'autoAdjust',
+  'autoStraighten',
   'denoise',
   'convertNegative',
   'stitchPanorama',
@@ -343,6 +346,7 @@ export default function BottomBar({
     { id: 'resetSettings', label: t('contextMenus.editor.resetAdjustments') },
     { id: 'applyPreset', label: t('presetBatch.applyPreset') },
     { id: 'autoAdjust', label: t('contextMenus.thumbnail.autoAdjust', { count: 1 }) },
+    { id: 'autoStraighten', label: t('contextMenus.thumbnail.autoStraighten', { count: 1 }) },
     { id: 'denoise', label: t('contextMenus.thumbnail.denoise', { count: 1 }) },
     { id: 'convertNegative', label: t('contextMenus.thumbnail.convertNegative', { count: 1 }) },
     { id: 'stitchPanorama', label: t('contextMenus.editor.stitchPanorama') },
@@ -840,6 +844,17 @@ export default function BottomBar({
                 data-tooltip={t('contextMenus.thumbnail.autoAdjust', { count: productivityCount })}
               >
                 <PencilSparkles size={18} />
+              </button>
+            )}
+            {isToolbarItemVisible('autoStraighten') && (
+              <button
+                className={productivityButtonClass}
+                disabled={productivityCount === 0}
+                // The shortcut's command: the photo open in Develop is levelled live in its Crop panel.
+                onClick={() => runShortcutAction('auto_straighten')}
+                data-tooltip={t('contextMenus.thumbnail.autoStraighten', { count: productivityCount })}
+              >
+                <Wand2 size={18} />
               </button>
             )}
             {isToolbarItemVisible('denoise') && (
