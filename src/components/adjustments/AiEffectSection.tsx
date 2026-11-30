@@ -17,6 +17,8 @@ interface AiEffectSectionProps {
   isGenerating: boolean;
   generatingLabel: string;
   generationProgress?: number;
+  /** Stops the running generation; given, switching the effect off while it runs calls it too. */
+  onCancel?(): void;
   isMapMissing?: boolean;
   mapMissingLabel?: string;
   generateMapLabel?: string;
@@ -30,6 +32,7 @@ type EffectMapStatusProps = Pick<
   | 'isGenerating'
   | 'generatingLabel'
   | 'generationProgress'
+  | 'onCancel'
   | 'isMapMissing'
   | 'mapMissingLabel'
   | 'generateMapLabel'
@@ -38,14 +41,16 @@ type EffectMapStatusProps = Pick<
 >;
 
 /**
- * The controls of an effect that needs an AI map: a progress line while the map is generated,
- * a prompt to generate it when the effect is on without one (e.g. after a paste), else `children`.
+ * The controls of an effect that needs an AI map: a progress line while the map is generated
+ * (with a bar and Cancel when the run reports progress and can stop), a prompt to generate it
+ * when the effect is on without one (e.g. after a paste), else `children`.
  */
 export function EffectMapStatus({
   enabled,
   isGenerating,
   generatingLabel,
   generationProgress,
+  onCancel,
   isMapMissing = false,
   mapMissingLabel,
   generateMapLabel,
@@ -56,6 +61,7 @@ export function EffectMapStatus({
   const aiModelDownloadStatus = useProcessStore((state) => state.aiModelDownloadStatus);
   const progressDetail =
     aiModelDownloadStatus || (generationProgress !== undefined ? `${Math.round(generationProgress * 100)}%` : null);
+  const showBar = !aiModelDownloadStatus && generationProgress !== undefined;
 
   if (isGenerating) {
     return (
@@ -66,10 +72,26 @@ export function EffectMapStatus({
             {aiModelDownloadStatus ? t('editor.masks.settings.aiModelDownloading') : generatingLabel}
           </Text>
         </div>
+        {showBar && (
+          <div className="w-full h-1.5 rounded-full bg-bg-primary overflow-hidden">
+            <div
+              className="h-full bg-accent transition-[width] duration-200"
+              style={{ width: `${Math.min(100, (generationProgress ?? 0) * 100)}%` }}
+            />
+          </div>
+        )}
         {progressDetail && (
           <Text variant={TextVariants.small} className="text-accent">
             {progressDetail}
           </Text>
+        )}
+        {onCancel && (
+          <Button
+            className="bg-surface text-text-primary border border-border-color hover:bg-card-active mt-1"
+            onClick={onCancel}
+          >
+            {t('editor.ai.cancel')}
+          </Button>
         )}
       </div>
     );
@@ -82,7 +104,7 @@ export function EffectMapStatus({
           <Text variant={TextVariants.small} className="text-text-secondary">
             {mapMissingLabel}
           </Text>
-          <Button className="bg-surface" onClick={onGenerateMap}>
+          <Button className="bg-surface text-text-primary" onClick={onGenerateMap}>
             {generateMapLabel}
           </Button>
         </div>
@@ -101,15 +123,22 @@ export default function AiEffectSection({
   isGenerating,
   generatingLabel,
   generationProgress,
+  onCancel,
   isMapMissing = false,
   mapMissingLabel,
   generateMapLabel,
   onGenerateMap,
   children,
 }: AiEffectSectionProps) {
+  // Cancelling and switching off are one action: either stops the run and leaves the effect off.
+  const handleEnabledChange = (next: boolean) => {
+    if (!next && isGenerating) onCancel?.();
+    onEnabledChange(next);
+  };
+
   return (
     <AdjustmentTool id={toolId}>
-      <Switch label={title} checked={enabled} onChange={onEnabledChange} />
+      <Switch label={title} checked={enabled} onChange={handleEnabledChange} />
 
       <div
         className={`grid transition-all duration-300 ease-in-out ${
@@ -123,6 +152,7 @@ export default function AiEffectSection({
               isGenerating={isGenerating}
               generatingLabel={generatingLabel}
               generationProgress={generationProgress}
+              onCancel={onCancel && (() => handleEnabledChange(false))}
               isMapMissing={isMapMissing}
               mapMissingLabel={mapMissingLabel}
               generateMapLabel={generateMapLabel}

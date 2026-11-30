@@ -10,6 +10,7 @@ use image::{DynamicImage, GenericImageView, Rgb32FImage};
 use rayon::prelude::*;
 use std::borrow::Cow;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
@@ -412,6 +413,7 @@ fn run_upscaler(
     input: &Rgb32FImage,
     session: &Mutex<ort::session::Session>,
     on_progress: &dyn Fn(f32),
+    cancelled: &AtomicBool,
 ) -> Result<Rgb32FImage, String> {
     let (w, h) = input.dimensions();
     let mut encoded = input.clone();
@@ -419,8 +421,9 @@ fn run_upscaler(
         .par_iter_mut()
         .for_each(|v| *v = v.clamp(0.0, 1.0).powf(1.0 / GAMMA));
 
-    let mut output = crate::ai_processing::run_ai_upscale(&encoded, session, FACTOR, on_progress)
-        .map_err(|e| e.to_string())?;
+    let mut output =
+        crate::ai_processing::run_ai_upscale(&encoded, session, FACTOR, on_progress, cancelled)
+            .map_err(|e| e.to_string())?;
     drop(encoded);
     if output.dimensions() != (w * FACTOR, h * FACTOR) {
         return Err(format!(
@@ -448,8 +451,14 @@ fn generate_entry(
     input: Input,
     session: &Mutex<ort::session::Session>,
     on_progress: &dyn Fn(f32),
+    cancelled: &AtomicBool,
 ) -> Result<(), String> {
-    let image = run_upscaler(&input_image(base, path, input)?, session, on_progress)?;
+    let image = run_upscaler(
+        &input_image(base, path, input)?,
+        session,
+        on_progress,
+        cancelled,
+    )?;
     let source = source_string(path);
     CACHE.store(CachedBase {
         key: key(&source, input),
@@ -499,12 +508,19 @@ pub fn ensure_generated(
         let task_handle = app_handle.clone();
         let loaded_image = loaded_image.clone();
         let path = path.clone();
-        CACHE.spawn(app_handle, path.clone(), key, async move {
+        CACHE.spawn(app_handle, path.clone(), key, |cancelled| async move {
             let session = load_session(&task_handle).await?;
             tokio::task::spawn_blocking(move || {
-                generate_entry(&loaded_image.image, &path, input, &session, &|progress| {
-                    CACHE.emit_progress(&task_handle, &path, progress);
-                })
+                generate_entry(
+                    &loaded_image.image,
+                    &path,
+                    input,
+                    &session,
+                    &|progress| {
+                        CACHE.emit_progress(&task_handle, &path, progress);
+                    },
+                    &cancelled,
+                )
             })
             .await
             .map_err(|e| format!("AI super resolution task failed: {}", e))?
@@ -535,9 +551,15 @@ pub fn ensure_ready_blocking(
             Some(session) => session,
             None => session.insert(tauri::async_runtime::block_on(load_session(app_handle))?),
         };
-        generate_entry(base, path, input, session, &|_| {})?;
+        generate_entry(base, path, input, session, &|_| {}, &AtomicBool::new(false))?;
     }
     Ok(())
+}
+
+/// Stops the AI super resolution running for `path`, if any.
+#[tauri::command]
+pub fn cancel_ai_upscale(path: String) -> bool {
+    CACHE.cancel(&path)
 }
 
 #[tauri::command]

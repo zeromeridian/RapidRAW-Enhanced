@@ -730,6 +730,9 @@ details are in `RELEASE_NOTES.MD`.
 - AI Denoise and Super Resolution can be switched on or off from the photo's
   and the thumbnails' right-click menus (Productivity), also for a
   selection.
+- While AI Denoise or Super Resolution runs, Detail shows a progress bar
+  and **Cancel**; Cancel or switching the effect off stops the run before
+  its next tile and leaves the effect off.
 - Full-size renders larger than the GPU's texture limit (for example big
   panoramas) are shrunk to fit instead of failing.
 - The geometry warp (perspective, Guided Perspective, distortion, lens

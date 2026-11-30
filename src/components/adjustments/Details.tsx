@@ -1,7 +1,8 @@
+import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
 import Slider, { SliderChangeEvent } from '../ui/Slider';
 import { Adjustments, DetailsAdjustment } from '../../utils/adjustments';
-import { AppSettings } from '../ui/AppProperties';
+import { AppSettings, Invokes } from '../ui/AppProperties';
 import AiEffectSection from './AiEffectSection';
 import AdjustmentSlider from './AdjustmentSlider';
 import AdjustmentTool from './AdjustmentTool';
@@ -29,6 +30,12 @@ export default function DetailsPanel({
   const aiUpscaleProgress = useEditorStore((state) =>
     state.selectedImage ? state.aiUpscaleProgress[state.selectedImage.path] : undefined,
   );
+
+  const cancelGeneration = (command: Invokes.CancelAiDenoise | Invokes.CancelAiUpscale) => {
+    const path = useEditorStore.getState().selectedImage?.path;
+    if (!path) return;
+    invoke(command, { path }).catch((error) => console.error('Failed to cancel the AI run:', error));
+  };
 
   const handleAdjustmentChange = (key: string, value: string) => {
     const numericValue = parseInt(value, 10);
@@ -74,6 +81,7 @@ export default function DetailsPanel({
           isGenerating={aiDenoiseProgress !== undefined}
           generatingLabel={t('editor.ai.denoising')}
           generationProgress={aiDenoiseProgress}
+          onCancel={() => cancelGeneration(Invokes.CancelAiDenoise)}
         >
           <Slider
             label={t('adjustments.effects.amount')}
@@ -113,6 +121,7 @@ export default function DetailsPanel({
           isGenerating={aiUpscaleProgress !== undefined}
           generatingLabel={t('editor.ai.upscaling')}
           generationProgress={aiUpscaleProgress}
+          onCancel={() => cancelGeneration(Invokes.CancelAiUpscale)}
         >
           <Slider
             label={t('adjustments.details.aiUpscaleDetail')}

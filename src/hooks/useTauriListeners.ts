@@ -163,34 +163,15 @@ export function useTauriListeners({
       flushHandle.current = window.setTimeout(flushThumbnailBatch, EVENT_BATCH_INTERVAL_MS);
     };
 
-    /** The progress, ready and error events of an AI result that replaces the base image. */
+    /** The progress, ready, error and cancelled events of an AI result that replaces the base image. */
     const listenToAiBaseStage = (
       eventPrefix: string,
       progressKey: 'aiDenoiseProgress' | 'aiUpscaleProgress',
       enabledKey: 'aiDenoiseEnabled' | 'aiUpscaleEnabled',
       failureLabel: string,
-    ) => [
-      listen<{ path: string; progress: number }>(`${eventPrefix}-progress`, (event) => {
-        if (!isEffectActive) return;
-        const { path, progress } = event.payload;
-        useEditorStore
-          .getState()
-          .setEditor((state) => ({ [progressKey]: { ...state[progressKey], [path]: progress } }));
-      }),
-      listen<string>(`${eventPrefix}-ready`, (event) => {
-        if (!isEffectActive) return;
-        useEditorStore.getState().setEditor((state) => {
-          const { [event.payload]: _, ...progress } = state[progressKey];
-          return {
-            [progressKey]: progress,
-            ...(state.selectedImage?.path === event.payload ? { adjustments: { ...state.adjustments } } : {}),
-          };
-        });
-      }),
-      listen<{ path: string; error: string }>(`${eventPrefix}-error`, (event) => {
-        if (!isEffectActive) return;
-        const { path, error } = event.payload;
-        toast.error(`${failureLabel} failed: ${error}`);
+    ) => {
+      /** Ends `path`'s run without a result: its progress goes and the effect is switched off. */
+      const endWithoutResult = (path: string) =>
         useEditorStore.getState().setEditor((state) => {
           const { [path]: _, ...progress } = state[progressKey];
           return {
@@ -200,8 +181,36 @@ export function useTauriListeners({
               : {}),
           };
         });
-      }),
-    ];
+
+      return [
+        listen<{ path: string; progress: number }>(`${eventPrefix}-progress`, (event) => {
+          if (!isEffectActive) return;
+          const { path, progress } = event.payload;
+          useEditorStore
+            .getState()
+            .setEditor((state) => ({ [progressKey]: { ...state[progressKey], [path]: progress } }));
+        }),
+        listen<string>(`${eventPrefix}-ready`, (event) => {
+          if (!isEffectActive) return;
+          useEditorStore.getState().setEditor((state) => {
+            const { [event.payload]: _, ...progress } = state[progressKey];
+            return {
+              [progressKey]: progress,
+              ...(state.selectedImage?.path === event.payload ? { adjustments: { ...state.adjustments } } : {}),
+            };
+          });
+        }),
+        listen<{ path: string; error: string }>(`${eventPrefix}-error`, (event) => {
+          if (!isEffectActive) return;
+          const { path, error } = event.payload;
+          toast.error(`${failureLabel} failed: ${error}`);
+          endWithoutResult(path);
+        }),
+        listen<string>(`${eventPrefix}-cancelled`, (event) => {
+          if (isEffectActive) endWithoutResult(event.payload);
+        }),
+      ];
+    };
 
     const listeners = [
       ...listenToAiBaseStage('ai-denoise', 'aiDenoiseProgress', 'aiDenoiseEnabled', 'AI denoise'),

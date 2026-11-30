@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
@@ -1504,14 +1504,23 @@ fn tile_blend_weights(params: TileParams) -> Vec<f32> {
 
 /// Runs an image-to-image model over overlapping tiles and blends them. The
 /// model's output is `scale` times its input; tiles are prepared on a second
-/// thread while the previous one is blended in.
+/// thread while the previous one is blended in. Setting `cancelled` stops
+/// the run before the next tile with an error.
 fn run_tiled(
     img: &Rgb32FImage,
     session: &Mutex<Session>,
     params: TileParams,
     scale: u32,
     on_progress: &dyn Fn(f32),
+    cancelled: &AtomicBool,
 ) -> Result<Rgb32FImage> {
+    let ensure_not_cancelled = || -> Result<()> {
+        if cancelled.load(Ordering::SeqCst) {
+            Err(anyhow::anyhow!("Cancelled"))
+        } else {
+            Ok(())
+        }
+    };
     let s = scale as usize;
     let (width, height) = (img.width() as usize, img.height() as usize);
     let (out_w, out_h) = (width * s, height * s);
@@ -1537,6 +1546,9 @@ fn run_tiled(
         let origins_ref = &origins;
         scope.spawn(move || {
             for &(y0, x0) in origins_ref {
+                if cancelled.load(Ordering::SeqCst) {
+                    break;
+                }
                 let tile = (|| -> Result<Array4<f32>> {
                     let crop = extract_tile_mirror(img, x0, y0, params.cs);
                     let t_input = Tensor::from_array(crop)?;
@@ -1557,6 +1569,7 @@ fn run_tiled(
         });
 
         for (i, (&(y0, x0), tile)) in origins.iter().zip(receiver).enumerate() {
+            ensure_not_cancelled()?;
             on_progress(i as f32 / total as f32);
             let tile = tile?;
             let (tile_h, tile_w) = (tile.dim().2, tile.dim().3);
@@ -1601,7 +1614,8 @@ fn run_tiled(
                     }
                 });
         }
-        Ok(())
+        // The tile thread stops early only when cancelled.
+        ensure_not_cancelled()
     })?;
 
     accumulator
@@ -1622,9 +1636,10 @@ pub fn run_ai_denoise(
     intensity: f32,
     session: &Mutex<Session>,
     on_progress: &dyn Fn(f32),
+    cancelled: &AtomicBool,
 ) -> Result<DynamicImage> {
     let params = select_tile_params(intensity);
-    let out = run_tiled(rgb_img, session, params, 1, on_progress)?;
+    let out = run_tiled(rgb_img, session, params, 1, on_progress, cancelled)?;
     Ok(DynamicImage::ImageRgb32F(out))
 }
 
@@ -1635,8 +1650,16 @@ pub fn run_ai_upscale(
     session: &Mutex<Session>,
     scale: u32,
     on_progress: &dyn Fn(f32),
+    cancelled: &AtomicBool,
 ) -> Result<Rgb32FImage> {
-    run_tiled(rgb_img, session, UPSCALE_TILE, scale, on_progress)
+    run_tiled(
+        rgb_img,
+        session,
+        UPSCALE_TILE,
+        scale,
+        on_progress,
+        cancelled,
+    )
 }
 
 pub fn run_lama_inpainting(

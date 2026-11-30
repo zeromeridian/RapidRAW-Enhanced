@@ -340,6 +340,7 @@ fn denoise_image(
                     format!("Denoising… {:.0}%", progress * 100.0),
                 );
             },
+            &std::sync::atomic::AtomicBool::new(false),
         )
         .map_err(|e| e.to_string())?
     } else {

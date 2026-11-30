@@ -44,6 +44,8 @@ export enum Invokes {
   ApplyDenoising = 'apply_denoising',
   ApplyApprovedLightroomXmpEdits = 'apply_approved_lightroom_xmp_edits',
   CalculateAutoAdjustments = 'calculate_auto_adjustments',
+  CancelAiDenoise = 'cancel_ai_denoise',
+  CancelAiUpscale = 'cancel_ai_upscale',
   CancelExport = 'cancel_export',
   CancelImport = 'cancel_import',
   CancelPresetBatch = 'cancel_preset_batch',

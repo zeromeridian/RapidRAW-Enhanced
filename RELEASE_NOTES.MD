@@ -5,6 +5,26 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.128.1-dev-cancel-ai-tasks — 2026-11-30
+
+### Develop
+
+- **The Cancel button for AI Denoise and Super Resolution is easy to
+  see,** with light text and an outline, and the progress bar shows its
+  full length.
+- **The "Generate" button of Fog, Lens Blur and Relight** (shown when
+  the effect is on without its map, e.g. after a paste) has readable
+  text.
+
+## 1.128.0-dev-cancel-ai-tasks — 2026-11-30
+
+### Develop
+
+- **AI Denoise and AI Super Resolution can be cancelled.** While either
+  runs, the Details panel shows a progress bar with a Cancel button.
+  Cancel, or switching the effect off, stops it within moments and
+  leaves the effect off; switch it on again to start over.
+
 ## 1.127.1-fix-library-small-fixes — 2026-11-28
 
 ### Library

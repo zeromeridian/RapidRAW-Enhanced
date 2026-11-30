@@ -8,10 +8,11 @@ use crate::file_management::parse_virtual_path;
 use half::f16;
 use image::{DynamicImage, GenericImageView, Rgb32FImage};
 use rayon::prelude::*;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::Emitter;
@@ -24,10 +25,17 @@ pub struct CachedBase {
     pub image: Arc<Rgb32FImage>,
 }
 
+/// A result being generated: its source file and the flag that cancels it.
+struct PendingTask {
+    source: String,
+    cancelled: Arc<AtomicBool>,
+}
+
 struct CacheState {
     dir: Option<PathBuf>,
     entries: Vec<Arc<CachedBase>>,
-    pending: BTreeSet<String>,
+    /// Running tasks by entry key.
+    pending: BTreeMap<String, PendingTask>,
     epoch: u64,
 }
 
@@ -39,7 +47,7 @@ pub struct BaseCache {
     legacy_magic: Option<&'static [u8; 8]>,
     disk_limit_bytes: u64,
     memory_capacity: usize,
-    /// Prefix of the `-progress`, `-ready` and `-error` events.
+    /// Prefix of the `-progress`, `-ready`, `-error` and `-cancelled` events.
     event_prefix: &'static str,
     label: &'static str,
     state: Mutex<CacheState>,
@@ -117,7 +125,7 @@ impl BaseCache {
             state: Mutex::new(CacheState {
                 dir: None,
                 entries: Vec::new(),
-                pending: BTreeSet::new(),
+                pending: BTreeMap::new(),
                 epoch: 0,
             }),
         }
@@ -322,7 +330,7 @@ impl BaseCache {
     }
 
     pub fn is_pending(&self, key: &str) -> bool {
-        self.state().pending.contains(key)
+        self.state().pending.contains_key(key)
     }
 
     /// Stores a new result in memory and on disk.
@@ -347,24 +355,44 @@ impl BaseCache {
         );
     }
 
-    /// Runs `task` in the background unless `key` is already being
-    /// generated, then announces the result and refreshes the thumbnail.
-    pub fn spawn(
+    /// Runs the task `make_task` builds in the background unless `key` is
+    /// already being generated, then announces the result and refreshes the
+    /// thumbnail. The task gets the flag `cancel` sets and stops when it is.
+    pub fn spawn<F>(
         &'static self,
         app_handle: &tauri::AppHandle,
         path: String,
         key: String,
-        task: impl std::future::Future<Output = Result<(), String>> + Send + 'static,
-    ) {
-        if !self.state().pending.insert(key.clone()) {
-            return;
+        make_task: impl FnOnce(Arc<AtomicBool>) -> F,
+    ) where
+        F: std::future::Future<Output = Result<(), String>> + Send + 'static,
+    {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        {
+            let mut state = self.state();
+            if state.pending.contains_key(&key) {
+                return;
+            }
+            state.pending.insert(
+                key.clone(),
+                PendingTask {
+                    source: source_string(&path),
+                    cancelled: Arc::clone(&cancelled),
+                },
+            );
         }
         self.emit_progress(app_handle, &path, 0.0);
 
+        let task = make_task(Arc::clone(&cancelled));
         let app_handle = app_handle.clone();
         tauri::async_runtime::spawn(async move {
             let result = task.await;
             self.state().pending.remove(&key);
+            if cancelled.load(Ordering::SeqCst) {
+                log::info!("{} cancelled for {}", self.label, path);
+                let _ = app_handle.emit(&format!("{}-cancelled", self.event_prefix), &path);
+                return;
+            }
             match result {
                 Ok(()) => {
                     let _ = app_handle.emit(&format!("{}-ready", self.event_prefix), &path);
@@ -392,6 +420,19 @@ impl BaseCache {
                 }
             }
         });
+    }
+
+    /// Cancels every running task for `path`'s source file (virtual copies
+    /// share it); they stop before their next tile. Returns whether one ran.
+    pub fn cancel(&self, path: &str) -> bool {
+        let source = source_string(path);
+        let state = self.state();
+        let mut found = false;
+        for task in state.pending.values().filter(|task| task.source == source) {
+            task.cancelled.store(true, Ordering::SeqCst);
+            found = true;
+        }
+        found
     }
 
     fn cache_files(&self) -> Vec<(PathBuf, u64)> {
@@ -432,11 +473,12 @@ impl BaseCache {
 
 #[cfg(test)]
 mod tests {
-    use super::{BaseCache, CachedBase};
+    use super::{BaseCache, CachedBase, PendingTask};
     use half::f16;
     use image::Rgb32FImage;
     use std::fs;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     const SOURCE: &str = "/photos/IMG_0001.CR3";
     const MAGIC: &[u8; 8] = b"TEST0002";
@@ -549,5 +591,31 @@ mod tests {
         let path = dir.path().join("entry.test");
         CACHE.write_entry(&path, &sample_entry()).expect("writes");
         assert!(OTHER.read_entry(&path, "key", SOURCE).is_none());
+    }
+
+    #[test]
+    fn cancel_stops_only_the_tasks_of_that_source() {
+        static TASKS: BaseCache =
+            BaseCache::new("tasks", "tasks", b"TASK0001", None, u64::MAX, 2, "t", "T");
+        let add_task = |key: &str, source: &str| {
+            let cancelled = Arc::new(AtomicBool::new(false));
+            TASKS.state().pending.insert(
+                key.to_string(),
+                PendingTask {
+                    source: source.to_string(),
+                    cancelled: Arc::clone(&cancelled),
+                },
+            );
+            cancelled
+        };
+        let original = add_task("original", SOURCE);
+        let denoised = add_task("denoised", SOURCE);
+        let other = add_task("other", "/photos/IMG_0002.CR3");
+
+        assert!(TASKS.cancel(SOURCE));
+        assert!(original.load(Ordering::SeqCst));
+        assert!(denoised.load(Ordering::SeqCst));
+        assert!(!other.load(Ordering::SeqCst));
+        assert!(!TASKS.cancel("/photos/IMG_0003.CR3"));
     }
 }

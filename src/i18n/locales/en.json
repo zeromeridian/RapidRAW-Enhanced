@@ -589,6 +589,7 @@
         "feather": "Brush Feather",
         "size": "Brush Size"
       },
+      "cancel": "Cancel",
       "comingSoon": "Coming Soon",
       "connection": {
         "backendLabel": "AI Backend:",

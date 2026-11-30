@@ -5,6 +5,7 @@ use image::{DynamicImage, GenericImageView, Rgb32FImage, imageops};
 use rayon::prelude::*;
 use std::borrow::Cow;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
@@ -180,11 +181,13 @@ fn run_model(
     base: &DynamicImage,
     session: &Mutex<ort::session::Session>,
     on_progress: &dyn Fn(f32),
+    cancelled: &AtomicBool,
 ) -> Result<Rgb32FImage, String> {
     let source = base.to_rgb32f();
-    let mut output = crate::ai_processing::run_ai_denoise(&source, 0.5, session, on_progress)
-        .map_err(|e| e.to_string())?
-        .into_rgb32f();
+    let mut output =
+        crate::ai_processing::run_ai_denoise(&source, 0.5, session, on_progress, cancelled)
+            .map_err(|e| e.to_string())?
+            .into_rgb32f();
 
     output
         .par_iter_mut()
@@ -201,9 +204,10 @@ fn generate_entry(
     source: String,
     session: &Mutex<ort::session::Session>,
     on_progress: &dyn Fn(f32),
+    cancelled: &AtomicBool,
 ) -> Result<(), String> {
     let fingerprint = base_fingerprint(base);
-    let image = run_model(base, session, on_progress)?;
+    let image = run_model(base, session, on_progress, cancelled)?;
     CACHE.store(CachedBase {
         key,
         source,
@@ -245,7 +249,14 @@ pub fn ensure_ready_blocking(
     }
 
     let session = tauri::async_runtime::block_on(load_session(app_handle))?;
-    generate_entry(base, key, source, &session, &|_| {})
+    generate_entry(
+        base,
+        key,
+        source,
+        &session,
+        &|_| {},
+        &AtomicBool::new(false),
+    )
 }
 
 pub fn ensure_generated(
@@ -269,7 +280,7 @@ pub fn ensure_generated(
     let loaded_image = loaded_image.clone();
     let path = loaded_image.path.clone();
     let task_key = key.clone();
-    CACHE.spawn(app_handle, path.clone(), key, async move {
+    CACHE.spawn(app_handle, path.clone(), key, |cancelled| async move {
         let session = load_session(&task_handle).await?;
         tokio::task::spawn_blocking(move || {
             generate_entry(
@@ -280,11 +291,18 @@ pub fn ensure_generated(
                 &|progress| {
                     CACHE.emit_progress(&task_handle, &path, progress);
                 },
+                &cancelled,
             )
         })
         .await
         .map_err(|e| format!("AI denoise task failed: {}", e))?
     });
+}
+
+/// Stops the AI denoise running for `path`, if any.
+#[tauri::command]
+pub fn cancel_ai_denoise(path: String) -> bool {
+    CACHE.cancel(&path)
 }
 
 #[tauri::command]
