@@ -43,6 +43,49 @@ const parseExifNumber = (val: string | undefined): number => {
 export const parseAperture = parseExifNumber;
 export const parseFocalLength = parseExifNumber;
 
+/** The ISO speed as listed, from whichever tag the file has; empty when there is none. */
+export const exifIsoSpeed = (exif: ExifMap): string =>
+  exif?.PhotographicSensitivity || exif?.ISOSpeedRatings || exif?.ISO || '';
+
+/**
+ * The focal length as listed: the 35 mm equivalent, else the lens's own (many JPEGs from phones
+ * and other programs carry only that); empty when there is none.
+ */
+export const exifFocalLength = (exif: ExifMap): string => exif?.FocalLengthIn35mmFilm || exif?.FocalLength || '';
+
 /** The ISO speed; 0 when there is none. */
-export const getIso = (exif: ExifMap): number =>
-  parseInt(exif?.PhotographicSensitivity || exif?.ISOSpeedRatings || '0', 10) || 0;
+export const getIso = (exif: ExifMap): number => parseInt(exifIsoSpeed(exif) || '0', 10) || 0;
+
+/** The shot details shown beside a photo, ready to display; each empty when the file lacks it. */
+export interface ShotDetails {
+  shutter: string;
+  /** With its "f/". */
+  fNumber: string;
+  iso: string;
+  /** With its "mm". */
+  focal: string;
+  /** YYYY-MM-DD. */
+  captureDate: string;
+  /** HH:MM. */
+  captureTime: string;
+}
+
+/** The shot details of a photo (Develop's info bar, Library cells and list, Culling). */
+export function getShotDetails(exif: ExifMap): ShotDetails {
+  const fNumber = exif?.FNumber ? String(exif.FNumber) : '';
+  const focal = String(exifFocalLength(exif));
+  const [date, time] = (exif?.DateTimeOriginal || '').split(' ');
+  const [hours, minutes] = time ? time.split(':') : [];
+  return {
+    shutter: exif?.ExposureTime || '',
+    fNumber: fNumber && !fNumber.toLowerCase().startsWith('f') ? `f/${fNumber}` : fNumber,
+    iso: String(exifIsoSpeed(exif)),
+    focal: focal && !focal.endsWith('mm') ? `${focal}mm` : focal,
+    captureDate: date ? date.replace(/:/g, '-') : '',
+    captureTime: time ? `${hours}:${minutes}` : '',
+  };
+}
+
+/** Whether a photo has any shot detail worth a row (the time alone is not). */
+export const hasShotDetails = (details: ShotDetails): boolean =>
+  Boolean(details.iso || details.fNumber || details.shutter || details.focal || details.captureDate);

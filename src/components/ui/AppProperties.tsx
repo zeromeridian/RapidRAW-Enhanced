@@ -485,8 +485,8 @@ export interface AppSettings {
   importOnCardConnect?: boolean;
   /** Whether the Adjustments panel shows the Favorites instead of every section (its All / Favorites switch). */
   showFavoriteAdjustments?: boolean;
-  leftPanelWidth?: number;
-  rightPanelWidth?: number;
+  /** Remembered window layout as saved; read and write it through `utils/uiState.ts`. */
+  uiState?: Record<string, unknown>;
   lightsOutDimLevel?: LightsOutDimLevel;
   lightsOutScreenColor?: LightsOutScreenColor;
   lightsOutBorderWidth?: LightsOutBorderWidth;

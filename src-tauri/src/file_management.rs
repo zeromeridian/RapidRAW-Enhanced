@@ -639,9 +639,9 @@ mod output_naming_tests {
         compute_thumbnail_cache_hash, deletion_stem_for, ensure_transfer_destination_free,
         extract_app_xmp_value, extract_xmp_array, extract_xmp_stack, find_all_associated_files,
         generate_filename_from_template, import_rapidraw_sidecars_blocking, is_sidecar_of,
-        parse_sidecar_filename, parse_virtual_path, read_xmp_from_folder_blocking,
-        sanitize_filename_suffix, save_metadata, set_app_xmp_value, sync_metadata_from_xmp,
-        sync_metadata_to_xmp, update_exif_fields_for_path,
+        names_by_folder, parse_sidecar_filename, parse_virtual_path, photo_sidecars,
+        read_xmp_from_folder_blocking, sanitize_filename_suffix, save_metadata, set_app_xmp_value,
+        sync_metadata_from_xmp, sync_metadata_to_xmp, update_exif_fields_for_path,
     };
     use crate::app_settings::AppSettings;
     use crate::image_processing::ImageMetadata;
@@ -899,6 +899,43 @@ mod output_naming_tests {
         assert_eq!(
             associated,
             ["IMG.CR2", "IMG.CR2.abc123.tirdata", "IMG.CR2.tirdata"]
+        );
+    }
+
+    /// One listing of the folder finds the sidecars of every deleted photo in it, and none of
+    /// a photo whose name merely starts with a deleted one's.
+    #[test]
+    fn deleting_photos_lists_each_folder_once_for_their_sidecars() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in [
+            "IMG_1.CR2",
+            "IMG_1.CR2.tirdata",
+            "IMG_1.CR2.abc123.tirdata",
+            "IMG_2.JPG",
+            "IMG_2.JPG.tirdata",
+            "IMG_1.CR2.jpg.tirdata",
+            "IMG_3.JPG.tirdata",
+        ] {
+            fs::write(folder.path().join(name), []).unwrap();
+        }
+        let photos = names_by_folder(
+            ["IMG_1.CR2", "IMG_2.JPG"].map(|name| folder.path().join(name)),
+            |photo| Some(photo.file_name()?.to_string_lossy().into_owned()),
+        );
+        assert_eq!(photos.len(), 1);
+
+        let mut sidecars: Vec<String> = photo_sidecars(&photos)
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        sidecars.sort();
+        assert_eq!(
+            sidecars,
+            [
+                "IMG_1.CR2.abc123.tirdata",
+                "IMG_1.CR2.tirdata",
+                "IMG_2.JPG.tirdata"
+            ]
         );
     }
 
@@ -6812,89 +6849,156 @@ pub(crate) fn open_external_editor(
     }
 }
 
-#[tauri::command]
-pub fn delete_files_from_disk(paths: Vec<String>, app_handle: AppHandle) -> Result<(), String> {
-    let _recount = recount_folders_afterwards(&app_handle, parent_folders(&paths), false);
-    let mut files_to_trash = HashSet::new();
-    let mut deleted_photos = Vec::new();
+/// Groups the files of `paths` (virtual copies count as their photo) by folder, as the
+/// names `name_of` gives them, for `files_in_folders_matching`.
+fn names_by_folder(
+    paths: impl IntoIterator<Item = PathBuf>,
+    name_of: impl Fn(&Path) -> Option<String>,
+) -> HashMap<PathBuf, HashSet<String>> {
+    let mut names: HashMap<PathBuf, HashSet<String>> = HashMap::new();
+    for path in paths {
+        if let (Some(folder), Some(name)) = (path.parent(), name_of(&path)) {
+            names.entry(folder.to_path_buf()).or_default().insert(name);
+        }
+    }
+    names
+}
 
-    let mut deletions = HashSet::new();
-
-    for path_str in paths {
-        let (source_path, sidecar_path) = parse_virtual_path(&path_str);
-        deletions.insert(path_str.clone());
-
-        if path_str.contains("?vc=") {
-            if sidecar_path.exists() {
-                files_to_trash.insert(sidecar_path);
-            }
-        } else {
-            if source_path.exists() {
-                deleted_photos.push(source_path.clone());
-                match find_all_associated_files(&source_path) {
-                    Ok(associated_files) => {
-                        for file in associated_files {
-                            files_to_trash.insert(file);
-                        }
-                    }
-                    Err(e) => {
-                        log::warn!(
-                            "Could not find associated files for {}: {}",
-                            source_path.display(),
-                            e
-                        );
-                    }
-                }
+/// The files in each folder of `names_by_folder` that `belongs` assigns to one of that
+/// folder's names. Each folder is listed once, however many photos of it are deleted.
+fn files_in_folders_matching(
+    names_by_folder: &HashMap<PathBuf, HashSet<String>>,
+    belongs: impl Fn(&str, &HashSet<String>) -> bool,
+) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for (folder, names) in names_by_folder {
+        let Ok(entries) = fs::read_dir(folder) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            if belongs(&entry.file_name().to_string_lossy(), names) && path.is_file() {
+                files.push(path);
             }
         }
     }
+    files
+}
 
-    if files_to_trash.is_empty() {
+/// The `.tirdata` sidecars (virtual copies' included) of the photos `photos_by_folder`
+/// names by file name.
+fn photo_sidecars(photos_by_folder: &HashMap<PathBuf, HashSet<String>>) -> Vec<PathBuf> {
+    files_in_folders_matching(photos_by_folder, |name, photos| {
+        parse_sidecar_filename(name).is_some_and(|(image, _)| photos.contains(&image))
+    })
+}
+
+/// Moves `paths` to the system Trash in one call, or deletes them for good where there is
+/// no Trash or moving them fails.
+fn trash_or_delete_all(paths: &[PathBuf]) -> Result<(), String> {
+    if paths.is_empty() {
         return Ok(());
     }
-
-    let final_paths_to_delete: Vec<PathBuf> = files_to_trash.into_iter().collect();
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-    if let Err(trash_error) = trash::delete_all(&final_paths_to_delete) {
-        log::warn!(
+    match trash::delete_all(paths) {
+        Ok(()) => return Ok(()),
+        Err(error) => log::warn!(
             "Failed to move files to trash: {}. Falling back to permanent delete.",
-            trash_error
-        );
-        for path in final_paths_to_delete {
-            if path.is_file() {
-                fs::remove_file(&path)
-                    .map_err(|e| format!("Failed to delete file {}: {}", path.display(), e))?;
-            } else if path.is_dir() {
-                fs::remove_dir_all(&path)
-                    .map_err(|e| format!("Failed to delete directory {}: {}", path.display(), e))?;
-            }
-        }
+            error
+        ),
     }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    for path in final_paths_to_delete {
+    for path in paths {
         if path.is_file() {
-            fs::remove_file(&path)
+            fs::remove_file(path)
                 .map_err(|e| format!("Failed to delete file {}: {}", path.display(), e))?;
         } else if path.is_dir() {
-            fs::remove_dir_all(&path)
+            fs::remove_dir_all(path)
                 .map_err(|e| format!("Failed to delete directory {}: {}", path.display(), e))?;
         }
     }
+    Ok(())
+}
 
-    // After the photos, so a RAW+JPEG pair's shared XMP goes only with the
-    // last photo of its name (as an import's Move does).
-    for photo in &deleted_photos {
-        if let Err(error) = crate::photo_import::remove_xmp_sidecars(
-            photo,
-            crate::photo_import::trash_or_delete_file,
-        ) {
-            log::warn!("Could not remove the XMP of {}: {error}", photo.display());
+/// Deletes the photos (with their sidecars and orphaned XMPs) or virtual copies of `paths`.
+/// Runs off the main thread, so the window stays responsive during a large delete.
+#[tauri::command]
+pub async fn delete_files_from_disk(
+    paths: Vec<String>,
+    app_handle: AppHandle,
+) -> Result<(), String> {
+    let _recount = recount_folders_afterwards(&app_handle, parent_folders(&paths), false);
+    let order_handle = app_handle.clone();
+    crate::blocking_command::run_in_file_order(&order_handle, move || {
+        delete_files_from_disk_blocking(&paths)?;
+        let deletions: HashSet<String> = paths.into_iter().collect();
+        sync_album_path_changes(&app_handle, None, Some(&deletions), None);
+        Ok(())
+    })
+    .await
+}
+
+fn delete_files_from_disk_blocking(paths: &[String]) -> Result<(), String> {
+    let started = std::time::Instant::now();
+    let mut files_to_trash = Vec::new();
+    let mut deleted_photos = Vec::new();
+
+    for path_str in paths {
+        let (source_path, sidecar_path) = parse_virtual_path(path_str);
+        if path_str.contains("?vc=") {
+            if sidecar_path.exists() {
+                files_to_trash.push(sidecar_path);
+            }
+        } else if source_path.exists() {
+            deleted_photos.push(source_path);
         }
     }
 
-    sync_album_path_changes(&app_handle, None, Some(&deletions), None);
+    let photos_by_folder = names_by_folder(deleted_photos.iter().cloned(), |photo| {
+        Some(photo.file_name()?.to_string_lossy().into_owned())
+    });
+    files_to_trash.extend(photo_sidecars(&photos_by_folder));
+    files_to_trash.extend(deleted_photos.iter().cloned());
+    files_to_trash.sort();
+    files_to_trash.dedup();
+    let scanned = started.elapsed();
+    trash_or_delete_all(&files_to_trash)?;
+    let trashed = started.elapsed();
 
+    // After the photos, so a RAW+JPEG pair's shared XMP goes only with the
+    // last photo of its name (as an import's Move does).
+    let stems_left: HashMap<&Path, HashSet<String>> = photos_by_folder
+        .keys()
+        .map(|folder| {
+            (
+                folder.as_path(),
+                crate::photo_import::photo_stems_in(folder),
+            )
+        })
+        .collect();
+    let mut xmps: Vec<PathBuf> = deleted_photos
+        .iter()
+        .flat_map(|photo| {
+            let stems = photo.parent().and_then(|folder| stems_left.get(folder));
+            crate::photo_import::orphaned_xmp_sidecars(photo, |stem| {
+                stems.is_some_and(|stems| stems.contains(stem))
+            })
+        })
+        .collect();
+    xmps.sort();
+    xmps.dedup();
+    if let Err(error) = trash_or_delete_all(&xmps) {
+        log::warn!("Could not remove the XMPs of deleted photos: {error}");
+    }
+
+    log::info!(
+        "Deleted {} photos and copies ({} files, {} XMPs): listing {:?}, Trash {:?}, total {:?}",
+        paths.len(),
+        files_to_trash.len(),
+        xmps.len(),
+        scanned,
+        trashed - scanned,
+        started.elapsed()
+    );
     Ok(())
 }
 
@@ -6927,8 +7031,10 @@ fn deletion_stem_for(filename: &str) -> Option<&str> {
         .and_then(|s| s.to_str())
 }
 
+/// Deletes every file sharing a name stem with a photo of `paths` (RAW+JPEG pairs, XMPs,
+/// sidecars). Runs off the main thread, as `delete_files_from_disk` does.
 #[tauri::command]
-pub fn delete_files_with_associated(
+pub async fn delete_files_with_associated(
     paths: Vec<String>,
     app_handle: AppHandle,
 ) -> Result<(), String> {
@@ -6936,80 +7042,21 @@ pub fn delete_files_with_associated(
         return Ok(());
     }
     let _recount = recount_folders_afterwards(&app_handle, parent_folders(&paths), false);
-
-    let mut stems_by_dir: HashMap<PathBuf, HashSet<String>> = HashMap::new();
-    let mut deletions = HashSet::new();
-
-    for path_str in &paths {
-        deletions.insert(path_str.clone());
-        let (source_path, _) = parse_virtual_path(path_str);
-        if let (Some(stem), Some(parent)) = (
-            source_path.file_stem().and_then(|s| s.to_str()),
-            source_path.parent(),
-        ) {
-            stems_by_dir
-                .entry(parent.to_path_buf())
-                .or_default()
-                .insert(stem.to_string());
-        }
-    }
-
-    if stems_by_dir.is_empty() {
-        return Ok(());
-    }
-
-    let mut files_to_trash = HashSet::new();
-
-    for (parent_dir, stems_to_delete) in stems_by_dir {
-        if let Ok(entries) = fs::read_dir(parent_dir) {
-            for entry in entries.filter_map(Result::ok) {
-                let entry_path = entry.path();
-                if !entry_path.is_file() {
-                    continue;
-                }
-
-                let entry_filename = entry.file_name();
-                let entry_filename_str = entry_filename.to_string_lossy();
-
-                if let Some(stem) = deletion_stem_for(&entry_filename_str)
-                    && stems_to_delete.contains(stem)
-                {
-                    files_to_trash.insert(entry_path);
-                }
-            }
-        }
-    }
-
-    if files_to_trash.is_empty() {
-        return Ok(());
-    }
-
-    let final_paths_to_delete: Vec<PathBuf> = files_to_trash.into_iter().collect();
-    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-    if let Err(trash_error) = trash::delete_all(&final_paths_to_delete) {
-        log::warn!(
-            "Failed to move files to trash: {}. Falling back to permanent delete.",
-            trash_error
+    let order_handle = app_handle.clone();
+    crate::blocking_command::run_in_file_order(&order_handle, move || {
+        let stems_by_folder = names_by_folder(
+            paths.iter().map(|path| parse_virtual_path(path).0),
+            |photo| photo.file_stem()?.to_str().map(str::to_string),
         );
-        for path in final_paths_to_delete {
-            if path.is_file() {
-                fs::remove_file(&path)
-                    .map_err(|e| format!("Failed to delete file {}: {}", path.display(), e))?;
-            }
-        }
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    for path in final_paths_to_delete {
-        if path.is_file() {
-            fs::remove_file(&path)
-                .map_err(|e| format!("Failed to delete file {}: {}", path.display(), e))?;
-        }
-    }
-
-    sync_album_path_changes(&app_handle, None, Some(&deletions), None);
-
-    Ok(())
+        let files_to_trash = files_in_folders_matching(&stems_by_folder, |name, stems| {
+            deletion_stem_for(name).is_some_and(|stem| stems.contains(stem))
+        });
+        trash_or_delete_all(&files_to_trash)?;
+        let deletions: HashSet<String> = paths.into_iter().collect();
+        sync_album_path_changes(&app_handle, None, Some(&deletions), None);
+        Ok(())
+    })
+    .await
 }
 
 pub fn get_thumb_cache_dir(app_handle: &AppHandle) -> Result<PathBuf, String> {

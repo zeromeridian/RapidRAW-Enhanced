@@ -14,6 +14,7 @@ import { getRejectedPathsForLoadedFolder } from '../utils/imageFlags';
 import { debouncedSave } from './useEditorActions';
 import { DEFAULT_IMPORT_TEMPLATE } from '../utils/filenameTemplates';
 import { DEFAULT_DATE_FOLDER_FORMAT, pickImportFiles } from '../utils/importSettings';
+import { showLoadingToastAfterDelay } from '../utils/progressToast';
 
 export function useFileOperations(
   refreshImageList: () => Promise<void>,
@@ -71,6 +72,9 @@ export function useFileOperations(
         }
       }
 
+      const hideDeletingNote = showLoadingToastAfterDelay(
+        t('library.status.deleting', { count: pathsToDelete.length }),
+      );
       try {
         const command = options.includeAssociated ? 'delete_files_with_associated' : 'delete_files_from_disk';
         await invoke(command, { paths: pathsToDelete });
@@ -98,9 +102,11 @@ export function useFileOperations(
       } catch (err) {
         console.error('Failed to delete files:', err);
         toast.error(`Failed to delete files: ${err}`);
+      } finally {
+        hideDeletingNote();
       }
     },
-    [refreshImageList, refreshAllFolderTrees, handleBackToLibrary, sortedImageList, handleImageSelect],
+    [refreshImageList, refreshAllFolderTrees, handleBackToLibrary, sortedImageList, handleImageSelect, t],
   );
 
   const handleDeleteSelected = useCallback(() => {

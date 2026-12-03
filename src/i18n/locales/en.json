@@ -1624,6 +1624,8 @@
       "welcomeBackDesc": "Continue where you left off or start a new session."
     },
     "status": {
+      "deleting_one": "Deleting {{count}} image…",
+      "deleting_other": "Deleting {{count}} images…",
       "downloading": "Downloading {{status}}...",
       "importing": "Importing images... ({{current}}/{{total}})",
       "indexing": "Indexing images... ({{current}}/{{total}})",

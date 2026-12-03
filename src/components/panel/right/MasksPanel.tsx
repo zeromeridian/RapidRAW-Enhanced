@@ -249,9 +249,10 @@ export default function MasksPanel() {
     handleGenerateAiTextMask,
   } = useAiMasking();
   const setCustomEscapeHandler = useUIStore((s) => s.setCustomEscapeHandler);
-  const { appSettings } = useSettingsStore(
+  const { appSettings, theme } = useSettingsStore(
     useShallow((state) => ({
       appSettings: state.appSettings,
+      theme: state.theme,
     })),
   );
 
@@ -1009,6 +1010,7 @@ export default function MasksPanel() {
                       showClipping: !prev.showClipping,
                     }));
                   }}
+                  theme={theme}
                 />
               </div>
               <Resizer direction={Orientation.Horizontal} onMouseDown={handleWaveformResize} />

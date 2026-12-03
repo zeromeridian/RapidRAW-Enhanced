@@ -31,6 +31,7 @@ import { isImageFlagTag } from '../../../utils/imageFlags';
 import { USER_TAG_PREFIX, formatKeyword, isSameKeyword, parseKeywordPath } from '../../../utils/keywords';
 import { IconAperture, IconFocalLength, IconIso, IconShutter } from '../editor/ExifIcons';
 import { getDisplayFilename } from '../../../utils/outputNaming';
+import { getShotDetails, hasShotDetails } from '../../../utils/exifValues';
 import { lightsOutTarget } from '../../../utils/lightsOut';
 import { CLOUD_THUMBNAIL_RETRY_MS } from '../../../hooks/useThumbnails';
 
@@ -123,41 +124,8 @@ function CullingPreview({
   }, [image.tags]);
 
   const { exifData, hasExif } = useMemo(() => {
-    const exif = image.exif || {};
-
-    let fNum = exif.FNumber;
-    if (fNum) {
-      const fStr = String(fNum);
-      fNum = fStr.toLowerCase().startsWith('f') ? fStr : `f/${fStr}`;
-    }
-
-    let captureDate = null;
-    let captureTime = null;
-
-    if (exif.DateTimeOriginal) {
-      const dateTimeParts = exif.DateTimeOriginal.split(' ');
-      captureDate = dateTimeParts[0]?.replace(/:/g, '-') || null;
-      if (dateTimeParts[1]) {
-        const timeParts = dateTimeParts[1].split(':');
-        captureTime = `${timeParts[0]}:${timeParts[1]}`;
-      }
-    }
-
-    const data = {
-      iso: exif.PhotographicSensitivity || exif.ISO,
-      fNumber: fNum,
-      shutter: exif.ExposureTime,
-      focal: exif.FocalLengthIn35mmFilm,
-      captureDate: captureDate,
-      captureTime: captureTime,
-    };
-
-    const hasData = !!(data.iso || data.fNumber || data.shutter || data.focal || data.captureDate);
-
-    return {
-      exifData: data,
-      hasExif: hasData,
-    };
+    const exifData = getShotDetails(image.exif);
+    return { exifData, hasExif: hasShotDetails(exifData) };
   }, [image.exif]);
 
   const imageWidth = (image as any).width || image.exif?.ExifImageWidth || image.exif?.PixelXDimension;
@@ -610,9 +578,7 @@ function CullingPreview({
                         <span className="opacity-70">
                           <IconFocalLength />
                         </span>
-                        <Text variant={TextVariants.small}>
-                          {String(exifData.focal).endsWith('mm') ? exifData.focal : `${exifData.focal}mm`}
-                        </Text>
+                        <Text variant={TextVariants.small}>{exifData.focal}</Text>
                       </div>
                     )}
                   </div>

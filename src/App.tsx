@@ -67,6 +67,7 @@ import {
   ThumbnailAspectRatio,
 } from './components/ui/AppProperties';
 import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX } from './utils/libraryViews';
+import { clampUiState, readUiState, rememberUiState } from './utils/uiState';
 
 import ImageProcessingManager from './components/managers/ImageProcessingManager';
 import ImageLoaderManager from './components/managers/ImageLoaderManager';
@@ -185,17 +186,18 @@ function App() {
 
   const defaultThumbnailSize = osPlatform === 'android' ? 160 : 240;
 
+  const savedUiState = appSettings?.uiState;
   useEffect(() => {
-    if (!appSettings) return;
+    if (!savedUiState) return;
+    const leftWidth = readUiState(savedUiState, 'leftPanelWidth');
+    const rightWidth = readUiState(savedUiState, 'rightPanelWidth');
+    const filmstripHeight = readUiState(savedUiState, 'filmstripHeight');
     setUI({
-      ...(Number.isFinite(appSettings.leftPanelWidth)
-        ? { leftPanelWidth: Math.max(200, Math.min(appSettings.leftPanelWidth!, 500)) }
-        : {}),
-      ...(Number.isFinite(appSettings.rightPanelWidth)
-        ? { rightPanelWidth: Math.max(280, Math.min(appSettings.rightPanelWidth!, 600)) }
-        : {}),
+      ...(leftWidth !== undefined ? { leftPanelWidth: leftWidth } : {}),
+      ...(rightWidth !== undefined ? { rightPanelWidth: rightWidth } : {}),
+      ...(filmstripHeight !== undefined ? { bottomPanelHeight: filmstripHeight } : {}),
     });
-  }, [appSettings?.leftPanelWidth, appSettings?.rightPanelWidth, setUI]);
+  }, [savedUiState, setUI]);
   const defaultLibraryViewMode = osPlatform === 'android' ? LibraryViewMode.Recursive : LibraryViewMode.Flat;
 
   const selectedImagePathRef = useRef<string | null>(null);
@@ -598,15 +600,11 @@ function App() {
     };
   }, [aiConnectorAddress, setEditor]);
 
-  const savePanelWidths = (stateKey: string) => {
-    if (appSettings && (stateKey === 'left' || stateKey === 'right')) {
-      const { leftPanelWidth: savedLeftPanelWidth, rightPanelWidth: savedRightPanelWidth } = useUIStore.getState();
-      void handleSettingsChange({
-        ...appSettings,
-        leftPanelWidth: savedLeftPanelWidth,
-        rightPanelWidth: savedRightPanelWidth,
-      });
-    }
+  const rememberPanelSize = (stateKey: string) => {
+    const { leftPanelWidth, rightPanelWidth, bottomPanelHeight } = useUIStore.getState();
+    if (stateKey === 'left') rememberUiState({ leftPanelWidth });
+    else if (stateKey === 'right') rememberUiState({ rightPanelWidth });
+    else if (stateKey === 'bottom') rememberUiState({ filmstripHeight: bottomPanelHeight });
   };
 
   const createResizeHandler = (stateKey: string, startSize: number) => (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -632,13 +630,11 @@ function App() {
       moveEvent.preventDefault();
 
       if (stateKey === 'left') {
-        setUI({ leftPanelWidth: Math.round(Math.max(200, Math.min(startSize + (moveEvent.clientX - startX), 500))) });
+        setUI({ leftPanelWidth: clampUiState('leftPanelWidth', startSize + (moveEvent.clientX - startX)) });
       } else if (stateKey === 'right') {
-        setUI({ rightPanelWidth: Math.round(Math.max(280, Math.min(startSize - (moveEvent.clientX - startX), 600))) });
+        setUI({ rightPanelWidth: clampUiState('rightPanelWidth', startSize - (moveEvent.clientX - startX)) });
       } else if (stateKey === 'bottom') {
-        setUI({
-          bottomPanelHeight: Math.round(Math.max(100, Math.min(startSize - (moveEvent.clientY - startY), 400))),
-        });
+        setUI({ bottomPanelHeight: clampUiState('filmstripHeight', startSize - (moveEvent.clientY - startY)) });
       } else if (stateKey === 'compact') {
         setUI({
           compactEditorPanelHeightOverride: Math.round(
@@ -663,7 +659,7 @@ function App() {
       window.removeEventListener('pointerup', stopDrag);
       window.removeEventListener('pointercancel', stopDrag);
       setIsResizing(false);
-      savePanelWidths(stateKey);
+      rememberPanelSize(stateKey);
     };
     document.documentElement.style.cursor =
       stateKey === 'bottom' || stateKey === 'compact' ? 'row-resize' : 'col-resize';
@@ -689,7 +685,7 @@ function App() {
     } else if (stateKey === 'compact') {
       setUI({ compactEditorPanelHeightOverride: null });
     }
-    savePanelWidths(stateKey);
+    rememberPanelSize(stateKey);
   };
 
   useEffect(() => {

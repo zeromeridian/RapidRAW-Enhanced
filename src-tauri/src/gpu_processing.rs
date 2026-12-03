@@ -1490,7 +1490,10 @@ impl GpuProcessor {
         width: u32,
         height: u32,
     ) -> wgpu::TextureView {
-        let mask_layer_count = mask_bitmaps.len().clamp(2, MAX_MASKS) as u32;
+        let mask_layer_count = mask_bitmaps
+            .len()
+            .clamp(crate::gpu_compute::MIN_ARRAY_LAYERS as usize, MAX_MASKS)
+            as u32;
         let buffer_size = (width as usize) * (height as usize) * (mask_layer_count as usize);
         let mut mask_texture_data = Vec::with_capacity(buffer_size);
         for mask_bitmap in mask_bitmaps.iter().take(MAX_MASKS) {

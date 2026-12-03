@@ -11,6 +11,7 @@ import { useLibraryStore } from '../../../store/useLibraryStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { findGroupVariants, getVariantLabel } from '../../../utils/imageGrouping';
 import { getDisplayFilename } from '../../../utils/outputNaming';
+import { getShotDetails, hasShotDetails } from '../../../utils/exifValues';
 import { useUIStore } from '../../../store/useUIStore';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { getUpscaleFactor } from '../../../utils/adjustments';
@@ -98,44 +99,8 @@ const EditorToolbar = memo(
       const path = selectedImage.path;
       const { baseName, isVirtualCopy, vcId } = getDisplayFilename(path);
 
-      const exif = selectedImage.exif || {};
-
-      let fNum = exif.FNumber;
-      if (fNum) {
-        const fStr = String(fNum);
-        fNum = fStr.toLowerCase().startsWith('f') ? fStr : `f/${fStr}`;
-      }
-
-      let captureDate = null;
-      let captureTime = null;
-
-      if (exif.DateTimeOriginal) {
-        const dateTimeParts = exif.DateTimeOriginal.split(' ');
-        captureDate = dateTimeParts[0]?.replace(/:/g, '-') || null;
-        if (dateTimeParts[1]) {
-          const timeParts = dateTimeParts[1].split(':');
-          captureTime = `${timeParts[0]}:${timeParts[1]}`;
-        }
-      }
-
-      const data = {
-        iso: exif.PhotographicSensitivity || exif.ISO,
-        fNumber: fNum,
-        shutter: exif.ExposureTime,
-        focal: exif.FocalLengthIn35mmFilm,
-        captureDate: captureDate,
-        captureTime: captureTime,
-      };
-
-      const hasData = !!(data.iso || data.fNumber || data.shutter || data.focal || data.captureDate);
-
-      return {
-        baseName,
-        isVirtualCopy,
-        vcId,
-        exifData: data,
-        hasExif: hasData,
-      };
+      const exifData = getShotDetails(selectedImage.exif);
+      return { baseName, isVirtualCopy, vcId, exifData, hasExif: hasShotDetails(exifData) };
     }, [selectedImage.path, selectedImage.exif]);
 
     useEffect(() => {
@@ -223,7 +188,7 @@ const EditorToolbar = memo(
       {
         key: 'focal',
         Icon: IconFocalLength,
-        value: exifData.focal && (String(exifData.focal).endsWith('mm') ? exifData.focal : `${exifData.focal}mm`),
+        value: exifData.focal,
         tooltip: t('editor.toolbar.tooltips.focalLength'),
       },
       { key: 'date', Icon: IconCalendar, value: exifData.captureDate, tooltip: undefined },

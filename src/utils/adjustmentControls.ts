@@ -56,11 +56,6 @@ export const ADJUSTMENT_CONTROLS: Array<AdjustmentControl> = [
     qualify: true,
   },
   { id: BasicAdjustment.Exposure, label: 'adjustments.basic.exposure', parent: 'tone', min: -5, max: 5, step: 0.01 },
-  { id: BasicAdjustment.Contrast, label: 'adjustments.basic.contrast', parent: 'tone', ...signed },
-  { id: BasicAdjustment.Highlights, label: 'adjustments.basic.highlights', parent: 'tone', ...signed },
-  { id: BasicAdjustment.Shadows, label: 'adjustments.basic.shadows', parent: 'tone', ...signed },
-  { id: BasicAdjustment.Whites, label: 'adjustments.basic.whites', parent: 'tone', ...signed },
-  { id: BasicAdjustment.Blacks, label: 'adjustments.basic.blacks', parent: 'tone', ...signed },
   {
     id: BasicAdjustment.Brightness,
     label: 'adjustments.basic.brightness',
@@ -69,6 +64,11 @@ export const ADJUSTMENT_CONTROLS: Array<AdjustmentControl> = [
     max: 5,
     step: 0.01,
   },
+  { id: BasicAdjustment.Contrast, label: 'adjustments.basic.contrast', parent: 'tone', ...signed },
+  { id: BasicAdjustment.Highlights, label: 'adjustments.basic.highlights', parent: 'tone', ...signed },
+  { id: BasicAdjustment.Shadows, label: 'adjustments.basic.shadows', parent: 'tone', ...signed },
+  { id: BasicAdjustment.Whites, label: 'adjustments.basic.whites', parent: 'tone', ...signed },
+  { id: BasicAdjustment.Blacks, label: 'adjustments.basic.blacks', parent: 'tone', ...signed },
   {
     id: ColorAdjustment.Temperature,
     label: 'adjustments.color.temperature',

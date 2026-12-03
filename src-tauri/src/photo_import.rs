@@ -631,7 +631,7 @@ fn read_source(source: &str) -> Result<ImportSource, String> {
 }
 
 /// Puts a file in the Trash, or deletes it where there is no Trash or
-/// trashing fails (an import's Move, a deleted photo's XMP).
+/// trashing fails (an import's Move).
 pub(crate) fn trash_or_delete_file(path: &Path) -> Result<(), String> {
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
     if let Err(trash_error) = trash::delete(path) {
@@ -681,31 +681,54 @@ fn copy_xmp_sidecars(source: &Path, target: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// After a Move or a delete (the photo is gone): removes (`remove`, the
-/// Trash) the photo's own XMP, and the shared stem XMP once no photo with
-/// that stem is left beside it.
+/// The stem of the photo at `path`, lowercased, or None when it is no photo:
+/// photos sharing one compare equal, as they share the stem XMP.
+fn photo_stem_key(path: &Path) -> Option<String> {
+    is_supported_image_file(path)
+        .then(|| path.file_stem())
+        .flatten()
+        .map(|stem| stem.to_string_lossy().to_ascii_lowercase())
+}
+
+/// The stems (as `photo_stem_key` gives them) of the photos in `dir`, from
+/// one listing of it.
+pub(crate) fn photo_stems_in(dir: &Path) -> HashSet<String> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| photo_stem_key(&entry.path()))
+        .collect()
+}
+
+/// The XMP sidecars to remove once the photo `source` is gone: its own XMP,
+/// and the shared stem XMP unless `stem_still_used` (asked only then, with
+/// the stem lowercased) finds a photo with that stem left beside it.
+pub(crate) fn orphaned_xmp_sidecars(
+    source: &Path,
+    stem_still_used: impl Fn(&str) -> bool,
+) -> Vec<PathBuf> {
+    let stem = source.file_stem().unwrap_or_default().to_string_lossy();
+    xmp_sidecars(source, source)
+        .into_iter()
+        .map(|(xmp, _)| xmp)
+        .filter(|xmp| {
+            let is_shared =
+                xmp.file_stem().map(|name| name.to_string_lossy()) == Some(stem.clone());
+            !(is_shared && stem_still_used(&stem.to_ascii_lowercase()))
+        })
+        .collect()
+}
+
+/// After a Move (the photo is gone): removes (`remove`, the Trash) its
+/// `orphaned_xmp_sidecars`.
 pub(crate) fn remove_xmp_sidecars(
     source: &Path,
     remove: impl Fn(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
     let dir = source.parent().unwrap_or(Path::new(""));
-    let stem = source.file_stem().unwrap_or_default().to_string_lossy();
-    let is_photo_of_stem = |path: &Path| {
-        path.file_stem()
-            .is_some_and(|other| other.to_string_lossy().eq_ignore_ascii_case(&stem))
-            && is_supported_image_file(path)
-    };
-    for (xmp, _) in xmp_sidecars(source, source) {
-        let is_shared = xmp.file_stem().map(|name| name.to_string_lossy()) == Some(stem.clone());
-        let is_still_used = is_shared
-            && fs::read_dir(dir).is_ok_and(|entries| {
-                entries
-                    .flatten()
-                    .any(|entry| is_photo_of_stem(&entry.path()))
-            });
-        if !is_still_used {
-            remove(&xmp)?;
-        }
+    for xmp in orphaned_xmp_sidecars(source, |stem| photo_stems_in(dir).contains(stem)) {
+        remove(&xmp)?;
     }
     Ok(())
 }
@@ -1133,6 +1156,28 @@ mod tests {
         fs::remove_file(&jpeg).unwrap();
         remove_xmp_sidecars(&jpeg, remove).unwrap();
         assert!(!source.path().join("IMG_1.xmp").exists());
+    }
+
+    /// A deleted photo's shared XMP stays while a partner of its stem (any case) is left.
+    #[test]
+    fn a_shared_xmp_is_orphaned_only_when_no_photo_of_its_stem_is_left() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["IMG_1.CR3.xmp", "IMG_1.xmp", "img_1.JPG", "notes.txt"] {
+            fs::write(folder.path().join(name), name).unwrap();
+        }
+        let raw = folder.path().join("IMG_1.CR3");
+        let orphaned = || {
+            let stems = photo_stems_in(folder.path());
+            let mut names: Vec<String> = orphaned_xmp_sidecars(&raw, |stem| stems.contains(stem))
+                .iter()
+                .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(orphaned(), ["IMG_1.CR3.xmp"]);
+        fs::remove_file(folder.path().join("img_1.JPG")).unwrap();
+        assert_eq!(orphaned(), ["IMG_1.CR3.xmp", "IMG_1.xmp"]);
     }
 
     fn planner(clash: ImportNameClash, sources: &[&str]) -> ImportNamePlanner {

@@ -1044,9 +1044,15 @@ pub struct AppSettings {
     /// Whether the Adjustments panel shows the Favorites instead of every section.
     #[serde(default)]
     pub show_favorite_adjustments: bool,
+    /// Remembered layout of this computer's window (panel widths, filmstrip height, …),
+    /// owned and cleaned by `utils/uiState.ts`; kept apart from presets and other content.
     #[serde(default)]
+    pub ui_state: serde_json::Map<String, Value>,
+    /// Read only to move into `ui_state` (`migrate_ui_state`); no longer written.
+    #[serde(default, skip_serializing)]
     pub left_panel_width: Option<u32>,
-    #[serde(default)]
+    /// Read only to move into `ui_state` (`migrate_ui_state`); no longer written.
+    #[serde(default, skip_serializing)]
     pub right_panel_width: Option<u32>,
     #[serde(default)]
     pub catalog_directory: Option<String>,
@@ -1220,6 +1226,7 @@ impl Default for AppSettings {
             import_preset_clears_empty: None,
             import_on_card_connect: None,
             show_favorite_adjustments: false,
+            ui_state: serde_json::Map::new(),
             left_panel_width: None,
             right_panel_width: None,
             catalog_directory: None,
@@ -1353,8 +1360,28 @@ fn migrate_settings(settings: &mut AppSettings) -> bool {
 
     settings_modified |= migrate_keyword_sets(settings);
     settings_modified |= migrate_adjustment_layout(&mut settings.adjustment_layout);
+    settings_modified |= migrate_ui_state(settings);
 
     settings_modified
+}
+
+/// Moves the panel widths saved before `ui_state` existed into it; a value already in
+/// `ui_state` wins.
+fn migrate_ui_state(settings: &mut AppSettings) -> bool {
+    let mut modified = false;
+    for (key, width) in [
+        ("leftPanelWidth", settings.left_panel_width.take()),
+        ("rightPanelWidth", settings.right_panel_width.take()),
+    ] {
+        if let Some(width) = width {
+            settings
+                .ui_state
+                .entry(key)
+                .or_insert_with(|| Value::from(width));
+            modified = true;
+        }
+    }
+    modified
 }
 
 #[tauri::command]
@@ -1401,6 +1428,28 @@ mod tests {
         assert!(!migrate_settings(&mut settings));
         assert_eq!(serde_json::to_value(&settings).unwrap(), migrated);
         assert_eq!(settings.root_folders, vec!["/photos".to_string()]);
+    }
+
+    /// Panel widths saved before `uiState` move into it once, a value already there wins,
+    /// and the old fields are no longer written.
+    #[test]
+    fn old_panel_widths_move_into_the_ui_state() {
+        let mut settings: AppSettings = serde_json::from_value(json!({
+            "leftPanelWidth": 310,
+            "rightPanelWidth": 420,
+            "uiState": { "rightPanelWidth": 360, "filmstripHeight": 200 },
+        }))
+        .unwrap();
+
+        assert!(migrate_settings(&mut settings));
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert_eq!(
+            saved["uiState"],
+            json!({ "leftPanelWidth": 310, "rightPanelWidth": 360, "filmstripHeight": 200 })
+        );
+        assert!(saved.get("leftPanelWidth").is_none());
+        assert!(saved.get("rightPanelWidth").is_none());
+        assert!(!migrate_settings(&mut settings));
     }
 
     /// Settings saved before `lensCorrectionVersion` existed paste it exactly when they paste

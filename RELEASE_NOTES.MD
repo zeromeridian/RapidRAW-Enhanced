@@ -5,6 +5,67 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.129.8-fix-backlog-1 — 2026-12-03
+
+### Under the hood
+
+- GPU effects that work in layers (Relight shadows, Motion Blur on a
+  subject) now work correctly on computers where the app falls back to
+  OpenGL, mostly older Linux systems. Nothing changes elsewhere.
+
+## 1.129.7-fix-backlog-1 — 2026-12-03
+
+### Fixes
+
+- The waveform in the Masks panel is readable in light themes, as the
+  one in the Adjustments panel already was.
+
+## 1.129.6-fix-backlog-1 — 2026-12-03
+
+### Fixes
+
+- **Focal length shows for JPEGs** in the Develop info bar, the Culling
+  view and the Info panel. Photos that record only the lens's own focal
+  length (many phone and edited JPEGs) showed none; they now show it, as
+  the Library grid already did. The Info panel also finds the ISO of
+  such files.
+
+## 1.129.5-fix-backlog-1 — 2026-12-03
+
+### Develop
+
+- **Brightness now sits right under Exposure** in Light → Tone, the
+  order Copy & Paste and preset dialogs already used.
+
+## 1.129.4-fix-backlog-1 — 2026-12-03
+
+### Fixes
+
+- **The preset Amount slider works with Zone Color Grading and the Orbit
+  Blend Pad.** A preset's zones and pad now fade in with the slider
+  instead of switching on at full strength at 1 %. A preset's LUT,
+  profile, AI Denoise, Fog and Lens Blur fade in the same way.
+- Moving the Amount slider to 0 no longer resets settings the preset
+  does not hold, such as your masks and crop.
+
+## 1.129.3-fix-backlog-1 — 2026-12-03
+
+### Fixes
+
+- **Deleting many photos is much faster and no longer freezes the
+  app.** Each folder is now read once instead of once per photo, the
+  XMP files of deleted photos go to the Trash together, and the window
+  stays responsive while the delete runs. A large delete shows a
+  "Deleting N images…" note until it finishes.
+
+## 1.129.2-fix-backlog-1 — 2026-12-03
+
+### Fixes
+
+- **The filmstrip keeps its height.** The height you drag the filmstrip
+  to in Develop is now remembered across photos and restarts, like the
+  side panel widths. Double-clicking its edge still resets it.
+
 ## 1.129.1-dev-render-safety-net — 2026-12-03
 
 ### Under the hood

@@ -206,13 +206,13 @@ impl ComputePipelines {
             immediate_size: 0,
         });
 
-        let dummy_texture = |format, usage| {
+        let dummy_texture = |format, usage, layers| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("Compute Dummy"),
                 size: wgpu::Extent3d {
                     width: 1,
                     height: 1,
-                    depth_or_array_layers: 1,
+                    depth_or_array_layers: layers,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
@@ -222,7 +222,8 @@ impl ComputePipelines {
                 view_formats: &[],
             })
         };
-        let dummy = |format, usage| dummy_texture(format, usage).create_view(&Default::default());
+        let dummy =
+            |format, usage| dummy_texture(format, usage, 1).create_view(&Default::default());
         let dummy_buffer = || {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Compute Dummy Buffer"),
@@ -238,7 +239,11 @@ impl ComputePipelines {
             bgl,
             groups: Default::default(),
             dummy_view: dummy(F32X4, wgpu::TextureUsages::TEXTURE_BINDING),
-            dummy_layers: layers_view(&dummy_texture(F32X4, wgpu::TextureUsages::TEXTURE_BINDING)),
+            dummy_layers: layers_view(&dummy_texture(
+                F32X4,
+                wgpu::TextureUsages::TEXTURE_BINDING,
+                MIN_ARRAY_LAYERS,
+            )),
             dummy_f32: dummy(F32X4, written),
             dummy_f16: dummy(IMAGE_FORMAT, written),
             dummy_r32: dummy(R32, written),
@@ -291,7 +296,12 @@ impl ComputePipelines {
     }
 }
 
-/// A view of every layer of `texture`, even when it has only one.
+/// The fewest layers a texture read through an array view gets: on the OpenGL backend an array
+/// view of a single layer is invalid (view-dimension errors, wrong samples), so such textures get
+/// an unused second layer. Shaders index layers they know of, so it is never read.
+pub const MIN_ARRAY_LAYERS: u32 = 2;
+
+/// A view of every layer of `texture` as an array.
 fn layers_view(texture: &wgpu::Texture) -> wgpu::TextureView {
     texture.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),
@@ -573,10 +583,11 @@ impl<'a> ComputeEncoder<'a> {
         self.pooled(label, size, format, None)
     }
 
-    /// An `F32X4` texture of `layers` layers of `size`, which stages read as `layers`
-    /// (`Bind::with_layers`) and which are filled by copying textures into them.
+    /// An `F32X4` texture of `layers` layers of `size` (at least `MIN_ARRAY_LAYERS`), which
+    /// stages read as `layers` (`Bind::with_layers`) and which are filled by copying textures
+    /// into them.
     pub fn layered(&self, label: &'static str, size: (u32, u32), layers: u32) -> Tex {
-        self.pooled(label, size, F32X4, Some(layers.max(1)))
+        self.pooled(label, size, F32X4, Some(layers.max(MIN_ARRAY_LAYERS)))
     }
 
     fn pooled(

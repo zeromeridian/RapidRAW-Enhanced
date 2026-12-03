@@ -1,4 +1,22 @@
-import { toast, type TypeOptions } from 'react-toastify';
+import { toast, type Id, type TypeOptions } from 'react-toastify';
+
+/** How long a task runs before `showLoadingToastAfterDelay` shows its note. */
+const LOADING_TOAST_DELAY_MS = 1000;
+
+/**
+ * A loading note (spinner, no bar) for a task that is usually quick, shown only once it has run
+ * for about a second (deleting many photos). Call the returned function when the task ends.
+ */
+export function showLoadingToastAfterDelay(message: string): () => void {
+  let id: Id | null = null;
+  const timer = setTimeout(() => {
+    id = toast.loading(message);
+  }, LOADING_TOAST_DELAY_MS);
+  return () => {
+    clearTimeout(timer);
+    if (id !== null) toast.dismiss(id);
+  };
+}
 
 /**
  * A loading toast with a progress bar for a longer Library task (Read XMP from Folder,

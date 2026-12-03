@@ -19,7 +19,7 @@ import { isLutNotSaved, useLutFingerprints } from '../../../hooks/useLuts';
 import { getDisplayFilename } from '../../../utils/outputNaming';
 import { getImageDimensions } from '../../../utils/imageDimensions';
 import { isImageFlagTag } from '../../../utils/imageFlags';
-import { exifText, formatCameraName } from '../../../utils/exifValues';
+import { exifFocalLength, exifIsoSpeed, exifText, formatCameraName } from '../../../utils/exifValues';
 import { formatBytes } from '../../../utils/formatBytes';
 import {
   USER_TAG_PREFIX,
@@ -322,7 +322,12 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
 
     const cameraGridKeys = ['ExposureTime', 'FNumber', 'PhotographicSensitivity', 'FocalLengthIn35mmFilm'];
     const cameraGridSettings = cameraGridKeys.map((key) => {
-      const value = exif[key];
+      const value =
+        key === 'FocalLengthIn35mmFilm'
+          ? exifFocalLength(exif)
+          : key === 'PhotographicSensitivity'
+            ? exifIsoSpeed(exif)
+            : exif[key];
       const hasValue = value !== undefined && value !== null && value !== '';
 
       const translatedLabel =

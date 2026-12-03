@@ -28,6 +28,7 @@ import ImageFlagBadge from '../../ui/ImageFlagBadge';
 import { writeLibraryDragPayload } from '../../../utils/libraryDragDrop';
 import { lightsOutTarget } from '../../../utils/lightsOut';
 import { getImageDimensions } from '../../../utils/imageDimensions';
+import { getShotDetails } from '../../../utils/exifValues';
 import { CLOUD_THUMBNAIL_RETRY_MS } from '../../../hooks/useThumbnails';
 import { useCtrlClickMenuGuard } from '../../../hooks/useCtrlClickMenuGuard';
 import { toggleStacksOfPaths } from '../../../hooks/useLibraryActions';
@@ -215,17 +216,7 @@ const ThumbnailComponent = ({
       : '';
   }, [exif]);
 
-  const { shutter, fNumber, iso, focal } = useMemo(() => {
-    const e = exif || {};
-    let fNum = e.FNumber ? String(e.FNumber) : '';
-    if (fNum && !fNum.toLowerCase().startsWith('f')) fNum = `f/${fNum}`;
-    return {
-      shutter: e.ExposureTime || '',
-      fNumber: fNum,
-      iso: e.PhotographicSensitivity || e.ISOSpeedRatings || '',
-      focal: e.FocalLengthIn35mmFilm || e.FocalLength || '',
-    };
-  }, [exif]);
+  const { shutter, fNumber, iso, focal } = useMemo(() => getShotDetails(exif), [exif]);
 
   useEffect(() => {
     if (data) {
@@ -557,7 +548,7 @@ const ThumbnailComponent = ({
               <div className="flex items-center gap-1">
                 <IconFocalLength className="w-2.5 h-2.5" />
                 <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                  {focal ? (String(focal).endsWith('mm') ? focal : `${focal}mm`) : '-'}
+                  {focal || '-'}
                 </Text>
               </div>
               <div className="flex items-center gap-1">
@@ -675,7 +666,7 @@ const ThumbnailComponent = ({
               >
                 <IconFocalLength className="w-2.5 h-2.5" />
                 <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                  {focal ? (String(focal).endsWith('mm') ? focal : `${focal}mm`) : '-'}
+                  {focal || '-'}
                 </Text>
               </div>
               <div
@@ -756,17 +747,7 @@ const ListItemComponent = ({
   }, [path]);
   const fileTypeLabel = useMemo(() => getFileTypeBadgeLabel(path, isRaw), [isRaw, path]);
 
-  const { shutter, fNumber, iso, focal } = useMemo(() => {
-    const e = exif || {};
-    let fNum = e.FNumber ? String(e.FNumber) : '';
-    if (fNum && !fNum.toLowerCase().startsWith('f')) fNum = `f/${fNum}`;
-    return {
-      shutter: e.ExposureTime || '',
-      fNumber: fNum,
-      iso: e.PhotographicSensitivity || e.ISOSpeedRatings || '',
-      focal: e.FocalLengthIn35mmFilm || e.FocalLength || '',
-    };
-  }, [exif]);
+  const { shutter, fNumber, iso, focal } = useMemo(() => getShotDetails(exif), [exif]);
 
   const showExifCols = exifOverlay !== ExifOverlay.Off;
   const totalBase =
@@ -1051,7 +1032,7 @@ const ListItemComponent = ({
           </div>
           <div style={{ width: getW('focal') }} className="flex items-center px-3 h-full overflow-hidden">
             <Text variant={TextVariants.small} color={TextColors.secondary} className="truncate">
-              {focal ? (String(focal).endsWith('mm') ? focal : `${focal}mm`) : ''}
+              {focal}
             </Text>
           </div>
         </>

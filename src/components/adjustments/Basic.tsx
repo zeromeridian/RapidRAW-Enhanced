@@ -170,12 +170,12 @@ export default function BasicAdjustments({
       )}
       <AdjustmentTool id="tone">
         <AdjustmentSlider control={BasicAdjustment.Exposure} {...sliderProps} />
+        <AdjustmentSlider control={BasicAdjustment.Brightness} {...sliderProps} />
         <AdjustmentSlider control={BasicAdjustment.Contrast} {...sliderProps} />
         <AdjustmentSlider control={BasicAdjustment.Highlights} {...sliderProps} />
         <AdjustmentSlider control={BasicAdjustment.Shadows} {...sliderProps} />
         <AdjustmentSlider control={BasicAdjustment.Whites} {...sliderProps} />
         <AdjustmentSlider control={BasicAdjustment.Blacks} {...sliderProps} />
-        <AdjustmentSlider control={BasicAdjustment.Brightness} {...sliderProps} />
       </AdjustmentTool>
     </div>
   );
