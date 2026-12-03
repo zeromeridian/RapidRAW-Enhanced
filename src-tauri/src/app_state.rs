@@ -16,7 +16,7 @@ use crate::cache_utils::DecodedImageCache;
 use crate::gpu_processing::GpuProcessor;
 use crate::image_processing::GpuContext;
 use crate::launch_request::ExternalEditSession;
-use crate::lut_processing::Lut;
+use crate::lut_processing::LutCache;
 
 /// The main window's frame as `window_state.json` keeps it: the normal (windowed) size and
 /// position, also while the window is maximized or full screen, plus those two states.
@@ -302,7 +302,7 @@ pub struct AppState {
     pub indexing_generation: AtomicUsize,
     /// Bumped by every folder listing; older listings and their EXIF reads stop.
     pub library_scan_generation: AtomicUsize,
-    pub lut_cache: Mutex<HashMap<String, Arc<Lut>>>,
+    pub lut_cache: LutCache,
     pub initial_file_path: Mutex<Option<String>>,
     pub pending_edit_session: Mutex<Option<ExternalEditSession>>,
     pub thumbnail_cancellation_token: Arc<AtomicBool>,

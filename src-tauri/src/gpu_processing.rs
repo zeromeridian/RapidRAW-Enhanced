@@ -2257,9 +2257,29 @@ pub fn process_and_get_dynamic_image_with_precision(
     caller_id: &str,
     output_precision: RenderOutputPrecision,
 ) -> Result<DynamicImage, String> {
-    process_and_get_dynamic_image_inner(
+    process_on_lane(
         context,
         &state.editor_gpu,
+        source,
+        request,
+        caller_id,
+        output_precision,
+    )
+}
+
+/// `process_and_get_dynamic_image_with_precision` on `lane`, so a render can run without the
+/// app's state (the reference renders keep their own lane).
+pub(crate) fn process_on_lane(
+    context: &GpuContext,
+    lane: &GpuLane,
+    source: &RenderSource,
+    request: RenderRequest,
+    caller_id: &str,
+    output_precision: RenderOutputPrecision,
+) -> Result<DynamicImage, String> {
+    process_and_get_dynamic_image_inner(
+        context,
+        lane,
         source,
         request,
         caller_id,

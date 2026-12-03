@@ -66,6 +66,12 @@ mod preset_converter;
 mod preset_file;
 mod preview_jpeg;
 mod raw_processing;
+#[cfg(test)]
+mod reference_benchmark;
+#[cfg(test)]
+mod reference_edits;
+#[cfg(test)]
+mod reference_renders;
 mod relight;
 mod rename;
 mod render_source;
@@ -389,6 +395,26 @@ fn cancel_thumbnail_generation(
     Ok(())
 }
 
+/// The ONNX Runtime library bundled in `resources/` (`ORT_DYLIB_PATH`).
+#[cfg(not(target_os = "android"))]
+pub(crate) const ORT_LIBRARY_NAME: &str = if cfg!(target_os = "windows") {
+    "onnxruntime.dll"
+} else if cfg!(target_os = "macos") {
+    "libonnxruntime.dylib"
+} else {
+    "libonnxruntime.so"
+};
+
+/// The decoded photo with its geometry (`js_adjustments` already carrying the lens profile), as
+/// masks and the AI tools sample it.
+pub fn full_warped_image(
+    decoded: &DynamicImage,
+    is_raw: bool,
+    js_adjustments: &serde_json::Value,
+) -> DynamicImage {
+    apply_geometry_warp(build_full_source_image(decoded, is_raw), js_adjustments).into_owned()
+}
+
 pub fn get_cached_full_warped_image(
     state: &tauri::State<AppState>,
     js_adjustments: &serde_json::Value,
@@ -408,9 +434,7 @@ pub fn get_cached_full_warped_image(
     }
 
     let (base_arc, is_raw) = get_original_image(state)?;
-    let source_image = build_full_source_image(base_arc.as_ref(), is_raw);
-    let warped_image = apply_geometry_warp(source_image, js_adjustments).into_owned();
-    let warped_arc = Arc::new(warped_image);
+    let warped_arc = Arc::new(full_warped_image(base_arc.as_ref(), is_raw, js_adjustments));
 
     {
         let mut cache_lock = state.full_warped_cache.lock().unwrap();
@@ -2510,17 +2534,7 @@ pub fn run() {
                         .resolve("resources", tauri::path::BaseDirectory::Resource)
                         .expect("failed to resolve resource directory");
 
-                    let ort_library_name = {
-                        #[cfg(target_os = "windows")]
-                        { "onnxruntime.dll" }
-                        #[cfg(target_os = "linux")]
-                        { "libonnxruntime.so" }
-                        #[cfg(target_os = "macos")]
-                        { "libonnxruntime.dylib" }
-                        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-                        { "libonnxruntime.so" }
-                    };
-                    let ort_library_path = resource_path.join(ort_library_name);
+                    let ort_library_path = resource_path.join(ORT_LIBRARY_NAME);
                     std::env::set_var("ORT_DYLIB_PATH", &ort_library_path);
                     println!("Set ORT_DYLIB_PATH to: {}", ort_library_path.display());
                 }

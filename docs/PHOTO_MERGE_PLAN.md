@@ -1,10 +1,11 @@
-# Photo Merge Plan: HDR and Panorama (proposed Plan item 75)
+# Photo Merge Plan: HDR and Panorama (Plan item 108)
 
 Port of upstream's shared merge backend (`src-tauri/src/merge/`,
 `MergeModal.tsx`), which replaces the fork's HDR merge and panorama
-stitcher. Plan entry: **not yet in `UPSTREAM_FEATURE_GAP.md`**; the owner
-adds it as item 75 (or renumbers) before work starts. Branch (when it
-starts): `dev/photo-merge` from the latest `develop`.
+stitcher. Plan entry: `UPSTREAM_FEATURE_GAP.md` item 108 (numbered
+2026-11-30; 75 went to the albums), flagged until the open decisions
+below are answered; wave 9 of the Plan order. Branch (when it starts):
+`dev/photo-merge` from the latest `develop`.
 
 **Status (2026-11-22):** plan written, **no owner decisions yet**. Do not
 start coding until the owner has answered the decisions below and added

@@ -319,6 +319,24 @@ pub struct AiModels {
 }
 
 impl AiModels {
+    /// The models in `models_dir`, each loaded when first used.
+    pub(crate) fn new(models_dir: PathBuf, use_gpu: bool) -> Self {
+        Self {
+            models_dir,
+            use_gpu,
+            downloaded: Mutex::new(HashSet::new()),
+            sam_encoder: Mutex::new(None),
+            sam_decoder: Mutex::new(None),
+            birefnet: Mutex::new(None),
+            esam3_image_encoder: Mutex::new(None),
+            esam3_decoder: Mutex::new(None),
+            esam3_text_encoder: Mutex::new(None),
+            esam3_sky_prompt: Mutex::new(None),
+            clip_tokenizer: Mutex::new(None),
+            depth_anything: Mutex::new(None),
+        }
+    }
+
     fn session(
         &self,
         slot: &Mutex<Option<SharedSession>>,
@@ -1160,20 +1178,10 @@ pub async fn get_or_init_ai_models(
             let _ = ort::init().with_name("AI").commit();
             crate::register_exit_handler();
 
-            let models = Arc::new(AiModels {
-                models_dir: get_models_dir(app_handle)?,
-                use_gpu: gpu_acceleration_enabled(app_handle),
-                downloaded: Mutex::new(HashSet::new()),
-                sam_encoder: Mutex::new(None),
-                sam_decoder: Mutex::new(None),
-                birefnet: Mutex::new(None),
-                esam3_image_encoder: Mutex::new(None),
-                esam3_decoder: Mutex::new(None),
-                esam3_text_encoder: Mutex::new(None),
-                esam3_sky_prompt: Mutex::new(None),
-                clip_tokenizer: Mutex::new(None),
-                depth_anything: Mutex::new(None),
-            });
+            let models = Arc::new(AiModels::new(
+                get_models_dir(app_handle)?,
+                gpu_acceleration_enabled(app_handle),
+            ));
             ai_state_mutex
                 .lock()
                 .unwrap()

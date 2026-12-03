@@ -1394,8 +1394,15 @@ pub fn get_lens_correction_info(
         .map(|(info, _)| info))
 }
 
+/// The bundled database in the process-wide handle, as start-up loads it.
+#[cfg(test)]
+pub(crate) fn use_bundled_database() {
+    DATABASE.get_or_init(tests::bundled_lens_db);
+}
+
 #[cfg(test)]
 mod tests {
+    use super::use_bundled_database;
     use super::{
         LensDatabase, Shot, crop_score, find_best_lens_match, interpolate_by_focal, lens_selection,
     };
@@ -1428,7 +1435,7 @@ mod tests {
 
     /// The bundled database, parsed file by file like `load_lensfun_db`;
     /// panics on a file that does not parse.
-    fn bundled_lens_db() -> LensDatabase {
+    pub(super) fn bundled_lens_db() -> LensDatabase {
         let db_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("lensfun_db");
         let mut combined = LensDatabase {
             cameras: Vec::new(),
@@ -1642,11 +1649,6 @@ mod tests {
             .unwrap();
         assert_eq!((info.maker, info.model), (detected.maker, detected.model));
         assert!(profile.distortion.is_some());
-    }
-
-    /// The bundled database in the process-wide handle, as start-up loads it.
-    fn use_bundled_database() {
-        super::DATABASE.get_or_init(bundled_lens_db);
     }
 
     /// A photo in a fresh folder whose sidecar holds the 12-40mm Pro's EXIF at `focal`.

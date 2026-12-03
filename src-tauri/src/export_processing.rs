@@ -24,12 +24,14 @@ use tauri::Emitter;
 use tauri::Manager;
 
 use crate::AppState;
+use crate::app_state::GpuLane;
 use crate::exif_processing;
 use crate::file_management::{
     apply_default_lens_profile, generate_filename_from_template, parse_virtual_path,
     read_file_mapped, sanitize_filename_suffix, unique_output_path_avoiding,
 };
 use crate::formats::is_raw_file;
+use crate::gpu_processing::process_on_lane;
 use crate::image_loader::{BaseSize, load_base_image_from_bytes, prepare_base_image};
 use crate::image_processing::{
     AllAdjustments, Crop, GeometryParams, GpuContext, RenderOutputPrecision, RenderRequest,
@@ -37,7 +39,7 @@ use crate::image_processing::{
     process_and_get_dynamic_image_with_precision, resolve_tonemapper_override_from_handle,
 };
 use crate::lut_processing::{
-    convert_image_to_cube_lut, generate_identity_lut_image, lut_for_adjustments,
+    Lut, convert_image_to_cube_lut, generate_identity_lut_image, lut_for_adjustments,
 };
 use crate::mask_generation::{MaskDefinition, generate_mask_bitmap};
 use crate::tiff_metadata::{TiffSamples, encode_tiff_with_metadata};
@@ -881,7 +883,7 @@ fn apply_export_resize_and_watermark(
     Ok(apply_export_geometry_and_watermark(image, export_settings)?.0)
 }
 
-fn load_export_source(
+pub(crate) fn load_export_source(
     source_path_str: &str,
     settings: &crate::app_settings::AppSettings,
 ) -> Result<DynamicImage, String> {
@@ -1105,6 +1107,52 @@ fn process_image_for_export_pipeline(
     app_handle: &tauri::AppHandle,
     output_precision: RenderOutputPrecision,
 ) -> Result<DynamicImage, String> {
+    render_full_size(
+        path,
+        base_image,
+        base_scale,
+        js_adjustments,
+        context,
+        FullSizeInputs {
+            lane: &state.editor_gpu,
+            warped_image: |masks: &[MaskDefinition]| {
+                resolve_warped_image_for_masks(state, js_adjustments, masks)
+            },
+            lut: lut_for_adjustments(state, js_adjustments),
+            tonemapper_override: resolve_tonemapper_override_from_handle(app_handle, is_raw),
+        },
+        is_raw,
+        debug_tag,
+        output_precision,
+    )
+}
+
+/// What a full-size render takes from the running app besides the photo and its edit; the
+/// reference renders (`reference_renders.rs`) supply their own without it.
+pub(crate) struct FullSizeInputs<'a, W> {
+    pub lane: &'a GpuLane,
+    /// The photo with its geometry, for the masks that sample it (`requires_warped_image`).
+    pub warped_image: W,
+    pub lut: Option<Arc<Lut>>,
+    pub tonemapper_override: Option<u32>,
+}
+
+/// The full-size render of `js_adjustments` on `base_image`, as export makes it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_full_size<W>(
+    path: &str,
+    base_image: &DynamicImage,
+    base_scale: f32,
+    js_adjustments: &Value,
+    context: &GpuContext,
+    inputs: FullSizeInputs<W>,
+    is_raw: bool,
+    debug_tag: &str,
+    output_precision: RenderOutputPrecision,
+) -> Result<DynamicImage, String>
+where
+    W: FnOnce(&[MaskDefinition]) -> Option<Arc<DynamicImage>>,
+{
     let frame = transform_for_export(base_image, base_scale, js_adjustments, context);
     let source = frame.source(calculate_full_job_hash(path, js_adjustments));
     let crop_offset = source.crop_offset();
@@ -1115,7 +1163,7 @@ fn process_image_for_export_pipeline(
         .and_then(|m| serde::Deserialize::deserialize(m).ok())
         .unwrap_or_default();
 
-    let warped_image = resolve_warped_image_for_masks(state, js_adjustments, &mask_definitions);
+    let warped_image = (inputs.warped_image)(&mask_definitions);
     let mask_bitmaps: Vec<ImageBuffer<Luma<u8>, Vec<u8>>> = mask_definitions
         .iter()
         .filter_map(|def| {
@@ -1130,21 +1178,19 @@ fn process_image_for_export_pipeline(
         })
         .collect();
 
-    let tm_override = resolve_tonemapper_override_from_handle(app_handle, is_raw);
-    let mut all_adjustments = get_all_adjustments_from_json(js_adjustments, is_raw, tm_override);
+    let mut all_adjustments =
+        get_all_adjustments_from_json(js_adjustments, is_raw, inputs.tonemapper_override);
     crate::baseline_exposure::apply_natural_exposure(&mut all_adjustments, path);
     all_adjustments.global.show_clipping = 0;
 
-    let lut = lut_for_adjustments(state, js_adjustments);
-
-    process_and_get_dynamic_image_with_precision(
+    process_on_lane(
         context,
-        state,
+        inputs.lane,
         &source,
         RenderRequest {
             adjustments: all_adjustments,
             mask_bitmaps: &mask_bitmaps,
-            lut,
+            lut: inputs.lut,
             profile: crate::custom_profile::table_for_adjustments(js_adjustments),
             roi: None,
             probe: None,

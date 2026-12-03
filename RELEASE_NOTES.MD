@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.129.1-dev-render-safety-net — 2026-12-03
+
+### Under the hood
+
+- Export's full-size render now runs through one shared step that the
+  new reference renders and engine benchmark also use, so future engine
+  changes can be checked against fixed results and timings before they
+  ship. Exports look and behave as before.
+
 ## 1.129.0-dev-auto-straighten — 2026-11-30
 
 ### Develop

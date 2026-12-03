@@ -28,6 +28,9 @@ pub struct Lut {
     pub data: Vec<f32>,
 }
 
+/// Parsed LUTs by file path, or by `embedded:<hash>` for a table an edit embeds.
+pub type LutCache = Mutex<HashMap<String, Arc<Lut>>>;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct LutEntry {
     pub name: String,
@@ -583,7 +586,11 @@ pub fn convert_image_to_cube_lut(image: &DynamicImage, size: u32) -> Result<Vec<
 }
 
 pub fn get_or_load_lut(state: &AppState, path: &str) -> Result<Arc<Lut>, String> {
-    let mut cache = state.lut_cache.lock().unwrap();
+    get_or_load_lut_in(&state.lut_cache, path)
+}
+
+fn get_or_load_lut_in(cache: &LutCache, path: &str) -> Result<Arc<Lut>, String> {
+    let mut cache = cache.lock().unwrap();
     if let Some(lut) = cache.get(path) {
         return Ok(lut.clone());
     }
@@ -604,7 +611,7 @@ pub fn get_or_load_lut(state: &AppState, path: &str) -> Result<Arc<Lut>, String>
 /// The finishing LUT's table as an edit embeds it (`lutData`): `<format>:<table>`, the table
 /// stored as custom profiles store theirs (`custom_profile::encode_table`), exact to 16 bits.
 /// `None` for a LUT that does not fit that storage (larger than 65³).
-fn embed_lut(lut: &Lut) -> Option<String> {
+pub(crate) fn embed_lut(lut: &Lut) -> Option<String> {
     let table = crate::custom_profile::encode_table(&lut.data, lut.size).ok()?;
     Some(format!(
         "{}:{}",
@@ -627,17 +634,25 @@ fn unembed_lut(embedded: &str, size: u32) -> Result<Lut, String> {
 /// The edit's finishing LUT: the table it embeds (`lutData`), so it renders the same on every
 /// machine, else the file at `lutPath` (edits from before `1.115.1`, or a LUT too large to embed).
 pub fn lut_for_adjustments(state: &AppState, adjustments: &serde_json::Value) -> Option<Arc<Lut>> {
+    lut_for_adjustments_in(&state.lut_cache, adjustments)
+}
+
+/// `lut_for_adjustments` with its own `cache`, for a render outside the running app.
+pub(crate) fn lut_for_adjustments_in(
+    cache: &LutCache,
+    adjustments: &serde_json::Value,
+) -> Option<Arc<Lut>> {
     let embedded = adjustments["lutData"].as_str();
     let size = adjustments["lutSize"].as_u64().map(|size| size as u32);
     if let (Some(embedded), Some(size)) = (embedded, size) {
         let key = format!("embedded:{}", blake3::hash(embedded.as_bytes()));
-        if let Some(lut) = state.lut_cache.lock().unwrap().get(&key) {
+        if let Some(lut) = cache.lock().unwrap().get(&key) {
             return Some(lut.clone());
         }
         match unembed_lut(embedded, size) {
             Ok(lut) => {
                 let lut = Arc::new(lut);
-                state.lut_cache.lock().unwrap().insert(key, lut.clone());
+                cache.lock().unwrap().insert(key, lut.clone());
                 return Some(lut);
             }
             Err(error) => log::warn!("Ignoring an unreadable embedded LUT: {}", error),
@@ -645,7 +660,7 @@ pub fn lut_for_adjustments(state: &AppState, adjustments: &serde_json::Value) ->
     }
     adjustments["lutPath"]
         .as_str()
-        .and_then(|path| get_or_load_lut(state, path).ok())
+        .and_then(|path| get_or_load_lut_in(cache, path).ok())
 }
 
 /// The fingerprint of a LUT (`custom_profile::table_fingerprint`); `None` for one larger than an
