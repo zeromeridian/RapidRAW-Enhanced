@@ -260,6 +260,12 @@ const HSL_RANGES: array<HslRange, 8> = array<HslRange, 8>(
 // lattice point.
 @group(0) @binding(13) var<storage, read_write> profile_bake_output: array<vec4<f32>>;
 
+// The guided filter's coefficients of the input (`guided_filter.rs`; upstream binds them at
+// 12 and 13): clarity and tonal (a, b), and at a quarter size structure and dark-channel
+// (a, b), all in log2. Read from 19b-tone phase (b) on (upstream's Furka tone sliders).
+@group(0) @binding(14) var gf_coeffs_texture: texture_2d<f32>;
+@group(0) @binding(15) var gf_dehaze_texture: texture_2d<f32>;
+
 const LUMA_COEFF = vec3<f32>(0.2126, 0.7152, 0.0722);
 
 fn get_luma(c: vec3<f32>) -> f32 {

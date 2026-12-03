@@ -36,6 +36,7 @@ mod formats;
 mod geometry_analysis;
 mod gpu_compute;
 mod gpu_processing;
+mod guided_filter;
 mod guided_perspective;
 mod hdr_deghosting;
 mod heif;

@@ -5,6 +5,22 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.130.1-dev-furka-guided — 2026-12-03
+
+### Under the hood
+
+- The new edge-aware filter is prepared only for photos that use
+  Shadows, Blacks, Highlights, Clarity, Structure, Dehaze or Centré, so
+  other photos open as fast as before.
+
+## 1.130.0-dev-furka-guided — 2026-12-03
+
+### Under the hood
+
+- The image engine gains an edge-aware filter, the groundwork for
+  upcoming improvements to Shadows, Blacks, Highlights, Clarity,
+  Structure and Dehaze. Photos render exactly as before.
+
 ## 1.129.9-dev-shader-split — 2026-12-03
 
 ### Under the hood

@@ -12,6 +12,9 @@ use wgpu::util::{DeviceExt, TextureDataOrder};
 
 use crate::app_state::GpuLane;
 use crate::custom_profile::ProfileTable;
+use crate::guided_filter::{
+    GUIDED_COEFFS_BINDING, GUIDED_DEHAZE_BINDING, GuidedCoeffs, GuidedFilterPipelines,
+};
 use crate::image_processing::{AllAdjustments, GpuContext, MAX_MASKS};
 use crate::lut_processing::Lut;
 use crate::render_source::RenderSource;
@@ -693,6 +696,12 @@ static NEXT_INPUT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::
 /// Motion blurred inputs and mask results kept per processor (an interactive and a final input).
 const MOTION_CACHE_ENTRIES: usize = 2;
 
+/// Guided filter coefficients kept per processor, one per input texture its lane holds.
+const GUIDED_CACHE_ENTRIES: usize = GPU_SOURCE_SLOTS;
+
+/// An input texture's generation and whether it is read as RAW (linear) data.
+type GuidedCacheKey = (u64, u32);
+
 /// The texture the main shader reads: the uploaded input, or its motion-blurred copy.
 struct RenderInput<'a> {
     texture_view: &'a wgpu::TextureView,
@@ -755,6 +764,7 @@ pub struct GpuPipelines {
     sample_probes: [std::sync::OnceLock<wgpu::ComputePipeline>; SampleProbe::COUNT],
     high_precision: std::sync::OnceLock<HighPrecisionPipeline>,
     motion_blur: std::sync::OnceLock<crate::motion_blur::MotionBlurPipelines>,
+    guided: GuidedFilterPipelines,
     dummy_blur_view: wgpu::TextureView,
     dummy_lut_view: wgpu::TextureView,
     dummy_lut_sampler: wgpu::Sampler,
@@ -789,6 +799,8 @@ pub struct GpuProcessor {
     motion_cache: std::sync::Mutex<Vec<(u64, Arc<MotionBlurred>)>>,
     /// The grain level of each input texture (by generation), measured once per upload.
     motion_grain: std::sync::Mutex<Vec<(u64, f32)>>,
+    /// The guided filter's coefficients of each input texture, newest last.
+    guided_cache: std::sync::Mutex<Vec<(GuidedCacheKey, Arc<GuidedCoeffs>)>>,
 
     pub tile_output_texture: wgpu::Texture,
     pub tile_output_texture_view: wgpu::TextureView,
@@ -1204,6 +1216,18 @@ impl GpuPipelines {
             },
             count: None,
         });
+        for binding in [GUIDED_COEFFS_BINDING, GUIDED_DEHAZE_BINDING] {
+            bind_group_layout_entries.push(wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            });
+        }
 
         let main_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Main BGL"),
@@ -1266,6 +1290,7 @@ impl GpuPipelines {
             sample_probes: Default::default(),
             high_precision: std::sync::OnceLock::new(),
             motion_blur: std::sync::OnceLock::new(),
+            guided: GuidedFilterPipelines::new(device),
             dummy_blur_view,
             dummy_lut_view,
             dummy_lut_sampler,
@@ -1491,6 +1516,7 @@ impl GpuProcessor {
             blur_cache: std::sync::Mutex::new(None),
             motion_cache: std::sync::Mutex::new(Vec::new()),
             motion_grain: std::sync::Mutex::new(Vec::new()),
+            guided_cache: std::sync::Mutex::new(Vec::new()),
             tile_output_texture,
             tile_output_texture_view,
             working_texture,
@@ -1643,6 +1669,27 @@ impl GpuProcessor {
         }
         cache.push((key, Arc::clone(&blurred)));
         Ok(Some(blurred))
+    }
+
+    /// The guided filter's coefficients of `input`, built on its first render.
+    fn guided_coeffs(&self, input: &RenderInput, is_raw: u32) -> Arc<GuidedCoeffs> {
+        let key = (input.generation, is_raw);
+        let mut cache = self.guided_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, coeffs)) = cache.iter().find(|(k, _)| *k == key) {
+            return Arc::clone(coeffs);
+        }
+        let coeffs = Arc::new(crate::guided_filter::build(
+            &self.context,
+            &self.pipelines.guided,
+            input.texture_view,
+            (input.width, input.height),
+            is_raw,
+        ));
+        if cache.len() >= GUIDED_CACHE_ENTRIES {
+            cache.remove(0);
+        }
+        cache.push((key, Arc::clone(&coeffs)));
+        coeffs
     }
 
     fn high_precision_tile(&self) -> &HighPrecisionTile {
@@ -1909,6 +1956,17 @@ impl GpuProcessor {
             RenderOutputPrecision::SixteenBit => RenderedPixels::U16(vec![0u16; output_len]),
         };
 
+        let guided = crate::guided_filter::is_needed(&adjustments)
+            .then(|| self.guided_coeffs(&input, adjustments.global.is_raw_image));
+        let (guided_coeffs_view, guided_dehaze_view) = match &guided {
+            Some(guided) => (&guided.coeffs_view, &guided.dehaze_view),
+            None => (
+                &self.pipelines.dummy_blur_view,
+                &self.pipelines.dummy_blur_view,
+            ),
+        };
+        profile_mark(device, "guided filter");
+
         let blur_cache_key = BlurCacheKey {
             input_generation: input.generation,
             bounds: (bounds.x, bounds.y, bounds.width, bounds.height),
@@ -2116,6 +2174,14 @@ impl GpuProcessor {
                             .as_ref()
                             .unwrap_or(&self.pipelines.dummy_lut_view),
                     ),
+                });
+                bind_group_entries.push(wgpu::BindGroupEntry {
+                    binding: GUIDED_COEFFS_BINDING,
+                    resource: wgpu::BindingResource::TextureView(guided_coeffs_view),
+                });
+                bind_group_entries.push(wgpu::BindGroupEntry {
+                    binding: GUIDED_DEHAZE_BINDING,
+                    resource: wgpu::BindingResource::TextureView(guided_dehaze_view),
                 });
 
                 let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
