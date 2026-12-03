@@ -543,6 +543,9 @@ details are in `RELEASE_NOTES.MD`.
   the photo size they were drawn on and are fitted to each photo's size
   (positions per side, lengths by the short side); Auto Sync keeps them
   as drawn.
+- **Smooth Radial and Linear fades:** new Radial and Linear masks fade
+  along an S-curve, so strong edits show no ring where the fade starts
+  or ends; masks made before keep their straight fade and look the same.
 - **Looks tab** (formerly Presets, key P): a Presets · Profiles · LUTs
   switch shows one kind at a time. Presets, profiles and LUTs share one
   browser: a grid of previews or a list, Favorites (star) listed first,

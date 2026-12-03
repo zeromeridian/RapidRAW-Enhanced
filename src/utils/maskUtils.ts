@@ -3,6 +3,12 @@ import { Mask, SubMask, SubMaskMode, formatMaskTypeName } from '../components/pa
 import { AiPatch, MaskContainer } from './adjustments';
 import { ImageDimensions } from '../hooks/useImageRenderSize';
 
+/**
+ * How new Radial and Linear masks fade (`MaskFalloff` in `mask_generation.rs`). Masks without
+ * the field keep the straight ramp they were made with (Plan item 110).
+ */
+const NEW_GRADIENT_FALLOFF = 'smooth';
+
 export const createSubMask = (
   type: Mask,
   imageDimensions: ImageDimensions,
@@ -30,12 +36,20 @@ export const createSubMask = (
           radiusY: width / 4,
           rotation: 0,
           feather: 0.5,
+          falloff: NEW_GRADIENT_FALLOFF,
         },
       };
     case Mask.Linear:
       return {
         ...common,
-        parameters: { startX: width * 0.25, startY: height / 2, endX: width * 0.75, endY: height / 2, range: 50 },
+        parameters: {
+          startX: width * 0.25,
+          startY: height / 2,
+          endX: width * 0.75,
+          endY: height / 2,
+          range: 50,
+          falloff: NEW_GRADIENT_FALLOFF,
+        },
       };
     case Mask.Brush:
       return { ...common, parameters: { lines: [] } };

@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.131.0-dev-mask-edges — 2026-12-03
+
+### Masks
+
+- New Radial and Linear masks fade smoothly: the fade eases in and out
+  instead of starting and stopping abruptly, so strong edits no longer
+  show a ring at either end of the feather. Masks you made before keep
+  their fade and look exactly as before.
+
 ## 1.130.1-dev-furka-guided — 2026-12-03
 
 ### Under the hood

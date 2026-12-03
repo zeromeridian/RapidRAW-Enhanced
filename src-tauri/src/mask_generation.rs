@@ -115,6 +115,35 @@ struct GrowFeatherParameters {
     feather: f32,
 }
 
+/// How a Radial or Linear mask fades across its feather. Masks made before `1.131.0` have
+/// none and keep the straight ramp, so their renders do not change; new ones are smooth.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum MaskFalloff {
+    /// A straight ramp, truncated to 8 bits: its slope jumps at both ends, which shows as
+    /// rings under strong edits.
+    #[default]
+    Linear,
+    /// A smoothstep, rounded to 8 bits: flat at both ends, no steeper than the ramp.
+    Smooth,
+}
+
+impl MaskFalloff {
+    /// The mask value for `coverage`, from 0 (outside the fade) to 1 (fully inside).
+    fn value(self, coverage: f32) -> u8 {
+        let coverage = coverage.clamp(0.0, 1.0);
+        match self {
+            Self::Linear => (coverage * 255.0) as u8,
+            Self::Smooth => (smoothstep(coverage) * 255.0).round() as u8,
+        }
+    }
+}
+
+/// `t` eased with zero slope at 0 and 1; `t` must lie in 0..=1.
+fn smoothstep(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 struct RadialMaskParameters {
@@ -124,6 +153,8 @@ struct RadialMaskParameters {
     radius_y: f64,
     rotation: f32,
     feather: f32,
+    #[serde(default)]
+    falloff: MaskFalloff,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -135,6 +166,8 @@ struct LinearMaskParameters {
     end_y: f64,
     #[serde(default = "default_range")]
     range: f32,
+    #[serde(default)]
+    falloff: MaskFalloff,
 }
 
 fn default_range() -> f32 {
@@ -149,6 +182,7 @@ impl Default for LinearMaskParameters {
             end_x: 0.0,
             end_y: 0.0,
             range: default_range(),
+            falloff: MaskFalloff::default(),
         }
     }
 }
@@ -592,7 +626,7 @@ fn render_stroke_layer_parallel(
                     } else {
                         let dist = min_dist_sq.sqrt();
                         let t = ((dist - inner_radius) / feather_range).clamp(0.0, 1.0);
-                        1.0 - (t * t * (3.0 - 2.0 * t))
+                        1.0 - smoothstep(t)
                     };
                     *pixel = (intensity * 255.0).round() as u8;
                 }
@@ -638,7 +672,7 @@ fn generate_radial_bitmap(
                 let dist = (norm_x.powi(2) + norm_y.powi(2)).sqrt();
 
                 let intensity = 1.0 - (dist - inner_bound) / (1.0 - inner_bound).max(0.01);
-                *pixel = (intensity.clamp(0.0, 1.0) * 255.0) as u8;
+                *pixel = params.falloff.value(intensity);
             }
         });
 
@@ -688,7 +722,7 @@ fn generate_linear_bitmap(
                 let t = dist_perp / half_width;
 
                 let intensity = 0.5 - t * 0.5;
-                *pixel = (intensity.clamp(0.0, 1.0) * 255.0) as u8;
+                *pixel = params.falloff.value(intensity);
             }
         });
 
@@ -1858,8 +1892,8 @@ pub fn get_cached_or_generate_mask(
 #[cfg(test)]
 mod tests {
     use super::{
-        BitmapCache, LinearMaskParameters, MaskDefinition, RadialMaskParameters, SubMask,
-        SubMaskMode, ai_depth_mask_weight, gaussian_blur_mask, generate_linear_bitmap,
+        BitmapCache, LinearMaskParameters, MaskDefinition, MaskFalloff, RadialMaskParameters,
+        SubMask, SubMaskMode, ai_depth_mask_weight, gaussian_blur_mask, generate_linear_bitmap,
         generate_luminance_bitmap, generate_mask_bitmap, generate_radial_bitmap,
         grayscale_square_filter, mask_cache_key, sub_mask_cache_key,
     };
@@ -2264,14 +2298,77 @@ mod tests {
                     "radial {width} × {height}"
                 );
             }
+            let mut explicit = radial_sub_mask("additive", 40.0, 0.5).parameters;
+            explicit["falloff"] = json!("linear");
+            assert_eq!(
+                generate_radial_bitmap(&explicit, width, height, 1.3, (0.0, 0.0)).into_raw(),
+                reference_radial(&explicit, width, height, 1.3).into_raw(),
+                "radial, falloff \"linear\", {width} × {height}"
+            );
             let linear =
                 json!({ "startX": 10.0, "startY": 5.0, "endX": 70.0, "endY": 50.0, "range": 23.0 });
-            let drawn = generate_linear_bitmap(&linear, width, height, 1.0, (0.0, 0.0));
-            assert_eq!(
-                drawn.into_raw(),
-                reference_linear(&linear, width, height).into_raw(),
-                "linear {width} × {height}"
-            );
+            let mut explicit = linear.clone();
+            explicit["falloff"] = json!("linear");
+            for params in [&linear, &explicit] {
+                let drawn = generate_linear_bitmap(params, width, height, 1.0, (0.0, 0.0));
+                assert_eq!(
+                    drawn.into_raw(),
+                    reference_linear(params, width, height).into_raw(),
+                    "linear {params} {width} × {height}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn smooth_falloff_eases_both_ends_of_the_fade() {
+        assert_eq!(MaskFalloff::Smooth.value(0.0), 0);
+        assert_eq!(MaskFalloff::Smooth.value(1.0), 255);
+        assert_eq!(
+            MaskFalloff::Smooth.value(0.5),
+            128,
+            "rounded, not truncated"
+        );
+        assert_eq!(MaskFalloff::Smooth.value(-3.0), 0);
+        assert_eq!(
+            MaskFalloff::Smooth.value(f32::NAN),
+            MaskFalloff::Linear.value(f32::NAN)
+        );
+        let values: Vec<u8> = (0..=1000)
+            .map(|i| MaskFalloff::Smooth.value(i as f32 / 1000.0))
+            .collect();
+        assert!(values.windows(2).all(|w| w[0] <= w[1]), "monotonic");
+        // Flat at the ends: the first and last 2 % of the fade move at most 1 level, where the
+        // straight ramp moves 5; no steeper than the ramp anywhere (1.5×, at the middle).
+        assert!(values[20] <= 1 && values[980] >= 254);
+        assert_eq!(MaskFalloff::Linear.value(0.02), 5);
+        assert!(values.windows(2).all(|w| w[1] - w[0] <= 1));
+
+        // A horizontal Linear mask: the smooth fade runs across the same band as the ramp.
+        let params = |falloff: &str| {
+            json!({ "startX": 0.0, "startY": 20.0, "endX": 50.0, "endY": 20.0, "range": 10.0,
+                    "falloff": falloff })
+        };
+        let column = |falloff: &str| -> Vec<u8> {
+            let bitmap = generate_linear_bitmap(&params(falloff), 1, 41, 1.0, (0.0, 0.0));
+            bitmap.into_raw()
+        };
+        let (smooth, linear) = (column("smooth"), column("linear"));
+        assert_eq!((smooth[10], smooth[30]), (255, 0));
+        assert_eq!((linear[10], linear[30]), (255, 0));
+        assert_eq!(smooth[20], 128);
+        assert!(smooth[11] > linear[11] && smooth[29] < linear[29]);
+
+        let radial = |falloff: &str| {
+            let mut sub_mask = radial_sub_mask("additive", 40.0, 0.5).parameters;
+            sub_mask["falloff"] = json!(falloff);
+            generate_radial_bitmap(&sub_mask, 97, 61, 1.0, (0.0, 0.0)).into_raw()
+        };
+        let (smooth, linear) = (radial("smooth"), radial("linear"));
+        assert_ne!(smooth, linear);
+        for (s, l) in smooth.iter().zip(&linear) {
+            assert!(*l > 0 || *s == 0, "no wider than the ramp");
+            assert!(*l < 255 || *s == 255, "the same full-strength core");
         }
     }
 
