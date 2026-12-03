@@ -3,7 +3,7 @@
 //! (`docs/ZONE_TINT_PLAN.md`, spec `docs/BW Zone System Coloring.md`).
 //!
 //! The zones sit on OKLab lightness L at n / 10. The shader (`apply_zone_tint` in
-//! `shader.wgsl`) weighs each pixel's L against every zone with a normalised Gaussian, sums
+//! `shaders/image/zone_tint.wgsl`) weighs each pixel's L against every zone with a normalised Gaussian, sums
 //! the zones' (a, b) chroma vectors, fades them out at black and white (Protect), and adds
 //! the result at the same L, reducing chroma along the hue until it fits sRGB. This module
 //! turns the edit's `zoneTint` block into those per-zone values, so the shader needs no
@@ -335,7 +335,7 @@ pub(crate) fn srgb_to_linear(value: f32) -> f32 {
 }
 
 /// OKLab (Björn Ottosson) of linear sRGB; the same matrices as `linear_srgb_to_oklab` in
-/// `shader.wgsl`.
+/// `shaders/image/zone_tint.wgsl`.
 pub(crate) fn linear_srgb_to_oklab([r, g, b]: [f32; 3]) -> [f32; 3] {
     let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
     let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();

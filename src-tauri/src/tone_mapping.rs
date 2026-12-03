@@ -141,7 +141,7 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
 }
 
 /// Natural tone mapping of one linear pipeline-RGB pixel, returning linear
-/// display RGB in `[0, 1]`. Mirrors `natural_tonemap` in `shader.wgsl`.
+/// display RGB in `[0, 1]`. Mirrors `natural_tonemap` in `shaders/image/natural_tonemap.wgsl`.
 pub fn natural_tone_rgb(rgb: Vec3) -> Vec3 {
     let (pipe_to_tone, tone_to_pipe) = *PIPE_TONE_MATRICES;
     let tone = (pipe_to_tone * rgb.max(Vec3::ZERO)).max(Vec3::ZERO);
@@ -175,7 +175,8 @@ fn wgsl_mat3(m: Mat3) -> String {
     format!("mat3x3<f32>({})", values.join(", "))
 }
 
-/// WGSL declarations of the Natural constants, prepended to `shader.wgsl`.
+/// WGSL declarations of the Natural constants, prepended to the image shader
+/// (`gpu_processing::image_shader_source`).
 pub fn natural_wgsl_constants() -> String {
     let (pipe_to_tone, tone_to_pipe) = *PIPE_TONE_MATRICES;
     format!(

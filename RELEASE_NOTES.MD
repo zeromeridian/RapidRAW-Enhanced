@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.129.9-dev-shader-split — 2026-12-03
+
+### Under the hood
+
+- The image engine's GPU code is split into smaller parts, one for each
+  of ThisIsRAW's own tools, to prepare for the coming engine upgrades.
+  Photos render exactly as before.
+
 ## 1.129.8-fix-backlog-1 — 2026-12-03
 
 ### Under the hood

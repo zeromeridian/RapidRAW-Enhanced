@@ -1,7 +1,7 @@
 /**
  * Point Color helpers: reading a picked colour from the `pointColor` probe, showing colours as
  * swatches, and mapping the stored ranges (offsets from the picked value) onto range bars.
- * The selection itself runs in `shader.wgsl` (`point_color_weight`).
+ * The selection itself runs in `shaders/image/point_color.wgsl` (`point_color_weight`).
  */
 import { PointColor, PointColorRange } from './adjustments';
 

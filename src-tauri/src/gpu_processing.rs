@@ -36,7 +36,8 @@ pub enum RenderOutputPrecision {
 const HIGH_PRECISION_OUTPUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Uint;
 
 /// A render that returns, instead of finished pixels, the colour a targeted adjustment
-/// reads at its stage of `shader.wgsl` (its `SAMPLE_PROBE_*` constants).
+/// reads at its stage of `shader.wgsl` (its `SAMPLE_PROBE_*` constants are in
+/// `shaders/image/sample_probe.wgsl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SampleProbe {
@@ -807,13 +808,29 @@ enum RenderedPixels {
     U16(Vec<u16>),
 }
 
+/// The image-processing shader's files, joined in this order: upstream's `shader.wgsl`
+/// (bindings, adjustment layout, `main`), then one file per fork feature, so engine ports
+/// from upstream touch only `shader.wgsl`. WGSL declarations may come in any order.
+const IMAGE_SHADER_FILES: [&str; 9] = [
+    include_str!("shaders/shader.wgsl"),
+    include_str!("shaders/image/output.wgsl"),
+    include_str!("shaders/image/sample_probe.wgsl"),
+    include_str!("shaders/image/blend_modes.wgsl"),
+    include_str!("shaders/image/point_color.wgsl"),
+    include_str!("shaders/image/natural_tonemap.wgsl"),
+    include_str!("shaders/image/glow_colour.wgsl"),
+    include_str!("shaders/image/custom_profile.wgsl"),
+    include_str!("shaders/image/zone_tint.wgsl"),
+];
+
 /// The image-processing shader with the constants it shares with Rust.
 pub(crate) fn image_shader_source() -> String {
-    format!(
-        "{}\n{}",
-        crate::tone_mapping::natural_wgsl_constants(),
-        include_str!("shaders/shader.wgsl")
-    )
+    let mut source = crate::tone_mapping::natural_wgsl_constants();
+    for file in IMAGE_SHADER_FILES {
+        source.push('\n');
+        source.push_str(file);
+    }
+    source
 }
 
 /// The 16-bit output shader: `main` writes 16-bit integer codes (`rgba16uint`)

@@ -1,7 +1,7 @@
 /**
  * Zone Tint (shown as Zone Editor, formerly Zone Color Grading) helpers shared by its panel and its pickers on the photo:
  * the zone selection and the zones read from the `zoneTint` probe (OKLab L in red, the
- * lightness `apply_zone_tint` in `shader.wgsl` picks its zones by).
+ * lightness `apply_zone_tint` in `shaders/image/zone_tint.wgsl` picks its zones by).
  */
 import {
   BlendPadCurve,

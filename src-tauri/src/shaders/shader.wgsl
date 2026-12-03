@@ -1,3 +1,6 @@
+// The image shader's upstream part. The fork's features are in `image/*.wgsl`, joined after
+// this file by `gpu_processing::image_shader_source`.
+
 struct Point {
     x: f32,
     y: f32,
@@ -10,35 +13,6 @@ struct HslColor {
     saturation: f32,
     luminance: f32,
     _pad: f32,
-}
-
-// One Point Color (`image_processing::PointColorSettings`). Ranges are min, max, min fade
-// and max fade relative to the target, hue in degrees.
-struct PointColor {
-    hue: f32,
-    saturation: f32,
-    luminance: f32,
-    hue_shift: f32,
-    saturation_shift: f32,
-    luminance_shift: f32,
-    _pad1: f32,
-    _pad2: f32,
-    hue_range: vec4<f32>,
-    saturation_range: vec4<f32>,
-    luminance_range: vec4<f32>,
-}
-
-// Zone Tint (`zone_tint::ZoneTintSettings`). Per zone: OKLab a and b at full weight, the
-// centre in OKLab L and 1 / (2σ²); then each zone's shift in L, four zones to a vector; then
-// the mask smoothing in x.
-struct ZoneTint {
-    zones: array<vec4<f32>, 11>,
-    enabled: u32,
-    protect: f32,
-    luminance_weight_cap: f32,
-    has_luminance: u32,
-    luminance: array<vec4<f32>, 3>,
-    smoothing: vec4<f32>,
 }
 
 struct ColorGradeSettings {
@@ -282,18 +256,9 @@ const HSL_RANGES: array<HslRange, 8> = array<HslRange, 8>(
 
 // The custom profile's 3D table, shaper-encoded in and out (`custom_profile.rs`).
 @group(0) @binding(12) var profile_texture: texture_3d<f32>;
-// Only `bake_profile` writes it: one shaper-encoded colour per lattice point.
+// Only `bake_profile` (`image/custom_profile.wgsl`) writes it: one shaper-encoded colour per
+// lattice point.
 @group(0) @binding(13) var<storage, read_write> profile_bake_output: array<vec4<f32>>;
-
-override HIGH_PRECISION_OUTPUT: u32 = 0u;
-// A sample probe writes the colour a targeted adjustment reads at its stage
-// instead of the finished pixel (`gpu_processing::SampleProbe`).
-override SAMPLE_PROBE: u32 = 0u;
-const SAMPLE_PROBE_HSL: u32 = 1u;
-const SAMPLE_PROBE_CURVE: u32 = 2u;
-const SAMPLE_PROBE_MASK_CURVE: u32 = 3u;
-const SAMPLE_PROBE_POINT_COLOR: u32 = 4u;
-const SAMPLE_PROBE_ZONE_TINT: u32 = 5u;
 
 const LUMA_COEFF = vec3<f32>(0.2126, 0.7152, 0.0722);
 
@@ -331,158 +296,6 @@ fn linear_to_srgb_extended(c: vec3<f32>) -> vec3<f32> {
     return select(higher, lower, safe_c <= cutoff);
 }
 
-// OKLab (Björn Ottosson) from and to linear sRGB.
-fn linear_srgb_to_oklab(c: vec3<f32>) -> vec3<f32> {
-    let lms = vec3<f32>(
-        0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b,
-        0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b,
-        0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b,
-    );
-    let root = sign(lms) * pow(abs(lms), vec3<f32>(1.0 / 3.0));
-    return vec3<f32>(
-        0.2104542553 * root.x + 0.7936177850 * root.y - 0.0040720468 * root.z,
-        1.9779984951 * root.x - 2.4285922050 * root.y + 0.4505937099 * root.z,
-        0.0259040371 * root.x + 0.7827717662 * root.y - 0.8086757660 * root.z,
-    );
-}
-
-fn oklab_to_linear_srgb(lab: vec3<f32>) -> vec3<f32> {
-    let root = vec3<f32>(
-        lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z,
-        lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z,
-        lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z,
-    );
-    let lms = root * root * root;
-    return vec3<f32>(
-        4.0767416621 * lms.x - 3.3077115913 * lms.y + 0.2309699292 * lms.z,
-        -1.2684380046 * lms.x + 2.6097574011 * lms.y - 0.3413193965 * lms.z,
-        -0.0041960863 * lms.x - 0.7034186147 * lms.y + 1.7076147010 * lms.z,
-    );
-}
-
-fn in_unit_gamut(c: vec3<f32>) -> bool {
-    return all(c >= vec3<f32>(0.0)) && all(c <= vec3<f32>(1.0));
-}
-
-// The OKLab colour of display sRGB that Zone Tint reads its zones from.
-fn zone_tint_oklab(srgb: vec3<f32>) -> vec3<f32> {
-    return linear_srgb_to_oklab(srgb_to_linear(clamp(srgb, vec3<f32>(0.0), vec3<f32>(1.0))));
-}
-
-// Zone Tint's mask smoothing (`smoothing.x`, 0–4): how much lighter the pixel's neighbourhood
-// is than the pixel itself, as a factor on OKLab L (the cube root of the luminance ratio).
-// It reads the pipeline's own input blurs (sharpness ≈ 1 px, tonal ≈ 3.5 px at 1080p, both
-// scaled with the image), blending from none at 0 through the fine blur at 1 to the tonal
-// blur from 3.5; so grain, which lives in the input, no longer picks the zones. Approximate
-// (owner 2026-11-15): where curves or masks change neighbouring tones very differently it
-// follows the input's tones. 1 means no smoothing.
-fn zone_tint_smoothing_factor(coord: vec2<u32>, is_raw: u32, smoothing: f32) -> f32 {
-    if (smoothing <= 0.0) {
-        return 1.0;
-    }
-    let pixel = textureLoad(input_texture, coord, 0).rgb;
-    let fine = textureLoad(sharpness_blur_texture, coord, 0).rgb;
-    let coarse = textureLoad(tonal_blur_texture, coord, 0).rgb;
-    let y = get_luma(select(pixel, srgb_to_linear(pixel), is_raw == 0u));
-    let y_fine = get_luma(select(fine, srgb_to_linear(fine), is_raw == 0u));
-    let y_coarse = get_luma(select(coarse, srgb_to_linear(coarse), is_raw == 0u));
-    let y_blurred = mix(
-        mix(y, y_fine, clamp(smoothing, 0.0, 1.0)),
-        y_coarse,
-        clamp((smoothing - 1.0) / 2.5, 0.0, 1.0)
-    );
-    if (y < 1e-5 || y_blurred <= 0.0) {
-        return 1.0;
-    }
-    return pow(y_blurred / y, 1.0 / 3.0);
-}
-
-// The lightness Zone Tint weighs a pixel's zones by: its own L moved by the smoothing factor,
-// by at most one zone.
-fn zone_tint_weight_lightness(l: f32, smoothing_factor: f32) -> f32 {
-    return clamp(l * smoothing_factor, max(l - 0.1, 0.0), min(l + 0.1, 1.0));
-}
-
-// Zone Tint on display sRGB: adds the zones' chroma at the pixel's OKLab L, never changing L.
-// Chroma that would leave sRGB is reduced along the same hue instead of clipped. The zones'
-// colour weights use the smoothed lightness (`smoothing_factor`); Protect and the luminance
-// shifts use the pixel's own L, so black and white stay neutral and tones keep their order.
-fn apply_zone_tint(srgb: vec3<f32>, tint: ZoneTint, smoothing_factor: f32) -> vec3<f32> {
-    let lab = zone_tint_oklab(srgb);
-    let l = lab.x;
-    let weight_l = zone_tint_weight_lightness(l, smoothing_factor);
-
-    // Normalised Gaussian weights, offset by the nearest zone's exponent so a narrow zone
-    // far from L cannot underflow every weight.
-    var nearest = 1e30;
-    for (var n = 0u; n < 11u; n = n + 1u) {
-        let d = weight_l - tint.zones[n].z;
-        nearest = min(nearest, d * d * tint.zones[n].w);
-    }
-    var weight_sum = 0.0;
-    var chroma = vec2<f32>(0.0);
-    for (var n = 0u; n < 11u; n = n + 1u) {
-        let zone = tint.zones[n];
-        let d = weight_l - zone.z;
-        let weight = exp(nearest - d * d * zone.w);
-        weight_sum += weight;
-        chroma += weight * zone.xy;
-    }
-    var protection = 1.0;
-    if (tint.protect > 0.0) {
-        protection = smoothstep(0.0, tint.protect, l) * (1.0 - smoothstep(1.0 - tint.protect, 1.0, l));
-    }
-    chroma *= protection / weight_sum;
-
-    // Luminance: the zones' shifts in L, weighed like the colours but never narrower than
-    // the cap allows, so the tones keep their order. Protect does not hold it back.
-    var new_l = l;
-    if (tint.has_luminance == 1u) {
-        var nearest_l = 1e30;
-        for (var n = 0u; n < 11u; n = n + 1u) {
-            let d = l - tint.zones[n].z;
-            nearest_l = min(nearest_l, d * d * min(tint.zones[n].w, tint.luminance_weight_cap));
-        }
-        var luminance_weight_sum = 0.0;
-        var shift = 0.0;
-        for (var n = 0u; n < 11u; n = n + 1u) {
-            let d = l - tint.zones[n].z;
-            let weight = exp(nearest_l - d * d * min(tint.zones[n].w, tint.luminance_weight_cap));
-            luminance_weight_sum += weight;
-            shift += weight * tint.luminance[n / 4u][n % 4u];
-        }
-        new_l = clamp(l + shift / luminance_weight_sum, 0.0, 1.0);
-    }
-    if (all(chroma == vec2<f32>(0.0)) && new_l == l) {
-        return srgb;
-    }
-
-    let full = oklab_to_linear_srgb(vec3<f32>(new_l, lab.yz + chroma));
-    if (in_unit_gamut(full)) {
-        return linear_to_srgb(full);
-    }
-    // Search the largest share of the added chroma that fits. The pixel's own chroma is in
-    // gamut at its own L; at a moved L it may not be, and then it is reduced with the tint
-    // (a grey at any L in 0–1 always fits).
-    var kept = lab.yz;
-    var added = chroma;
-    if (!in_unit_gamut(oklab_to_linear_srgb(vec3<f32>(new_l, lab.yz)))) {
-        kept = vec2<f32>(0.0);
-        added = lab.yz + chroma;
-    }
-    var inside = 0.0;
-    var outside = 1.0;
-    for (var i = 0u; i < 12u; i = i + 1u) {
-        let share = 0.5 * (inside + outside);
-        if (in_unit_gamut(oklab_to_linear_srgb(vec3<f32>(new_l, kept + added * share)))) {
-            inside = share;
-        } else {
-            outside = share;
-        }
-    }
-    return linear_to_srgb(oklab_to_linear_srgb(vec3<f32>(new_l, kept + added * inside)));
-}
-
 fn rgb_to_hsv(c: vec3<f32>) -> vec3<f32> {
     let c_max = max(c.r, max(c.g, c.b));
     let c_min = min(c.r, min(c.g, c.b));
@@ -511,94 +324,6 @@ fn hsv_to_rgb(c: vec3<f32>) -> vec3<f32> {
     else if (h < 300.0) { rgb_prime = vec3<f32>(X, 0.0, C); }
     else { rgb_prime = vec3<f32>(C, 0.0, X); }
     return rgb_prime + vec3<f32>(m, m, m);
-}
-
-fn rgb_to_hsl(c: vec3<f32>) -> vec3<f32> {
-    let maximum = max(c.r, max(c.g, c.b));
-    let minimum = min(c.r, min(c.g, c.b));
-    let delta = maximum - minimum;
-    let lightness = (maximum + minimum) * 0.5;
-    var hue = 0.0;
-    var saturation = 0.0;
-    if (delta > 0.000001) {
-        saturation = delta / max(0.000001, 1.0 - abs(2.0 * lightness - 1.0));
-        if (maximum == c.r) { hue = 60.0 * (((c.g - c.b) / delta) % 6.0); }
-        else if (maximum == c.g) { hue = 60.0 * (((c.b - c.r) / delta) + 2.0); }
-        else { hue = 60.0 * (((c.r - c.g) / delta) + 4.0); }
-        if (hue < 0.0) { hue += 360.0; }
-    }
-    return vec3<f32>(hue, saturation, lightness);
-}
-
-fn hsl_to_rgb(c: vec3<f32>) -> vec3<f32> {
-    let chroma = (1.0 - abs(2.0 * c.z - 1.0)) * c.y;
-    let x = chroma * (1.0 - abs((c.x / 60.0) % 2.0 - 1.0));
-    let offset = c.z - chroma * 0.5;
-    var rgb = vec3<f32>(0.0);
-    if (c.x < 60.0) { rgb = vec3<f32>(chroma, x, 0.0); }
-    else if (c.x < 120.0) { rgb = vec3<f32>(x, chroma, 0.0); }
-    else if (c.x < 180.0) { rgb = vec3<f32>(0.0, chroma, x); }
-    else if (c.x < 240.0) { rgb = vec3<f32>(0.0, x, chroma); }
-    else if (c.x < 300.0) { rgb = vec3<f32>(x, 0.0, chroma); }
-    else { rgb = vec3<f32>(chroma, 0.0, x); }
-    return rgb + vec3<f32>(offset);
-}
-
-fn color_burn_channel(backdrop: f32, source: f32) -> f32 {
-    if (source <= 0.0) { return 0.0; }
-    return 1.0 - min(1.0, (1.0 - backdrop) / source);
-}
-
-fn color_dodge_channel(backdrop: f32, source: f32) -> f32 {
-    if (source >= 1.0) { return 1.0; }
-    return min(1.0, backdrop / (1.0 - source));
-}
-
-fn soft_light_channel(backdrop: f32, source: f32) -> f32 {
-    if (source <= 0.5) {
-        return backdrop - (1.0 - 2.0 * source) * backdrop * (1.0 - backdrop);
-    }
-    var d: f32;
-    if (backdrop <= 0.25) { d = ((16.0 * backdrop - 12.0) * backdrop + 4.0) * backdrop; }
-    else { d = sqrt(backdrop); }
-    return backdrop + (2.0 * source - 1.0) * (d - backdrop);
-}
-
-fn vivid_light_channel(backdrop: f32, source: f32) -> f32 {
-    if (source < 0.5) { return color_burn_channel(backdrop, 2.0 * source); }
-    return color_dodge_channel(backdrop, 2.0 * (source - 0.5));
-}
-
-fn blend_colors(backdrop_input: vec3<f32>, source_input: vec3<f32>, mode: u32) -> vec3<f32> {
-    let backdrop = clamp(backdrop_input, vec3<f32>(0.0), vec3<f32>(1.0));
-    let source = clamp(source_input, vec3<f32>(0.0), vec3<f32>(1.0));
-    if (mode == 1u) { return min(backdrop, source); }
-    if (mode == 2u) { return backdrop * source; }
-    if (mode == 3u) { return vec3<f32>(color_burn_channel(backdrop.r, source.r), color_burn_channel(backdrop.g, source.g), color_burn_channel(backdrop.b, source.b)); }
-    if (mode == 4u) { return max(vec3<f32>(0.0), backdrop + source - 1.0); }
-    if (mode == 5u) { return max(backdrop, source); }
-    if (mode == 6u) { return backdrop + source - backdrop * source; }
-    if (mode == 7u) { return vec3<f32>(color_dodge_channel(backdrop.r, source.r), color_dodge_channel(backdrop.g, source.g), color_dodge_channel(backdrop.b, source.b)); }
-    if (mode == 8u) { return min(vec3<f32>(1.0), backdrop + source); }
-    if (mode == 9u) {
-        return vec3<f32>(select(2.0 * backdrop.r * source.r, 1.0 - 2.0 * (1.0 - backdrop.r) * (1.0 - source.r), backdrop.r > 0.5), select(2.0 * backdrop.g * source.g, 1.0 - 2.0 * (1.0 - backdrop.g) * (1.0 - source.g), backdrop.g > 0.5), select(2.0 * backdrop.b * source.b, 1.0 - 2.0 * (1.0 - backdrop.b) * (1.0 - source.b), backdrop.b > 0.5));
-    }
-    if (mode == 10u) { return vec3<f32>(soft_light_channel(backdrop.r, source.r), soft_light_channel(backdrop.g, source.g), soft_light_channel(backdrop.b, source.b)); }
-    if (mode == 11u) {
-        return vec3<f32>(select(2.0 * backdrop.r * source.r, 1.0 - 2.0 * (1.0 - backdrop.r) * (1.0 - source.r), source.r > 0.5), select(2.0 * backdrop.g * source.g, 1.0 - 2.0 * (1.0 - backdrop.g) * (1.0 - source.g), source.g > 0.5), select(2.0 * backdrop.b * source.b, 1.0 - 2.0 * (1.0 - backdrop.b) * (1.0 - source.b), source.b > 0.5));
-    }
-    let vivid = vec3<f32>(vivid_light_channel(backdrop.r, source.r), vivid_light_channel(backdrop.g, source.g), vivid_light_channel(backdrop.b, source.b));
-    if (mode == 12u) { return vivid; }
-    if (mode == 13u) { return clamp(backdrop + 2.0 * source - 1.0, vec3<f32>(0.0), vec3<f32>(1.0)); }
-    if (mode == 14u) { return vec3<f32>(select(min(backdrop.r, 2.0 * source.r), max(backdrop.r, 2.0 * source.r - 1.0), source.r > 0.5), select(min(backdrop.g, 2.0 * source.g), max(backdrop.g, 2.0 * source.g - 1.0), source.g > 0.5), select(min(backdrop.b, 2.0 * source.b), max(backdrop.b, 2.0 * source.b - 1.0), source.b > 0.5)); }
-    if (mode == 15u) { return select(vec3<f32>(0.0), vec3<f32>(1.0), vivid >= vec3<f32>(0.5)); }
-    let backdrop_hsl = rgb_to_hsl(backdrop);
-    let source_hsl = rgb_to_hsl(source);
-    if (mode == 16u) { return hsl_to_rgb(vec3<f32>(source_hsl.x, backdrop_hsl.y, backdrop_hsl.z)); }
-    if (mode == 17u) { return hsl_to_rgb(vec3<f32>(backdrop_hsl.x, source_hsl.y, backdrop_hsl.z)); }
-    if (mode == 18u) { return hsl_to_rgb(vec3<f32>(source_hsl.x, source_hsl.y, backdrop_hsl.z)); }
-    if (mode == 19u) { return hsl_to_rgb(vec3<f32>(backdrop_hsl.x, backdrop_hsl.y, source_hsl.z)); }
-    return source;
 }
 
 fn apply_hue_shift(color: vec3<f32>, shift_degrees: f32) -> vec3<f32> {
@@ -1021,23 +746,6 @@ fn apply_creative_color(color: vec3<f32>, sat: f32, vib: f32) -> vec3<f32> {
     return processed;
 }
 
-// The hue (0-1), saturation and value `apply_hsl_panel` weighs its bands by;
-// neutral pixels, which it leaves alone, read as zero.
-fn hsl_probe(color: vec3<f32>) -> vec4<f32> {
-    let safe_color = max(color, vec3<f32>(0.0));
-    if (distance(safe_color.r, safe_color.g) < 0.001 && distance(safe_color.g, safe_color.b) < 0.001) {
-        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    }
-    let hsv = rgb_to_hsv(safe_color);
-    return vec4<f32>(hsv.x / 360.0, hsv.y, hsv.z, 1.0);
-}
-
-// The values a tone curve reads: red, green, blue and the luma its luma curve uses.
-fn curve_probe(color: vec3<f32>) -> vec4<f32> {
-    let safe_color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
-    return vec4<f32>(safe_color, get_luma(safe_color));
-}
-
 fn apply_hsl_panel(color: vec3<f32>, hsl_adjustments: array<HslColor, 8>, coords_i: vec2<i32>) -> vec3<f32> {
     let safe_color = max(color, vec3<f32>(0.0));
     if (distance(safe_color.r, safe_color.g) < 0.001 && distance(safe_color.g, safe_color.b) < 0.001) {
@@ -1099,47 +807,6 @@ fn shift_hsv(original_hsv: vec3<f32>, original_luma: f32, hue_shift: f32, sat_mu
         return vec3<f32>(max(0.0, target_luma));
     }
     return hs_shifted_rgb * (target_luma / new_luma);
-}
-
-// The values Point Color selects by: hue (degrees) and saturation of the display-encoded
-// colour, and its luma, so ranges follow what the eye sees rather than linear light.
-fn point_color_coords(color: vec3<f32>) -> vec3<f32> {
-    let srgb = linear_to_srgb(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)));
-    let hsv = rgb_to_hsv(srgb);
-    return vec3<f32>(hsv.x, hsv.y, get_luma(srgb));
-}
-
-// Full inside [min, max] of `range` (min, max, min fade, max fade), easing to zero over the
-// fades; mirrors `mask_generation::range_band_weight`.
-fn range_band(range: vec4<f32>, x: f32) -> f32 {
-    let lower = clamp((x - (range.x - range.z)) / max(range.z, 0.0001), 0.0, 1.0);
-    let upper = clamp(((range.y + range.w) - x) / max(range.w, 0.0001), 0.0, 1.0);
-    return lower * lower * (3.0 - 2.0 * lower) * upper * upper * (3.0 - 2.0 * upper);
-}
-
-fn point_color_weight(point: PointColor, coords: vec3<f32>) -> f32 {
-    let hue_offset = ((coords.x - point.hue + 540.0) % 360.0) - 180.0;
-    return range_band(point.hue_range, hue_offset)
-        * range_band(point.saturation_range, coords.y - point.saturation)
-        * range_band(point.luminance_range, coords.z - point.luminance);
-}
-
-fn apply_point_colors(color: vec3<f32>, coords: vec3<f32>) -> vec3<f32> {
-    var hue_shift = 0.0;
-    var sat_multiplier = 0.0;
-    var lum_adjust = 0.0;
-    for (var i = 0u; i < adjustments.global.point_color_count; i = i + 1u) {
-        let point = adjustments.global.point_colors[i];
-        let weight = point_color_weight(point, coords);
-        hue_shift += point.hue_shift * weight;
-        sat_multiplier += point.saturation_shift * weight;
-        lum_adjust += point.luminance_shift * weight;
-    }
-    if (hue_shift == 0.0 && sat_multiplier == 0.0 && lum_adjust == 0.0) {
-        return color;
-    }
-    let safe_color = max(color, vec3<f32>(0.0));
-    return shift_hsv(rgb_to_hsv(safe_color), get_luma(safe_color), hue_shift, sat_multiplier, lum_adjust);
 }
 
 fn apply_color_grading(color: vec3<f32>, shadows: ColorGradeSettings, midtones: ColorGradeSettings, highlights: ColorGradeSettings, global: ColorGradeSettings, blending: f32, balance: f32) -> vec3<f32> {
@@ -1681,33 +1348,6 @@ fn agx_full_transform(color_in: vec3<f32>) -> vec3<f32> {
     return final_color;
 }
 
-// Natural: Adobe-Standard-like curve over the full scene-linear range, applied
-// to the largest and smallest ProPhoto channel with the middle one
-// interpolated (hue-preserving), then near-white pixels blend toward white.
-// The NATURAL_* constants are generated by `tone_mapping.rs`, which also holds
-// the CPU twin (`natural_tone_rgb`); keep the two in step.
-fn natural_curve_unnormalised(x: f32) -> f32 {
-    return x * (x + NATURAL_CURVE_B) / (x * (NATURAL_CURVE_C * x + NATURAL_CURVE_D) + 1.0);
-}
-
-fn natural_curve(x: f32) -> f32 {
-    let clamped = clamp(x, 0.0, NATURAL_HEADROOM);
-    return natural_curve_unnormalised(clamped) / natural_curve_unnormalised(NATURAL_HEADROOM);
-}
-
-fn natural_tonemap(rgb: vec3<f32>) -> vec3<f32> {
-    let tone = max(NATURAL_PIPE_TO_TONE * max(rgb, vec3<f32>(0.0)), vec3<f32>(0.0));
-    let max_c = max(tone.r, max(tone.g, tone.b));
-    let min_c = min(tone.r, min(tone.g, tone.b));
-    let max_out = natural_curve(max_c);
-    let min_out = natural_curve(min_c);
-    let position = (tone - vec3<f32>(min_c)) / max(max_c - min_c, 1.0e-6);
-    var toned = vec3<f32>(min_out) + (max_out - min_out) * position;
-    let white_blend = smoothstep(NATURAL_WHITE_BLEND_START, 1.0, min_out);
-    toned = mix(toned, vec3<f32>(max_out), white_blend);
-    return clamp(NATURAL_TONE_TO_PIPE * toned, vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
 fn legacy_tonemap(c: vec3<f32>) -> vec3<f32> {
     const a: f32 = 2.51;
     const b: f32 = 0.03;
@@ -1859,60 +1499,6 @@ fn sample_tetrahedral(table: texture_3d<f32>, uv: vec3<f32>) -> vec3<f32> {
     return res;
 }
 
-// The custom profile's shaper (`custom_profile::Shaper`): linear light to 0–1 in even log2
-// steps, from `profile_stops_below` stops under 1.0 to `profile_stops_above` stops over it.
-fn profile_shaper_encode(linear: vec3<f32>) -> vec3<f32> {
-    let below = adjustments.global.profile_stops_below;
-    let span = below + adjustments.global.profile_stops_above;
-    let stops = log2(max(linear, vec3<f32>(exp2(-below))));
-    return clamp((stops + below) / span, vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-fn profile_shaper_decode(encoded: vec3<f32>) -> vec3<f32> {
-    let below = adjustments.global.profile_stops_below;
-    let span = below + adjustments.global.profile_stops_above;
-    return exp2(encoded * span - vec3<f32>(below));
-}
-
-// The custom profile on linear, unclipped light, blended by its Amount (0–2). A colour brighter
-// or darker than the shaper reaches is scaled into its range and back, as exposure would, so
-// the look never caps a value and every later adjustment works on the whole result.
-fn apply_profile(color: vec3<f32>) -> vec3<f32> {
-    let safe = max(color, vec3<f32>(0.0));
-    let peak = max(safe.r, max(safe.g, safe.b));
-    var looked = vec3<f32>(0.0);
-    if (peak > 0.0) {
-        let reference = clamp(
-            peak,
-            exp2(-adjustments.global.profile_stops_below),
-            exp2(adjustments.global.profile_stops_above)
-        );
-        let scale = peak / reference;
-        let encoded = profile_shaper_encode(safe / scale);
-        looked = profile_shaper_decode(sample_tetrahedral(profile_texture, encoded)) * scale;
-    }
-    return max(color + adjustments.global.profile_amount * (looked - color), vec3<f32>(0.0));
-}
-
-// The custom profile's Zone Editor, blended by its Amount, then the photo's own (whose mask
-// smoothing factor `main` has already measured).
-fn apply_zone_tints(srgb: vec3<f32>, coord: vec2<u32>, is_raw: u32, photo_smoothing_factor: f32) -> vec3<f32> {
-    var toned = srgb;
-    if (adjustments.global.has_profile == 1u && adjustments.global.profile_zone_tint.enabled == 1u) {
-        let factor = zone_tint_smoothing_factor(coord, is_raw, adjustments.global.profile_zone_tint.smoothing.x);
-        let profile_toned = apply_zone_tint(toned, adjustments.global.profile_zone_tint, factor);
-        toned = clamp(
-            toned + adjustments.global.profile_amount * (profile_toned - toned),
-            vec3<f32>(0.0),
-            vec3<f32>(1.0)
-        );
-    }
-    if (adjustments.global.zone_tint.enabled == 1u) {
-        toned = apply_zone_tint(toned, adjustments.global.zone_tint, photo_smoothing_factor);
-    }
-    return toned;
-}
-
 // Color Calibration of the photo, then of each mask by its influence.
 fn apply_calibrations(color: vec3<f32>, coord: vec2<u32>) -> vec3<f32> {
     var calibrated = apply_color_calibration(color, adjustments.global.color_calibration);
@@ -1924,29 +1510,6 @@ fn apply_calibrations(color: vec3<f32>, coord: vec2<u32>) -> vec3<f32> {
         }
     }
     return calibrated;
-}
-
-// A hue (degrees) with a strength as a 2D vector, so colours can be averaged around the hue circle.
-fn hue_vector(hue: f32, strength: f32) -> vec2<f32> {
-    let angle = radians(hue);
-    return vec2<f32>(cos(angle), sin(angle)) * strength;
-}
-
-// The hue (0–360 degrees) a `hue_vector` sum points to.
-fn vector_hue(v: vec2<f32>) -> f32 {
-    let hue = degrees(atan2(v.y, v.x));
-    return select(hue, hue + 360.0, hue < 0.0);
-}
-
-// Rotates a colour's hue by `shift` degrees at the same saturation and luminance,
-// so a tint keeps its strength whatever hue it is turned to.
-fn rotate_hue(color: vec3<f32>, shift: f32) -> vec3<f32> {
-    if (shift == 0.0) { return color; }
-    let hsv = rgb_to_hsv(color);
-    var h = (hsv.x + shift) % 360.0;
-    if (h < 0.0) { h += 360.0; }
-    let rotated = hsv_to_rgb(vec3<f32>(h, hsv.y, hsv.z));
-    return rotated * (get_luma(color) / max(get_luma(rotated), 0.0001));
 }
 
 fn apply_glow_bloom(
@@ -2080,21 +1643,6 @@ fn apply_halation(
     let contrast_reduced = mix(vec3<f32>(0.5), affected_color, 1.0 - halation_mask * 0.06);
 
     return contrast_reduced + halation_glow * amount * 2.5;
-}
-
-// A colour as 16-bit codes, for the `rgba16uint` output of 16-bit renders
-// (`gpu_processing::high_precision_shader_source`). NaN is tested on its bits,
-// since a compiler may fold `x != x` away, and becomes 0, the code it got before.
-fn encode_unorm16(color: vec4<f32>) -> vec4<u32> {
-    let is_nan = (bitcast<vec4<u32>>(color) & vec4<u32>(0x7fffffffu)) > vec4<u32>(0x7f800000u);
-    let finite = select(color, vec4<f32>(0.0), is_nan);
-    return vec4<u32>(round(clamp(finite, vec4<f32>(0.0), vec4<f32>(1.0)) * 65535.0));
-}
-
-// Every write to `output_texture` goes through here, so the 16-bit variant
-// can swap this one store for integer codes.
-fn store_output(coords: vec2<u32>, color: vec4<f32>) {
-    textureStore(output_texture, coords, color);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -2559,49 +2107,4 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     store_output(id.xy, vec4<f32>(clamp(final_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), original_alpha));
-}
-
-// Bakes a custom profile (`custom_profile::bake_lattice`): each lattice point, a shaper-encoded
-// colour, goes through the bakeable stages with the photo's own (global) values, in `main`'s
-// order: Exposure, White Balance and Brightness (which run before the profile's slot), Color
-// Calibration and the photo's current profile when it is baked in (`has_profile`), then the
-// slot's tonal and colour stages up to the tone mapper. Shadows and Blacks take their
-// per-pixel form (the pixel is its own surround), since a table cannot see neighbouring pixels.
-@compute @workgroup_size(4, 4, 4)
-fn bake_profile(@builtin(global_invocation_id) id: vec3<u32>) {
-    let size = u32(round(pow(f32(arrayLength(&profile_bake_output)), 1.0 / 3.0)));
-    if (any(id >= vec3<u32>(size))) { return; }
-    let g = adjustments.global;
-    let has_profile = g.has_profile == 1u;
-
-    var color = profile_shaper_decode(vec3<f32>(id) / f32(size - 1u));
-    color = apply_linear_exposure(color, g.exposure);
-    color = apply_white_balance(color, g.temperature, g.tint);
-    color = apply_filmic_exposure(color, g.brightness);
-    if (has_profile) {
-        color = apply_color_calibration(color, g.color_calibration);
-        color = apply_profile(color);
-    }
-    // `is_raw` 1 takes the surround as linear light, the same space the pixel is in.
-    color = apply_tonal_adjustments(color, color, 1u, g.contrast, g.shadows, g.whites, g.blacks);
-    color = apply_highlights_adjustment(color, color, 1u, g.highlights);
-    if (!has_profile) {
-        color = apply_color_calibration(color, g.color_calibration);
-    }
-    color = apply_hsl_panel(color, g.hsl, vec2<i32>(0));
-    color = apply_point_colors(color, point_color_coords(color));
-    color = apply_hue_shift(color, g.hue);
-    color = apply_creative_color(color, g.saturation, g.vibrance);
-    color = apply_color_grading(
-        color,
-        g.color_grading_shadows,
-        g.color_grading_midtones,
-        g.color_grading_highlights,
-        g.color_grading_global,
-        g.color_grading_blending,
-        g.color_grading_balance
-    );
-
-    let index = id.x + size * (id.y + size * id.z);
-    profile_bake_output[index] = vec4<f32>(profile_shaper_encode(color), 1.0);
 }
