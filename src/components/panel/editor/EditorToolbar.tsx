@@ -1,9 +1,13 @@
 import { memo, useState, useEffect, useRef, useMemo } from 'react';
-import { Eye, EyeOff, ArrowLeft, Maximize, Maximize2, Loader2, Undo, Redo, Settings } from 'lucide-react';
+import { Columns2, Eye, EyeOff, ArrowLeft, Maximize, Maximize2, Loader2, Undo, Redo, Settings } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
+import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { SelectedImage, GroupingMode } from '../../ui/AppProperties';
+import { CompareMode, CompareView, SelectedImage, GroupingMode } from '../../ui/AppProperties';
+import { useContextMenu } from '../../../context/ContextMenuContext';
+import { toggleCompare, toggleCompareMode } from '../../../utils/compare';
+import { formatActionCombo } from '../../../utils/keyboardUtils';
 import { IconAperture, IconCalendar, IconClock, IconFocalLength, IconIso, IconShutter } from './ExifIcons';
 import Text from '../../ui/Text';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
@@ -23,9 +27,20 @@ import { getUpscaleFactor } from '../../../utils/adjustments';
  */
 export const TOOLBAR_ROW = 'h-14 compact:h-11 px-4 compact:px-2';
 
+/**
+ * Compare's layouts in its right-click menu, each with the action that shows it. Side by Side has
+ * none: Y shows whichever layout was chosen last.
+ */
+const COMPARE_MENU: { mode: CompareMode; action?: string; label: ParseKeys }[] = [
+  { mode: 'sideBySide', label: 'editor.compare.sideBySide' },
+  { mode: 'vertical', action: 'compare_split_vertical', label: 'editor.compare.splitVertical' },
+  { mode: 'horizontal', action: 'compare_split_horizontal', label: 'editor.compare.splitHorizontal' },
+];
+
 interface EditorToolbarProps {
   canRedo: boolean;
   canUndo: boolean;
+  compareView: CompareView;
   isAndroid: boolean;
   isLoading: boolean;
   onBackToLibrary(): void;
@@ -45,6 +60,7 @@ const EditorToolbar = memo(
   ({
     canRedo,
     canUndo,
+    compareView,
     isAndroid,
     isLoading,
     onBackToLibrary,
@@ -79,6 +95,9 @@ const EditorToolbar = memo(
     const imageList = useLibraryStore((s) => s.imageList);
     const groupingMode: GroupingMode = useSettingsStore((s) => s.appSettings?.grouping) ?? 'off';
     const setUI = useUIStore((state) => state.setUI);
+    const { showContextMenu } = useContextMenu();
+    const osPlatform = useSettingsStore((s) => s.osPlatform);
+    const keybinds = useSettingsStore((s) => s.appSettings?.keybinds);
     const isExifVisible = useUIStore((state) => state.uiVisibility.editorExif ?? true);
 
     const toggleExifVisible = () =>
@@ -176,6 +195,20 @@ const EditorToolbar = memo(
       e.currentTarget.blur();
     };
 
+    const showCompareMenu = (e: React.MouseEvent) => {
+      e.preventDefault();
+      showContextMenu(
+        e.clientX,
+        e.clientY,
+        COMPARE_MENU.map(({ mode, action, label }) => ({
+          label: t(label),
+          checked: compareView === mode,
+          shortcut: (action && formatActionCombo(action, keybinds, osPlatform)) || undefined,
+          onClick: () => toggleCompareMode(mode),
+        })),
+      );
+    };
+
     const exifItems = [
       {
         key: 'shutter',
@@ -211,6 +244,9 @@ const EditorToolbar = memo(
           </button>
 
           <div className="hidden 2xl:flex items-center gap-2" aria-hidden="true">
+            <div className="p-2 compact:p-1.5 invisible pointer-events-none">
+              <Undo size={20} />
+            </div>
             <div className="p-2 compact:p-1.5 invisible pointer-events-none">
               <Undo size={20} />
             </div>
@@ -469,6 +505,20 @@ const EditorToolbar = memo(
             data-tooltip={t('library.splash.goToSettings')}
           >
             <Settings size={20} />
+          </button>
+          <button
+            className={clsx(
+              'p-2 compact:p-1.5 rounded-full transition-colors',
+              compareView !== 'off'
+                ? 'bg-accent text-button-text hover:bg-accent/90 hover:text-button-text'
+                : 'bg-surface hover:bg-card-active text-text-primary',
+            )}
+            onClick={toggleCompare}
+            onContextMenu={showCompareMenu}
+            onKeyDown={handleButtonKeyDown}
+            data-tooltip={t('editor.toolbar.tooltips.compare')}
+          >
+            <Columns2 size={20} />
           </button>
           <button
             className={clsx(

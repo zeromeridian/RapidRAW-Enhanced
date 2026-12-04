@@ -5,6 +5,41 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.134.1-dev-compare — 2026-12-04
+
+### Develop
+
+- Compare marks which photo is which with small "Before" and "After"
+  labels in the photos' corners.
+- Side by Side has a thin gap between the two photos.
+
+## 1.134.0-dev-compare — 2026-12-04
+
+### Develop
+
+- New Compare view for Before and After, like Lightroom Classic:
+  - **Side by Side**: Before on the left, your edit on the right.
+    Zooming and panning move both together.
+  - **Split Left/Right** and **Split Top/Bottom**: one photo, Before on
+    one side of a line and your edit on the other. Drag the line to
+    move it.
+- Turn Compare on or off with the new Compare button in the toolbar or
+  with **Y**. It opens in the layout you used last. Right-click the button
+  to choose a layout.
+- **Shift+Y** shows Split Left/Right and **Alt+Y** Split Top/Bottom. All
+  three keys can be changed in Settings → Shortcuts, and all
+  three are in the Develop menu.
+- The layout and the place of the split line are remembered, also after
+  restarting the app.
+- Compare works in Lights Dim and Lights Out: the whole compared area stays
+  lit.
+- **B** (Show Original) now shows the same Before as Compare: the photo
+  with every setting reset but your crop, rotation, flips, transform and
+  lens corrections kept. On RAW files, and on edits that use Relight or
+  Fog, B can therefore look a little different from before.
+- Zoom is kept when the photo area changes size, such as when a side panel
+  opens or closes.
+
 ## 1.133.0-dev-mask-brush-settings — 2026-12-04
 
 ### Masks

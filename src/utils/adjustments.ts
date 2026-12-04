@@ -1743,6 +1743,16 @@ export const luminanceMaskRangeAround = (luminance: number) => {
 export const pickCropGeometry = (adjustments: Adjustments): CropGeometry =>
   Object.fromEntries(CROP_GEOMETRY_KEYS.map((key) => [key, structuredClone(adjustments[key])])) as CropGeometry;
 
+/**
+ * The Before photo of Compare and Show Original: the photo as a reset leaves it, framed like the
+ * edit (its crop, rotation, flips, transform and lens corrections), so both line up.
+ */
+export const getBeforeAdjustments = (adjustments: Adjustments, isRaw: boolean): Adjustments => ({
+  ...getInitialAdjustments(isRaw),
+  ...pickCropGeometry(adjustments),
+  ...Object.fromEntries(EFFECT_MAP_GEOMETRY_KEYS.map((key) => [key, adjustments[key]])),
+});
+
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 

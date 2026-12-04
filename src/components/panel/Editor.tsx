@@ -20,11 +20,14 @@ import { isCtrlKeyDown } from '../../utils/keyboardUtils';
 import EditorToolbar from './editor/EditorToolbar';
 import GuidedPerspectiveOverlay from './editor/GuidedPerspectiveOverlay';
 import ImageCanvas from './editor/ImageCanvas';
+import CompareLabels from './editor/overlays/CompareLabels';
+import CompareSplitDivider from './editor/overlays/CompareSplitDivider';
 import SpeedEditOverlay from './editor/overlays/SpeedEditOverlay';
 import ZoneHoverReadout from './editor/overlays/ZoneHoverReadout';
 import { Mask, SubMask, SubMaskMode } from './right/Masks';
-import { BrushKind, Panel, TransformState, Invokes } from '../ui/AppProperties';
+import { BrushKind, CompareView, Panel, TransformState, Invokes } from '../ui/AppProperties';
 import { brushKindForPanel } from '../../utils/brushSettings';
+import { moveCompareSplit, toggleShowOriginal } from '../../utils/compare';
 import Text from '../ui/Text';
 import { TextColors, TextVariants, TextWeights } from '../../types/typography';
 import { canUndoEdit, useEditorStore } from '../../store/useEditorStore';
@@ -63,6 +66,49 @@ const NEUTRAL_GREY_RGB: [number, number, number, number] = [128 / 255, 128 / 255
 const NEUTRAL_GREY_CSS = '#808080';
 /** Linear size of the mask overlay while a drag shapes the mask (a quarter of the pixels). */
 const MASK_OVERLAY_DRAG_SCALE = 0.5;
+
+/** The display's split, in window pixels (`DisplayTransform::split_origin`); none shows only the edit. */
+interface DisplaySplit {
+  splitOrigin: [number, number];
+  splitNormal: [number, number];
+  splitOffset: [number, number];
+}
+const NO_SPLIT: DisplaySplit = { splitOrigin: [0, 0], splitNormal: [0, 0], splitOffset: [0, 0] };
+
+interface ImageRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** The part of the photo inside its container, in container pixels. */
+const visibleImageRect = (
+  { positionX, positionY, scale }: TransformState,
+  { offsetX, offsetY, width, height }: Pick<RenderSize, 'offsetX' | 'offsetY' | 'width' | 'height'>,
+  containerWidth: number,
+  containerHeight: number,
+): ImageRect => {
+  const left = Math.max(0, positionX + offsetX * scale);
+  const top = Math.max(0, positionY + offsetY * scale);
+  const right = Math.min(containerWidth, positionX + (offsetX + width) * scale);
+  const bottom = Math.min(containerHeight, positionY + (offsetY + height) * scale);
+  return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+};
+
+/**
+ * `event` with its `clientX` moved by `shift`: Compare's Before pane hands its pointer and wheel
+ * events to the edit's handlers as if they happened at the same place on the edit, so both
+ * panes zoom and pan together.
+ */
+const withClientXShift = <T extends object>(event: T, shift: number): T =>
+  new Proxy(event, {
+    get: (target, key) => {
+      if (key === 'clientX') return (target as { clientX: number }).clientX + shift;
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
 
 /**
  * What the overlay shows for an item hovered in the panel list, even when it is hidden: a mask or
@@ -127,7 +173,11 @@ interface WgpuRenderState {
   holdFrame: boolean;
   isCropping: boolean;
   uncroppedAdjustedPreviewUrl: string | null;
-  showOriginal: boolean;
+  /** Show Original with its Before photo ready: the display shows only the Before photo. */
+  isOriginalShown: boolean;
+  /** Compare's layout once its Before photo is ready, else 'off'. */
+  compareView: CompareView;
+  splitPosition: number;
   bgPrimary: [number, number, number, number];
   bgSecondary: [number, number, number, number];
 }
@@ -156,9 +206,11 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const adjustmentsHistoryIndex = useEditorStore((s) => s.historyIndex);
   const finalPreviewUrl = useEditorStore((s) => s.finalPreviewUrl);
   const uncroppedAdjustedPreviewUrl = useEditorStore((s) => s.uncroppedAdjustedPreviewUrl);
-  const transformedOriginalUrl = useEditorStore((s) => s.transformedOriginalUrl);
   const interactivePatch = useEditorStore((s) => s.interactivePatch);
   const showOriginal = useEditorStore((s) => s.showOriginal);
+  const compareView = useEditorStore((s) => s.compareView);
+  const splitPosition = useEditorStore((s) => s.splitPosition);
+  const originalPreview = useEditorStore((s) => s.originalPreview);
   const maskOverlayVisible = useEditorStore((s) => s.maskOverlayVisible);
   const isSliderDragging = useEditorStore((s) => s.isSliderDragging);
   const isMaskShapeDragging = useEditorStore((s) => s.isSliderDragging && s.isMaskShapeDragging);
@@ -223,7 +275,10 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   });
   const [transformState, setTransformState] = useState<TransformState>({ scale: 1, positionX: 0, positionY: 0 });
 
+  const viewportRef = useRef<HTMLDivElement>(null);
   const imageContainerRef = useRef<HTMLDivElement>(null);
+  /** Compare's Before pane in Side by Side. */
+  const originalPaneRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const isInitialMount = useRef(true);
   const transformStateRef = useRef<TransformState>(transformState);
@@ -255,6 +310,9 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     offsetX: 0,
     offsetY: 0,
     width: 0,
+    height: 0,
+    containerWidth: 0,
+    containerHeight: 0,
   });
   const transitionAnchorRef = useRef<{
     active: boolean;
@@ -264,11 +322,6 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   } | null>(null);
   const wgpuSyncRef = useRef<number | null>(null);
   const lastWgpuTransformRef = useRef<string | null>(null);
-
-  const toggleShowOriginal = useCallback(
-    () => setEditor((state) => ({ showOriginal: !state.showOriginal })),
-    [setEditor],
-  );
 
   const handleToggleFullScreen = useCallback(() => {
     const currentlyZoomed = targetZoom > 1.01;
@@ -356,6 +409,22 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const isCropping = activeRightPanel === Panel.Crop;
   const isMasking = activeRightPanel === Panel.Masks;
   const isAiEditing = activeRightPanel === Panel.Ai;
+
+  // Compare and Show Original pause in Crop and while guides are drawn, where the edit shows its
+  // whole frame; their Before photo shows once it is rendered for this photo
+  // (`useImageProcessing`). Side by Side keeps its layout meanwhile, so nothing jumps.
+  const isBeforeAllowed = !isCropping && !isGuidedPerspectiveActive;
+  const isBeforeReady = isBeforeAllowed && !!selectedImage && originalPreview?.path === selectedImage.path;
+  const isSideBySide = isBeforeAllowed && compareView === 'sideBySide';
+  const activeCompareView: CompareView = isBeforeReady ? compareView : 'off';
+  const isOriginalShown = isBeforeReady && showOriginal;
+
+  const getOriginalPaneShift = useCallback(
+    () =>
+      (imageContainerRef.current?.getBoundingClientRect().left ?? 0) -
+      (originalPaneRef.current?.getBoundingClientRect().left ?? 0),
+    [],
+  );
 
   const croppedDimensions = useMemo<ImageDimensions | null>(() => {
     if (!selectedImage?.width || !selectedImage?.height) {
@@ -923,9 +992,18 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       }
     };
 
+    const originalPane = originalPaneRef.current;
+    const handleOriginalPaneWheel = (e: WheelEvent) => handleNativeWheel(withClientXShift(e, getOriginalPaneShift()));
+
     container.addEventListener('wheel', handleNativeWheel, { passive: false });
-    return () => container.removeEventListener('wheel', handleNativeWheel);
+    originalPane?.addEventListener('wheel', handleOriginalPaneWheel, { passive: false });
+    return () => {
+      container.removeEventListener('wheel', handleNativeWheel);
+      originalPane?.removeEventListener('wheel', handleOriginalPaneWheel);
+    };
   }, [
+    isSideBySide,
+    getOriginalPaneShift,
     applyTransform,
     clampToBounds,
     getTransformBounds,
@@ -1212,6 +1290,25 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       ) {
         applyTransform(posNewX, posNewY, scaleNew);
       }
+    } else {
+      // The stage changed size without a transition (Compare's Side by Side on or off): a zoomed
+      // photo keeps its zoom on screen and the point at the stage's centre.
+      const prev = prevRenderState.current;
+      const containerResized =
+        Math.abs(prev.containerWidth - imageRenderSize.containerWidth) > 0.5 ||
+        Math.abs(prev.containerHeight - imageRenderSize.containerHeight) > 0.5;
+
+      if (containerResized && prev.width > 0 && prev.height > 0 && scaleOld > 1.01) {
+        const imgX = ((prev.containerWidth / 2 - posOldX) / scaleOld - prev.offsetX) / prev.width;
+        const imgY = ((prev.containerHeight / 2 - posOldY) / scaleOld - prev.offsetY) / prev.height;
+        const scaleNew = Math.max(1, (scaleOld * prev.width) / imageRenderSize.width);
+        const posNewX =
+          imageRenderSize.containerWidth / 2 - (imageRenderSize.offsetX + imgX * imageRenderSize.width) * scaleNew;
+        const posNewY =
+          imageRenderSize.containerHeight / 2 - (imageRenderSize.offsetY + imgY * imageRenderSize.height) * scaleNew;
+        const bounded = clampToBounds(posNewX, posNewY, scaleNew);
+        applyTransform(bounded.x, bounded.y, bounded.scale);
+      }
     }
 
     prevRenderState.current = {
@@ -1220,8 +1317,11 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       offsetX: imageRenderSize.offsetX,
       offsetY: imageRenderSize.offsetY,
       width: imageRenderSize.width,
+      height: imageRenderSize.height,
+      containerWidth: imageRenderSize.containerWidth,
+      containerHeight: imageRenderSize.containerHeight,
     };
-  }, [isFullScreen, imageRenderSize, isInstantTransition, applyTransform]);
+  }, [isFullScreen, imageRenderSize, isInstantTransition, applyTransform, clampToBounds]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -1322,7 +1422,9 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     holdFrame: isPreviousPhotoHeld,
     isCropping,
     uncroppedAdjustedPreviewUrl,
-    showOriginal,
+    isOriginalShown,
+    compareView: activeCompareView,
+    splitPosition,
     bgPrimary: [24 / 255, 24 / 255, 24 / 255, 1.0],
     bgSecondary: [35 / 255, 35 / 255, 35 / 255, 1.0],
   });
@@ -1343,7 +1445,9 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       holdFrame: isPreviousPhotoHeld,
       isCropping,
       uncroppedAdjustedPreviewUrl,
-      showOriginal,
+      isOriginalShown,
+      compareView: activeCompareView,
+      splitPosition,
       bgPrimary,
       bgSecondary,
     };
@@ -1355,7 +1459,9 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     isPreviousPhotoHeld,
     isCropping,
     uncroppedAdjustedPreviewUrl,
-    showOriginal,
+    isOriginalShown,
+    activeCompareView,
+    splitPosition,
     appSettings?.theme,
     finalPreviewUrl,
   ]);
@@ -1363,6 +1469,31 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   useEffect(() => {
     let isEffectActive = true;
     let isInvoking = false;
+
+    // Where the display shows the Before photo: everywhere (Show Original), on one side of the
+    // split line, or in Side by Side's Before pane, drawn from the edit's place beside it.
+    const displaySplit = (state: WgpuRenderState, rect: DOMRect, dpr: number, windowWidth: number): DisplaySplit => {
+      if (state.isOriginalShown) return { ...NO_SPLIT, splitOrigin: [windowWidth * 2, 0], splitNormal: [1, 0] };
+      if (state.compareView === 'off') return NO_SPLIT;
+      if (state.compareView === 'sideBySide') {
+        const paneLeft = originalPaneRef.current?.getBoundingClientRect().left;
+        return paneLeft === undefined
+          ? NO_SPLIT
+          : { splitOrigin: [rect.left * dpr, 0], splitNormal: [1, 0], splitOffset: [(rect.left - paneLeft) * dpr, 0] };
+      }
+      const visible = visibleImageRect(transformStateRef.current, imageRenderSizeRef.current, rect.width, rect.height);
+      return state.compareView === 'vertical'
+        ? {
+            ...NO_SPLIT,
+            splitOrigin: [(rect.left + visible.left + visible.width * state.splitPosition) * dpr, 0],
+            splitNormal: [1, 0],
+          }
+        : {
+            ...NO_SPLIT,
+            splitOrigin: [0, (rect.top + visible.top + visible.height * state.splitPosition) * dpr],
+            splitNormal: [0, 1],
+          };
+    };
 
     const syncWgpu = () => {
       if (!isEffectActive) return;
@@ -1390,11 +1521,13 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       const windowWidth = Math.max(window.innerWidth * dpr, 1);
       const windowHeight = Math.max(window.innerHeight * dpr, 1);
 
+      // The display draws the whole stage: with Compare's Side by Side, both panes.
+      const viewportRect = viewportRef.current?.getBoundingClientRect() ?? currentRect;
       const OVERLAP = 2;
-      const clipX = (currentRect.left - OVERLAP) * dpr;
-      const clipY = (currentRect.top - OVERLAP) * dpr;
-      const clipW = Math.max((currentRect.width + OVERLAP * 2) * dpr, 1);
-      const clipH = Math.max((currentRect.height + OVERLAP * 2) * dpr, 1);
+      const clipX = (viewportRect.left - OVERLAP) * dpr;
+      const clipY = (viewportRect.top - OVERLAP) * dpr;
+      const clipW = Math.max((viewportRect.width + OVERLAP * 2) * dpr, 1);
+      const clipH = Math.max((viewportRect.height + OVERLAP * 2) * dpr, 1);
       const irs = imageRenderSizeRef.current;
       const hasValidImageGeometry = irs.width > 0 && irs.height > 0;
 
@@ -1406,8 +1539,9 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         height: number,
         pixelated: boolean,
         holdFrame: boolean,
+        split: DisplaySplit = NO_SPLIT,
       ) => {
-        const transform = `${windowWidth},${windowHeight},${x},${y},${width},${height},${clipX},${clipY},${clipW},${clipH},${state.nativePreviewVisible},${state.bgPrimary?.join(',')},${state.bgSecondary?.join(',')},${holdFrame}`;
+        const transform = `${windowWidth},${windowHeight},${x},${y},${width},${height},${clipX},${clipY},${clipW},${clipH},${state.nativePreviewVisible},${state.bgPrimary?.join(',')},${state.bgSecondary?.join(',')},${holdFrame},${split.splitOrigin},${split.splitNormal},${split.splitOffset}`;
         if (lastWgpuTransformRef.current === transform || isInvoking) return;
         lastWgpuTransformRef.current = transform;
         isInvoking = true;
@@ -1428,6 +1562,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
             bgSecondary: state.bgSecondary || [0, 0, 0, 1],
             pixelated,
             holdFrame,
+            ...split,
           },
         })
           .catch((err) => console.warn('WGPU Sync Error:', err))
@@ -1481,7 +1616,15 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         screenH = Math.max(screenH, 1);
       }
 
-      sendTransform(screenX, screenY, screenW, screenH, scale >= maxScaleRef.current - 0.5, false);
+      sendTransform(
+        screenX,
+        screenY,
+        screenW,
+        screenH,
+        scale >= maxScaleRef.current - 0.5,
+        false,
+        isCropViewVisible ? NO_SPLIT : displaySplit(state, currentRect, dpr, windowWidth),
+      );
 
       if (isEffectActive) {
         wgpuSyncRef.current = requestAnimationFrame(syncWgpu);
@@ -2238,6 +2381,13 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
     [setAdjustments, setEditor],
   );
 
+  const forwardFromOriginalPane = useCallback(
+    <E extends React.MouseEvent<HTMLDivElement>>(handler: (e: E) => void) =>
+      (e: E) =>
+        handler(withClientXShift(e, getOriginalPaneShift())),
+    [getOriginalPaneShift],
+  );
+
   if (!selectedImage) {
     return null;
   }
@@ -2274,6 +2424,58 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         }%, ${editorBackground})`;
   const photoCoverRect = photoSwapPhase === 'fadingIn' ? (photoRect ?? heldRect) : heldRect;
 
+  // Compare and Show Original. The WGPU display draws the Before photo itself (`displaySplit`);
+  // without it (Linux, or the renderer off) the page shows the Before picture over the edit.
+  const contentTransform = `translate(${transformState.positionX}px, ${transformState.positionY}px) scale(${transformState.scale})`;
+  const isSplit = activeCompareView === 'vertical' || activeCompareView === 'horizontal';
+  const visibleRect = visibleImageRect(
+    transformState,
+    imageRenderSize,
+    imageRenderSize.containerWidth,
+    imageRenderSize.containerHeight,
+  );
+  const splitClip =
+    activeCompareView === 'vertical'
+      ? `inset(0 ${imageRenderSize.containerWidth - visibleRect.left - visibleRect.width * splitPosition}px 0 0)`
+      : activeCompareView === 'horizontal'
+        ? `inset(0 0 ${imageRenderSize.containerHeight - visibleRect.top - visibleRect.height * splitPosition}px 0)`
+        : undefined;
+  const compareLabels = (side?: 'before' | 'after') =>
+    activeCompareView !== 'off' && (
+      <CompareLabels
+        bounds={visibleRect}
+        containerHeight={imageRenderSize.containerHeight}
+        containerWidth={imageRenderSize.containerWidth}
+        mode={activeCompareView}
+        side={side}
+        splitPosition={splitPosition}
+      />
+    );
+  /** The Before photo where the edit is; lit in Lights Out when it is a photo of its own (Side by Side). */
+  const beforeLayer = (isLit: boolean) => (
+    <div className="absolute inset-0 origin-top-left pointer-events-none" style={{ transform: contentTransform }}>
+      <div
+        className="absolute"
+        style={{
+          left: imageRenderSize.offsetX,
+          top: imageRenderSize.offsetY,
+          width: imageRenderSize.width,
+          height: imageRenderSize.height,
+        }}
+        {...lightsOutTarget(isLit, 0, true)}
+      >
+        {originalPreview?.url && (
+          <img
+            alt=""
+            className="w-full h-full"
+            src={originalPreview.url}
+            style={{ imageRendering: isMaxZoom ? 'pixelated' : 'auto' }}
+          />
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div
       className={clsx(
@@ -2296,6 +2498,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
         <EditorToolbar
           canRedo={canRedo}
           canUndo={canUndo}
+          compareView={compareView}
           isAndroid={isAndroid}
           isLoading={isLoading}
           onBackToLibrary={onBackToLibrary}
@@ -2313,127 +2516,171 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
       </div>
 
       <div
+        ref={viewportRef}
         className={clsx(
-          'flex-1 relative overflow-hidden touch-none',
+          'flex-1 flex relative overflow-hidden isolate',
           isFullScreen ? 'rounded-none' : 'rounded-lg',
           appSettings?.useWgpuRenderer !== false && !isFullScreen && 'ring-[9999px] ring-bg-secondary',
           !isWgpuActive &&
             !isPreviousPhotoHeld &&
             (appSettings?.editorNeutralGreyBg ? 'bg-[#808080]' : 'bg-bg-secondary'),
         )}
-        style={{ cursor: cursorStyle }}
-        onContextMenu={onContextMenu}
-        ref={imageContainerRef}
-        {...lightsOutClip}
-        onPointerDownCapture={handleCropPointerDownCapture}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onClick={handleClick}
       >
-        {showSpinner && (
+        {isSideBySide && (
           <div
-            className={clsx(
-              'absolute inset-0 bg-bg-secondary/80 flex items-center justify-center z-50 transition-opacity duration-300',
-              isLoaderVisible ? 'opacity-100' : 'opacity-0 pointer-events-none',
-            )}
+            ref={originalPaneRef}
+            className="flex-1 relative overflow-hidden touch-none"
+            style={{ cursor: cursorStyle }}
+            onContextMenu={onContextMenu}
+            {...lightsOutClip}
+            onPointerDown={forwardFromOriginalPane(handlePointerDown)}
+            onPointerMove={forwardFromOriginalPane(handlePointerMove)}
+            onPointerUp={forwardFromOriginalPane(handlePointerUp)}
+            onPointerCancel={forwardFromOriginalPane(handlePointerUp)}
+            onClick={forwardFromOriginalPane(handleClick)}
           >
-            <Loader2 size={48} className="animate-spin text-accent" />
+            {activeCompareView === 'sideBySide' && beforeLayer(true)}
+            {compareLabels('before')}
           </div>
         )}
-
-        <div
-          ref={contentRef}
-          className="w-full h-full flex items-center justify-center origin-top-left"
-          style={{
-            transform: `translate(${transformState.positionX}px, ${transformState.positionY}px) scale(${transformState.scale})`,
-          }}
-        >
-          <ImageCanvas
-            appSettings={appSettings}
-            activeAiPatchContainerId={activeAiPatchContainerId}
-            activeAiSubMaskId={activeAiSubMaskId}
-            activeMaskContainerId={activeMaskContainerId}
-            activeMaskId={activeMaskId}
-            adjustments={adjustments}
-            brushSettings={brushSettings}
-            crop={crop}
-            finalPreviewUrl={finalPreviewUrl}
-            handleCropComplete={handleCropComplete}
-            imageFitInset={lightsOutBorderInset}
-            imageRenderSize={imageRenderSize}
-            interactivePatch={interactivePatch}
-            isAiEditing={isAiEditing}
-            isCropping={isCropping}
-            isMaskControlHovered={isMaskControlHovered}
-            isMasking={isMasking}
-            isStraightenActive={isStraightenActive}
-            isRotationActive={isRotationActive}
-            isSliderDragging={isSliderDragging}
-            maskOverlayUrl={
-              maskOverlayVisible || (hoveredMaskItemId !== null && maskOverlay.hoveredMaskItemId === hoveredMaskItemId)
-                ? maskOverlay.url
-                : null
-            }
-            onGenerateAiMask={handleGenerateAiMask}
-            onSelectAiPatchContainer={(id) => setEditor({ activeAiPatchContainerId: id })}
-            onSelectMaskContainer={(id) => setEditor({ activeMaskContainerId: id })}
-            onRotationDragStart={handleRotationDragStart}
-            onRotationDragChange={handleRotationDragChange}
-            onRotationDragEnd={handleRotationDragEnd}
-            onLiveMaskPreview={handleLiveMaskPreview}
-            onManualCleanup={handleManualCleanup}
-            onQuickErase={handleQuickErase}
-            onSelectAiSubMask={(id) => setEditor({ activeAiSubMaskId: id })}
-            onSelectMask={(id) => setEditor({ activeMaskId: id })}
-            onStraighten={handleStraighten}
-            selectedImage={selectedImage}
-            isPhotoHeld={isPreviousPhotoHeld}
-            showLoadingThumbnail={lightsOutMode === 'off'}
-            setCrop={handleCropChange}
-            setIsMaskHovered={setIsMaskHovered}
-            setIsMaskTouchInteracting={setIsMaskTouchInteracting}
-            showOriginal={showOriginal}
-            transformedOriginalUrl={transformedOriginalUrl}
-            useNativePreview={useNativePreview}
-            uncroppedAdjustedPreviewUrl={uncroppedAdjustedPreviewUrl}
-            updateSubMask={updateSubMaskLocal}
-            isWbPickerActive={isWbPickerActive}
-            onWbPicked={handleWbPicked}
-            setAdjustments={setAdjustments}
-            overlayRotation={overlayRotation}
-            overlayMode={overlayMode}
-            cursorStyle={cursorStyle}
-            isMaxZoom={isMaxZoom}
-            liveRotation={liveRotation}
-            transformState={transformState}
-            hasRenderedFirstFrame={hasRenderedFirstFrame}
-          />
-          {isGuidedPerspectiveActive && <GuidedPerspectiveOverlay imageRenderSize={imageRenderSize} />}
-        </div>
-
-        {photoSwapPhase !== 'idle' && (
+        {/* Side by Side's divider: a thin gap in the editor's background, opaque so it also covers
+            the native display drawn beneath the page. */}
+        {isSideBySide && (
           <div
             aria-hidden="true"
-            className="absolute inset-0 pointer-events-none"
-            style={{
-              backgroundColor: editorBackground,
-              opacity: photoSwapPhase === 'fadingOut' ? 1 : 0,
-              transition: `opacity ${photoSwapPhase === 'fadingIn' ? PHOTO_SWAP_FADE_IN_MS : PHOTO_SWAP_FADE_OUT_MS}ms ease-in-out`,
-            }}
-          >
-            {photoCoverRect && (
-              <div
-                className="absolute"
-                style={{ ...photoCoverRect, backgroundColor: photoCoverColor }}
-                {...lightsOutTarget(isPreviousPhotoHeld, 0, photoSwapPhase === 'held')}
-              />
-            )}
-          </div>
+            className="w-1 shrink-0 relative z-10"
+            style={{ backgroundColor: editorBackground }}
+          />
         )}
-        <SpeedEditOverlay />
-        <ZoneHoverReadout />
+        <div
+          className="flex-1 relative overflow-hidden touch-none"
+          style={{ cursor: cursorStyle }}
+          onContextMenu={onContextMenu}
+          ref={imageContainerRef}
+          {...lightsOutClip}
+          onPointerDownCapture={handleCropPointerDownCapture}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onClick={handleClick}
+        >
+          {showSpinner && (
+            <div
+              className={clsx(
+                'absolute inset-0 bg-bg-secondary/80 flex items-center justify-center z-50 transition-opacity duration-300',
+                isLoaderVisible ? 'opacity-100' : 'opacity-0 pointer-events-none',
+              )}
+            >
+              <Loader2 size={48} className="animate-spin text-accent" />
+            </div>
+          )}
+
+          <div
+            ref={contentRef}
+            className="w-full h-full flex items-center justify-center origin-top-left"
+            style={{ transform: contentTransform }}
+          >
+            <ImageCanvas
+              appSettings={appSettings}
+              activeAiPatchContainerId={activeAiPatchContainerId}
+              activeAiSubMaskId={activeAiSubMaskId}
+              activeMaskContainerId={activeMaskContainerId}
+              activeMaskId={activeMaskId}
+              adjustments={adjustments}
+              brushSettings={brushSettings}
+              crop={crop}
+              finalPreviewUrl={finalPreviewUrl}
+              handleCropComplete={handleCropComplete}
+              imageFitInset={lightsOutBorderInset}
+              imageRenderSize={imageRenderSize}
+              interactivePatch={interactivePatch}
+              isAiEditing={isAiEditing}
+              isCropping={isCropping}
+              isMaskControlHovered={isMaskControlHovered}
+              isMasking={isMasking}
+              isStraightenActive={isStraightenActive}
+              isRotationActive={isRotationActive}
+              isSliderDragging={isSliderDragging}
+              maskOverlayUrl={
+                maskOverlayVisible ||
+                (hoveredMaskItemId !== null && maskOverlay.hoveredMaskItemId === hoveredMaskItemId)
+                  ? maskOverlay.url
+                  : null
+              }
+              onGenerateAiMask={handleGenerateAiMask}
+              onSelectAiPatchContainer={(id) => setEditor({ activeAiPatchContainerId: id })}
+              onSelectMaskContainer={(id) => setEditor({ activeMaskContainerId: id })}
+              onRotationDragStart={handleRotationDragStart}
+              onRotationDragChange={handleRotationDragChange}
+              onRotationDragEnd={handleRotationDragEnd}
+              onLiveMaskPreview={handleLiveMaskPreview}
+              onManualCleanup={handleManualCleanup}
+              onQuickErase={handleQuickErase}
+              onSelectAiSubMask={(id) => setEditor({ activeAiSubMaskId: id })}
+              onSelectMask={(id) => setEditor({ activeMaskId: id })}
+              onStraighten={handleStraighten}
+              selectedImage={selectedImage}
+              isPhotoHeld={isPreviousPhotoHeld}
+              showLoadingThumbnail={lightsOutMode === 'off'}
+              setCrop={handleCropChange}
+              setIsMaskHovered={setIsMaskHovered}
+              setIsMaskTouchInteracting={setIsMaskTouchInteracting}
+              showOriginal={isOriginalShown}
+              useNativePreview={useNativePreview}
+              uncroppedAdjustedPreviewUrl={uncroppedAdjustedPreviewUrl}
+              updateSubMask={updateSubMaskLocal}
+              isWbPickerActive={isWbPickerActive}
+              onWbPicked={handleWbPicked}
+              setAdjustments={setAdjustments}
+              overlayRotation={overlayRotation}
+              overlayMode={overlayMode}
+              cursorStyle={cursorStyle}
+              isMaxZoom={isMaxZoom}
+              liveRotation={liveRotation}
+              transformState={transformState}
+              hasRenderedFirstFrame={hasRenderedFirstFrame}
+            />
+            {isGuidedPerspectiveActive && <GuidedPerspectiveOverlay imageRenderSize={imageRenderSize} />}
+          </div>
+
+          {originalPreview?.url && (isOriginalShown || isSplit) && (
+            <div className="absolute inset-0 pointer-events-none" style={{ clipPath: splitClip }}>
+              {beforeLayer(false)}
+            </div>
+          )}
+          {compareLabels('after')}
+          {isSplit && (
+            <CompareSplitDivider
+              bounds={visibleRect}
+              isVertical={activeCompareView === 'vertical'}
+              position={splitPosition}
+              onPositionChange={moveCompareSplit}
+            />
+          )}
+
+          {photoSwapPhase !== 'idle' && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                backgroundColor: editorBackground,
+                opacity: photoSwapPhase === 'fadingOut' ? 1 : 0,
+                transition: `opacity ${photoSwapPhase === 'fadingIn' ? PHOTO_SWAP_FADE_IN_MS : PHOTO_SWAP_FADE_OUT_MS}ms ease-in-out`,
+              }}
+            >
+              {photoCoverRect && (
+                <div
+                  className="absolute"
+                  style={{ ...photoCoverRect, backgroundColor: photoCoverColor }}
+                  {...lightsOutTarget(isPreviousPhotoHeld, 0, photoSwapPhase === 'held')}
+                />
+              )}
+            </div>
+          )}
+          <SpeedEditOverlay />
+          <ZoneHoverReadout />
+        </div>
       </div>
     </div>
   );

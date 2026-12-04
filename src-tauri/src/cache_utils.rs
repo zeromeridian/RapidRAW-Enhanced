@@ -394,8 +394,8 @@ pub fn clear_image_caches(state: tauri::State<AppState>) {
     }
     state.editor_gpu.clear_sources();
     state.thumbnail_gpu.clear_sources();
-    if let Ok(mut preview_cache) = state.cached_preview.lock() {
-        *preview_cache = None;
+    for preview_cache in [&state.cached_preview, &state.cached_original_preview] {
+        *preview_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
     if let Ok(mut warped_cache) = state.full_warped_cache.lock() {
         *warped_cache = None;

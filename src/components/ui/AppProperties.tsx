@@ -108,7 +108,6 @@ export enum Invokes {
   GeneratePreviewForPath = 'generate_preview_for_path',
   GenerateMaskOverlay = 'generate_mask_overlay',
   GenerateZoneTintOverlay = 'generate_zone_tint_overlay',
-  GenerateOriginalTransformedPreview = 'generate_original_transformed_preview',
   GeneratePresetPreview = 'generate_preset_preview',
   GenerateThumbnailsProgressive = 'generate_thumbnails_progressive',
   GenerateUncroppedPreview = 'generate_uncropped_preview',
@@ -191,6 +190,8 @@ export enum Invokes {
   MergeHdr = 'merge_hdr',
   TestAIConnectorConnection = 'test_ai_connector_connection',
   UpdateWgpuTransform = 'update_wgpu_transform',
+  RenderOriginalPreview = 'render_original_preview',
+  ReleaseOriginalPreview = 'release_original_preview',
   UpdateExifFields = 'update_exif_fields',
   FetchCommunityPresets = 'fetch_community_presets',
   GenerateAllCommunityPreviews = 'generate_all_community_previews',
@@ -315,6 +316,11 @@ export interface CustomAspectRatio {
 
 export type GroupPreference = 'jpeg' | 'raw';
 export type GroupingMode = 'off' | GroupPreference;
+
+/** Develop's Compare layouts (Plan item 19a): Before beside After, or split by a movable line. */
+export const COMPARE_MODES = ['sideBySide', 'vertical', 'horizontal'] as const;
+export type CompareMode = (typeof COMPARE_MODES)[number];
+export type CompareView = 'off' | CompareMode;
 
 export interface ImageStack {
   id: string;

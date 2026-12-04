@@ -204,7 +204,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       ...canvasToolState(),
       activeRelightLightId: null,
       activeAiSubMaskId: null,
-      transformedOriginalUrl: null,
+      originalPreview: null,
     });
 
     selectedImagePathRef.current = null;
@@ -271,7 +271,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
         activeAiSubMaskId: null,
         ...canvasToolState(),
         activeRelightLightId: null,
-        transformedOriginalUrl: null,
+        originalPreview: null,
         // The zones stay selected, but a grade belongs to the photo it was selected on.
         zoneTintSelection: { ...useEditorStore.getState().zoneTintSelection, gradeId: null },
         zoneTintHover: null,

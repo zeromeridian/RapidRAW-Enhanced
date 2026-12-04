@@ -305,6 +305,17 @@ details are in `RELEASE_NOTES.MD`.
 
 ## Develop
 
+- **Compare Before and After**, like Lightroom Classic: Side by Side
+  (zoom and pan linked) or a split of one photo, left/right or
+  top/bottom, with a draggable line; small "Before"/"After" labels in the
+  photos' corners, and a thin gap between the Side by Side photos. The toolbar's Compare button or **Y**
+  opens the layout last used (right-click the button to choose one);
+  **Shift+Y** and **Alt+Y** open the two splits; all are rebindable and in
+  the Develop menu. Layout and line position are remembered in the app's
+  UI state. Works in Lights Dim and Lights Out. Before is the photo with
+  every setting reset but its crop, rotation, flips, transform and lens
+  corrections; **B** (Show Original) shows the same Before over the whole
+  photo, and turns Compare off.
 - **A mask's adjustments are marked as such**: in the Masks panel every
   section header has a faint accent tint and the mask icon ("Edits the
   selected mask only"), so they are not mistaken for the photo's.

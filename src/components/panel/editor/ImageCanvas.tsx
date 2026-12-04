@@ -143,8 +143,8 @@ interface ImageCanvasProps {
   setCrop(crop: Crop, perfentCrop: PercentCrop): void;
   setIsMaskHovered(isHovered: boolean): void;
   setIsMaskTouchInteracting(isInteracting: boolean): void;
+  /** The Before photo covers the whole edit (Show Original, B): the mask overlays hide. */
   showOriginal: boolean;
-  transformedOriginalUrl: string | null;
   useNativePreview: boolean;
   uncroppedAdjustedPreviewUrl: string | null;
   updateSubMask(id: string | null, subMask: Partial<SubMask>): void;
@@ -1279,7 +1279,6 @@ const ImageCanvas = memo(
     setIsMaskHovered,
     setIsMaskTouchInteracting,
     showOriginal,
-    transformedOriginalUrl,
     useNativePreview,
     uncroppedAdjustedPreviewUrl,
     updateSubMask,
@@ -1297,7 +1296,6 @@ const ImageCanvas = memo(
     const [isCropViewVisible, setIsCropViewVisible] = useState(false);
     const cropImageRef = useRef<HTMLImageElement>(null);
     const [displayedMaskUrl, setDisplayedMaskUrl] = useState<string | null>(null);
-    const [originalLoaded, setOriginalLoaded] = useState<boolean>(false);
     const [localInitialDrawParams, setLocalInitialDrawParams] = useState<any>(null);
     const [isMaskInteractionActive, setIsMaskInteractionActive] = useState(false);
     const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
@@ -2861,29 +2859,6 @@ const ImageCanvas = memo(
     };
 
     const cropPreviewUrl = uncroppedAdjustedPreviewUrl || selectedImage.thumbnailUrl;
-    const originalSrc = transformedOriginalUrl;
-    const isShowingOriginal = showOriginal && !!originalSrc;
-
-    useEffect(() => {
-      if (!originalSrc) {
-        setOriginalLoaded(false);
-        return;
-      }
-
-      const img = new Image();
-      img.src = originalSrc;
-
-      if (img.complete) {
-        setOriginalLoaded(true);
-      } else {
-        setOriginalLoaded(false);
-        img.onload = () => setOriginalLoaded(true);
-      }
-
-      return () => {
-        img.onload = null;
-      };
-    }, [originalSrc]);
 
     const currentTarget = finalPreviewUrl || selectedImage.thumbnailUrl;
     const baseIsReady = displayState.base === currentTarget && !displayState.fade;
@@ -3034,7 +3009,7 @@ const ImageCanvas = memo(
 
     const currentActiveSubMaskId = activeAiSubMaskId || activeMaskId;
     const maskOpacity =
-      isShowingOriginal || (isSliderDragging && !isBrushStrokeActive && !isMaskShapeDragging) || isMaskInteractionActive
+      showOriginal || (isSliderDragging && !isBrushStrokeActive && !isMaskShapeDragging) || isMaskInteractionActive
         ? 0
         : isCloneOrHealActive
           ? hoveredMarkerId === currentActiveSubMaskId || isMaskControlHovered
@@ -3134,37 +3109,6 @@ const ImageCanvas = memo(
                 )}
               </svg>
 
-              {originalSrc && (
-                <img
-                  alt="Original"
-                  className={
-                    imageRenderSize.width > 0 && imageRenderSize.height > 0
-                      ? 'pointer-events-none'
-                      : 'absolute inset-0 w-full h-full object-contain pointer-events-none'
-                  }
-                  src={originalSrc}
-                  style={
-                    imageRenderSize.width > 0 && imageRenderSize.height > 0
-                      ? {
-                          position: 'absolute',
-                          left: `${imageRenderSize.offsetX}px`,
-                          top: `${imageRenderSize.offsetY}px`,
-                          width: `${imageRenderSize.width}px`,
-                          height: `${imageRenderSize.height}px`,
-                          imageRendering: isMaxZoom ? 'pixelated' : 'auto',
-                          opacity: isShowingOriginal && originalLoaded ? 1 : 0,
-                          transition: originalLoaded ? 'opacity 150ms ease-in-out' : 'none',
-                          zIndex: 2,
-                        }
-                      : {
-                          imageRendering: isMaxZoom ? 'pixelated' : 'auto',
-                          opacity: isShowingOriginal && originalLoaded ? 1 : 0,
-                          transition: originalLoaded ? 'opacity 150ms ease-in-out' : 'none',
-                          zIndex: 2,
-                        }
-                  }
-                />
-              )}
               {displayedMaskUrl && (
                 <img
                   alt="Mask Overlay"
@@ -3270,7 +3214,7 @@ const ImageCanvas = memo(
                 zIndex: 4,
                 touchAction: 'none',
                 userSelect: 'none',
-                opacity: isShowingOriginal ? 0 : 1,
+                opacity: showOriginal ? 0 : 1,
                 transition: 'opacity 150ms ease-in-out',
                 ...getEdgeFadeStyle(128),
               }}

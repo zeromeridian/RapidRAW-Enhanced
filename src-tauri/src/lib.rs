@@ -93,6 +93,7 @@ use std::panic;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use std::borrow::Cow;
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -120,6 +121,7 @@ use crate::cache_utils::{
 };
 use crate::file_management::{parse_virtual_path, read_file_mapped};
 use crate::formats::is_raw_file;
+use crate::gpu_processing::DisplayLayer;
 use crate::hdr_deghosting::{align_hdr_frames, assert_uniform_dimensions, load_hdr_frames};
 use crate::image_loader::{BaseSize, load_and_composite, prepare_base_image};
 use crate::image_processing::{
@@ -208,6 +210,13 @@ pub struct WgpuTransformPayload {
     /// Keep showing the last frame and ignore this transform; see `WgpuDisplay::hold_frame`.
     #[serde(default)]
     pub hold_frame: bool,
+    /// Compare's split, in window pixels; see `DisplayTransform::split_origin`. Zero: no split.
+    #[serde(default)]
+    pub split_origin: [f32; 2],
+    #[serde(default)]
+    pub split_normal: [f32; 2],
+    #[serde(default)]
+    pub split_offset: [f32; 2],
 }
 
 fn get_or_compute_stage(
@@ -472,6 +481,9 @@ async fn update_wgpu_transform(
             display.latest_transform.bg_primary = payload.bg_primary;
             display.latest_transform.bg_secondary = payload.bg_secondary;
             display.latest_transform.pixelated = if payload.pixelated { 1.0 } else { 0.0 };
+            display.latest_transform.split_origin = payload.split_origin;
+            display.latest_transform.split_normal = payload.split_normal;
+            display.latest_transform.split_offset = payload.split_offset;
             display.is_visible = payload.visible;
 
             context.queue.write_buffer(
@@ -486,6 +498,30 @@ async fn update_wgpu_transform(
     .map_err(|e| format!("Task panicked: {}", e))?;
 
     Ok(())
+}
+
+/// Frees the Before photo once Compare and Show Original are off: its preview source and its
+/// texture on the display.
+#[tauri::command]
+async fn release_original_preview(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    *state.cached_original_preview.lock().unwrap() = None;
+    let Some(context) = state.gpu_context.lock().unwrap().clone() else {
+        return Ok(());
+    };
+
+    tokio::task::spawn_blocking(move || {
+        if let Some(display) = context
+            .display
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+        {
+            display.original_texture = None;
+            display.rebind(&context.device);
+        }
+    })
+    .await
+    .map_err(|e| format!("Task panicked: {}", e))
 }
 
 /// Everything the Develop preview renders besides its base image. The preview job and
@@ -690,6 +726,7 @@ fn process_preview_job(
     app_handle: &tauri::AppHandle,
     state: tauri::State<AppState>,
     mut adjustments_json: serde_json::Value,
+    layer: DisplayLayer,
     is_interactive: bool,
     interactive_scale: Option<f32>,
     target_resolution: Option<u32>,
@@ -731,7 +768,13 @@ fn process_preview_job(
         _ => (1.4_f32, 75_u8),
     };
 
-    let mut cached_preview_lock = state.cached_preview.lock().unwrap();
+    // The Before photo keeps its own source, so rendering it never replaces the edit's, which
+    // the next edited frame, the colour probe and export reuse.
+    let cached_preview = match layer {
+        DisplayLayer::Edited => &state.cached_preview,
+        DisplayLayer::Original => &state.cached_original_preview,
+    };
+    let mut cached_preview_lock = cached_preview.lock().unwrap();
     let preview = match cached_preview_lock
         .as_ref()
         .filter(|c| c.transform_hash == new_transform_hash && c.preview_dim == preview_dim)
@@ -809,7 +852,8 @@ fn process_preview_job(
     );
     let final_adjustments = editor_render.adjustments;
 
-    let wants_analytics = !is_interactive || compute_analytics;
+    // The histogram and waveform always describe the edit.
+    let wants_analytics = layer == DisplayLayer::Edited && (!is_interactive || compute_analytics);
     let channel_filter = if is_interactive {
         active_waveform_channel.map(|s| s.to_string())
     } else {
@@ -840,7 +884,7 @@ fn process_preview_job(
             &processing_source,
             editor_render.request(pixel_roi, None),
             "apply_adjustments",
-            use_wgpu_renderer,
+            use_wgpu_renderer.then_some(layer),
             analytics_config,
         );
 
@@ -850,6 +894,9 @@ fn process_preview_job(
                 submission_index: None,
                 timeout: Some(std::time::Duration::from_millis(500)),
             });
+            if layer == DisplayLayer::Original {
+                return Ok(b"WGPU_RENDER".to_vec());
+            }
             // The display line above times only the submission; this includes the GPU's work.
             log::info!(
                 "[process_preview_job] {} {}x{} shown, total {:.2?}",
@@ -973,39 +1020,49 @@ fn start_analytics_worker(app_handle: tauri::AppHandle) {
     ));
 }
 
-fn start_preview_worker(app_handle: tauri::AppHandle) {
+/// The edit and the Before photo each have a worker, so a stream of edited frames never
+/// replaces a Before render still waiting.
+fn start_preview_workers(app_handle: tauri::AppHandle) {
     let state = app_handle.state::<AppState>();
-    let worker_handle = app_handle.clone();
-    *state.preview_worker_tx.lock().unwrap() = Some(blocking_command::spawn_latest_job_worker(
-        move |job: PreviewJob| {
-            let app_handle = &worker_handle;
-            let state = app_handle.state::<AppState>();
-            let responder = job.responder;
-            let result = panic::catch_unwind(panic::AssertUnwindSafe(|| {
-                process_preview_job(
-                    app_handle,
-                    state,
-                    job.adjustments,
-                    job.is_interactive,
-                    job.interactive_scale,
-                    job.target_resolution,
-                    job.roi,
-                    job.compute_analytics,
-                    job.compute_waveform,
-                    job.active_waveform_channel.as_deref(),
-                )
-            }))
-            .unwrap_or_else(|_| Err("Preview rendering panicked".to_string()));
-            match result {
-                Ok(bytes) => {
-                    let _ = responder.send(bytes);
-                }
-                Err(e) => {
-                    log::error!("Preview worker error: {}", e);
-                }
-            }
-        },
+    *state.preview_worker_tx.lock().unwrap() = Some(spawn_preview_worker(
+        app_handle.clone(),
+        DisplayLayer::Edited,
     ));
+    *state.original_preview_worker_tx.lock().unwrap() = Some(spawn_preview_worker(
+        app_handle.clone(),
+        DisplayLayer::Original,
+    ));
+}
+
+fn spawn_preview_worker(app_handle: tauri::AppHandle, layer: DisplayLayer) -> Sender<PreviewJob> {
+    blocking_command::spawn_latest_job_worker(move |job: PreviewJob| {
+        let state = app_handle.state::<AppState>();
+        let responder = job.responder;
+        let result = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+            process_preview_job(
+                &app_handle,
+                state,
+                job.adjustments,
+                layer,
+                job.is_interactive,
+                job.interactive_scale,
+                job.target_resolution,
+                job.roi,
+                job.compute_analytics,
+                job.compute_waveform,
+                job.active_waveform_channel.as_deref(),
+            )
+        }))
+        .unwrap_or_else(|_| Err("Preview rendering panicked".to_string()));
+        match result {
+            Ok(bytes) => {
+                let _ = responder.send(bytes);
+            }
+            Err(e) => {
+                log::error!("Preview worker error: {}", e);
+            }
+        }
+    })
 }
 
 fn start_uncropped_preview_worker(app_handle: tauri::AppHandle) {
@@ -1030,6 +1087,26 @@ struct PreviewAnalyticsOptions {
     active_waveform_channel: Option<String>,
 }
 
+/// Sends the job `make_job` builds around its responder to `worker`, and waits for the frame.
+async fn run_preview_job(
+    worker: &Mutex<Option<Sender<PreviewJob>>>,
+    make_job: impl FnOnce(tokio::sync::oneshot::Sender<Vec<u8>>) -> PreviewJob,
+) -> Result<Response, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    worker
+        .lock()
+        .unwrap()
+        .as_ref()
+        .ok_or("Preview worker not running")?
+        .send(make_job(tx))
+        .map_err(|e| format!("Failed to send to preview worker: {}", e))?;
+
+    match rx.await {
+        Ok(bytes) => Ok(Response::new(bytes)),
+        Err(_) => Err("Superseded or worker failed".to_string()),
+    }
+}
+
 #[tauri::command]
 async fn apply_adjustments(
     js_adjustments: serde_json::Value,
@@ -1040,34 +1117,40 @@ async fn apply_adjustments(
     analytics_options: PreviewAnalyticsOptions,
     state: tauri::State<'_, AppState>,
 ) -> Result<Response, String> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
+    run_preview_job(&state.preview_worker_tx, |responder| PreviewJob {
+        adjustments: js_adjustments,
+        is_interactive,
+        interactive_scale,
+        target_resolution,
+        roi,
+        compute_analytics: analytics_options.compute_analytics,
+        compute_waveform: analytics_options.compute_waveform,
+        active_waveform_channel: analytics_options.active_waveform_channel,
+        responder,
+    })
+    .await
+}
 
-    {
-        let tx_guard = state.preview_worker_tx.lock().unwrap();
-        if let Some(worker_tx) = &*tx_guard {
-            let job = PreviewJob {
-                adjustments: js_adjustments,
-                is_interactive,
-                interactive_scale,
-                target_resolution,
-                roi,
-                compute_analytics: analytics_options.compute_analytics,
-                compute_waveform: analytics_options.compute_waveform,
-                active_waveform_channel: analytics_options.active_waveform_channel,
-                responder: tx,
-            };
-            worker_tx
-                .send(job)
-                .map_err(|e| format!("Failed to send to preview worker: {}", e))?;
-        } else {
-            return Err("Preview worker not running".to_string());
-        }
-    }
-
-    match rx.await {
-        Ok(bytes) => Ok(Response::new(bytes)),
-        Err(_) => Err("Superseded or worker failed".to_string()),
-    }
+/// The Before photo for Compare and Show Original, rendered like a full Develop preview: on the
+/// display beside the edit with the WGPU renderer, otherwise returned as a JPEG.
+#[tauri::command]
+async fn render_original_preview(
+    js_adjustments: serde_json::Value,
+    target_resolution: Option<u32>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Response, String> {
+    run_preview_job(&state.original_preview_worker_tx, |responder| PreviewJob {
+        adjustments: js_adjustments,
+        is_interactive: false,
+        interactive_scale: None,
+        target_resolution,
+        roi: None,
+        compute_analytics: false,
+        compute_waveform: false,
+        active_waveform_channel: None,
+        responder,
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1212,74 +1295,6 @@ fn render_uncropped_preview(app_handle: &tauri::AppHandle, job: UncroppedPreview
             }
         }
     }
-}
-
-#[tauri::command]
-async fn generate_original_transformed_preview(
-    js_adjustments: serde_json::Value,
-    target_resolution: Option<u32>,
-    app_handle: tauri::AppHandle,
-) -> Result<String, String> {
-    blocking_command::run_blocking(move || {
-        generate_original_transformed_preview_blocking(
-            js_adjustments,
-            target_resolution,
-            &app_handle,
-        )
-    })
-    .await
-}
-
-fn generate_original_transformed_preview_blocking(
-    mut adjustments_clone: serde_json::Value,
-    target_resolution: Option<u32>,
-    app_handle: &tauri::AppHandle,
-) -> Result<String, String> {
-    let state = app_handle.state::<AppState>();
-    let loaded_image = state
-        .original_image
-        .lock()
-        .unwrap()
-        .clone()
-        .ok_or("No original image loaded")?;
-
-    if let Some(obj) = adjustments_clone.as_object_mut() {
-        obj.insert(
-            "lensBlurEnabled".to_string(),
-            serde_json::Value::Bool(false),
-        );
-    }
-
-    hydrate_adjustments(&state, &mut adjustments_clone);
-
-    let image_for_preview = build_full_source_image(&loaded_image.image, loaded_image.is_raw);
-
-    // Shown as it is, without the main shader, so the warp, the effects (relight and fog; lens
-    // blur is off above) and the frame run on the CPU here.
-    let transformed_full_res =
-        RenderSource::edited(&image_for_preview, 0, &adjustments_clone).render_on_cpu();
-
-    let settings = app_settings::settings_snapshot(app_handle).unwrap_or_default();
-    let default_dim = settings.editor_preview_resolution.unwrap_or(1920);
-    let preview_dim = target_resolution.unwrap_or(default_dim);
-
-    let (w, h) = transformed_full_res.dimensions();
-    let transformed_image = if w > preview_dim || h > preview_dim {
-        downscale_f32_image(transformed_full_res.as_ref(), preview_dim, preview_dim)
-    } else {
-        transformed_full_res.into_owned()
-    };
-
-    let (width, height) = transformed_image.dimensions();
-    let rgb_pixels = transformed_image.to_rgb8().into_vec();
-
-    let bytes = Encoder::new(Preset::BaselineFastest)
-        .quality(80)
-        .encode_rgb(&rgb_pixels, width, height)
-        .map_err(|e| format!("Failed to encode with mozjpeg-rs: {}", e))?;
-
-    let base64_str = general_purpose::STANDARD.encode(&bytes);
-    Ok(format!("data:image/jpeg;base64,{}", base64_str))
 }
 
 #[tauri::command]
@@ -2583,7 +2598,7 @@ pub fn run() {
                 return Ok(());
             }
 
-            start_preview_worker(app_handle.clone());
+            start_preview_workers(app_handle.clone());
             image_preload::start_preload_worker(app_handle.clone());
             start_analytics_worker(app_handle.clone());
             start_uncropped_preview_worker(app_handle.clone());
@@ -2768,6 +2783,7 @@ pub fn run() {
             gpu_crash_flag_path: Mutex::new(None),
             original_image: Mutex::new(None),
             cached_preview: Mutex::new(None),
+            cached_original_preview: Mutex::new(None),
             gpu_context: Mutex::new(None),
             editor_gpu: Default::default(),
             thumbnail_gpu: Default::default(),
@@ -2789,6 +2805,7 @@ pub fn run() {
             thumbnail_cancellation_token: Arc::new(AtomicBool::new(false)),
             thumbnail_progress: Mutex::new(ThumbnailProgressTracker { total: 0, completed: 0 }),
             preview_worker_tx: Mutex::new(None),
+            original_preview_worker_tx: Mutex::new(None),
             analytics_worker_tx: Mutex::new(None),
             uncropped_preview_worker_tx: Mutex::new(None),
             mask_cache: Mutex::new(Default::default()),
@@ -2809,7 +2826,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             apply_adjustments,
             generate_preview_for_path,
-            generate_original_transformed_preview,
             generate_preset_preview,
             generate_uncropped_preview,
             preview_geometry_transform,
@@ -2849,6 +2865,8 @@ pub fn run() {
             frontend_ready,
             cancel_thumbnail_generation,
             update_wgpu_transform,
+            render_original_preview,
+            release_original_preview,
             android_integration::resolve_android_content_uri_name,
             cache_utils::clear_session_caches,
             cache_utils::clear_image_caches,

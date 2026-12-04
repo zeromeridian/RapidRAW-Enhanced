@@ -1,13 +1,13 @@
 import { useSettingsStore } from '../store/useSettingsStore';
-import { BRUSH_FEATHER_MAX, BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '../components/ui/AppProperties';
+import { BRUSH_FEATHER_MAX, BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, COMPARE_MODES } from '../components/ui/AppProperties';
 
 const BRUSH_SIZE_RANGE = { min: BRUSH_SIZE_MIN, max: BRUSH_SIZE_MAX } as const;
 const BRUSH_FEATHER_RANGE = { min: 0, max: BRUSH_FEATHER_MAX } as const;
 
 /**
- * The remembered interface state of this computer (Plan item 94): window layout and brush
- * settings (Plan item 111), in one `AppSettings.uiState` object kept apart from presets and other
- * content. Every entry is a number with its allowed range; add new entries here.
+ * The remembered interface state of this computer (Plan item 94): window layout, brush settings
+ * (Plan item 111) and Compare (Plan item 19a), in one `AppSettings.uiState` object kept apart from
+ * presets and other content. A number entry has its allowed range here; add new entries here.
  */
 export const UI_STATE_RANGES = {
   leftPanelWidth: { min: 200, max: 500 },
@@ -19,32 +19,57 @@ export const UI_STATE_RANGES = {
   maskBrushOpacity: { min: 0, max: 100 },
   aiBrushSize: BRUSH_SIZE_RANGE,
   aiBrushFeather: BRUSH_FEATHER_RANGE,
+  /** Where Compare's split line sits across the photo, in percent. */
+  compareSplit: { min: 0, max: 100 },
 } as const;
 
-export type UiStateKey = keyof typeof UI_STATE_RANGES;
-export type UiState = Partial<Record<UiStateKey, number>>;
+/** Entries that hold one of a fixed list of names; add new ones here. */
+export const UI_STATE_CHOICES = {
+  /** The layout Compare opens in. */
+  compareMode: COMPARE_MODES,
+} as const;
+
+export type UiStateRangeKey = keyof typeof UI_STATE_RANGES;
+type UiStateChoiceKey = keyof typeof UI_STATE_CHOICES;
+export type UiStateKey = UiStateRangeKey | UiStateChoiceKey;
+export type UiState = Partial<Record<UiStateRangeKey, number>> & {
+  [K in UiStateChoiceKey]?: (typeof UI_STATE_CHOICES)[K][number];
+};
+type UiStateValue<K extends UiStateKey> = NonNullable<UiState[K]>;
 
 /** Saves wait this long for further changes, so a burst of changes is written once. */
 const SAVE_DELAY_MS = 300;
 
 /** `value` rounded and kept within `key`'s range. */
-export const clampUiState = (key: UiStateKey, value: number): number => {
+export const clampUiState = (key: UiStateRangeKey, value: number): number => {
   const { min, max } = UI_STATE_RANGES[key];
   return Math.round(Math.max(min, Math.min(value, max)));
 };
 
-/** `key`'s value in a saved `uiState`, or undefined when it is missing or not a number. */
-export const readUiState = (uiState: unknown, key: UiStateKey): number | undefined => {
-  const value = uiState && typeof uiState === 'object' ? (uiState as Record<string, unknown>)[key] : undefined;
-  return typeof value === 'number' && Number.isFinite(value) ? clampUiState(key, value) : undefined;
+const isChoiceKey = (key: UiStateKey): key is UiStateChoiceKey => key in UI_STATE_CHOICES;
+
+/** `value` as `key` may hold it (a number kept within its range, or one of its names), or undefined. */
+const validUiState = <K extends UiStateKey>(key: K, value: unknown): UiStateValue<K> | undefined => {
+  if (isChoiceKey(key)) {
+    const choices: ReadonlyArray<unknown> = UI_STATE_CHOICES[key];
+    return choices.includes(value) ? (value as UiStateValue<K>) : undefined;
+  }
+  return typeof value === 'number' && Number.isFinite(value)
+    ? (clampUiState(key as UiStateRangeKey, value) as UiStateValue<K>)
+    : undefined;
 };
+
+/** `key`'s value in a saved `uiState`, or undefined when it is missing or not valid. */
+export const readUiState = <K extends UiStateKey>(uiState: unknown, key: K): UiStateValue<K> | undefined =>
+  validUiState(key, uiState && typeof uiState === 'object' ? (uiState as Record<string, unknown>)[key] : undefined);
 
 let pendingChanges: UiState = {};
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** `key`'s latest remembered value, including a change not yet saved, or undefined. */
-export const currentUiState = (key: UiStateKey): number | undefined =>
-  pendingChanges[key] ?? readUiState(useSettingsStore.getState().appSettings?.uiState, key);
+export const currentUiState = <K extends UiStateKey>(key: K): UiStateValue<K> | undefined =>
+  (pendingChanges[key] as UiStateValue<K> | undefined) ??
+  readUiState(useSettingsStore.getState().appSettings?.uiState, key);
 
 const savePendingChanges = () => {
   saveTimer = null;
@@ -58,11 +83,11 @@ const savePendingChanges = () => {
   if (changed) void handleSettingsChange({ ...appSettings, uiState: { ...saved, ...changes } });
 };
 
-/** Remembers `changes` (each kept within its range); saved together after a short pause. */
+/** Remembers `changes` (each kept valid for its entry); saved together after a short pause. */
 export const rememberUiState = (changes: UiState) => {
   for (const key of Object.keys(changes) as Array<UiStateKey>) {
-    const value = changes[key];
-    if (value !== undefined) pendingChanges[key] = clampUiState(key, value);
+    const value = validUiState(key, changes[key]);
+    if (value !== undefined) Object.assign(pendingChanges, { [key]: value });
   }
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = setTimeout(savePendingChanges, SAVE_DELAY_MS);

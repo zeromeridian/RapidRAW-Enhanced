@@ -899,6 +899,7 @@ pub async fn load_image(
     {
         *state.original_image.lock().unwrap() = None;
         *state.cached_preview.lock().unwrap() = None;
+        *state.cached_original_preview.lock().unwrap() = None;
         state.editor_gpu.clear_sources();
         *state.full_warped_cache.lock().unwrap() = None;
         crate::cache_utils::clear_preview_stage_caches(&state);

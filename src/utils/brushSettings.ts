@@ -1,13 +1,13 @@
 import { BrushKind, BrushSettings, Panel } from '../components/ui/AppProperties';
 import { Mask, ToolType } from '../components/panel/right/Masks';
 import { useEditorStore } from '../store/useEditorStore';
-import { UiState, UiStateKey, currentUiState, readUiState, rememberUiState } from './uiState';
+import { UiState, UiStateRangeKey, currentUiState, readUiState, rememberUiState } from './uiState';
 
 /**
  * Where each brush's size and feather are remembered across photos and relaunches (Plan item 111).
  * Brush or Eraser is not remembered: every launch starts with the brush.
  */
-const BRUSH_UI_STATE_KEYS: Record<BrushKind, { size: UiStateKey; feather: UiStateKey }> = {
+const BRUSH_UI_STATE_KEYS: Record<BrushKind, { size: UiStateRangeKey; feather: UiStateRangeKey }> = {
   [BrushKind.Mask]: { size: 'maskBrushSize', feather: 'maskBrushFeather' },
   [BrushKind.Ai]: { size: 'aiBrushSize', feather: 'aiBrushFeather' },
 };

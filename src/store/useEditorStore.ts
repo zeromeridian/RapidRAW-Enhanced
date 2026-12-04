@@ -15,6 +15,7 @@ import {
   WaveformData,
   BrushKind,
   BrushSettings,
+  CompareView,
   DEFAULT_BRUSH_SETTINGS,
 } from '../components/ui/AppProperties';
 import { ChannelConfig } from '../components/adjustments/Curves';
@@ -62,9 +63,15 @@ export interface EditorState {
   // Previews & Overlays
   finalPreviewUrl: string | null;
   uncroppedAdjustedPreviewUrl: string | null;
-  transformedOriginalUrl: string | null;
   interactivePatch: InteractivePatch | null;
+  /** Show Original (B): the Before photo in place of the edit. */
   showOriginal: boolean;
+  /** Compare's layout, or 'off'; it stays on from photo to photo. */
+  compareView: CompareView;
+  /** Where Compare's split line sits across the photo, 0–1 (remembered as `compareSplit`). */
+  splitPosition: number;
+  /** The Before photo rendered for `path`: a JPEG URL, or null when it is on the WGPU display. */
+  originalPreview: { path: string; url: string | null } | null;
   maskOverlayVisible: boolean;
 
   // Analytics
@@ -173,6 +180,9 @@ export const useEditorStore = create<EditorState>((set) => ({
   finalPreviewUrl: null,
   uncroppedAdjustedPreviewUrl: null,
   showOriginal: false,
+  compareView: 'off',
+  splitPosition: 0.5,
+  originalPreview: null,
   maskOverlayVisible: true,
   histogram: null,
   waveform: null,
@@ -200,7 +210,6 @@ export const useEditorStore = create<EditorState>((set) => ({
   isRotationActive: false,
   overlayMode: 'thirds',
   overlayRotation: 0,
-  transformedOriginalUrl: null,
   isStraightenActive: false,
   isAutoStraightening: false,
   isWbPickerActive: false,

@@ -282,6 +282,8 @@ pub struct AppState {
     pub gpu_crash_flag_path: Mutex<Option<PathBuf>>,
     pub original_image: Mutex<Option<LoadedImage>>,
     pub cached_preview: Mutex<Option<CachedPreview>>,
+    /// The Before photo's preview source, while Compare or Show Original shows it.
+    pub cached_original_preview: Mutex<Option<CachedPreview>>,
     pub gpu_context: Mutex<Option<GpuContext>>,
     /// The editor's renders and everything else but thumbnails (exports, previews).
     pub editor_gpu: GpuLane,
@@ -308,6 +310,8 @@ pub struct AppState {
     pub thumbnail_cancellation_token: Arc<AtomicBool>,
     pub thumbnail_progress: Mutex<ThumbnailProgressTracker>,
     pub preview_worker_tx: Mutex<Option<Sender<PreviewJob>>>,
+    /// Renders the Before photo (Compare, Show Original); see `start_preview_workers`.
+    pub original_preview_worker_tx: Mutex<Option<Sender<PreviewJob>>>,
     pub analytics_worker_tx: Mutex<Option<Sender<AnalyticsJob>>>,
     pub uncropped_preview_worker_tx: Mutex<Option<Sender<UncroppedPreviewJob>>>,
     pub mask_cache: Mutex<crate::mask_generation::MaskCaches>,

@@ -5,7 +5,13 @@ import { useEditorStore } from '../store/useEditorStore';
 import { useUIStore } from '../store/useUIStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useLibraryStore } from '../store/useLibraryStore';
-import { Adjustments, COPYABLE_ADJUSTMENT_KEYS, getAdjustmentChanges, getUpscaleFactor } from '../utils/adjustments';
+import {
+  Adjustments,
+  COPYABLE_ADJUSTMENT_KEYS,
+  getAdjustmentChanges,
+  getBeforeAdjustments,
+  getUpscaleFactor,
+} from '../utils/adjustments';
 import { Invokes, Panel } from '../components/ui/AppProperties';
 import { debouncedSave } from './useEditorActions';
 import { globalImageCache } from '../utils/ImageLRUCache';
@@ -30,9 +36,11 @@ export interface AdjustmentsBaseline {
   adjustments: Adjustments;
 }
 
-/** The unedited photo with the edit's geometry (the Before view), as a JPEG data URL. */
-const fetchOriginalPreview = (adjustments: Adjustments, targetResolution: number): Promise<string> =>
-  invoke(Invokes.GenerateOriginalTransformedPreview, { jsAdjustments: adjustments, targetResolution });
+/** The backend drew the frame on the WGPU display instead of returning an image. */
+const isWgpuRender = (buffer: ArrayBuffer) => new TextDecoder().decode(buffer.slice(0, 11)) === 'WGPU_RENDER';
+
+/** A failed preview render that only means a newer request replaced it. */
+const SUPERSEDED_ERROR = 'Superseded or worker failed';
 
 export function useImageProcessing(
   transformWrapperRef: any,
@@ -66,8 +74,10 @@ export function useImageProcessing(
   const baseRenderSize = useEditorStore((state) => state.baseRenderSize);
   const originalSize = useEditorStore((state) => state.originalSize);
   const showOriginal = useEditorStore((state) => state.showOriginal);
+  const compareView = useEditorStore((state) => state.compareView);
+  const hasOriginalPreview = useEditorStore((state) => state.originalPreview !== null);
+  const originalPreviewUrl = useEditorStore((state) => state.originalPreview?.url ?? null);
   const isSliderDragging = useEditorStore((state) => state.isSliderDragging);
-  const transformedOriginalUrl = useEditorStore((state) => state.transformedOriginalUrl);
   const setEditor = useEditorStore((state) => state.setEditor);
 
   const activeRightPanel = useUIStore((state) => state.activeRightPanel);
@@ -80,7 +90,8 @@ export function useImageProcessing(
     dragging: boolean;
     targetRes?: number;
   } | null>(null);
-  const currentOriginalResRef = useRef<number>(0);
+  /** The Before photo last requested: its adjustments and path (`beforeKey`) and its size. */
+  const originalRenderRef = useRef<{ key: string; targetRes: number } | null>(null);
   const dragIdleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSyncQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const lastInteractiveAnalyticsAtRef = useRef(0);
@@ -102,18 +113,6 @@ export function useImageProcessing(
     }
     wasSliderDraggingRef.current = isSliderDragging;
   }, [isSliderDragging]);
-
-  const geometricAdjustmentsKey = useMemo(() => {
-    if (!adjustments) return '';
-    const { crop, rotation, flipHorizontal, flipVertical, orientationSteps } = adjustments;
-    return JSON.stringify({ crop, rotation, flipHorizontal, flipVertical, orientationSteps });
-  }, [
-    adjustments?.crop,
-    adjustments?.rotation,
-    adjustments?.flipHorizontal,
-    adjustments?.flipVertical,
-    adjustments?.orientationSteps,
-  ]);
 
   const calculateROI = useCallback(() => {
     if (!transformWrapperRef.current) return null;
@@ -212,9 +211,7 @@ export function useImageProcessing(
         if (buffer && buffer.byteLength > 0 && jobId >= latestRenderedJobIdRef.current) {
           latestRenderedJobIdRef.current = jobId;
 
-          const textDecoder = new TextDecoder();
-          const prefix = textDecoder.decode(buffer.slice(0, 11));
-          if (prefix === 'WGPU_RENDER') {
+          if (isWgpuRender(buffer)) {
             setEditor((state) => {
               if (state.interactivePatch && state.interactivePatch.url) URL.revokeObjectURL(state.interactivePatch.url);
               return { interactivePatch: null };
@@ -274,7 +271,7 @@ export function useImageProcessing(
           }
         }
       } catch (err) {
-        if (err !== 'Superseded or worker failed') {
+        if (err !== SUPERSEDED_ERROR) {
           console.error('Failed to apply adjustments:', err);
         }
         if (!dragging) {
@@ -393,19 +390,31 @@ export function useImageProcessing(
     [applyAdjustments, currentResRef],
   );
 
-  const requestHiFiOriginalZoom = useMemo(
+  /**
+   * Renders the Before photo for `path` unless the same one was already asked for at this size
+   * or larger (zooming in asks for a sharper one).
+   */
+  const renderOriginal = useMemo(
     () =>
-      debounce(async (currentAdjustments: Adjustments, targetRes: number) => {
-        if (targetRes > currentOriginalResRef.current) {
-          try {
-            const dataUrl = await fetchOriginalPreview(currentAdjustments, targetRes);
-            currentOriginalResRef.current = targetRes;
-            setEditor({ transformedOriginalUrl: dataUrl });
-          } catch (e) {
-            console.error('Failed to generate hi-fi original preview:', e);
-          }
+      debounce(async (path: string, beforeAdjustments: Adjustments, key: string, targetRes: number) => {
+        const last = originalRenderRef.current;
+        if (last?.key === key && targetRes <= last.targetRes) return;
+        const request = { key, targetRes };
+        originalRenderRef.current = request;
+        try {
+          const buffer: ArrayBuffer = await invoke(Invokes.RenderOriginalPreview, {
+            jsAdjustments: beforeAdjustments,
+            targetResolution: targetRes,
+          });
+          if (originalRenderRef.current !== request || path !== selectedImagePathRef.current) return;
+          if (!buffer || buffer.byteLength === 0) return;
+          const url = isWgpuRender(buffer) ? null : URL.createObjectURL(new Blob([buffer], { type: 'image/jpeg' }));
+          setEditor({ originalPreview: { path, url } });
+        } catch (err) {
+          if (originalRenderRef.current === request) originalRenderRef.current = null;
+          if (err !== SUPERSEDED_ERROR) console.error('Failed to render the Before photo:', err);
         }
-      }, 200),
+      }, 100),
     [setEditor],
   );
 
@@ -515,57 +524,55 @@ export function useImageProcessing(
     isWaveformVisible,
   ]);
 
-  useEffect(() => {
-    setEditor({ transformedOriginalUrl: null });
-    currentOriginalResRef.current = 0;
-  }, [geometricAdjustmentsKey, selectedImage?.path, setEditor]);
+  // The Before photo (Compare, Show Original) is rendered while one of them shows it, except in
+  // Crop and while guides are drawn, where the edit shows its whole frame. It is kept while the
+  // photo stays open, so showing it again is instant.
+  const isBeforeShown =
+    (showOriginal || compareView !== 'off') &&
+    !!selectedImage?.isReady &&
+    activeRightPanel !== Panel.Crop &&
+    !isGuidedPerspectiveActive;
+  const isBeforeShownRef = useRef(isBeforeShown);
+  isBeforeShownRef.current = isBeforeShown;
+  const beforeKey = useMemo(
+    () =>
+      selectedImage
+        ? JSON.stringify([
+            selectedImage.path,
+            appSettings?.useWgpuRenderer,
+            getBeforeAdjustments(storedAdjustments, selectedImage.isRaw),
+          ])
+        : '',
+    [selectedImage?.path, selectedImage?.isRaw, appSettings?.useWgpuRenderer, storedAdjustments],
+  );
 
   useEffect(() => {
-    if (showOriginal && selectedImage?.isReady && displaySize.width > 0 && !isSliderDragging) {
-      let targetRes = calculateTargetRes();
-      if (targetRes > currentOriginalResRef.current) {
-        requestHiFiOriginalZoom(adjustments, targetRes);
-      }
-    }
-    return () => {
-      requestHiFiOriginalZoom.cancel();
-    };
+    if (!isBeforeShown || isSliderDragging || displaySize.width === 0 || !selectedImage) return;
+    const beforeAdjustments = getBeforeAdjustments(useEditorStore.getState().adjustments, selectedImage.isRaw);
+    renderOriginal(selectedImage.path, beforeAdjustments, beforeKey, calculateTargetRes());
+    return () => renderOriginal.cancel();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    showOriginal,
-    displaySize.width,
-    displaySize.height,
-    calculateTargetRes,
-    selectedImage?.isReady,
-    isSliderDragging,
-    requestHiFiOriginalZoom,
-    originalSize,
-  ]);
+  }, [isBeforeShown, beforeKey, isSliderDragging, displaySize.width, calculateTargetRes, renderOriginal]);
+
+  // A hidden Before photo no longer framed like the edit is dropped; a shown one stays until
+  // its replacement arrives.
+  useEffect(() => {
+    if (!isBeforeShownRef.current) setEditor({ originalPreview: null });
+  }, [beforeKey, setEditor]);
+
+  // Without a Before photo (another photo opened, the framing changed) the backend frees its own.
+  useEffect(() => {
+    if (!hasOriginalPreview) return;
+    return () => {
+      originalRenderRef.current = null;
+      invoke(Invokes.ReleaseOriginalPreview).catch((err) => console.error('Failed to release the Before photo:', err));
+    };
+  }, [hasOriginalPreview]);
 
   useEffect(() => {
-    let isEffectActive = true;
-    const generate = async () => {
-      if (showOriginal && selectedImage?.path && !transformedOriginalUrl) {
-        try {
-          const targetRes = calculateTargetRes();
-          const dataUrl = await fetchOriginalPreview(adjustments, targetRes);
-          if (isEffectActive) {
-            currentOriginalResRef.current = targetRes;
-            setEditor({ transformedOriginalUrl: dataUrl });
-          }
-        } catch (e) {
-          if (isEffectActive) {
-            console.error('Failed to generate original preview:', e);
-            setEditor({ showOriginal: false });
-          }
-        }
-      }
-    };
-    generate();
-    return () => {
-      isEffectActive = false;
-    };
-  }, [showOriginal, selectedImage?.path, adjustments, transformedOriginalUrl, calculateTargetRes, setEditor]);
+    if (!originalPreviewUrl) return;
+    return () => URL.revokeObjectURL(originalPreviewUrl);
+  }, [originalPreviewUrl]);
 
   return {
     applyAdjustments,

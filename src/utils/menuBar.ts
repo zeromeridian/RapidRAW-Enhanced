@@ -291,6 +291,9 @@ export const MENU_BAR: MenuDefinition[] = [
       command('upgradeLensCorrection', 'menuBar.items.upgradeLensCorrection'),
       SEPARATOR,
       action('show_original', 'menuBar.items.showOriginal'),
+      action('toggle_compare', 'menuBar.items.compare'),
+      action('compare_split_vertical', 'editor.compare.splitVertical'),
+      action('compare_split_horizontal', 'editor.compare.splitHorizontal'),
     ],
   },
   {

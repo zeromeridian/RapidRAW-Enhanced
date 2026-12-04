@@ -1217,6 +1217,7 @@
       "tooltips": {
         "aperture": "Aperture",
         "backToLibrary": "Back to Library",
+        "compare": "Compare Before and After (Y) or choose a layout (Right-click)",
         "focalLength": "Focal Length",
         "fullscreen": "Toggle Fullscreen (F)",
         "iso": "ISO",
@@ -1228,6 +1229,13 @@
         "toggleImageDetails": "Show or hide photo details"
       },
       "vc": "VC"
+    },
+    "compare": {
+      "after": "After",
+      "before": "Before",
+      "sideBySide": "Compare Side by Side",
+      "splitHorizontal": "Compare Split Top/Bottom",
+      "splitVertical": "Compare Split Left/Right"
     },
     "autoSync": {
       "chooseSettings": "Choose which settings sync",
@@ -1749,6 +1757,7 @@
       "selectNone": "Select None",
       "settings": "Settings…",
       "showOriginal": "Show Original",
+      "compare": "Compare Before and After",
       "showSubfolders": "Show Photos in Subfolders",
       "stackSelected": "Stack Selected Photos",
       "straighten": "Straighten",
@@ -2573,6 +2582,9 @@
         "select_all": "Select all images",
         "show_library_grid": "Show Library Grid",
         "show_original": "Show original (before/after)",
+        "toggle_compare": "Compare Before and After in the last layout",
+        "compare_split_vertical": "Compare as a left/right split",
+        "compare_split_horizontal": "Compare as a top/bottom split",
         "toggle_adjustments": "Toggle Adjustments panel",
         "toggle_ai": "Toggle AI panel",
         "toggle_analytics": "Toggle Analytics display",
