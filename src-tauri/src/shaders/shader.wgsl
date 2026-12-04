@@ -260,11 +260,14 @@ const HSL_RANGES: array<HslRange, 8> = array<HslRange, 8>(
 // lattice point.
 @group(0) @binding(13) var<storage, read_write> profile_bake_output: array<vec4<f32>>;
 
-// The guided filter's coefficients of the input (`guided_filter.rs`; upstream binds them at
-// 12 and 13): clarity and tonal (a, b), and at a quarter size structure and dark-channel
-// (a, b), all in log2. Read from 19b-tone phase (b) on (upstream's Furka tone sliders).
+// The guided filter's textures of the input (`guided_filter.rs`; upstream binds them at 12
+// to 15), placeholders when no slider reads them (`guided_filter::is_needed`): the tonal
+// (a, b) of log2 luminance, the tone base (`tb_stamp`), Dehaze's haze veil, and Dehaze's
+// airlight and scene mean with the tone stats at (2, 0) (`tb_peak`).
 @group(0) @binding(14) var gf_coeffs_texture: texture_2d<f32>;
-@group(0) @binding(15) var gf_dehaze_texture: texture_2d<f32>;
+@group(0) @binding(15) var tone_base_texture: texture_2d<f32>;
+@group(0) @binding(16) var haze_texture: texture_2d<f32>;
+@group(0) @binding(17) var airlight_texture: texture_2d<f32>;
 
 const LUMA_COEFF = vec3<f32>(0.2126, 0.7152, 0.0722);
 
@@ -502,137 +505,402 @@ fn apply_curve(val: f32, owner: u32, channel: u32) -> f32 {
     return last.y / 255.0;
 }
 
-fn apply_tonal_adjustments(
-    color: vec3<f32>,
-    blurred_color_input_space: vec3<f32>,
-    is_raw: u32,
-    con: f32,
-    sh: f32,
-    wh: f32,
-    bl: f32
-) -> vec3<f32> {
-    var rgb = color;
+// Upstream's Furka tone sliders (`ec9a583a` … `30cbd32d`): Highlights and Shadows move each
+// pixel's edge-aware tone base (`sample_tone_base`) in log2, keeping its detail; Whites and
+// Blacks shape the ends after Contrast; Contrast curves around the photo's own median; Clarity
+// and Structure boost the base's fine and broad detail (in `main`).
+const GF_LUMA_FLOOR: f32 = 1.0e-4;
+const GF_NOISE_LO: f32 = 0.0;
+const GF_NOISE_HI: f32 = 0.01;
+const TB_UP_SIGMA: f32 = 0.25;
+const TB_FIT_SIGMA: f32 = 1.5;
+const TB_FIT_EPS: f32 = 0.15;
+const LC_FINE_CORE: f32 = 0.07;
+const LC_BROAD_CORE: f32 = 0.25;
+const LC_TEXTURE_LO: f32 = 0.33;
+const LC_TEXTURE_HI: f32 = 0.62;
+const LC_FINE_SIGMA: f32 = 1.0;
+const LC_EDGE_LO: f32 = 0.25;
+const LC_EDGE_HI: f32 = 0.8;
+const LC_BROAD_SIGMA: f32 = 1.0;
+const LC_CLARITY_GAIN: f32 = 2.3;
+const LC_CLARITY_BROAD: f32 = 1.5;
+const LC_CLARITY_SOFTEN: f32 = 0.45;
+const LC_STRUCTURE_FINE: f32 = 2.0;
+const LC_STRUCTURE_BROAD: f32 = 5.0;
+const LC_STRUCTURE_SOFTEN: f32 = 0.45;
+const LC_BRIGHT_LIMIT: f32 = 1.0;
+const LC_DARK_LIMIT: f32 = 2.0;
+const TONE_FLOOR: f32 = 1.0e-6;
+const TONE_DETAIL_KEEP: f32 = 0.9;
+const TONE_DETAIL_SIGMA: f32 = 2.5;
+const PULL_DETAIL_KEEP: f32 = 1.0;
+const TONE_HS_UNIT: f32 = 1.2;
+const TONE_WB_UNIT: f32 = 0.4;
+// Upstream scales the Whites slider by 40 and the fork by 30 (`image_processing::SCALES`,
+// also read by glow, halation and flare), so the fork's unit is 0.4 × 30 / 40: the same
+// strength per slider step as upstream.
+const TONE_WHITES_UNIT: f32 = 0.3;
+const TONE_MAX: f32 = 1.1;
+const TONE_SLOPE_FLOOR: f32 = 0.25;
+const HIGHLIGHT_PIVOT: f32 = -3.0;
+const HIGHLIGHT_KNEE: f32 = 1.0;
+const HIGHLIGHT_PULL: f32 = 1.5;
+const HIGHLIGHT_PUSH: f32 = 1.5;
+const HIGHLIGHT_MAX: f32 = 1.3;
+const HIGHLIGHT_PUSH_MAX: f32 = 1.6;
+const HIGHLIGHT_CEILING: f32 = -0.1;
+const HIGHLIGHT_CLIP_HOLD: f32 = 1.0;
+const HIGHLIGHT_HOLD_RANGE: f32 = 2.0;
+const HIGHLIGHT_HOLD_TOP: f32 = 0.5;
+const AGX_WHITE_LEVEL: f32 = 2.53;
+const HIGHLIGHT_SHOULDER: f32 = 1.5;
+const HIGHLIGHT_WHITE_LO: f32 = -1.0;
+const HIGHLIGHT_WHITE_HI: f32 = 1.0;
+const HIGHLIGHT_NEUTRAL: f32 = 0.6;
+const HIGHLIGHT_TINT_LO: f32 = 0.25;
+const HIGHLIGHT_TINT_HI: f32 = 0.6;
+const SHADOW_PIVOT: f32 = -2.4;
+const SHADOW_KNEE: f32 = 0.8;
+const SHADOW_LIFT: f32 = 1.4;
+const SHADOW_DROP: f32 = 2.0;
+const SHADOW_MAX: f32 = 2.0;
+const SHADOW_DROP_MAX: f32 = 2.0;
+const SHADOW_BLACK_LO: f32 = -10.0;
+const SHADOW_BLACK_HI: f32 = -6.5;
+const SHADOW_POP: f32 = 0.7;
+const SHADOW_POP_SIGMA: f32 = 1.0;
+const WHITE_PIVOT: f32 = -2.3;
+const WHITE_KNEE: f32 = 0.3;
+const WHITE_PULL: f32 = 1.0;
+const WHITE_PUSH: f32 = 0.82;
+const WHITE_MAX: f32 = 4.0;
+const WHITE_PUSH_MAX: f32 = 3.0;
+const BLACK_PIVOT: f32 = -3.0;
+const BLACK_DROP_PIVOT: f32 = -3.75;
+const BLACK_EASE: f32 = 0.8;
+const BLACK_KNEE: f32 = 1.5;
+const BLACK_LIFT: f32 = 1.0;
+const BLACK_DROP: f32 = 6.0;
+const BLACK_MAX: f32 = 3.0;
+const BLACK_DROP_MAX: f32 = 2.0;
+const BLACK_POP: f32 = 0.7;
+const BLACK_FINE_POP: f32 = 0.35;
+const BLACK_FINE_CORE: f32 = 0.1;
+const BLACK_FLOOR: f32 = 0.0025;
+const BLACK_FLOOR_SPREAD: f32 = 0.05;
+const BLACK_TOE: f32 = 0.5;
+const BLACK_TOE_END: f32 = 0.3;
+const BLACK_TOE_GAIN: f32 = 16.0;
+const CONTRAST_GAIN: f32 = 1.25;
+const CONTRAST_END_KEEP: f32 = 0.75;
+const CONTRAST_PIVOT_LO: f32 = 0.15;
+const CONTRAST_PIVOT_HI: f32 = 0.6;
 
-    var blurred_linear: vec3<f32>;
-    if (is_raw == 1u) {
-        blurred_linear = blurred_color_input_space;
-    } else {
-        blurred_linear = srgb_to_linear(blurred_color_input_space);
-    }
-
-    if (wh != 0.0) {
-        let white_level = 1.0 - wh * 0.25;
-        let w_mult = 1.0 / max(white_level, 0.01);
-        rgb *= w_mult;
-        blurred_linear *= w_mult;
-    }
-
-    let pixel_luma = get_luma(max(rgb, vec3<f32>(0.0)));
-    let blurred_luma = get_luma(max(blurred_linear, vec3<f32>(0.0)));
-
-    let safe_pixel_luma = max(pixel_luma, 0.0001);
-    let safe_blurred_luma = max(blurred_luma, 0.0001);
-
-    if (sh != 0.0 || bl != 0.0) {
-        let t_pixel = pow(safe_pixel_luma, 0.4545);
-        let t_blurred = pow(safe_blurred_luma, 0.4545);
-
-        let shadow_lift = sh * t_pixel * pow(max(1.0 - t_pixel, 0.0), 4.5);
-        let black_lift = bl * t_pixel * pow(max(1.0 - t_pixel, 0.0), 12.0);
-        let lift_amount = max(shadow_lift + black_lift, 0.0);
-
-        let t_pixel_curved = max(t_pixel + shadow_lift + black_lift, 0.0);
-
-        let shadow_pivot = 0.2;
-        let stretch_factor = 1.0 + (lift_amount * 1.3);
-        let contrasted_t = shadow_pivot + (t_pixel_curved - shadow_pivot) * stretch_factor;
-
-        let final_t = max(mix(t_pixel_curved, contrasted_t, 0.85), 0.0);
-        let curved_luma = pow(final_t, 2.2);
-
-        let luma_ratio = curved_luma / safe_pixel_luma;
-        rgb *= luma_ratio;
-
-        let detail = t_pixel / max(t_blurred, 0.0001);
-        let safe_detail = clamp(detail, 0.8, 1.25);
-
-        let noise_protection = smoothstep(0.0, 0.1, t_blurred);
-
-        let detail_amp = 1.0 + (lift_amount * 1.2 * noise_protection);
-
-        let enhanced_detail = pow(safe_detail, detail_amp);
-        let detail_correction = enhanced_detail / safe_detail;
-
-        let linear_correction = pow(detail_correction, 2.2);
-        rgb *= linear_correction;
-
-        if (luma_ratio > 1.0) {
-            let recovered_luma = get_luma(rgb);
-            let boost_amount = clamp((luma_ratio - 1.0) * 0.15, 0.0, 0.4);
-            rgb = mix(rgb, vec3<f32>(recovered_luma), boost_amount);
-        }
-    }
-
-    if (con != 0.0) {
-        let safe_rgb = max(rgb, vec3<f32>(0.0));
-        let g = 2.2;
-        let perceptual = pow(safe_rgb, vec3<f32>(1.0 / g));
-        let clamped_perceptual = clamp(perceptual, vec3<f32>(0.0), vec3<f32>(1.0));
-        let strength = pow(2.0, con * 1.25);
-        let condition = clamped_perceptual < vec3<f32>(0.5);
-        let high_part = 1.0 - 0.5 * pow(2.0 * (1.0 - clamped_perceptual), vec3<f32>(strength));
-        let low_part = 0.5 * pow(2.0 * clamped_perceptual, vec3<f32>(strength));
-        let curved_perceptual = select(high_part, low_part, condition);
-        let contrast_adjusted_rgb = pow(curved_perceptual, vec3<f32>(g));
-        let mix_factor = smoothstep(vec3<f32>(1.0), vec3<f32>(1.01), safe_rgb);
-        rgb = mix(contrast_adjusted_rgb, rgb, mix_factor);
-    }
-    return rgb;
+fn tone_ramp(x: f32, knee: f32) -> f32 {
+    let u = max(x, 0.0);
+    return u * u / (u + knee);
 }
 
-fn apply_highlights_adjustment(
-    color_in: vec3<f32>,
-    blurred_color_input_space: vec3<f32>,
-    is_raw: u32,
-    highlights_adj: f32
+fn tone_ramp_slope(x: f32, knee: f32) -> f32 {
+    let u = max(x, 0.0);
+    return u * (u + 2.0 * knee) / ((u + knee) * (u + knee));
+}
+
+fn tone_lift(amount: f32, depth: f32, lift: f32, drop: f32, limit: f32, drop_limit: f32) -> f32 {
+    let rate = select(lift, drop, amount < 0.0);
+    let cap = select(limit, drop_limit, amount < 0.0);
+    return amount * cap * (1.0 - exp(-rate * depth / cap));
+}
+
+fn shape_detail(d: f32, sigma: f32) -> f32 {
+    let x = d / sigma;
+    return d / (1.0 + x * x);
+}
+
+fn detail_core(d: f32, core: f32) -> f32 {
+    return d * d / (d * d + core * core);
+}
+
+fn limit_local_gain(x: f32) -> f32 {
+    return x / (1.0 + abs(x) / select(LC_DARK_LIMIT, LC_BRIGHT_LIMIT, x > 0.0));
+}
+
+// The log2 level just under where the tone mapper shows white, which Highlights keeps the
+// photo's own white from passing: 1.0 for Basic, AgX's white (upstream), and for RAWs under
+// Natural its headroom at the photo's Natural exposure (fork; Natural maps
+// `NATURAL_HEADROOM` to white).
+fn highlight_ceiling() -> f32 {
+    let mode = adjustments.global.tonemapper_mode;
+    if (mode == TONE_MAPPER_MODE_AGX) {
+        return AGX_WHITE_LEVEL + HIGHLIGHT_CEILING;
+    }
+    if (mode == TONE_MAPPER_MODE_NATURAL && adjustments.global.is_raw_image == 1u) {
+        return log2(NATURAL_HEADROOM) - adjustments.global.natural_exposure_ev + HIGHLIGHT_CEILING;
+    }
+    return HIGHLIGHT_CEILING;
+}
+
+fn highlight_shift(level: f32, hl: f32, white_level: f32, clipped: f32) -> f32 {
+    var shift = tone_lift(-hl, tone_ramp(level - HIGHLIGHT_PIVOT, HIGHLIGHT_KNEE), HIGHLIGHT_PULL, HIGHLIGHT_PUSH, HIGHLIGHT_MAX, HIGHLIGHT_PUSH_MAX);
+    if (shift > 0.0) {
+        let at_white = tone_lift(-hl, tone_ramp(white_level - HIGHLIGHT_PIVOT, HIGHLIGHT_KNEE), HIGHLIGHT_PULL, HIGHLIGHT_PUSH, HIGHLIGHT_MAX, HIGHLIGHT_PUSH_MAX);
+        let ceiling = highlight_ceiling();
+        let pinned = clamp((white_level - ceiling) / max(at_white, TONE_FLOOR), 0.0, 1.0);
+        let dull = clamp(ceiling - white_level, 0.0, 1.0);
+        shift *= mix(1.0, max(pinned, dull), smoothstep(white_level - HIGHLIGHT_SHOULDER, white_level, level));
+        shift *= 1.0 - HIGHLIGHT_CLIP_HOLD * clipped * smoothstep(white_level - HIGHLIGHT_HOLD_RANGE, white_level - HIGHLIGHT_HOLD_TOP, level);
+    }
+    return shift;
+}
+
+fn shadow_shift(shade: f32, log_luma: f32, sh: f32) -> f32 {
+    return select(1.0, smoothstep(SHADOW_BLACK_LO, SHADOW_BLACK_HI, log_luma), sh > 0.0) * tone_lift(sh, tone_ramp(SHADOW_PIVOT - shade, SHADOW_KNEE), SHADOW_LIFT, SHADOW_DROP, SHADOW_MAX, SHADOW_DROP_MAX);
+}
+
+// The photo's key (median log2 luminance) after the photo's own Highlights and Shadows:
+// Contrast's pivot.
+fn toned_key(key: f32, white_level: f32) -> f32 {
+    let hl = clamp(adjustments.global.highlights * TONE_HS_UNIT, -TONE_MAX, TONE_MAX);
+    let sh = clamp(adjustments.global.shadows * TONE_HS_UNIT, -TONE_MAX, TONE_MAX);
+    let level = key - highlight_shift(key, hl, white_level, 0.0);
+    return level + shadow_shift(level, key, sh);
+}
+
+// Highlights and Shadows. Returns the colour and, in w, the slope Highlights leaves at the
+// pixel, which Whites reads (`apply_tone_ends`).
+fn apply_tonal_adjustments(
+    color: vec3<f32>,
+    fine_detail: f32,
+    broad_detail: f32,
+    tone_detail: f32,
+    clipped: f32,
+    highlights: f32,
+    shadows: f32,
+    white_level: f32
+) -> vec4<f32> {
+    if (highlights == 0.0 && shadows == 0.0) {
+        return vec4<f32>(color, 1.0);
+    }
+    let hl = clamp(highlights * TONE_HS_UNIT, -TONE_MAX, TONE_MAX);
+    let sh = clamp(shadows * TONE_HS_UNIT, -TONE_MAX, TONE_MAX);
+    let luma = get_luma(max(color, vec3<f32>(0.0)));
+    if (luma < TONE_FLOOR) {
+        return vec4<f32>(color, 1.0);
+    }
+
+    let log_luma = log2(luma);
+    let shaped = shape_detail(fine_detail + broad_detail, TONE_DETAIL_SIGMA);
+    let kept = TONE_DETAIL_KEEP * shaped;
+    let kept_tone = TONE_DETAIL_KEEP * shape_detail(fine_detail + tone_detail, TONE_DETAIL_SIGMA);
+    let kept_broad = kept_tone - TONE_DETAIL_KEEP * shape_detail(fine_detail, TONE_DETAIL_SIGMA);
+    let region = log_luma - kept;
+
+    var level = region;
+    let lead = log_luma - select(TONE_DETAIL_KEEP, PULL_DETAIL_KEEP, hl < 0.0) * shaped;
+    let depth = tone_ramp(lead - HIGHLIGHT_PIVOT, HIGHLIGHT_KNEE);
+    let slope = 1.0 - max(-hl, 0.0) * HIGHLIGHT_PULL * exp(-HIGHLIGHT_PULL * depth / HIGHLIGHT_MAX)
+              * tone_ramp_slope(lead - HIGHLIGHT_PIVOT, HIGHLIGHT_KNEE);
+    level -= highlight_shift(lead, hl, white_level, clipped);
+    let pull = min(level - region, 0.0);
+    let lit = level;
+    let shade = log_luma - kept_tone + level - region;
+    level += shadow_shift(shade, log_luma, sh);
+    let lift = level - lit;
+
+    let pop = max(lift, 0.0) * SHADOW_POP * shape_detail(kept_broad, SHADOW_POP_SIGMA);
+    let gain = exp2(level - region + pop);
+    var rgb = color * gain;
+
+    if (pull < 0.0) {
+        let top = max(color.r, max(color.g, color.b));
+        let saturation = (top - min(color.r, min(color.g, color.b))) / max(top, TONE_FLOOR);
+        let neutral = smoothstep(HIGHLIGHT_WHITE_LO, HIGHLIGHT_WHITE_HI, log_luma) * min(-pull, 1.0) * HIGHLIGHT_NEUTRAL
+                    * (1.0 - smoothstep(HIGHLIGHT_TINT_LO, HIGHLIGHT_TINT_HI, saturation));
+        rgb = mix(rgb, vec3<f32>(luma * gain), neutral);
+    }
+    if (lift > 0.0) {
+        rgb = mix(rgb, vec3<f32>(get_luma(rgb)), clamp(lift * 0.03, 0.0, 0.12));
+    }
+    return vec4<f32>(rgb, slope);
+}
+
+fn black_floor(luma: f32, bl: f32) -> f32 {
+    return max(bl, 0.0) * BLACK_FLOOR * BLACK_FLOOR_SPREAD / (BLACK_FLOOR_SPREAD + max(luma, 0.0));
+}
+
+fn black_toe(rgb: vec3<f32>, bl: f32) -> vec3<f32> {
+    let positive = max(rgb, vec3<f32>(0.0));
+    let luma = get_luma(positive);
+    if (bl <= 0.0 || luma < TONE_FLOOR) {
+        return rgb;
+    }
+    let u = min(pow(luma, 1.0 / 2.2) / BLACK_TOE_END, 1.0);
+    let w = (1.0 - u) * (1.0 - u);
+    let gain = min(pow(u, -2.2 * bl * BLACK_TOE * w), BLACK_TOE_GAIN);
+    return rgb + positive * (gain - 1.0);
+}
+
+// Whites and Blacks, after Contrast. `slope` is `apply_tonal_adjustments`' w.
+fn apply_tone_ends(
+    color: vec3<f32>,
+    slope: f32,
+    fine_detail: f32,
+    tone_detail: f32,
+    highlights: f32,
+    whites: f32,
+    blacks: f32
 ) -> vec3<f32> {
-    if (highlights_adj == 0.0) { return color_in; }
-
-    let pixel_luma = get_luma(max(color_in, vec3<f32>(0.0)));
-    let safe_pixel_luma = max(pixel_luma, 0.0001);
-
-    let pixel_mask_input = tanh(safe_pixel_luma * 1.5);
-    let highlight_mask = smoothstep(0.3, 0.95, pixel_mask_input);
-
-    if (highlight_mask < 0.001) {
-        return color_in;
+    if (whites == 0.0 && blacks == 0.0) {
+        return color;
+    }
+    let hl = clamp(highlights * TONE_HS_UNIT, -TONE_MAX, TONE_MAX);
+    let wh = clamp(whites * TONE_WHITES_UNIT, -TONE_MAX, TONE_MAX);
+    let bl = clamp(blacks * TONE_WB_UNIT, -TONE_MAX, TONE_MAX);
+    let luma = get_luma(max(color, vec3<f32>(0.0)));
+    if (luma < TONE_FLOOR) {
+        return color + vec3<f32>(black_floor(luma, bl));
     }
 
-    let luma = pixel_luma;
-    var final_adjusted_color: vec3<f32>;
+    let own = log2(luma);
+    let shaped = shape_detail(fine_detail + tone_detail, TONE_DETAIL_SIGMA);
+    let kept = TONE_DETAIL_KEEP * shaped;
+    let kept_broad = kept - TONE_DETAIL_KEEP * shape_detail(fine_detail, TONE_DETAIL_SIGMA);
+    var ends = own;
+    let white_pivot = WHITE_PIVOT - max(tone_lift(-hl, tone_ramp(WHITE_PIVOT - HIGHLIGHT_PIVOT, HIGHLIGHT_KNEE), HIGHLIGHT_PULL, HIGHLIGHT_PUSH, HIGHLIGHT_MAX, HIGHLIGHT_PUSH_MAX), 0.0);
+    let white_pull = min(WHITE_PULL, max(1.0 - TONE_SLOPE_FLOOR / max(slope, TONE_SLOPE_FLOOR), 0.0) / max(-wh, TONE_FLOOR));
+    let white_held = select(TONE_DETAIL_KEEP, PULL_DETAIL_KEEP, wh < 0.0) * shaped;
+    let white_shift = tone_lift(-wh, tone_ramp(ends - white_held - white_pivot, WHITE_KNEE), white_pull, WHITE_PUSH, WHITE_MAX, WHITE_PUSH_MAX);
+    ends -= white_shift;
+    let pulled = min(ends - own, 0.0);
+    let black_amount = select(bl, bl * (1.0 + BLACK_EASE * (1.0 - bl)), bl > 0.0);
+    let black_shift = tone_lift(black_amount, tone_ramp(select(BLACK_PIVOT, BLACK_DROP_PIVOT, bl < 0.0) - (ends - kept), BLACK_KNEE), BLACK_LIFT, BLACK_DROP, BLACK_MAX, BLACK_DROP_MAX);
+    let black_lift = max(black_shift, 0.0);
+    let fine_kept = TONE_DETAIL_KEEP * shape_detail(fine_detail, TONE_DETAIL_SIGMA);
+    ends += black_shift + black_lift * (BLACK_POP * shape_detail(kept_broad, SHADOW_POP_SIGMA)
+          + BLACK_FINE_POP * shape_detail(fine_kept, SHADOW_POP_SIGMA) * detail_core(fine_kept, BLACK_FINE_CORE));
 
-    if (highlights_adj < 0.0) {
-        var new_luma: f32;
-        if (luma <= 1.0) {
-            let gamma = 1.0 - highlights_adj * 1.75;
-            new_luma = pow(luma, gamma);
-        } else {
-            let luma_excess = luma - 1.0;
-            let compression_strength = -highlights_adj * 6.0;
-            let compressed_excess = luma_excess / (1.0 + luma_excess * compression_strength);
-            new_luma = 1.0 + compressed_excess;
+    let gain = exp2(ends - own);
+    var rgb = color * gain;
+
+    if (pulled < 0.0) {
+        let top = max(color.r, max(color.g, color.b));
+        let saturation = (top - min(color.r, min(color.g, color.b))) / max(top, TONE_FLOOR);
+        let neutral = smoothstep(HIGHLIGHT_WHITE_LO, HIGHLIGHT_WHITE_HI, own) * min(-pulled, 1.0) * HIGHLIGHT_NEUTRAL
+                    * (1.0 - smoothstep(HIGHLIGHT_TINT_LO, HIGHLIGHT_TINT_HI, saturation));
+        rgb = mix(rgb, vec3<f32>(luma * gain), neutral);
+    }
+    let raised = max(ends - own, 0.0);
+    if (raised > 0.0) {
+        rgb = mix(rgb, vec3<f32>(get_luma(rgb)), clamp(raised * 0.03, 0.0, 0.12));
+    }
+    let toed = black_toe(rgb, bl);
+    return toed + vec3<f32>(black_floor(get_luma(max(toed, vec3<f32>(0.0))), bl));
+}
+
+fn contrast_half(t: vec3<f32>, mid: f32, end: f32) -> vec3<f32> {
+    return t * (end + t * ((3.0 - 2.0 * end - mid) + t * (end + mid - 2.0)));
+}
+
+// Contrast: a smooth S-curve in display space around `key` (log2 linear), which keeps
+// detail at both ends.
+fn apply_contrast(color: vec3<f32>, con: f32, key: f32) -> vec3<f32> {
+    if (con == 0.0) {
+        return color;
+    }
+    let safe_rgb = max(color, vec3<f32>(0.0));
+    let g = 2.2;
+    let perceptual = clamp(pow(safe_rgb, vec3<f32>(1.0 / g)), vec3<f32>(0.0), vec3<f32>(1.0));
+    let strength = pow(2.0, con * CONTRAST_GAIN);
+    let end = pow(strength, -CONTRAST_END_KEEP);
+    let scale = min(1.0, 3.0 / sqrt(strength * strength + end * end));
+    let pivot = clamp(pow(exp2(key), 1.0 / g), CONTRAST_PIVOT_LO, CONTRAST_PIVOT_HI);
+    let low_part = pivot * contrast_half(perceptual / pivot, strength * scale, end * scale);
+    let high_part = 1.0 - (1.0 - pivot) * contrast_half((1.0 - perceptual) / (1.0 - pivot), strength * scale, end * scale);
+    let curved_perceptual = select(high_part, low_part, perceptual < vec3<f32>(pivot));
+    let contrast_adjusted_rgb = pow(max(curved_perceptual, vec3<f32>(0.0)), vec3<f32>(g));
+    let mix_factor = smoothstep(vec3<f32>(1.0), vec3<f32>(1.01), safe_rgb);
+    return mix(contrast_adjusted_rgb, color, mix_factor);
+}
+
+// The Whites gain glow, halation and lens flare (`flare.wgsl`) apply to their light source,
+// unchanged since before the Furka tone sliders.
+fn apply_light_whites(color: vec3<f32>, wh: f32) -> vec3<f32> {
+    if (wh == 0.0) {
+        return color;
+    }
+    return color / max(1.0 - wh * 0.25, 0.01);
+}
+
+// A guided texture at a pixel of the full input, bilinearly.
+fn sample_gf_tex(tex: texture_2d<f32>, abs_coord: vec2<u32>) -> vec4<f32> {
+    let full = vec2<f32>(textureDimensions(input_texture));
+    let low_i = vec2<i32>(textureDimensions(tex));
+    let p = (vec2<f32>(abs_coord) + 0.5) / full * vec2<f32>(low_i) - 0.5;
+    let fl = floor(p);
+    let w = p - fl;
+    let max_idx = low_i - vec2<i32>(1);
+    let c0 = clamp(vec2<i32>(fl), vec2<i32>(0), max_idx);
+    let c1 = clamp(vec2<i32>(fl) + vec2<i32>(1), vec2<i32>(0), max_idx);
+    let v00 = textureLoad(tex, c0, 0);
+    let v10 = textureLoad(tex, vec2<i32>(c1.x, c0.y), 0);
+    let v01 = textureLoad(tex, vec2<i32>(c0.x, c1.y), 0);
+    let v11 = textureLoad(tex, c1, 0);
+    return mix(mix(v00, v10, w.x), mix(v01, v11, w.x), w.y);
+}
+
+struct ToneBase {
+    base: vec4<f32>,
+    tone_detail: f32,
+    clipped: f32,
+}
+
+// The tone base at a pixel whose log2 luminance is `log_luma`: x its own level (fitted to the
+// pixel's brightness, so soft edges do not staircase), y the broad detail, z the texture and
+// w the edge range; plus the tone detail and the clipped share.
+fn sample_tone_base(abs_coord: vec2<u32>, log_luma: f32) -> ToneBase {
+    let full = vec2<f32>(textureDimensions(input_texture));
+    let low = vec2<i32>(textureDimensions(tone_base_texture));
+    let pos = (vec2<f32>(abs_coord) + 0.5) / full * vec2<f32>(low) - 0.5;
+    let centre = vec2<i32>(round(pos));
+    var total = vec2<f32>(0.0);
+    var tone_total = vec2<f32>(0.0);
+    var weight_sum = 0.0;
+    var edge = 0.0;
+    var fit = vec3<f32>(0.0);
+    var fit_moments = vec2<f32>(0.0);
+    for (var j = -1; j <= 1; j = j + 1) {
+        for (var i = -1; i <= 1; i = i + 1) {
+            let q = centre + vec2<i32>(i, j);
+            let offset = abs(vec2<f32>(q) - pos);
+            let tent = max(1.0 - offset / 1.5, vec2<f32>(0.0));
+            let bilinear = max(1.0 - offset, vec2<f32>(0.0));
+            let texel = textureLoad(tone_base_texture, clamp(q, vec2<i32>(0), low - vec2<i32>(1)), 0);
+            let texture_range = unpack2x16float(bitcast<u32>(texel.z));
+            let broad_guide = unpack2x16float(bitcast<u32>(texel.y));
+            let level = texel.x;
+            let broad = broad_guide.x;
+            let guide = level + broad_guide.y;
+            let g = (guide - log_luma) / TB_FIT_SIGMA;
+            let r = tent.x * tent.y * exp(-0.5 * g * g) + 1.0e-7;
+            fit += vec3<f32>(r, r * guide, r * level);
+            fit_moments += vec2<f32>(r * guide * guide, r * guide * level);
+            edge += texture_range.y * bilinear.x * bilinear.y;
+            let d = (level - log_luma) / TB_UP_SIGMA;
+            let e = (level - broad - log_luma) / TB_UP_SIGMA;
+            let w = tent.x * tent.y / (1.0 + d * d + e * e) + 1.0e-7;
+            total += vec2<f32>(broad, texture_range.x) * w;
+            tone_total += unpack2x16float(bitcast<u32>(texel.w)) * w;
+            weight_sum += w;
         }
-        let tonally_adjusted_color = color_in * (new_luma / max(luma, 0.0001));
-        let desaturation_amount = smoothstep(1.0, 10.0, luma);
-        let white_point = vec3<f32>(new_luma);
-        final_adjusted_color = mix(tonally_adjusted_color, white_point, desaturation_amount);
-    } else {
-        let adjustment = highlights_adj * 1.75;
-        let factor = pow(2.0, adjustment);
-        final_adjusted_color = color_in * factor;
     }
-
-    return mix(color_in, final_adjusted_color, highlight_mask);
+    let tone = tone_total / weight_sum;
+    let fit_guide = fit.y / fit.x;
+    let fit_level = fit.z / fit.x;
+    let spread = max(fit_moments.x / fit.x - fit_guide * fit_guide, 0.0);
+    let slope = clamp((fit_moments.y / fit.x - fit_guide * fit_level) / (spread + TB_FIT_EPS), 0.0, 1.0);
+    let follow = fit_level + slope * (log_luma - fit_guide);
+    return ToneBase(vec4<f32>(follow, total / weight_sum, edge), tone.x, tone.y);
 }
 
 fn apply_linear_exposure(color_in: vec3<f32>, exposure_adj: f32) -> vec3<f32> {
@@ -848,12 +1116,12 @@ fn apply_color_grading(color: vec3<f32>, shadows: ColorGradeSettings, midtones: 
     return graded_color;
 }
 
-fn apply_local_contrast(
+// Sharpening against the sharpness blur; negative amounts soften toward it.
+fn apply_sharpening(
     processed_color_linear: vec3<f32>,
     blurred_color_input_space: vec3<f32>,
     amount: f32,
     is_raw: u32,
-    mode: u32,
     threshold: f32
 ) -> vec3<f32> {
     if (amount == 0.0) {
@@ -868,11 +1136,7 @@ fn apply_local_contrast(
     }
 
     if (amount < 0.0) {
-        var blur_amount = -amount;
-        if (mode == 0u) {
-            blur_amount = blur_amount * 0.5;
-        }
-        return mix(processed_color_linear, blurred_color_linear, blur_amount);
+        return mix(processed_color_linear, blurred_color_linear, -amount * 0.5);
     }
 
     let center_luma = get_luma(processed_color_linear);
@@ -891,17 +1155,11 @@ fn apply_local_contrast(
     let safe_blurred_luma = max(blurred_luma, 0.0001);
 
     let log_ratio = log2(safe_center_luma / safe_blurred_luma);
-    var effective_amount = amount;
-
-    if (mode == 0u) {
-        let edge_magnitude = abs(log_ratio);
-        let normalized_edge = clamp(edge_magnitude / 3.0, 0.0, 1.0);
-        let edge_dampener = 1.0 - pow(normalized_edge, 0.5);
-        let edge_mask = smoothstep(threshold * 0.5, threshold * 1.5, edge_magnitude);
-        effective_amount = amount * edge_dampener * edge_mask * 0.8;
-    } else {
-        effective_amount = amount;
-    }
+    let edge_magnitude = abs(log_ratio);
+    let normalized_edge = clamp(edge_magnitude / 3.0, 0.0, 1.0);
+    let edge_dampener = 1.0 - pow(normalized_edge, 0.5);
+    let edge_mask = smoothstep(threshold * 0.5, threshold * 1.5, edge_magnitude);
+    let effective_amount = amount * edge_dampener * edge_mask * 0.8;
 
     let contrast_factor = exp2(log_ratio * effective_amount);
     let final_color = processed_color_linear * contrast_factor;
@@ -921,28 +1179,13 @@ fn centre_mask_at(centre_pos: vec2<f32>, coords_i: vec2<i32>) -> f32 {
     return 1.0 - smoothstep(midpoint - feather, midpoint + feather, d);
 }
 
-fn apply_centre_local_contrast(
-    color_in: vec3<f32>,
-    centre_amount: f32,
-    centre_pos: vec2<f32>,
-    coords_i: vec2<i32>,
-    blurred_color_srgb: vec3<f32>,
-    is_raw: u32
-) -> vec3<f32> {
+// Centré's clarity at a pixel, added to Clarity: positive at its centre, negative outside.
+fn centre_clarity_strength(centre_amount: f32, centre_pos: vec2<f32>, coords_i: vec2<i32>) -> f32 {
     if (centre_amount == 0.0) {
-        return color_in;
+        return 0.0;
     }
-    let centre_mask = centre_mask_at(centre_pos, coords_i);
-
     const CLARITY_SCALE: f32 = 0.9;
-    var processed_color = color_in;
-    let clarity_strength = centre_amount * (2.0 * centre_mask - 1.0) * CLARITY_SCALE;
-
-    if (abs(clarity_strength) > 0.001) {
-        processed_color = apply_local_contrast(processed_color, blurred_color_srgb, clarity_strength, is_raw, 1u, 0.0);
-    }
-
-    return processed_color;
+    return centre_amount * (2.0 * centre_mask_at(centre_pos, coords_i) - 1.0) * CLARITY_SCALE;
 }
 
 fn apply_centre_tonal_and_color(
@@ -1026,45 +1269,71 @@ fn grain_delta(
     return vec3<f32>(noise_val) * amount * 0.5 * luma_mask;
 }
 
-fn apply_dehaze(color: vec3<f32>, blurred_color_input_space: vec3<f32>, is_raw: u32, amount: f32) -> vec3<f32> {
+const HZ_OMEGA: f32 = 0.95;
+const HZ_FLOOR: f32 = 0.35;
+const HZ_KNEE: f32 = 0.1;
+const HZ_T_MIN: f32 = 0.1;
+const HZ_TOLERANCE: f32 = 0.25;
+const HZ_BRIGHT_LO: f32 = 0.8;
+const HZ_BRIGHT_HI: f32 = 1.25;
+const HZ_GUIDE_GAMMA: f32 = 0.4545;
+const HZ_GUIDE_MAX: f32 = 1.5;
+const HZ_MIST: f32 = 0.5;
+const HZ_LIFT: f32 = 0.55;
+const HZ_DETAIL_MAX: f32 = 2.5;
+const HZ_DETAIL_SIGMA: f32 = 0.8;
+const HZ_CHROMA_MAX: f32 = 1.45;
+const HZ_CHROMA_FLOOR: f32 = 0.01;
+
+// Upstream's Dehaze (`9fc41e4a`): a dark channel prior against the photo's estimated
+// airlight, its veil edge-aware (`hz_*` in `guided.wgsl`), with detail and colour kept;
+// negative values add a mist tinted by the scene. `local_luma` is the tonal guided filter's
+// local brightness. Runs before Exposure, in the input's own light, like the airlight.
+fn apply_dehaze(color: vec3<f32>, abs_coord: vec2<u32>, local_luma: f32, amount: f32) -> vec3<f32> {
     if (amount == 0.0) { return color; }
 
-    var blurred_linear: vec3<f32>;
-    if (is_raw == 1u) {
-        blurred_linear = blurred_color_input_space;
-    } else {
-        blurred_linear = srgb_to_linear(blurred_color_input_space);
+    let air = textureLoad(airlight_texture, vec2<i32>(0, 0), 0);
+    let rgb = max(color, vec3<f32>(0.0));
+    let guide = min(pow(get_luma(rgb) / air.w, HZ_GUIDE_GAMMA), HZ_GUIDE_MAX);
+    let ab = sample_gf_tex(haze_texture, abs_coord).xy;
+    let veil = clamp(ab.x * guide + ab.y, 0.0, 1.0);
+
+    if (amount < 0.0) {
+        let scene = textureLoad(airlight_texture, vec2<i32>(1, 0), 0);
+        let mist_tint = mix(vec3<f32>(1.0), scene.rgb / scene.w, 0.5);
+        let mist_light = mist_tint * sqrt(scene.w * air.w);
+        let density = min(-amount, 1.0) * HZ_MIST * mix(0.4, 1.0, veil);
+        return mix(color, mist_light, density);
     }
 
-    let atmospheric_light = vec3<f32>(0.95, 0.97, 1.0);
-
-    if (amount > 0.0) {
-        let pixel_dark = min(color.r, min(color.g, color.b));
-        let regional_dark = min(blurred_linear.r, min(blurred_linear.g, blurred_linear.b));
-        let pixel_luma = get_luma(max(color, vec3<f32>(0.0)));
-        let blurred_luma = get_luma(max(blurred_linear, vec3<f32>(0.0)));
-        let edge_diff = abs(pow(pixel_luma, 0.5) - pow(blurred_luma, 0.5));
-        let halo_protection = smoothstep(0.02, 0.15, edge_diff);
-        let spatial_dark = mix(regional_dark, pixel_dark, halo_protection);
-        let safe_dark = max(spatial_dark - 0.02, 0.0);
-        let mapped_haze = safe_dark / (safe_dark + 0.2);
-        let t = max(1.0 - amount * mapped_haze * 0.85, 0.15);
-        var recovered = (color - atmospheric_light) / t + atmospheric_light;
-        let rec_luma = get_luma(max(recovered, vec3<f32>(0.0)));
-        let shadow_lift = smoothstep(0.1, 0.0, rec_luma) * (1.0 - t) * 0.15;
-        recovered += shadow_lift;
-        let haze_removed = 1.0 - t;
-        let sat_boost = haze_removed * 0.5;
-        let final_luma = get_luma(max(recovered, vec3<f32>(0.0)));
-        recovered = mix(vec3<f32>(final_luma), recovered, 1.0 + sat_boost);
-        return max(recovered, vec3<f32>(0.0));
-    } else {
-        let regional_dark = min(blurred_linear.r, min(blurred_linear.g, blurred_linear.b));
-        let safe_dark = max(regional_dark - 0.02, 0.0);
-        let mapped_depth = safe_dark / (safe_dark + 0.2);
-        let depth_factor = mix(0.4, 1.0, mapped_depth);
-        return mix(color, atmospheric_light, abs(amount) * 0.7 * depth_factor);
-    }
+    let detail = clamp(get_luma(rgb) / max(local_luma, 1.0e-6), 0.25, 4.0);
+    let local_rgb = rgb / detail;
+    let n = local_rgb / air.rgb;
+    let pixel_dark = min(n.r, min(n.g, n.b));
+    let strength = 1.0 - (1.0 - min(amount, 1.0)) * (1.0 - min(amount, 1.0));
+    let t_smooth = max(1.0 - strength * HZ_OMEGA * veil, HZ_T_MIN);
+    let t_floor = (1.0 - min(pixel_dark, 1.0)) / (1.0 - HZ_FLOOR * min(pixel_dark, 1.0));
+    let knee = max(HZ_KNEE - abs(t_smooth - t_floor), 0.0) / HZ_KNEE;
+    var t = min(max(t_smooth, t_floor) + knee * knee * HZ_KNEE * 0.25, 1.0);
+    let distance = max(abs(n.r - 1.0), max(abs(n.g - 1.0), abs(n.b - 1.0)));
+    let near_air = distance / HZ_TOLERANCE;
+    let bright = smoothstep(HZ_BRIGHT_LO, HZ_BRIGHT_HI, max(n.r, max(n.g, n.b)));
+    t = mix(t, 1.0, max(exp(-near_air * near_air), bright));
+    var recovered = max(local_rgb + (1.0 / t - 1.0) * min(local_rgb - air.rgb, vec3<f32>(0.0)), vec3<f32>(0.0));
+    let local_l = max(get_luma(local_rgb), 1.0e-6);
+    let recovered_l = max(get_luma(recovered), 1.0e-6);
+    let chroma_in = length(local_rgb / local_l - 1.0);
+    let chroma_out = recovered / recovered_l - 1.0;
+    let chroma_limit = HZ_CHROMA_MAX * chroma_in + HZ_CHROMA_FLOOR;
+    recovered = max(recovered_l * (1.0 + chroma_out * min(chroma_limit / max(length(chroma_out), 1.0e-6), 1.0)), vec3<f32>(0.0));
+    let contrast_gain = get_luma(local_rgb) / max(t * get_luma(recovered), 1.0e-6);
+    let detail_gain = clamp(contrast_gain, 1.0, HZ_DETAIL_MAX);
+    let detail_log = log2(detail);
+    let detail_out = exp2(detail_log + (detail_gain - 1.0) * shape_detail(detail_log, HZ_DETAIL_SIGMA));
+    let lift = pow(t_smooth, -HZ_LIFT);
+    let dehazed = recovered * detail_out;
+    let rolloff = min(get_luma(dehazed) / air.w, 1.0);
+    return dehazed * (lift / (1.0 + (lift - 1.0) * rolloff));
 }
 
 fn apply_noise_reduction(
@@ -1539,7 +1808,7 @@ fn apply_glow_bloom(
 
     blurred_linear = apply_linear_exposure(blurred_linear, exp);
     blurred_linear = apply_filmic_exposure(blurred_linear, bright);
-    blurred_linear = apply_tonal_adjustments(blurred_linear, blurred_color_input_space, is_raw, 0.0, 0.0, wh, 0.0);
+    blurred_linear = apply_light_whites(blurred_linear, wh);
 
     let linear_luma = get_luma(max(blurred_linear, vec3<f32>(0.0)));
 
@@ -1614,7 +1883,7 @@ fn apply_halation(
 
     blurred_linear = apply_linear_exposure(blurred_linear, exp);
     blurred_linear = apply_filmic_exposure(blurred_linear, bright);
-    blurred_linear = apply_tonal_adjustments(blurred_linear, blurred_color_input_space, is_raw, 0.0, 0.0, wh, 0.0);
+    blurred_linear = apply_light_whites(blurred_linear, wh);
 
     let linear_luma = get_luma(max(blurred_linear, vec3<f32>(0.0)));
 
@@ -1788,7 +2057,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     );
 
     let sharpness_blurred = textureLoad(sharpness_blur_texture, absolute_coord, 0).rgb;
-    let tonal_blurred = textureLoad(tonal_blur_texture, absolute_coord, 0).rgb;
     let clarity_blurred = textureLoad(clarity_blur_texture, absolute_coord, 0).rgb;
     let structure_blurred = textureLoad(structure_blur_texture, absolute_coord, 0).rgb;
 
@@ -1812,9 +2080,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     var locally_contrasted_rgb = initial_linear_rgb;
 
-    locally_contrasted_rgb = apply_local_contrast(
+    locally_contrasted_rgb = apply_sharpening(
         locally_contrasted_rgb, sharpness_blurred,
-        t_sharpness, is_raw, 0u, adjustments.global.sharpness_threshold
+        t_sharpness, is_raw, adjustments.global.sharpness_threshold
     );
 
     var sharpness_delta = vec3<f32>(0.0);
@@ -1823,9 +2091,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         if (influence > 0.001) {
             let m = &adjustments.mask_adjustments[i];
             if (abs(m.sharpness) > 0.001) {
-                let local_sharp_result = apply_local_contrast(
+                let local_sharp_result = apply_sharpening(
                     initial_linear_rgb, sharpness_blurred,
-                    m.sharpness, is_raw, 0u, m.sharpness_threshold
+                    m.sharpness, is_raw, m.sharpness_threshold
                 );
                 sharpness_delta += (local_sharp_result - initial_linear_rgb) * influence;
             }
@@ -1833,10 +2101,55 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     locally_contrasted_rgb += sharpness_delta;
 
-    locally_contrasted_rgb = apply_local_contrast(locally_contrasted_rgb, clarity_blurred, t_clarity, is_raw, 1u, 0.0);
-    locally_contrasted_rgb = apply_local_contrast(locally_contrasted_rgb, structure_blurred, t_structure, is_raw, 1u, 0.0);
+    // Clarity, Structure and Centré's clarity boost (or, negative, soften) the tone base's
+    // fine and broad detail; the tone sliders below keep that detail while they move the base.
     let centre_pos = vec2<f32>(adjustments.global.centre_x, adjustments.global.centre_y);
-    locally_contrasted_rgb = apply_centre_local_contrast(locally_contrasted_rgb, adjustments.global.centre, centre_pos, absolute_coord_i, clarity_blurred, is_raw);
+    let clarity_total = t_clarity + centre_clarity_strength(adjustments.global.centre, centre_pos, absolute_coord_i);
+    let gf_luma = max(get_luma(max(locally_contrasted_rgb, vec3<f32>(0.0))), GF_LUMA_FLOOR);
+    let gf_i = log2(gf_luma);
+    let has_local_contrast = clarity_total != 0.0 || t_structure != 0.0;
+    // Without a slider that reads it the pixel is its own base (no detail).
+    var sampled_base = ToneBase(vec4<f32>(gf_i, 0.0, 0.0, 0.0), 0.0, 0.0);
+    if (has_local_contrast || t_highlights != 0.0 || t_shadows != 0.0 || t_whites != 0.0 || t_blacks != 0.0) {
+        sampled_base = sample_tone_base(absolute_coord, gf_i);
+    }
+    let tone_base = sampled_base.base;
+    let detail_fine = gf_i - tone_base.x;
+    let textured = smoothstep(LC_TEXTURE_LO, LC_TEXTURE_HI, tone_base.z);
+    let detail_broad = tone_base.y * max(detail_core(tone_base.y, LC_BROAD_CORE), textured);
+    var lc_log_gain = 0.0;
+    if (has_local_contrast) {
+        let boost_fine = shape_detail(detail_fine, LC_FINE_SIGMA) * max(detail_core(detail_fine, LC_FINE_CORE), textured)
+                       * (1.0 - smoothstep(LC_EDGE_LO, LC_EDGE_HI, tone_base.w));
+        let boost_broad = shape_detail(detail_broad, LC_BROAD_SIGMA);
+
+        var lc_gate = smoothstep(GF_NOISE_LO, GF_NOISE_HI, gf_luma);
+        if (is_raw == 0u) {
+            lc_gate *= 1.0 - smoothstep(0.9, 1.0, gf_luma);
+        }
+
+        let structure_smooth = clamp(-t_structure, 0.0, 1.0);
+        let clarity_overlap = select(1.0, 1.0 - structure_smooth, clarity_total < 0.0);
+        let clarity_term = select(
+            detail_fine * LC_CLARITY_SOFTEN * clarity_overlap,
+            (LC_CLARITY_GAIN * boost_fine + LC_CLARITY_BROAD * boost_broad) * lc_gate,
+            clarity_total > 0.0
+        ) * clarity_total;
+        let structure_term = select(
+            (detail_fine + detail_broad) * LC_STRUCTURE_SOFTEN,
+            (LC_STRUCTURE_FINE * boost_fine + LC_STRUCTURE_BROAD * boost_broad) * lc_gate,
+            t_structure > 0.0
+        ) * t_structure;
+
+        lc_log_gain = limit_local_gain(clarity_term + structure_term);
+        locally_contrasted_rgb *= exp2(lc_log_gain);
+    }
+
+    if (t_dehaze != 0.0) {
+        let gf = sample_gf_tex(gf_coeffs_texture, absolute_coord).xy;
+        let local_luma = exp2(gf.x * gf_i + gf.y);
+        locally_contrasted_rgb = apply_dehaze(locally_contrasted_rgb, absolute_coord, local_luma, t_dehaze);
+    }
 
     var processed_rgb = apply_linear_exposure(locally_contrasted_rgb, t_exposure);
 
@@ -1879,8 +2192,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         processed_rgb += flare_color * t_flare * protection;
     }
 
-    var composite_rgb_linear = apply_dehaze(processed_rgb, structure_blurred, is_raw, t_dehaze);
-    composite_rgb_linear = apply_centre_tonal_and_color(composite_rgb_linear, adjustments.global.centre, centre_pos, absolute_coord_i);
+    var composite_rgb_linear = apply_centre_tonal_and_color(processed_rgb, adjustments.global.centre, centre_pos, absolute_coord_i);
     composite_rgb_linear = apply_white_balance(composite_rgb_linear, t_temperature, t_tint);
     composite_rgb_linear = apply_filmic_exposure(composite_rgb_linear, t_brightness);
     // A custom profile is the base of the look, as in Adobe Camera Raw: Color Calibration adjusts
@@ -1890,8 +2202,17 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         composite_rgb_linear = apply_calibrations(composite_rgb_linear, absolute_coord);
         composite_rgb_linear = apply_profile(composite_rgb_linear);
     }
-    composite_rgb_linear = apply_tonal_adjustments(composite_rgb_linear, tonal_blurred, is_raw, t_contrast, t_shadows, t_whites, t_blacks);
-    composite_rgb_linear = apply_highlights_adjustment(composite_rgb_linear, tonal_blurred, is_raw, t_highlights);
+    // Tone stats (`tb_peak`): the photo's white level and key, both before Exposure.
+    let tone_stats = textureLoad(airlight_texture, vec2<i32>(2, 0), 0);
+    let white_level = tone_stats.x + t_exposure;
+    let tone_broad = sampled_base.tone_detail * max(detail_core(sampled_base.tone_detail, LC_BROAD_CORE), textured);
+    let toned = apply_tonal_adjustments(composite_rgb_linear, detail_fine + lc_log_gain, detail_broad, tone_broad, sampled_base.clipped, t_highlights, t_shadows, white_level);
+    var contrast_key = 0.0;
+    if (t_contrast != 0.0) {
+        contrast_key = toned_key(tone_stats.w + adjustments.global.exposure, tone_stats.x + adjustments.global.exposure);
+    }
+    composite_rgb_linear = apply_contrast(toned.rgb, t_contrast, contrast_key);
+    composite_rgb_linear = apply_tone_ends(composite_rgb_linear, toned.w, detail_fine + lc_log_gain, tone_broad, t_highlights, t_whites, t_blacks);
     if (!has_profile) {
         composite_rgb_linear = apply_calibrations(composite_rgb_linear, absolute_coord);
     }

@@ -1897,7 +1897,7 @@
     },
     "createProfile": {
       "approximate": "approximate",
-      "approximateHint": "Shadows and Blacks look at each pixel's surroundings; a profile bakes them pixel by pixel, so they come out close to, but not exactly like, the sliders.",
+      "approximateHint": "These sliders look at each pixel's surroundings and at the photo's overall brightness; a profile bakes them pixel by pixel, so they come out close to, but not exactly like, the sliders.",
       "blackAndWhite": "Black & White",
       "create": "Create",
       "currentProfile": "Current profile ({{name}})",

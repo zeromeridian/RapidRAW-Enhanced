@@ -305,6 +305,15 @@ details are in `RELEASE_NOTES.MD`.
 
 ## Develop
 
+- **Edge-aware tone sliders (RapidRAW "Furka" engine, ported in wave 5)**:
+  Highlights, Shadows, Whites and Blacks move each area's tone on an
+  edge-aware base and keep its detail, with no halos; Highlights recovers
+  more and holds clipped areas at the tone mapper's white (Basic, AgX, and
+  Natural's headroom for RAWs); Blacks reaches true black and can lift
+  what Contrast crushed; Contrast curves around the photo's own median;
+  Clarity and Structure work on the same base; Dehaze estimates the haze
+  colour from the photo (negative values add mist). Existing edits render
+  with the new engine.
 - **Compare Before and After**, like Lightroom Classic: Side by Side
   (zoom and pan linked) or a split of one photo, left/right or
   top/bottom, with a draggable line; small "Before"/"After" labels in the

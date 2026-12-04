@@ -37,12 +37,17 @@ fn apply_profile(color: vec3<f32>) -> vec3<f32> {
     return max(color + adjustments.global.profile_amount * (looked - color), vec3<f32>(0.0));
 }
 
+// The key (log2 median) a baked Contrast curves around: middle grey, as a table cannot see the
+// photo's own median.
+const PROFILE_BAKE_KEY: f32 = -2.4739312;
+
 // Bakes a custom profile (`custom_profile::bake_lattice`): each lattice point, a shaper-encoded
 // colour, goes through the bakeable stages with the photo's own (global) values, in `main`'s
 // order: Exposure, White Balance and Brightness (which run before the profile's slot), Color
 // Calibration and the photo's current profile when it is baked in (`has_profile`), then the
-// slot's tonal and colour stages up to the tone mapper. Shadows and Blacks take their
-// per-pixel form (the pixel is its own surround), since a table cannot see neighbouring pixels.
+// slot's tonal and colour stages up to the tone mapper. A table cannot see neighbouring pixels
+// or the photo's stats, so the tone sliders take their per-pixel form (the pixel is its own
+// base, no detail), the white level sits at 1.0 and Contrast pivots on middle grey.
 @compute @workgroup_size(4, 4, 4)
 fn bake_profile(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = u32(round(pow(f32(arrayLength(&profile_bake_output)), 1.0 / 3.0)));
@@ -58,9 +63,9 @@ fn bake_profile(@builtin(global_invocation_id) id: vec3<u32>) {
         color = apply_color_calibration(color, g.color_calibration);
         color = apply_profile(color);
     }
-    // `is_raw` 1 takes the surround as linear light, the same space the pixel is in.
-    color = apply_tonal_adjustments(color, color, 1u, g.contrast, g.shadows, g.whites, g.blacks);
-    color = apply_highlights_adjustment(color, color, 1u, g.highlights);
+    let toned = apply_tonal_adjustments(color, 0.0, 0.0, 0.0, 0.0, g.highlights, g.shadows, g.exposure);
+    color = apply_contrast(toned.rgb, g.contrast, toned_key(PROFILE_BAKE_KEY + g.exposure, g.exposure));
+    color = apply_tone_ends(color, toned.w, 0.0, 0.0, g.highlights, g.whites, g.blacks);
     if (!has_profile) {
         color = apply_color_calibration(color, g.color_calibration);
     }

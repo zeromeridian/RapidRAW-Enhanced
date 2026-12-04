@@ -5,6 +5,44 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.135.0-dev-furka — 2026-12-04
+
+> **Your edits will look different.** The tone sliders and Dehaze now use
+> the new tone engine from RapidRAW 1.7 ("Furka"). Every photo that uses
+> Highlights, Shadows, Whites, Blacks, Contrast, Clarity, Structure,
+> Centré or Dehaze, including presets and Orbit Blend Pad results, renders
+> differently after updating. Files you exported earlier stay as they are
+> until you export them again. To re-export old work exactly as before,
+> keep the previous version of ThisIsRAW.
+
+### Develop
+
+- **Highlights** and **Shadows** work on an edge-aware base: they change
+  the tone of whole areas and keep fine detail, without halos around
+  edges. Highlights recovers much more from bright skies and clouds and
+  holds blown-out areas at white instead of turning them grey.
+- **Whites** and **Blacks** shape the ends of the tone range after
+  Contrast. Blacks is about as strong as Whites now: it reaches true
+  black, and raising it lifts what Contrast crushed without flattening
+  the shadows.
+- **Contrast** curves around the photo's own middle tone, so dark and
+  bright photos keep detail at both ends instead of crushing to black.
+- **Clarity** and **Structure** (and Centré's clarity) use the same base:
+  cleaner edges, no halos, and negative values soften more naturally.
+- **Dehaze** estimates the haze colour from the photo and removes it
+  while keeping colour and detail; negative values add a soft mist tinted
+  by the scene.
+- **Auto** sets Highlights, Shadows, Whites and Blacks to suit the new
+  strengths.
+- Custom profiles: Highlights, Whites and Contrast are now baked as close
+  approximations too (like Shadows and Blacks), since they also look at
+  the photo as a whole.
+
+### Presets
+
+- Imported Lightroom presets with strongly negative Shadows no longer
+  turn them into an over-strong darkening.
+
 ## 1.134.2-dev-compare — 2026-12-04
 
 ### Develop

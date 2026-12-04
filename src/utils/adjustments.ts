@@ -273,7 +273,7 @@ export interface ProfileBakeGroup {
   id: string;
   label: string;
   keys: string[];
-  /** Baked per pixel from a slider that reads the pixel's surround: close, not identical. */
+  /** Baked per pixel from a slider that reads the pixel's surround or the photo's levels: close, not identical. */
   isApproximate?: boolean;
   /** Shown only while the photo has a profile (the current one, baked in at its Amount). */
   needsProfile?: boolean;
@@ -295,10 +295,15 @@ export const PROFILE_BAKE_GROUPS: Array<ProfileBakeGroup> = [
   { id: 'exposure', label: 'adjustments.basic.exposure', keys: [BasicAdjustment.Exposure] },
   { id: 'whiteBalance', label: 'adjustments.color.whiteBalance', keys: ['temperature', 'tint'] },
   { id: 'brightness', label: 'adjustments.basic.brightness', keys: [BasicAdjustment.Brightness] },
-  { id: 'contrast', label: 'adjustments.basic.contrast', keys: [BasicAdjustment.Contrast] },
-  { id: 'highlights', label: 'adjustments.basic.highlights', keys: [BasicAdjustment.Highlights] },
+  { id: 'contrast', label: 'adjustments.basic.contrast', keys: [BasicAdjustment.Contrast], isApproximate: true },
+  {
+    id: 'highlights',
+    label: 'adjustments.basic.highlights',
+    keys: [BasicAdjustment.Highlights],
+    isApproximate: true,
+  },
   { id: 'shadows', label: 'adjustments.basic.shadows', keys: [BasicAdjustment.Shadows], isApproximate: true },
-  { id: 'whites', label: 'adjustments.basic.whites', keys: [BasicAdjustment.Whites] },
+  { id: 'whites', label: 'adjustments.basic.whites', keys: [BasicAdjustment.Whites], isApproximate: true },
   { id: 'blacks', label: 'adjustments.basic.blacks', keys: [BasicAdjustment.Blacks], isApproximate: true },
   {
     id: 'curves',
