@@ -5,6 +5,20 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.132.1-dev-mask-edges — 2026-12-04
+
+### Masks
+
+- New Subject masks are more accurate. A subject inside a smaller box is
+  looked at again close up, so thin or less defined edges are found
+  better. The inside of the subject stays solid instead of picking up
+  streaks from windows, stonework or other texture.
+- New Subject masks stop at the box you drew, fading out over only a
+  few pixels past it instead of running into what lies below or beside
+  the box.
+- Sky and Text masks that find nothing now show "No sky found" or "No
+  match found" instead of staying empty without a message.
+
 ## 1.132.0-dev-mask-edges — 2026-12-03
 
 ### Masks

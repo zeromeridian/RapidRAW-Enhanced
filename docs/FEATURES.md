@@ -548,7 +548,9 @@ details are in `RELEASE_NOTES.MD`.
   or ends; masks made before keep their straight fade and look the same.
 - **Crisp AI masks with Edge:** new Subject, Sky and Text masks follow
   the photo's own edges, sharp where the photo is sharp and soft where it
-  is soft (hair, foliage, blur). Subject, Foreground, Sky and Text masks
+  is soft (hair, foliage, blur). New Subject masks look again close up
+  at a smaller box, keep their inside solid and stop at the drawn box.
+  Subject, Foreground, Sky and Text masks
   have an Edge slider (0–100) that tightens the border around the same
   outline; new ones also reach much further with Feather. Masks made
   before keep their look.

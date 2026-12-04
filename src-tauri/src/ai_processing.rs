@@ -92,6 +92,11 @@ const ESAM3_ZOOM_MIN_IOU: f32 = 0.3;
 /// How closely a Subject mask follows the photo's edges: lower snaps harder to strong edges
 /// and leaves soft ones soft. 0.01 with a blur first before `1.132.0` (Plan item 41).
 const SAM_REFINE_EPS: f32 = 0.001;
+/// How far the photo fit may move SAM's outline, as a share of the long side SAM saw (the
+/// photo, or the close-up): two cells of its 256-cell mask, about how far that outline errs.
+const SAM_OUTLINE_TOLERANCE: f32 = 2.0 / 256.0;
+/// How closely a close-up Subject mask must agree with the first pass to replace it.
+const SAM_CLOSE_UP_MIN_IOU: f32 = 0.3;
 
 /// Model files replaced by EfficientSAM3 and BiRefNet, removed once a
 /// replacement has downloaded.
@@ -1887,8 +1892,9 @@ fn quad_edge_distances(corners: &[(f64, f64); 4]) -> Option<[(f64, f64, f64); 4]
 }
 
 /// Keeps an AI subject mask inside the box the user drew (SAM treats the box only as a hint):
-/// pixels inside the box are kept, and outside it the mask fades to zero over a margin of 2 % of
-/// the box's longer side (at least 4 px), so a subject cut by the box edge ends softly.
+/// pixels inside the box are kept, and outside it the mask fades to zero over a margin of 0.5 %
+/// of the box's longer side (at least 2 px), so a subject cut by the box edge ends softly without
+/// reaching visibly past it (2 % before `1.132.1`; Plan item 41, owner 2026-12-04).
 /// `corners` are in the mask's pixel coordinates.
 fn clip_mask_to_box(mask: &mut GrayImage, corners: &[(f64, f64); 4]) {
     let Some(edges) = quad_edge_distances(corners) else {
@@ -1900,7 +1906,7 @@ fn clip_mask_to_box(mask: &mut GrayImage, corners: &[(f64, f64); 4]) {
             (b.0 - a.0).hypot(b.1 - a.1)
         })
         .fold(0.0, f64::max);
-    let margin = (longer_side * 0.02).max(4.0);
+    let margin = (longer_side * 0.005).max(2.0);
     let width = mask.width() as usize;
     if width == 0 {
         return;
@@ -1927,14 +1933,154 @@ fn clip_mask_to_box(mask: &mut GrayImage, corners: &[(f64, f64); 4]) {
     });
 }
 
+/// Keeps a photo-fitted Subject mask near SAM's outline in `outline` (Plan item 41, owner
+/// 2026-12-04): more than `band` pixels inside it the mask is solid and more than `band` outside
+/// it empty, so texture inside the subject (windows, stonework) cannot pull streaks into it while
+/// the edge still follows the photo. The limits ramp over `band`, so the hold leaves no ring.
+fn hold_to_outline(mask: &mut GrayImage, outline: &GrayImage, band: usize) {
+    let (w, h) = (outline.width() as usize, outline.height() as usize);
+    if w == 0 || h == 0 || band == 0 || mask.dimensions() != outline.dimensions() {
+        return;
+    }
+    let (eroded, dilated) = window_min_max(outline, band);
+    let (mut temp1, mut temp2) = (vec![0.0; w * h], vec![0.0; w * h]);
+    let mut smooth = |limit: Vec<u8>| {
+        let limit: Vec<f32> = limit.into_iter().map(f32::from).collect();
+        let mut smoothed = vec![0.0; w * h];
+        box_filter_opt(
+            &limit,
+            &mut smoothed,
+            &mut temp1,
+            &mut temp2,
+            w,
+            h,
+            band / 2,
+        );
+        smoothed
+    };
+    let floor = smooth(eroded);
+    let ceiling = smooth(dilated);
+    mask.par_iter_mut()
+        .zip(floor.par_iter().zip(ceiling.par_iter()))
+        .for_each(|(value, (&low, &high))| {
+            *value = (*value as f32).clamp(low, high.max(low)).round() as u8;
+        });
+}
+
 /// Runs SAM on a click (all four corners equal) or on the drawn box, given by its corners in the
 /// embedded image's pixels (a rotated quadrilateral when the photo is shown rotated). The box is
 /// the prompt of both decoder passes and the result is clipped to it.
+///
+/// With `original_image` the mask is fitted to the photo's edges, and with `encoder` too a box
+/// small enough to gain detail is decoded again from a close-up of it (Plan item 41, owner
+/// 2026-12-04), as Foreground and Sky masks already are.
 pub fn run_sam_decoder(
     decoder: &Mutex<Session>,
+    encoder: Option<&Mutex<Session>>,
     embeddings: &ImageEmbeddings,
     box_corners: [(f64, f64); 4],
     original_image: Option<&DynamicImage>,
+) -> Result<GrayImage> {
+    let (orig_width, orig_height) = embeddings.original_size;
+    let is_point = box_corners.iter().all(|&corner| corner == box_corners[0]);
+    let gray_mask = decode_sam_mask(decoder, embeddings, box_corners)?;
+
+    let mut final_mask = if let Some(img) = original_image {
+        let (orig_width, orig_height) = img.dimensions();
+        let guide_hr = img.to_luma8();
+
+        let long_edge = orig_width.max(orig_height) as f32;
+        let radius = (long_edge * 0.0075).clamp(8.0, 24.0);
+
+        let mut outline =
+            image::imageops::resize(&gray_mask, orig_width, orig_height, FilterType::Triangle);
+        let mut seen_long_side = long_edge;
+        if let Some(encoder) = encoder
+            && !is_point
+            && let Some((x, y, crop_width, crop_height)) =
+                sam_close_up_region(&box_corners, orig_width, orig_height)
+        {
+            let crop = img.crop_imm(x, y, crop_width, crop_height);
+            let crop_embeddings = generate_image_embeddings(&crop, encoder)?;
+            let crop_corners = box_corners.map(|(px, py)| (px - x as f64, py - y as f64));
+            let detail = image::imageops::resize(
+                &decode_sam_mask(decoder, &crop_embeddings, crop_corners)?,
+                crop_width,
+                crop_height,
+                FilterType::Triangle,
+            );
+            // A close-up that lost the subject (too little context) keeps the first result.
+            if mask_iou(&outline, &detail, x, y) >= SAM_CLOSE_UP_MIN_IOU {
+                imageops::replace(&mut outline, &detail, x as i64, y as i64);
+                seen_long_side = crop_width.max(crop_height) as f32;
+            }
+        }
+
+        // Fitted to the photo without blurring first (Plan item 41, owner: crisp only where
+        // justified): the edge is as sharp or soft as the photo is there.
+        let mut refined_mask =
+            fast_guided_filter(&guide_hr, &outline, radius as usize, SAM_REFINE_EPS);
+
+        for p in refined_mask.pixels_mut() {
+            let v = p[0] as f32 / 255.0;
+            p[0] = (((v - 0.03) / 0.94).clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+
+        let band = (seen_long_side * SAM_OUTLINE_TOLERANCE)
+            .round()
+            .clamp(4.0, 48.0);
+        hold_to_outline(&mut refined_mask, &outline, band as usize);
+
+        refined_mask
+    } else {
+        let feathered_mask = image::imageops::blur(&gray_mask, 2.0);
+        image::imageops::resize(
+            &feathered_mask,
+            orig_width,
+            orig_height,
+            FilterType::Triangle,
+        )
+    };
+
+    // Clip after the edge refinement, which could otherwise spread the mask past the box again.
+    if !is_point {
+        let (sx, sy) = (
+            final_mask.width() as f64 / orig_width as f64,
+            final_mask.height() as f64 / orig_height as f64,
+        );
+        clip_mask_to_box(&mut final_mask, &box_corners.map(|(x, y)| (x * sx, y * sy)));
+    }
+
+    Ok(final_mask)
+}
+
+/// The close-up a drawn box is decoded again from: the zoom crop around the box's bounds, or
+/// `None` when the box already fills most of the photo.
+fn sam_close_up_region(
+    box_corners: &[(f64, f64); 4],
+    width: u32,
+    height: u32,
+) -> Option<(u32, u32, u32, u32)> {
+    let (min, max) = box_corners.iter().fold(
+        (
+            (f32::INFINITY, f32::INFINITY),
+            (f32::NEG_INFINITY, f32::NEG_INFINITY),
+        ),
+        |(min, max), &(x, y)| {
+            let (x, y) = (x as f32, y as f32);
+            ((min.0.min(x), min.1.min(y)), (max.0.max(x), max.1.max(y)))
+        },
+    );
+    zoom_crop(min, max, width, height)
+}
+
+/// SAM's mask (0 or 255) for a click or box given by its corners in the embedded image's pixels,
+/// from two decoder passes: the second adds the first result's centre as a positive point and
+/// the farthest background inside the box as a negative one.
+fn decode_sam_mask(
+    decoder: &Mutex<Session>,
+    embeddings: &ImageEmbeddings,
+    box_corners: [(f64, f64); 4],
 ) -> Result<GrayImage> {
     let (orig_width, orig_height) = embeddings.original_size;
     let long_side = orig_width.max(orig_height) as f64;
@@ -2185,54 +2331,8 @@ pub fn run_sam_decoder(
         has_mask_input = 1.0;
     }
 
-    let gray_mask = GrayImage::from_raw(final_w as u32, final_h as u32, final_mask_data)
-        .ok_or_else(|| anyhow::anyhow!("Failed to create mask image from raw data"))?;
-
-    let mut final_mask = if let Some(img) = original_image {
-        let (orig_width, orig_height) = img.dimensions();
-        let guide_hr = img.to_luma8();
-
-        let long_edge = orig_width.max(orig_height) as f32;
-        let radius = (long_edge * 0.0075).clamp(8.0, 24.0);
-
-        let resized_coarse_mask =
-            image::imageops::resize(&gray_mask, orig_width, orig_height, FilterType::Triangle);
-
-        // Fitted to the photo without blurring first (Plan item 41, owner: crisp only where
-        // justified): the edge is as sharp or soft as the photo is there.
-        let mut refined_mask = fast_guided_filter(
-            &guide_hr,
-            &resized_coarse_mask,
-            radius as usize,
-            SAM_REFINE_EPS,
-        );
-
-        for p in refined_mask.pixels_mut() {
-            let v = p[0] as f32 / 255.0;
-            p[0] = (((v - 0.03) / 0.94).clamp(0.0, 1.0) * 255.0).round() as u8;
-        }
-
-        refined_mask
-    } else {
-        let feathered_mask = image::imageops::blur(&gray_mask, 2.0);
-        image::imageops::resize(
-            &feathered_mask,
-            orig_width,
-            orig_height,
-            FilterType::Triangle,
-        )
-    };
-
-    // Clip after the edge refinement, which could otherwise spread the mask past the box again.
-    if !is_point {
-        let (sx, sy) = (
-            final_mask.width() as f64 / orig_width as f64,
-            final_mask.height() as f64 / orig_height as f64,
-        );
-        clip_mask_to_box(&mut final_mask, &box_corners.map(|(x, y)| (x * sx, y * sy)));
-    }
-
-    Ok(final_mask)
+    GrayImage::from_raw(final_w as u32, final_h as u32, final_mask_data)
+        .ok_or_else(|| anyhow::anyhow!("Failed to create mask image from raw data"))
 }
 
 fn sigmoid(value: f32) -> f32 {
@@ -2533,8 +2633,26 @@ fn zoom_region(coarse: &GrayImage, width: u32, height: u32) -> Option<(u32, u32,
 
     let scale_x = width as f32 / coarse.width() as f32;
     let scale_y = height as f32 / coarse.height() as f32;
+    zoom_crop(
+        (min_x as f32 * scale_x, min_y as f32 * scale_y),
+        (max_x as f32 * scale_x, max_y as f32 * scale_y),
+        width,
+        height,
+    )
+}
+
+/// The square crop `(x, y, width, height)` of a `width` × `height` photo centred on the area
+/// from `min` to `max` (photo pixels) with `ZOOM_MARGIN` around it, at least `ZOOM_MIN_SIDE` and
+/// clamped to the photo; `None` when it would span more than `ZOOM_MAX_FRACTION` of the long
+/// side, where a zoomed pass adds little detail.
+fn zoom_crop(
+    min: (f32, f32),
+    max: (f32, f32),
+    width: u32,
+    height: u32,
+) -> Option<(u32, u32, u32, u32)> {
     let long_side = width.max(height) as f32;
-    let subject_side = ((max_x - min_x) as f32 * scale_x).max((max_y - min_y) as f32 * scale_y);
+    let subject_side = (max.0 - min.0).max(max.1 - min.1);
     let side = (subject_side * (1.0 + 2.0 * ZOOM_MARGIN))
         .max(ZOOM_MIN_SIDE)
         .min(long_side);
@@ -2542,14 +2660,14 @@ fn zoom_region(coarse: &GrayImage, width: u32, height: u32) -> Option<(u32, u32,
         return None;
     }
 
-    let place = |min: u32, max: u32, scale: f32, extent: u32| {
-        let center = (min + max) as f32 * 0.5 * scale;
+    let place = |min: f32, max: f32, extent: u32| {
+        let center = (min + max) * 0.5;
         let length = side.min(extent as f32);
         let start = (center - length * 0.5).clamp(0.0, extent as f32 - length);
         (start as u32, (length as u32).min(extent - start as u32))
     };
-    let (x, crop_width) = place(min_x, max_x, scale_x, width);
-    let (y, crop_height) = place(min_y, max_y, scale_y, height);
+    let (x, crop_width) = place(min.0, max.0, width);
+    let (y, crop_height) = place(min.1, max.1, height);
     Some((x, y, crop_width, crop_height))
 }
 
@@ -2961,26 +3079,86 @@ pub struct AiDepthMaskParameters {
 #[cfg(test)]
 mod tests {
     use super::{
-        ESAM3_SKY_SCORE_THRESHOLD, ESAM3_TEXT_SCORE_THRESHOLD, clip_mask_to_box,
-        select_esam3_queries, sliding_min_max, snap_depth_edges, window_min_max,
+        ESAM3_SKY_SCORE_THRESHOLD, ESAM3_TEXT_SCORE_THRESHOLD, clip_mask_to_box, hold_to_outline,
+        sam_close_up_region, select_esam3_queries, sliding_min_max, snap_depth_edges,
+        window_min_max,
     };
     use image::GrayImage;
 
     #[test]
     fn subject_mask_is_clipped_to_the_drawn_box_with_a_soft_margin() {
-        // A 400 px box: the margin is 8 px (2 % of its longer side).
+        // A 400 px box: the margin is 2 px (0.5 % of its longer side).
         let corners = [(50.0, 50.0), (50.0, 450.0), (450.0, 450.0), (450.0, 50.0)];
         for corners in [corners, [corners[3], corners[2], corners[1], corners[0]]] {
             let mut mask = GrayImage::from_pixel(500, 500, image::Luma([255]));
             clip_mask_to_box(&mut mask, &corners);
             assert_eq!(mask.get_pixel(50, 250)[0], 255, "inside the box");
             assert_eq!(mask.get_pixel(449, 449)[0], 255, "inside corner");
-            let fading = mask.get_pixel(453, 250)[0];
+            let fading = mask.get_pixel(450, 250)[0];
             assert!(fading > 0 && fading < 255, "fading margin, got {fading}");
-            assert!(mask.get_pixel(452, 250)[0] > mask.get_pixel(455, 250)[0]);
-            assert_eq!(mask.get_pixel(458, 250)[0], 0, "past the margin");
+            assert!(fading > mask.get_pixel(451, 250)[0]);
+            assert_eq!(mask.get_pixel(452, 250)[0], 0, "past the margin");
             assert_eq!(mask.get_pixel(20, 20)[0], 0, "outside a corner");
         }
+    }
+
+    #[test]
+    fn subject_mask_inside_stays_solid_while_its_edge_follows_the_photo() {
+        // SAM's outline: a square from 40 to 160. The fit punched a streak through the middle
+        // (texture inside the subject) and moved the edge 3 px in on the left.
+        let outline = GrayImage::from_fn(200, 200, |x, y| {
+            image::Luma([if (40..160).contains(&x) && (40..160).contains(&y) {
+                255
+            } else {
+                0
+            }])
+        });
+        let mut fitted = outline.clone();
+        for y in 0..200 {
+            fitted.put_pixel(100, y, image::Luma([0]));
+            for x in 40..43 {
+                fitted.put_pixel(x, y, image::Luma([0]));
+            }
+        }
+        fitted.put_pixel(20, 100, image::Luma([255]));
+        hold_to_outline(&mut fitted, &outline, 8);
+        assert_eq!(
+            fitted.get_pixel(100, 100)[0],
+            255,
+            "streak deep inside filled"
+        );
+        assert_eq!(
+            fitted.get_pixel(41, 100)[0],
+            0,
+            "edge moved by the fit kept"
+        );
+        assert_eq!(fitted.get_pixel(20, 100)[0], 0, "speck far outside removed");
+        assert_eq!(fitted.get_pixel(150, 100)[0], 255);
+    }
+
+    #[test]
+    fn a_small_box_gets_a_close_up_and_a_large_one_does_not() {
+        let small = [
+            (1000.0, 1000.0),
+            (1000.0, 1400.0),
+            (1300.0, 1400.0),
+            (1300.0, 1000.0),
+        ];
+        let (x, y, width, height) = sam_close_up_region(&small, 6000, 4000).unwrap();
+        assert_eq!(
+            (width, height),
+            (1024, 1024),
+            "at least the minimum zoom side"
+        );
+        assert!(x <= 1000 && x + width >= 1300 && y <= 1000 && y + height >= 1400);
+
+        let large = [
+            (500.0, 200.0),
+            (500.0, 3800.0),
+            (5500.0, 3800.0),
+            (5500.0, 200.0),
+        ];
+        assert!(sam_close_up_region(&large, 6000, 4000).is_none());
     }
 
     #[test]

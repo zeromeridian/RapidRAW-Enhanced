@@ -82,16 +82,34 @@ pub(crate) fn encode_to_base64_png(image: &GrayImage) -> Result<String, String> 
     Ok(format!("data:image/png;base64,{}", base64_str))
 }
 
+/// `mask` when at least one pixel is half selected, otherwise `missing` as the error, so an AI
+/// mask that found nothing says so instead of arriving empty. Logs the share selected.
+fn found_mask(
+    kind: &str,
+    mask: Option<GrayImage>,
+    missing: impl FnOnce() -> String,
+) -> Result<GrayImage, String> {
+    let selected = mask
+        .as_ref()
+        .map_or(0, |mask| mask.iter().filter(|&&v| v >= 128).count());
+    let total = mask.as_ref().map_or(0, |mask| mask.len());
+    log::info!(
+        "{kind} mask: {:.1} % selected",
+        100.0 * selected as f64 / total.max(1) as f64
+    );
+    match mask {
+        Some(mask) if selected > 0 => Ok(mask),
+        _ => Err(missing()),
+    }
+}
+
 fn foreground_mask(models: &AiModels, warped_image: &DynamicImage) -> Result<GrayImage, String> {
     let mask = run_birefnet_model(
         warped_image,
         &*models.birefnet().map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
-    if mask.iter().all(|&v| v < 128) {
-        return Err(NO_FOREGROUND_FOUND.to_string());
-    }
-    Ok(mask)
+    found_mask("Foreground", Some(mask), || NO_FOREGROUND_FOUND.to_string())
 }
 
 fn sky_mask(
@@ -100,7 +118,7 @@ fn sky_mask(
     warped_image: &DynamicImage,
 ) -> Result<GrayImage, String> {
     let prompt = models.esam3_sky_prompt().map_err(|e| e.to_string())?;
-    run_esam3_decoder(
+    let mask = run_esam3_decoder(
         &*models.esam3_decoder().map_err(|e| e.to_string())?,
         features,
         &prompt,
@@ -108,8 +126,8 @@ fn sky_mask(
         ESAM3_SKY_SCORE_THRESHOLD,
         ESAM3_SKY_REFINE_EPS,
     )
-    .map_err(|e| e.to_string())?
-    .ok_or_else(|| NO_SKY_FOUND.to_string())
+    .map_err(|e| e.to_string())?;
+    found_mask("Sky", mask, || NO_SKY_FOUND.to_string())
 }
 
 fn text_mask(
@@ -121,7 +139,7 @@ fn text_mask(
     let text_prompt = models
         .esam3_text_prompt(prompt)
         .map_err(|e| e.to_string())?;
-    run_esam3_zoomed_decoder(
+    let mask = run_esam3_zoomed_decoder(
         &*models.esam3_image_encoder().map_err(|e| e.to_string())?,
         &*models.esam3_decoder().map_err(|e| e.to_string())?,
         features,
@@ -130,8 +148,10 @@ fn text_mask(
         ESAM3_TEXT_SCORE_THRESHOLD,
         ESAM3_TEXT_REFINE_EPS,
     )
-    .map_err(|e| e.to_string())?
-    .ok_or_else(|| format!("{} \"{}\"", NO_MATCH_FOUND, prompt.trim()))
+    .map_err(|e| e.to_string())?;
+    found_mask("Text", mask, || {
+        format!("{} \"{}\"", NO_MATCH_FOUND, prompt.trim())
+    })
 }
 
 fn depth_map(
@@ -271,8 +291,14 @@ fn subject_mask(
     // The drawn box's corners in the embedded image, in order around it (rotated by `rotation`).
     let box_corners = [p1, p2, p3, p4].map(|p| un_coarse_rotate(unflip(unrotate(p))));
 
+    // The close-up pass needs the photo, so masks made without refinement (AI patches) skip it.
+    let encoder = match refinement_image {
+        Some(_) => Some(models.sam_encoder().map_err(|e| e.to_string())?),
+        None => None,
+    };
     run_sam_decoder(
         &*models.sam_decoder().map_err(|e| e.to_string())?,
+        encoder.as_deref(),
         embeddings,
         box_corners,
         refinement_image,
