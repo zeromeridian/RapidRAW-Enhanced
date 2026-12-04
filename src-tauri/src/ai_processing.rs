@@ -81,11 +81,17 @@ pub const ESAM3_TEXT_SCORE_THRESHOLD: f32 = 0.3;
 const ESAM3_SUPPORT_SCORE_THRESHOLD: f32 = 0.3;
 const ESAM3_MASK_LOW: f32 = 0.3;
 const ESAM3_MASK_HIGH: f32 = 0.7;
-const ESAM3_REFINE_SIZE: u32 = 1024;
+/// The long side Sky and Text masks are fitted to the photo at. The fit's radius spans
+/// `ESAM3_REFINE_RADIUS × long side / this` photo pixels, so 1024 (before `1.132.0`) left a
+/// wide soft border on large photos (Plan item 41).
+const ESAM3_REFINE_SIZE: u32 = 2048;
 const ESAM3_REFINE_RADIUS: usize = 16;
 pub const ESAM3_SKY_REFINE_EPS: f32 = 0.001;
 pub const ESAM3_TEXT_REFINE_EPS: f32 = 0.01;
 const ESAM3_ZOOM_MIN_IOU: f32 = 0.3;
+/// How closely a Subject mask follows the photo's edges: lower snaps harder to strong edges
+/// and leaves soft ones soft. 0.01 with a blur first before `1.132.0` (Plan item 41).
+const SAM_REFINE_EPS: f32 = 0.001;
 
 /// Model files replaced by EfficientSAM3 and BiRefNet, removed once a
 /// replacement has downloaded.
@@ -2192,10 +2198,14 @@ pub fn run_sam_decoder(
         let resized_coarse_mask =
             image::imageops::resize(&gray_mask, orig_width, orig_height, FilterType::Triangle);
 
-        let feathered_coarse_mask = image::imageops::blur(&resized_coarse_mask, radius / 3.0);
-
-        let mut refined_mask =
-            fast_guided_filter(&guide_hr, &feathered_coarse_mask, radius as usize, 0.01);
+        // Fitted to the photo without blurring first (Plan item 41, owner: crisp only where
+        // justified): the edge is as sharp or soft as the photo is there.
+        let mut refined_mask = fast_guided_filter(
+            &guide_hr,
+            &resized_coarse_mask,
+            radius as usize,
+            SAM_REFINE_EPS,
+        );
 
         for p in refined_mask.pixels_mut() {
             let v = p[0] as f32 / 255.0;

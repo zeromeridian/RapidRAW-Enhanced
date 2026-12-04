@@ -3943,6 +3943,12 @@ fn generate_thumbnail_data_with(
             .and_then(|m| serde::Deserialize::deserialize(m).ok())
             .unwrap_or_else(Vec::new);
 
+        let mask_photo = crate::mask_generation::MaskPhotoSource::decoded(
+            path_str,
+            &base.image,
+            base.scale,
+            is_raw,
+        );
         let mask_bitmaps: Vec<ImageBuffer<Luma<u8>, Vec<u8>>> = mask_definitions
             .iter()
             .filter_map(|def| {
@@ -3957,6 +3963,7 @@ fn generate_thumbnail_data_with(
                         unscaled_crop_offset.1 * total_scale,
                     ),
                     &meta.adjustments,
+                    &mask_photo,
                 )
             })
             .collect();

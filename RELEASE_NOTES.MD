@@ -5,6 +5,29 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.132.0-dev-mask-edges — 2026-12-03
+
+### Masks
+
+- New Subject, Sky and Text masks have much cleaner edges: they follow
+  the photo's own edges, crisp where the subject has a hard outline and
+  soft where it is soft, such as hair, leaves or motion blur.
+- Subject, Foreground, Sky and Text masks have a new Edge slider that
+  tightens the mask's border without moving it. It also works on masks
+  you made before.
+- Feather on new Subject, Foreground, Sky and Text masks reaches much
+  further, for soft transitions across large areas. Masks you made
+  before keep their look.
+
+## 1.131.1-dev-mask-edges — 2026-12-03
+
+### Masks
+
+- Color and Luminance masks now always select from their own photo.
+  Exporting, or showing the thumbnail of, a photo that is not open in
+  Develop used to build these masks from the photo that was open, so the
+  mask could cover the wrong areas.
+
 ## 1.131.0-dev-mask-edges — 2026-12-03
 
 ### Masks

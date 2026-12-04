@@ -81,7 +81,7 @@ import {
 } from '../../../utils/adjustments';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 import { OPTION_SEPARATOR, Orientation } from '../../ui/AppProperties';
-import { createSubMask, masksForApplying, withImageSize } from '../../../utils/maskUtils';
+import { createSubMask, masksForApplying, withImageSize, withNewMaskFeather } from '../../../utils/maskUtils';
 import { usePresets } from '../../../hooks/usePresets';
 import Text from '../../ui/Text';
 import PanelHeader from '../../ui/PanelHeader';
@@ -131,6 +131,16 @@ const luminanceToBar = (p: { minLuminance: number; maxLuminance: number; minFade
   maxFade: p.maxFade ?? 0,
 });
 
+/**
+ * An AI mask's sliders. Edge tightens the border the model drew around the same outline, before
+ * Grow and Feather; Feather loosens it (Plan item 41).
+ */
+const AI_EDGE_PARAMETERS = [
+  { key: 'edge', min: 0, max: 100, step: 1, defaultValue: 0 },
+  { key: 'grow', min: -100, max: 100, step: 1, defaultValue: 0 },
+  { key: 'feather', min: 0, max: 100, step: 1, defaultValue: 0 },
+];
+
 const SUB_MASK_CONFIG: Record<Mask, any> = {
   [Mask.Radial]: {
     parameters: [{ key: 'feather', min: 0, max: 100, step: 1, multiplier: 100, defaultValue: 50 }],
@@ -156,30 +166,10 @@ const SUB_MASK_CONFIG: Record<Mask, any> = {
   [Mask.AiDepth]: {
     parameters: [{ key: 'feather', min: 0, max: 100, step: 1, defaultValue: 15 }],
   },
-  [Mask.AiSubject]: {
-    parameters: [
-      { key: 'grow', min: -100, max: 100, step: 1, defaultValue: 0 },
-      { key: 'feather', min: 0, max: 100, step: 1, defaultValue: 0 },
-    ],
-  },
-  [Mask.AiForeground]: {
-    parameters: [
-      { key: 'grow', min: -100, max: 100, step: 1, defaultValue: 0 },
-      { key: 'feather', min: 0, max: 100, step: 1, defaultValue: 0 },
-    ],
-  },
-  [Mask.AiSky]: {
-    parameters: [
-      { key: 'grow', min: -100, max: 100, step: 1, defaultValue: 0 },
-      { key: 'feather', min: 0, max: 100, step: 1, defaultValue: 0 },
-    ],
-  },
-  [Mask.AiText]: {
-    parameters: [
-      { key: 'grow', min: -100, max: 100, step: 1, defaultValue: 0 },
-      { key: 'feather', min: 0, max: 100, step: 1, defaultValue: 0 },
-    ],
-  },
+  [Mask.AiSubject]: { parameters: AI_EDGE_PARAMETERS },
+  [Mask.AiForeground]: { parameters: AI_EDGE_PARAMETERS },
+  [Mask.AiSky]: { parameters: AI_EDGE_PARAMETERS },
+  [Mask.AiText]: { parameters: AI_EDGE_PARAMETERS },
   [Mask.QuickEraser]: { parameters: [] },
 };
 
@@ -494,7 +484,7 @@ export default function MasksPanel() {
       Object.assign(subMask.parameters, AI_DEPTH_MASK_RANGE_DEFAULTS, { feather: 10, fullStrength: true });
     }
     // Shapes record the size their pixels refer to, so presets and paste fit them to other photos (Plan item 91).
-    return withImageSize(subMask, { width: imgW, height: imgH });
+    return withImageSize(withNewMaskFeather(subMask), { width: imgW, height: imgH });
   };
 
   const handleAddMaskContainer = (type: Mask) => {

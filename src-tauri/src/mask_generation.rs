@@ -82,6 +82,124 @@ impl MaskDefinition {
     }
 }
 
+/// The photo that Color and Luminance components read, with its geometry applied.
+#[derive(Clone)]
+pub struct MaskPhoto {
+    pub image: Arc<DynamicImage>,
+    /// `image`'s size against the original photo's: 1 at full size, less for a reduced
+    /// decode (thumbnails). Mask parameters are in the original's pixels.
+    pub scale: f32,
+}
+
+impl MaskPhoto {
+    pub fn full(image: Arc<DynamicImage>) -> Self {
+        Self { image, scale: 1.0 }
+    }
+
+    /// The pixel at `x`, `y` in the original photo's pixels, or `None` outside it.
+    fn pixel_at(&self, x: f64, y: f64) -> Option<Rgba<u8>> {
+        let scale = f64::from(self.scale);
+        source_pixel_at(&self.image, x * scale, y * scale)
+    }
+}
+
+enum MaskPhotoKind<'a> {
+    Editor,
+    Decoded {
+        path: &'a str,
+        image: &'a DynamicImage,
+        scale: f32,
+        is_raw: bool,
+    },
+}
+
+/// Which photo a render's Color and Luminance components read: the one open in the editor,
+/// or a photo decoded for this render (export, thumbnails, previews of other photos). The
+/// photo is warped once, on first use.
+pub struct MaskPhotoSource<'a> {
+    kind: MaskPhotoKind<'a>,
+    resolved: std::sync::OnceLock<Option<MaskPhoto>>,
+}
+
+impl<'a> MaskPhotoSource<'a> {
+    pub fn editor() -> Self {
+        Self {
+            kind: MaskPhotoKind::Editor,
+            resolved: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// `image` as decoded, before geometry, at `scale` of the original's size.
+    pub fn decoded(path: &'a str, image: &'a DynamicImage, scale: f32, is_raw: bool) -> Self {
+        Self {
+            kind: MaskPhotoKind::Decoded {
+                path,
+                image,
+                scale,
+                is_raw,
+            },
+            resolved: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// The warped photo, for `adjustments` (which carry the lens profile).
+    pub fn resolve(
+        &self,
+        state: &tauri::State<AppState>,
+        adjustments: &Value,
+    ) -> Option<MaskPhoto> {
+        self.resolved
+            .get_or_init(|| match self.kind {
+                MaskPhotoKind::Editor => get_cached_full_warped_image(state, adjustments)
+                    .ok()
+                    .map(MaskPhoto::full),
+                MaskPhotoKind::Decoded {
+                    image,
+                    scale,
+                    is_raw,
+                    ..
+                } => Some(MaskPhoto {
+                    image: Arc::new(crate::full_warped_image(image, is_raw, adjustments)),
+                    scale,
+                }),
+            })
+            .clone()
+    }
+
+    /// `resolve` when one of `masks` reads the photo, else `None`.
+    pub fn for_masks(
+        &self,
+        state: &tauri::State<AppState>,
+        adjustments: &Value,
+        masks: &[MaskDefinition],
+    ) -> Option<MaskPhoto> {
+        masks
+            .iter()
+            .any(MaskDefinition::requires_warped_image)
+            .then(|| self.resolve(state, adjustments))
+            .flatten()
+    }
+
+    /// Names the photo in mask cache keys, so two photos never share a Color or Luminance
+    /// bitmap.
+    fn identity(&self, state: &AppState) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        match self.kind {
+            MaskPhotoKind::Editor => {
+                crate::adjustment_utils::editor_image_path(state).hash(&mut hasher);
+            }
+            MaskPhotoKind::Decoded {
+                path, image, scale, ..
+            } => {
+                path.hash(&mut hasher);
+                image.dimensions().hash(&mut hasher);
+                scale.to_bits().hash(&mut hasher);
+            }
+        }
+        hasher.finish()
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 #[serde(crate = "serde")]
 #[serde(rename_all = "camelCase")]
@@ -113,6 +231,155 @@ struct GrowFeatherParameters {
     grow: f32,
     #[serde(default)]
     feather: f32,
+    #[serde(default)]
+    feather_range: FeatherRange,
+    /// 0–100: tightens an AI mask's border around the same outline, before Grow and Feather
+    /// (Plan item 41); Feather loosens it. Missing is 0, the mask as made.
+    #[serde(default)]
+    edge: f32,
+}
+
+/// How far Feather blurs. Components without the field keep the short blur they were made
+/// with; AI components made in the Masks panel from `1.132.0` on reach further (Plan item 41).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum FeatherRange {
+    /// A Gaussian with σ up to 0.5 % of the short side (upstream's).
+    #[default]
+    Short,
+    /// σ up to `WIDE_FEATHER_MAX_SIGMA` of the long side, growing with the square of Feather
+    /// so low values stay fine; three box passes, so a wide blur stays fast at full size.
+    Wide,
+}
+
+/// The wide Feather's σ at 100, as a fraction of the long side.
+const WIDE_FEATHER_MAX_SIGMA: f32 = 0.02;
+/// Edge 100 steepens the border by this factor (logit scale).
+const EDGE_MAX_STEEPNESS: f32 = 8.0;
+
+impl GrowFeatherParameters {
+    /// Edge, then Grow, then Feather, on an AI mask drawn at its render size.
+    fn apply(&self, mask: &mut GrayImage) {
+        let (width, height) = mask.dimensions();
+        apply_edge(mask, self.edge);
+        apply_grow(mask, self.grow, width, height);
+        match self.feather_range {
+            FeatherRange::Short => apply_short_feather(mask, self.feather, width, height),
+            FeatherRange::Wide => {
+                let sigma = (self.feather / 100.0).powi(2)
+                    * width.max(height) as f32
+                    * WIDE_FEATHER_MAX_SIGMA;
+                if sigma > 0.01 {
+                    *mask = box_blur_mask(mask, sigma);
+                }
+            }
+        }
+    }
+
+    /// Whether the mask should be sampled smoothly from its stored bitmap: a changed Edge would
+    /// show the steps of nearest sampling.
+    fn wants_smooth_sampling(&self) -> bool {
+        self.edge > 0.01
+    }
+}
+
+/// Edge: each value's logit scaled by `EDGE_MAX_STEEPNESS^(edge / 100)`, so the 50 % outline
+/// stays and only the transition around it narrows. A per-value remap cannot widen a fade
+/// (fully on and off areas stay so), so loosening is Feather's.
+fn apply_edge(mask: &mut GrayImage, edge: f32) {
+    if edge <= 0.01 {
+        return;
+    }
+    let steepness = EDGE_MAX_STEEPNESS.powf(edge.min(100.0) / 100.0);
+    let table: [u8; 256] = std::array::from_fn(|value| match value {
+        0 => 0,
+        255 => 255,
+        _ => {
+            let m = value as f32 / 255.0;
+            let logit = (m / (1.0 - m)).ln() * steepness;
+            ((1.0 / (1.0 + (-logit).exp())) * 255.0).round() as u8
+        }
+    });
+    mask.par_iter_mut()
+        .for_each(|value| *value = table[*value as usize]);
+}
+
+/// A Gaussian blur of `sigma` approximated by three box blurs (Kovesi's widths), edges
+/// clamped, rounded: its cost does not grow with `sigma`.
+fn box_blur_mask(mask: &GrayImage, sigma: f32) -> GrayImage {
+    let (width, height) = mask.dimensions();
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 {
+        return mask.clone();
+    }
+    let ideal = (12.0 * sigma * sigma / 3.0 + 1.0).sqrt();
+    let mut lower = ideal.floor() as i64;
+    if lower % 2 == 0 {
+        lower -= 1;
+    }
+    let lower = lower.max(1);
+    let upper = lower + 2;
+    let lf = lower as f32;
+    let below = ((12.0 * sigma * sigma - 3.0 * lf * lf - 12.0 * lf - 9.0) / (-4.0 * lf - 4.0))
+        .round() as i64;
+    let radii: Vec<usize> = (0..3)
+        .map(|i| (if i < below { lower } else { upper } as usize - 1) / 2)
+        .collect();
+
+    let blur_rows = |data: &mut Vec<f32>, row_len: usize| {
+        let mut scratch = vec![0.0f32; data.len()];
+        for &radius in &radii {
+            if radius == 0 {
+                continue;
+            }
+            scratch
+                .par_chunks_exact_mut(row_len)
+                .zip(data.par_chunks_exact(row_len))
+                .for_each(|(out, row)| box_blur_row(row, out, radius));
+            std::mem::swap(data, &mut scratch);
+        }
+    };
+
+    let mut data: Vec<f32> = mask.as_raw().iter().map(|&v| v as f32).collect();
+    blur_rows(&mut data, w);
+    let mut columns = transpose_f32(&data, w, h);
+    blur_rows(&mut columns, h);
+    let data = transpose_f32(&columns, h, w);
+    GrayImage::from_raw(
+        width,
+        height,
+        data.iter()
+            .map(|&v| v.round().clamp(0.0, 255.0) as u8)
+            .collect(),
+    )
+    .expect("mask buffer size")
+}
+
+/// The mean of the `2 * radius + 1` values around each one, the ends repeated.
+fn box_blur_row(row: &[f32], out: &mut [f32], radius: usize) {
+    let len = row.len();
+    let at = |i: isize| row[i.clamp(0, len as isize - 1) as usize];
+    let r = radius as isize;
+    let scale = 1.0 / (2 * radius + 1) as f32;
+    let mut sum: f32 = (-r..=r).map(at).sum();
+    for (x, value) in out.iter_mut().enumerate() {
+        *value = sum * scale;
+        let x = x as isize;
+        sum += at(x + r + 1) - at(x - r);
+    }
+}
+
+/// `data` (`w` × `h`, row-major) turned on its side.
+fn transpose_f32(data: &[f32], w: usize, h: usize) -> Vec<f32> {
+    let mut out = vec![0.0f32; data.len()];
+    out.par_chunks_exact_mut(h)
+        .enumerate()
+        .for_each(|(x, column)| {
+            for (y, value) in column.iter_mut().enumerate() {
+                *value = data[y * w + x];
+            }
+        });
+    out
 }
 
 /// How a Radial or Linear mask fades across its feather. Masks made before `1.131.0` have
@@ -414,11 +681,14 @@ fn saturate_u8(value: f32) -> u8 {
 }
 
 fn apply_grow_and_feather(mask: &mut GrayImage, grow: f32, feather: f32, width: u32, height: u32) {
-    let base_dimension = width.min(height) as f32;
+    apply_grow(mask, grow, width, height);
+    apply_short_feather(mask, feather, width, height);
+}
 
+fn apply_grow(mask: &mut GrayImage, grow: f32, width: u32, height: u32) {
     if grow.abs() > 0.01 {
         const MAX_GROW_PERCENTAGE: f32 = 0.01;
-        let grow_pixels = (grow / 100.0) * base_dimension * MAX_GROW_PERCENTAGE;
+        let grow_pixels = (grow / 100.0) * width.min(height) as f32 * MAX_GROW_PERCENTAGE;
 
         let amount = grow_pixels.abs().round() as u8;
 
@@ -427,10 +697,12 @@ fn apply_grow_and_feather(mask: &mut GrayImage, grow: f32, feather: f32, width: 
             *mask = grayscale_square_filter(mask, amount, pick);
         }
     }
+}
 
+fn apply_short_feather(mask: &mut GrayImage, feather: f32, width: u32, height: u32) {
     if feather > 0.0 {
         const MAX_FEATHER_SIGMA_PERCENTAGE: f32 = 0.005;
-        let sigma = (feather / 100.0) * base_dimension * MAX_FEATHER_SIGMA_PERCENTAGE;
+        let sigma = (feather / 100.0) * width.min(height) as f32 * MAX_FEATHER_SIGMA_PERCENTAGE;
 
         if sigma > 0.01 {
             *mask = gaussian_blur_mask(mask, sigma);
@@ -882,19 +1154,22 @@ fn generate_ai_bitmap_from_full_mask(
     full_mask_image: &GrayImage,
     tf: &TransformParams,
 ) -> GrayImage {
-    transform_full_mask(full_mask_image, tf, false)
+    transform_full_mask(full_mask_image, tf, false, false)
 }
 
 /// Maps a full-image map (such as a depth map) into the render frame like an AI mask, but
 /// output pixels outside the source take the nearest edge value instead of 0.
 pub fn generate_edge_clamped_bitmap(full_map: &GrayImage, tf: &TransformParams) -> GrayImage {
-    transform_full_mask(full_map, tf, true)
+    transform_full_mask(full_map, tf, true, false)
 }
 
+/// `full_mask_image` in the render frame. Nearest sampling, or with `smooth` bilinear (used
+/// when Edge would show nearest sampling's steps).
 fn transform_full_mask(
     full_mask_image: &GrayImage,
     tf: &TransformParams,
     clamp_edges: bool,
+    smooth: bool,
 ) -> GrayImage {
     let (full_mask_w, full_mask_h) = full_mask_image.dimensions();
     let mut final_mask = GrayImage::new(tf.width, tf.height);
@@ -956,9 +1231,14 @@ fn transform_full_mask(
                     && y_src >= 0.0
                     && y_src < full_mask_h as f32)
             {
-                let x = (x_src.max(0.0) as u32).min(full_mask_w - 1);
-                let y = (y_src.max(0.0) as u32).min(full_mask_h - 1);
-                final_mask.put_pixel(x_out, y_out, *full_mask_image.get_pixel(x, y));
+                let value = if smooth {
+                    bilinear_mask_value(full_mask_image, x_src - 0.5, y_src - 0.5)
+                } else {
+                    let x = (x_src.max(0.0) as u32).min(full_mask_w - 1);
+                    let y = (y_src.max(0.0) as u32).min(full_mask_h - 1);
+                    full_mask_image.get_pixel(x, y)[0]
+                };
+                final_mask.put_pixel(x_out, y_out, Luma([value]));
             }
         }
     }
@@ -966,7 +1246,22 @@ fn transform_full_mask(
     final_mask
 }
 
-pub fn generate_ai_bitmap_from_base64(data_url: &str, tf: &TransformParams) -> Option<GrayImage> {
+/// The mask at pixel-centre coordinates `x`, `y`, interpolated between its four neighbours,
+/// edges clamped.
+fn bilinear_mask_value(mask: &GrayImage, x: f32, y: f32) -> u8 {
+    let (w, h) = mask.dimensions();
+    let x = x.clamp(0.0, (w - 1) as f32);
+    let y = y.clamp(0.0, (h - 1) as f32);
+    let (x0, y0) = (x.floor() as u32, y.floor() as u32);
+    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+    let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+    let at = |x, y| mask.get_pixel(x, y)[0] as f32;
+    let top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * fx;
+    let bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * fx;
+    (top + (bottom - top) * fy).round() as u8
+}
+
+fn decode_mask_data_url(data_url: &str) -> Option<GrayImage> {
     let b64_data = if let Some(idx) = data_url.find(',') {
         &data_url[idx + 1..]
     } else {
@@ -974,9 +1269,33 @@ pub fn generate_ai_bitmap_from_base64(data_url: &str, tf: &TransformParams) -> O
     };
 
     let decoded_bytes = general_purpose::STANDARD.decode(b64_data).ok()?;
-    let full_mask_image = image::load_from_memory(&decoded_bytes).ok()?.to_luma8();
+    Some(image::load_from_memory(&decoded_bytes).ok()?.to_luma8())
+}
 
-    Some(generate_ai_bitmap_from_full_mask(&full_mask_image, tf))
+pub fn generate_ai_bitmap_from_base64(data_url: &str, tf: &TransformParams) -> Option<GrayImage> {
+    Some(generate_ai_bitmap_from_full_mask(
+        &decode_mask_data_url(data_url)?,
+        tf,
+    ))
+}
+
+/// An AI component (Subject, Foreground, Sky, Text) in the render frame, with its Edge, Grow
+/// and Feather.
+fn generate_shaped_ai_bitmap(
+    params_value: &Value,
+    data_url: &str,
+    tf: &TransformParams,
+) -> Option<GrayImage> {
+    let shape: GrowFeatherParameters =
+        serde::Deserialize::deserialize(params_value).unwrap_or_default();
+    let mut mask = transform_full_mask(
+        &decode_mask_data_url(data_url)?,
+        tf,
+        false,
+        shape.wants_smooth_sampling(),
+    );
+    shape.apply(&mut mask);
+    Some(mask)
 }
 
 fn generate_ai_sky_bitmap(
@@ -987,8 +1306,6 @@ fn generate_ai_sky_bitmap(
     crop_offset: (f32, f32),
 ) -> Option<GrayImage> {
     let params: AiSkyMaskParameters = serde::Deserialize::deserialize(params_value).ok()?;
-    let grow_feather: GrowFeatherParameters =
-        serde::Deserialize::deserialize(params_value).unwrap_or_default();
     let data_url = params.mask_data_base64?;
 
     let tf = TransformParams {
@@ -1001,17 +1318,7 @@ fn generate_ai_sky_bitmap(
         scale,
         crop_offset,
     };
-    let mut mask = generate_ai_bitmap_from_base64(&data_url, &tf)?;
-
-    apply_grow_and_feather(
-        &mut mask,
-        grow_feather.grow,
-        grow_feather.feather,
-        width,
-        height,
-    );
-
-    Some(mask)
+    generate_shaped_ai_bitmap(params_value, &data_url, &tf)
 }
 
 /// Strength of a range mask at `value`: full between `min` and `max`, easing to zero over
@@ -1098,8 +1405,6 @@ fn generate_ai_foreground_bitmap(
     crop_offset: (f32, f32),
 ) -> Option<GrayImage> {
     let params: AiForegroundMaskParameters = serde::Deserialize::deserialize(params_value).ok()?;
-    let grow_feather: GrowFeatherParameters =
-        serde::Deserialize::deserialize(params_value).unwrap_or_default();
     let data_url = params.mask_data_base64?;
 
     let tf = TransformParams {
@@ -1112,17 +1417,7 @@ fn generate_ai_foreground_bitmap(
         scale,
         crop_offset,
     };
-    let mut mask = generate_ai_bitmap_from_base64(&data_url, &tf)?;
-
-    apply_grow_and_feather(
-        &mut mask,
-        grow_feather.grow,
-        grow_feather.feather,
-        width,
-        height,
-    );
-
-    Some(mask)
+    generate_shaped_ai_bitmap(params_value, &data_url, &tf)
 }
 
 fn generate_ai_subject_bitmap(
@@ -1133,8 +1428,6 @@ fn generate_ai_subject_bitmap(
     crop_offset: (f32, f32),
 ) -> Option<GrayImage> {
     let params: AiSubjectMaskParameters = serde::Deserialize::deserialize(params_value).ok()?;
-    let grow_feather: GrowFeatherParameters =
-        serde::Deserialize::deserialize(params_value).unwrap_or_default();
     let data_url = params.mask_data_base64?;
 
     let tf = TransformParams {
@@ -1147,17 +1440,7 @@ fn generate_ai_subject_bitmap(
         scale,
         crop_offset,
     };
-    let mut mask = generate_ai_bitmap_from_base64(&data_url, &tf)?;
-
-    apply_grow_and_feather(
-        &mut mask,
-        grow_feather.grow,
-        grow_feather.feather,
-        width,
-        height,
-    );
-
-    Some(mask)
+    generate_shaped_ai_bitmap(params_value, &data_url, &tf)
 }
 
 fn generate_color_bitmap(
@@ -1166,13 +1449,15 @@ fn generate_color_bitmap(
     height: u32,
     scale: f32,
     crop_offset: (f32, f32),
-    warped_image: Option<&image::DynamicImage>,
+    photo: Option<&MaskPhoto>,
 ) -> Option<GrayImage> {
     let params: ParametricMaskParameters = serde::Deserialize::deserialize(params_value).ok()?;
-    let warped = warped_image?;
+    let photo = photo?;
+    let warped = photo.image.as_ref();
     let (full_w, full_h) = warped.dimensions();
+    let scale = scale / photo.scale;
 
-    let ref_pixel = source_pixel_at(warped, params.target_x, params.target_y)?;
+    let ref_pixel = photo.pixel_at(params.target_x, params.target_y)?;
     let ref_r = ref_pixel[0] as f32;
     let ref_g = ref_pixel[1] as f32;
     let ref_b = ref_pixel[2] as f32;
@@ -1261,11 +1546,13 @@ fn generate_luminance_bitmap(
     height: u32,
     scale: f32,
     crop_offset: (f32, f32),
-    warped_image: Option<&image::DynamicImage>,
+    photo: Option<&MaskPhoto>,
 ) -> Option<GrayImage> {
     let params: ParametricMaskParameters = serde::Deserialize::deserialize(params_value).ok()?;
-    let warped = warped_image?;
+    let photo = photo?;
+    let warped = photo.image.as_ref();
     let (full_w, full_h) = warped.dimensions();
+    let scale = scale / photo.scale;
 
     let range: Option<LuminanceRangeParameters> =
         serde::Deserialize::deserialize(params_value).ok();
@@ -1280,7 +1567,7 @@ fn generate_luminance_bitmap(
             )
         }),
         None => {
-            let ref_luma = pixel_luma(source_pixel_at(warped, params.target_x, params.target_y)?);
+            let ref_luma = pixel_luma(photo.pixel_at(params.target_x, params.target_y)?);
             let tolerance_val = (params.tolerance * 2.55).max(1.0);
             Box::new(move |luma| {
                 let dist = (luma - ref_luma).abs();
@@ -1375,7 +1662,7 @@ fn generate_sub_mask_bitmap(
     height: u32,
     scale: f32,
     crop_offset: (f32, f32),
-    warped_image: Option<&DynamicImage>,
+    photo: Option<&MaskPhoto>,
 ) -> Option<GrayImage> {
     if !sub_mask.visible {
         return None;
@@ -1416,7 +1703,7 @@ fn generate_sub_mask_bitmap(
             height,
             scale,
             crop_offset,
-            warped_image,
+            photo,
         ),
         "luminance" => generate_luminance_bitmap(
             &sub_mask.parameters,
@@ -1424,7 +1711,7 @@ fn generate_sub_mask_bitmap(
             height,
             scale,
             crop_offset,
-            warped_image,
+            photo,
         ),
         "ai-subject" => {
             generate_ai_subject_bitmap(&sub_mask.parameters, width, height, scale, crop_offset)
@@ -1452,11 +1739,10 @@ pub fn generate_mask_bitmap(
     height: u32,
     scale: f32,
     crop_offset: (f32, f32),
-    warped_image: Option<&DynamicImage>,
+    photo: Option<&MaskPhoto>,
 ) -> Option<GrayImage> {
     combine_mask_bitmap(mask_def, width, height, |sub_mask| {
-        generate_sub_mask_bitmap(sub_mask, width, height, scale, crop_offset, warped_image)
-            .map(Arc::new)
+        generate_sub_mask_bitmap(sub_mask, width, height, scale, crop_offset, photo).map(Arc::new)
     })
 }
 
@@ -1604,6 +1890,7 @@ fn generate_mask_overlay_blocking(
             scale,
             scaled_crop_offset,
             adjustments,
+            &MaskPhotoSource::editor(),
         ),
         None => generate_mask_bitmap(
             &parsed_mask_def,
@@ -1642,16 +1929,13 @@ pub fn mask_overlay_data_url(gray_mask: &GrayImage) -> Result<String, String> {
     Ok(format!("data:image/png;base64,{}", base64_str))
 }
 
+/// The editor's photo for `masks`, when one of them reads it.
 pub fn resolve_warped_image_for_masks(
     state: &tauri::State<AppState>,
     adjustments: &serde_json::Value,
     masks: &[MaskDefinition],
-) -> Option<Arc<DynamicImage>> {
-    if masks.iter().any(|m| m.requires_warped_image()) {
-        get_cached_full_warped_image(state, adjustments).ok()
-    } else {
-        None
-    }
+) -> Option<MaskPhoto> {
+    MaskPhotoSource::editor().for_masks(state, adjustments, masks)
 }
 
 /// Mask bitmaps kept up to a byte budget; past it, the least recently used go first.
@@ -1745,8 +2029,8 @@ fn hash_placement(
     crop_offset.1.to_bits().hash(hasher);
 }
 
-/// Identifies a mask bitmap rendered at a given size and placement. `geometry` is the
-/// photo's geometry hash when a component reads the warped photo (Color, Luminance).
+/// Identifies a mask bitmap rendered at a given size and placement. `geometry` names the
+/// photo and its geometry when a component reads the warped photo (Color, Luminance).
 fn mask_cache_key(
     def: &MaskDefinition,
     width: u32,
@@ -1813,7 +2097,9 @@ fn reads_warped_image(sub_mask: &SubMask) -> bool {
 }
 
 /// `generate_mask_bitmap` through the editor's caches: a cached mask is returned as is, and a
-/// changed mask redraws only its changed components.
+/// changed mask redraws only its changed components. Color and Luminance components read
+/// `photo`.
+#[allow(clippy::too_many_arguments)]
 pub fn get_cached_or_generate_mask(
     state: &tauri::State<AppState>,
     def: &MaskDefinition,
@@ -1822,16 +2108,19 @@ pub fn get_cached_or_generate_mask(
     scale: f32,
     crop_offset: (f32, f32),
     adjustments: &serde_json::Value,
+    photo: &MaskPhotoSource,
 ) -> Option<GrayImage> {
-    let geometry = def
-        .requires_warped_image()
-        .then(|| crate::cache_utils::calculate_geometry_hash(adjustments));
+    let geometry = def.requires_warped_image().then(|| {
+        let mut hasher = DefaultHasher::new();
+        crate::cache_utils::calculate_geometry_hash(adjustments).hash(&mut hasher);
+        photo.identity(state).hash(&mut hasher);
+        hasher.finish()
+    });
     let key = mask_cache_key(def, width, height, scale, crop_offset, geometry);
     if let Some(bitmap) = state.mask_cache.lock().unwrap().masks.get(key) {
         return Some(Arc::unwrap_or_clone(bitmap));
     }
 
-    let mut warped_image: Option<Option<Arc<DynamicImage>>> = None;
     let generated = combine_mask_bitmap(def, width, height, |sub_mask| {
         if !sub_mask.visible {
             return None;
@@ -1855,18 +2144,16 @@ pub fn get_cached_or_generate_mask(
             return Some(bitmap);
         }
 
-        let warped = warped_image
-            .get_or_insert_with(|| {
-                resolve_warped_image_for_masks(state, adjustments, std::slice::from_ref(def))
-            })
-            .as_deref();
+        let warped = reads_warped_image(sub_mask)
+            .then(|| photo.resolve(state, adjustments))
+            .flatten();
         let bitmap = Arc::new(generate_sub_mask_bitmap(
             sub_mask,
             width,
             height,
             scale,
             crop_offset,
-            warped,
+            warped.as_ref(),
         )?);
         state
             .mask_cache
@@ -1892,10 +2179,11 @@ pub fn get_cached_or_generate_mask(
 #[cfg(test)]
 mod tests {
     use super::{
-        BitmapCache, LinearMaskParameters, MaskDefinition, MaskFalloff, RadialMaskParameters,
-        SubMask, SubMaskMode, ai_depth_mask_weight, gaussian_blur_mask, generate_linear_bitmap,
-        generate_luminance_bitmap, generate_mask_bitmap, generate_radial_bitmap,
-        grayscale_square_filter, mask_cache_key, sub_mask_cache_key,
+        BitmapCache, LinearMaskParameters, MaskDefinition, MaskFalloff, MaskPhoto,
+        RadialMaskParameters, SubMask, SubMaskMode, ai_depth_mask_weight, apply_grow_and_feather,
+        box_blur_mask, gaussian_blur_mask, generate_ai_sky_bitmap, generate_color_bitmap,
+        generate_linear_bitmap, generate_luminance_bitmap, generate_mask_bitmap,
+        generate_radial_bitmap, grayscale_square_filter, mask_cache_key, sub_mask_cache_key,
     };
     use crate::ai_processing::AiDepthMaskParameters;
     use image::{DynamicImage, GrayImage, Luma, RgbImage};
@@ -1971,9 +2259,111 @@ mod tests {
     }
 
     fn luminance_row(params: serde_json::Value) -> Vec<u8> {
-        generate_luminance_bitmap(&params, 256, 1, 1.0, (0.0, 0.0), Some(&grey_ramp()))
+        let photo = MaskPhoto::full(Arc::new(grey_ramp()));
+        generate_luminance_bitmap(&params, 256, 1, 1.0, (0.0, 0.0), Some(&photo))
             .unwrap()
             .into_raw()
+    }
+
+    /// A thumbnail's reduced decode selects what the full photo selects: the pick and every
+    /// pixel are read at the photo's scale.
+    #[test]
+    fn range_masks_read_a_reduced_photo_at_its_scale() {
+        let half = MaskPhoto {
+            image: Arc::new(DynamicImage::ImageRgb8(RgbImage::from_fn(
+                128,
+                1,
+                |x, _| {
+                    let tone = (2 * x) as u8;
+                    image::Rgb([tone, tone, tone])
+                },
+            ))),
+            scale: 0.5,
+        };
+        let params = json!({ "targetX": 128.0, "targetY": 0.0, "tolerance": 20.0 });
+        let full_row = luminance_row(params.clone());
+        let half_row = generate_luminance_bitmap(&params, 256, 1, 1.0, (0.0, 0.0), Some(&half))
+            .unwrap()
+            .into_raw();
+        for x in (0..256).step_by(2) {
+            assert_eq!(half_row[x], full_row[x], "pixel {x}");
+        }
+        let color_at = |photo: &MaskPhoto| {
+            generate_color_bitmap(&params, 256, 1, 1.0, (0.0, 0.0), Some(photo))
+                .unwrap()
+                .into_raw()
+        };
+        let full_color = color_at(&MaskPhoto::full(Arc::new(grey_ramp())));
+        let half_color = color_at(&half);
+        for x in (0..256).step_by(2) {
+            assert_eq!(half_color[x], full_color[x], "colour pixel {x}");
+        }
+    }
+
+    /// A soft AI mask as a PNG data URL: a horizontal ramp over the middle third.
+    fn soft_ai_mask_url() -> (String, GrayImage) {
+        let mask = GrayImage::from_fn(90, 30, |x, _| {
+            Luma([((x as f32 - 30.0) / 30.0 * 255.0).clamp(0.0, 255.0) as u8])
+        });
+        let url = crate::ai_commands::encode_to_base64_png(&mask).unwrap();
+        (url, mask)
+    }
+
+    fn ai_sky(parameters: Value) -> GrayImage {
+        generate_ai_sky_bitmap(&parameters, 90, 30, 1.0, (0.0, 0.0)).unwrap()
+    }
+
+    /// AI masks without Edge or the wide Feather render as before `1.132.0`: nearest sampling,
+    /// then Grow and the short Feather.
+    #[test]
+    fn ai_masks_without_the_new_keys_render_as_before() {
+        let (url, mask) = soft_ai_mask_url();
+        for (grow, feather) in [(0.0, 0.0), (40.0, 60.0), (-30.0, 100.0)] {
+            let mut expected = mask.clone();
+            apply_grow_and_feather(&mut expected, grow, feather, 90, 30);
+            let parameters = json!({ "maskDataBase64": url, "grow": grow, "feather": feather });
+            assert_eq!(
+                ai_sky(parameters),
+                expected,
+                "grow {grow}, feather {feather}"
+            );
+        }
+    }
+
+    /// Edge keeps the 50 % outline and only narrows the fade.
+    #[test]
+    fn edge_keeps_the_outline_and_narrows_the_fade() {
+        let (url, _) = soft_ai_mask_url();
+        let row = |edge: f32| {
+            let mask = ai_sky(json!({ "maskDataBase64": url, "edge": edge }));
+            mask.rows()
+                .next()
+                .unwrap()
+                .map(|p| p[0])
+                .collect::<Vec<u8>>()
+        };
+        let fade = |row: &[u8]| row.iter().filter(|&&v| v > 12 && v < 243).count();
+        let (as_made, half, hard) = (row(0.0), row(50.0), row(100.0));
+        assert!(fade(&hard) < fade(&half) && fade(&half) < fade(&as_made));
+        for row in [&as_made, &half, &hard] {
+            assert!(row[44] < 128 && row[47] > 128, "outline moved: {row:?}");
+        }
+    }
+
+    /// The wide Feather's three box passes stay close to a true Gaussian.
+    #[test]
+    fn box_blur_follows_a_gaussian() {
+        let step = GrayImage::from_fn(200, 40, |x, _| Luma([if x < 100 { 0 } else { 255 }]));
+        let boxes = box_blur_mask(&step, 12.0);
+        let gauss = gaussian_blur_mask(&step, 12.0);
+        for (b, g) in boxes.pixels().zip(gauss.pixels()) {
+            assert!(
+                (b[0] as i32 - g[0] as i32).abs() <= 8,
+                "{} vs {}",
+                b[0],
+                g[0]
+            );
+        }
     }
 
     #[test]

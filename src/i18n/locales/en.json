@@ -987,6 +987,7 @@
         "subtract": "Subtract"
       },
       "params": {
+        "edge": "Edge",
         "feather": "Feather",
         "globalFeather": "Global Feather",
         "grow": "Grow",

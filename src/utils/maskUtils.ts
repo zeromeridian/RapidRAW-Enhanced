@@ -9,6 +9,19 @@ import { ImageDimensions } from '../hooks/useImageRenderSize';
  */
 const NEW_GRADIENT_FALLOFF = 'smooth';
 
+/** Mask components with an Edge slider and, when new, the wide Feather (Plan item 41). */
+const EDGE_SUB_MASK_TYPES: ReadonlySet<string> = new Set([Mask.AiSubject, Mask.AiForeground, Mask.AiSky, Mask.AiText]);
+
+/**
+ * `subMask` as the Masks panel makes it: an AI component reaches further with Feather
+ * (`FeatherRange` in `mask_generation.rs`). Components without the field, and those of AI
+ * patches, keep the short blur (Plan item 41).
+ */
+export const withNewMaskFeather = (subMask: SubMask): SubMask =>
+  EDGE_SUB_MASK_TYPES.has(subMask.type)
+    ? { ...subMask, parameters: { ...subMask.parameters, featherRange: 'wide' } }
+    : subMask;
+
 export const createSubMask = (
   type: Mask,
   imageDimensions: ImageDimensions,

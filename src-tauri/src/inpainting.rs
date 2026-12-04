@@ -10,8 +10,9 @@ use crate::app_settings::load_settings;
 use crate::app_state::AppState;
 use crate::image_loader::{BaseSize, prepare_base_image};
 use crate::image_processing::apply_linear_to_srgb;
-use crate::mask_generation::{AiPatchDefinition, MaskDefinition, generate_mask_bitmap};
-use crate::resolve_warped_image_for_masks;
+use crate::mask_generation::{
+    AiPatchDefinition, MaskDefinition, generate_mask_bitmap, resolve_warped_image_for_masks,
+};
 
 /// The image a patch samples from (AI denoise, then every other patch) in sRGB, and whether it was raw.
 fn prepare_source_image(
@@ -101,7 +102,7 @@ pub async fn generate_manual_cleanup_patch(
         trans_h,
         1.0,
         (0.0, 0.0),
-        warped_image.as_deref(),
+        warped_image.as_ref(),
     )
     .ok_or("Failed to generate mask bitmap for manual cleanup")?;
 
@@ -392,7 +393,7 @@ pub async fn invoke_generative_replace_with_mask_def(
         trans_h,
         1.0,
         (0.0, 0.0),
-        warped_image.as_deref(),
+        warped_image.as_ref(),
     )
     .ok_or("Failed to generate mask bitmap for AI replace")?;
 

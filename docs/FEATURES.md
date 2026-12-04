@@ -546,6 +546,12 @@ details are in `RELEASE_NOTES.MD`.
 - **Smooth Radial and Linear fades:** new Radial and Linear masks fade
   along an S-curve, so strong edits show no ring where the fade starts
   or ends; masks made before keep their straight fade and look the same.
+- **Crisp AI masks with Edge:** new Subject, Sky and Text masks follow
+  the photo's own edges, sharp where the photo is sharp and soft where it
+  is soft (hair, foliage, blur). Subject, Foreground, Sky and Text masks
+  have an Edge slider (0–100) that tightens the border around the same
+  outline; new ones also reach much further with Feather. Masks made
+  before keep their look.
 - **Looks tab** (formerly Presets, key P): a Presets · Profiles · LUTs
   switch shows one kind at a time. Presets, profiles and LUTs share one
   browser: a grid of previews or a list, Favorites (star) listed first,

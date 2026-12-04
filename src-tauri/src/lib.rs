@@ -129,8 +129,7 @@ use crate::image_processing::{
     resolve_tonemapper_override, resolve_tonemapper_override_from_handle, warp_image_geometry,
 };
 use crate::mask_generation::{
-    MaskDefinition, generate_mask_bitmap, get_cached_or_generate_mask,
-    resolve_warped_image_for_masks,
+    MaskDefinition, MaskPhotoSource, generate_mask_bitmap, get_cached_or_generate_mask,
 };
 use crate::render_source::{Effects, Frame, RenderSource};
 use crate::window_customizer::{MAIN_WINDOW_LABEL, PinchZoomDisablePlugin};
@@ -528,6 +527,7 @@ impl EditorRender {
                     scale,
                     crop_offset,
                     adjustments,
+                    &MaskPhotoSource::editor(),
                 )
             })
             .collect();
@@ -1165,6 +1165,7 @@ fn render_uncropped_preview(app_handle: &tauri::AppHandle, job: UncroppedPreview
                 scale_for_gpu,
                 (0.0, 0.0),
                 &adjustments_clone,
+                &MaskPhotoSource::editor(),
             )
         })
         .collect();
@@ -1573,6 +1574,7 @@ fn generate_preset_preview_blocking(
                 scale_for_gpu,
                 scaled_crop_offset,
                 &js_adjustments,
+                &MaskPhotoSource::editor(),
             )
         })
         .collect();
@@ -1998,8 +2000,8 @@ async fn generate_preview_for_path(
             .and_then(|m| serde::Deserialize::deserialize(m).ok())
             .unwrap_or_default();
 
-        let warped_image =
-            resolve_warped_image_for_masks(&state, &js_adjustments, &mask_definitions);
+        let warped_image = MaskPhotoSource::decoded(&source_path_str, &base_image, 1.0, is_raw)
+            .for_masks(&state, &js_adjustments, &mask_definitions);
         let mask_bitmaps: Vec<ImageBuffer<Luma<u8>, Vec<u8>>> = mask_definitions
             .iter()
             .filter_map(|def| {
@@ -2009,7 +2011,7 @@ async fn generate_preview_for_path(
                     img_h,
                     1.0,
                     unscaled_crop_offset,
-                    warped_image.as_deref(),
+                    warped_image.as_ref(),
                 )
             })
             .collect();

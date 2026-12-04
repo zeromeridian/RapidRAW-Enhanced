@@ -811,7 +811,9 @@ mod tests {
     #[test]
     fn every_mask_component_draws() {
         let size = sizes()[0];
-        let warped = crate::reference_renders::scene(size.width, size.height);
+        let warped = crate::mask_generation::MaskPhoto::full(std::sync::Arc::new(
+            crate::reference_renders::scene(size.width, size.height),
+        ));
         for edit in &REFERENCE_EDITS {
             let adjustments = (edit.adjustments)(size);
             let masks: Vec<MaskDefinition> =

@@ -41,14 +41,14 @@ use crate::image_processing::{
 use crate::lut_processing::{
     Lut, convert_image_to_cube_lut, generate_identity_lut_image, lut_for_adjustments,
 };
-use crate::mask_generation::{MaskDefinition, generate_mask_bitmap};
+use crate::mask_generation::{MaskDefinition, MaskPhoto, MaskPhotoSource, generate_mask_bitmap};
 use crate::tiff_metadata::{TiffSamples, encode_tiff_with_metadata};
 
 use crate::cache_utils::{calculate_full_job_hash, calculate_transform_hash};
 use crate::render_source::{Effects, Frame, RenderSource};
 use crate::{
     get_cached_or_generate_mask, hydrate_adjustments, hydrate_adjustments_for, load_settings,
-    prepare_preview_source, resolve_warped_image_for_masks,
+    prepare_preview_source,
 };
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1103,6 +1103,7 @@ fn process_image_for_export_pipeline(
     context: &GpuContext,
     state: &tauri::State<AppState>,
     is_raw: bool,
+    mask_photo: Option<MaskPhoto>,
     debug_tag: &str,
     app_handle: &tauri::AppHandle,
     output_precision: RenderOutputPrecision,
@@ -1115,9 +1116,7 @@ fn process_image_for_export_pipeline(
         context,
         FullSizeInputs {
             lane: &state.editor_gpu,
-            warped_image: |masks: &[MaskDefinition]| {
-                resolve_warped_image_for_masks(state, js_adjustments, masks)
-            },
+            warped_image: |_: &[MaskDefinition]| mask_photo,
             lut: lut_for_adjustments(state, js_adjustments),
             tonemapper_override: resolve_tonemapper_override_from_handle(app_handle, is_raw),
         },
@@ -1151,7 +1150,7 @@ pub(crate) fn render_full_size<W>(
     output_precision: RenderOutputPrecision,
 ) -> Result<DynamicImage, String>
 where
-    W: FnOnce(&[MaskDefinition]) -> Option<Arc<DynamicImage>>,
+    W: FnOnce(&[MaskDefinition]) -> Option<MaskPhoto>,
 {
     let frame = transform_for_export(base_image, base_scale, js_adjustments, context);
     let source = frame.source(calculate_full_job_hash(path, js_adjustments));
@@ -1173,7 +1172,7 @@ where
                 img_h,
                 frame.scale,
                 crop_offset,
-                warped_image.as_deref(),
+                warped_image.as_ref(),
             )
         })
         .collect();
@@ -1310,6 +1309,7 @@ fn process_image_for_export(
     context: &GpuContext,
     state: &tauri::State<AppState>,
     is_raw: bool,
+    mask_photo: Option<MaskPhoto>,
     app_handle: &tauri::AppHandle,
     output_format: &str,
 ) -> Result<DynamicImage, String> {
@@ -1321,6 +1321,7 @@ fn process_image_for_export(
         context,
         state,
         is_raw,
+        mask_photo,
         "process_image_for_export",
         app_handle,
         render_output_precision(output_format, export_settings),
@@ -1504,6 +1505,7 @@ fn export_masks_for_image(
     context: &Arc<GpuContext>,
     state: &tauri::State<AppState>,
     is_raw: bool,
+    mask_photo: Option<MaskPhoto>,
     app_handle: &tauri::AppHandle,
     cancellation_token: &AtomicBool,
 ) -> Result<(), String> {
@@ -1518,7 +1520,6 @@ fn export_masks_for_image(
         .and_then(|m| serde::Deserialize::deserialize(m).ok())
         .unwrap_or_default();
 
-    let warped_image = resolve_warped_image_for_masks(state, js_adjustments, &mask_definitions);
     let mut mask_bitmaps = Vec::with_capacity(mask_definitions.len());
     for definition in &mask_definitions {
         ensure_export_not_cancelled(cancellation_token)?;
@@ -1528,7 +1529,7 @@ fn export_masks_for_image(
             img_h,
             frame.scale,
             crop_offset,
-            warped_image.as_deref(),
+            mask_photo.as_ref(),
         ) {
             mask_bitmaps.push(bitmap);
         }
@@ -2129,6 +2130,7 @@ pub(crate) async fn export_images_impl(
                         .then(|| crate::get_original_image(&state).ok())
                         .flatten()
                         .map(|(image, _)| image);
+                    let decoded_in_editor = current_original.is_some();
                     let decoded_base = match current_original {
                         Some(image) => image,
                         None => Arc::new(load_export_source(&source_path_str, &settings)?),
@@ -2156,6 +2158,18 @@ pub(crate) async fn export_images_impl(
                     .map_err(|e| format!("Failed to prepare base image: {}", e))?
                     .into_owned();
                     let base_scale = crate::ai_upscale::scale_between(&decoded_base, &base_image);
+                    // Color and Luminance masks read this photo, never the editor's
+                    // unless it is the one exported.
+                    let mask_definitions: Vec<MaskDefinition> = js_adjustments
+                        .get("masks")
+                        .and_then(|m| serde::Deserialize::deserialize(m).ok())
+                        .unwrap_or_default();
+                    let mask_photo = if decoded_in_editor {
+                        MaskPhotoSource::editor()
+                    } else {
+                        MaskPhotoSource::decoded(&source_path_str, &decoded_base, 1.0, is_raw)
+                    }
+                    .for_masks(&state, &js_adjustments, &mask_definitions);
                     drop(decoded_base);
                     ensure_export_not_cancelled(&cancellation_token_clone)?;
 
@@ -2180,6 +2194,7 @@ pub(crate) async fn export_images_impl(
                         &context_clone,
                         &state,
                         is_raw,
+                        mask_photo.clone(),
                         &app_handle_clone,
                         actual_output_format,
                     )?;
@@ -2208,6 +2223,7 @@ pub(crate) async fn export_images_impl(
                             &context_clone,
                             &state,
                             is_raw,
+                            mask_photo,
                             &app_handle_clone,
                             &cancellation_token_clone,
                         )?;
@@ -2563,6 +2579,7 @@ pub async fn estimate_export_sizes(
                     scale,
                     scaled_crop_offset,
                     &adjustments_clone,
+                    &MaskPhotoSource::editor(),
                 )
             })
             .collect();
@@ -2692,6 +2709,8 @@ pub async fn estimate_export_sizes(
             unscaled_crop_offset.1 * gpu_scale,
         );
 
+        let mask_photo =
+            MaskPhotoSource::decoded(&source_path_str, &original_image, raw_scale_factor, is_raw);
         let mask_bitmaps: Vec<ImageBuffer<Luma<u8>, Vec<u8>>> = mask_definitions
             .iter()
             .filter_map(|def| {
@@ -2703,6 +2722,7 @@ pub async fn estimate_export_sizes(
                     total_scale,
                     scaled_crop_offset,
                     &js_adjustments,
+                    &mask_photo,
                 )
             })
             .collect();
