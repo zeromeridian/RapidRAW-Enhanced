@@ -309,9 +309,10 @@ details are in `RELEASE_NOTES.MD`.
   (zoom and pan linked) or a split of one photo, left/right or
   top/bottom, with a draggable line; small "Before"/"After" labels in the
   photos' corners, and a thin gap between the Side by Side photos. The toolbar's Compare button or **Y**
-  opens the layout last used (right-click the button to choose one);
-  **Shift+Y** and **Alt+Y** open the two splits; all are rebindable and in
-  the Develop menu. Layout and line position are remembered in the app's
+  opens the layout last used (right-click the button to choose one; while
+  Compare is on, three layout buttons beside it switch layouts);
+  **Shift+Y** and **Alt+Y** toggle the two splits, and **Y** in a split
+  switches to Side by Side; all are rebindable and in the Develop menu. Layout and line position are remembered in the app's
   UI state. Works in Lights Dim and Lights Out. Before is the photo with
   every setting reset but its crop, rotation, flips, transform and lens
   corrections; **B** (Show Original) shows the same Before over the whole

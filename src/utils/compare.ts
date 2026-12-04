@@ -24,6 +24,11 @@ export const toggleCompareMode = (mode: CompareMode) => {
   });
 };
 
+/** Shows Compare in `mode`; nothing happens when `mode` already shows. */
+export const showCompareMode = (mode: CompareMode) => {
+  if (useEditorStore.getState().compareView !== mode) toggleCompareMode(mode);
+};
+
 /** Show Original (B): the Before photo in place of the edit, which closes Compare. */
 export const toggleShowOriginal = () => {
   const { showOriginal, setEditor } = useEditorStore.getState();
@@ -35,6 +40,16 @@ export const toggleCompare = () => {
   const { compareView, setEditor } = useEditorStore.getState();
   if (compareView === 'off') toggleCompareMode(currentUiState('compareMode') ?? DEFAULT_COMPARE_MODE);
   else setEditor({ compareView: 'off' });
+};
+
+/**
+ * Y: Compare in the layout last chosen when it is off; from a split, Side by Side (so a key always
+ * leads back to it, Shift+Y and Alt+Y toggling only their own split); from Side by Side, off.
+ */
+export const cycleCompareKey = () => {
+  const { compareView } = useEditorStore.getState();
+  if (compareView === 'vertical' || compareView === 'horizontal') showCompareMode('sideBySide');
+  else toggleCompare();
 };
 
 /** Moves the split line to `position` (0–1 across the photo) and remembers it. */

@@ -5,6 +5,19 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.134.2-dev-compare — 2026-12-04
+
+### Develop
+
+- While Compare is on, three small buttons next to the Compare button
+  switch between Side by Side, Split Left/Right and Split Top/Bottom.
+  The layouts in the Compare button's right-click menu show the same
+  icons.
+- **Y** in a split now switches to Side by Side; in Side by Side it turns
+  Compare off. Before, Y in a split turned Compare off and reopened the
+  same split, so no key led back to Side by Side.
+- The Compare button has a new icon.
+
 ## 1.134.1-dev-compare — 2026-12-04
 
 ### Develop

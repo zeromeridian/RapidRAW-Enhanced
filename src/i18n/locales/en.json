@@ -2582,7 +2582,7 @@
         "select_all": "Select all images",
         "show_library_grid": "Show Library Grid",
         "show_original": "Show original (before/after)",
-        "toggle_compare": "Compare Before and After in the last layout",
+        "toggle_compare": "Compare Before and After (last layout; from a split, Side by Side)",
         "compare_split_vertical": "Compare as a left/right split",
         "compare_split_horizontal": "Compare as a top/bottom split",
         "toggle_adjustments": "Toggle Adjustments panel",

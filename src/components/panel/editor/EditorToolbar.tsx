@@ -1,12 +1,27 @@
 import { memo, useState, useEffect, useRef, useMemo } from 'react';
-import { Columns2, Eye, EyeOff, ArrowLeft, Maximize, Maximize2, Loader2, Undo, Redo, Settings } from 'lucide-react';
+import {
+  Blend,
+  Columns2,
+  Eye,
+  EyeOff,
+  ArrowLeft,
+  Maximize,
+  Maximize2,
+  Loader2,
+  Undo,
+  Redo,
+  Settings,
+  SquareSplitHorizontal,
+  SquareSplitVertical,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { CompareMode, CompareView, SelectedImage, GroupingMode } from '../../ui/AppProperties';
 import { useContextMenu } from '../../../context/ContextMenuContext';
-import { toggleCompare, toggleCompareMode } from '../../../utils/compare';
+import { showCompareMode, toggleCompare, toggleCompareMode } from '../../../utils/compare';
 import { formatActionCombo } from '../../../utils/keyboardUtils';
 import { IconAperture, IconCalendar, IconClock, IconFocalLength, IconIso, IconShutter } from './ExifIcons';
 import Text from '../../ui/Text';
@@ -28,13 +43,23 @@ import { getUpscaleFactor } from '../../../utils/adjustments';
 export const TOOLBAR_ROW = 'h-14 compact:h-11 px-4 compact:px-2';
 
 /**
- * Compare's layouts in its right-click menu, each with the action that shows it. Side by Side has
- * none: Y shows whichever layout was chosen last.
+ * Compare's layouts, in its right-click menu and in the switcher shown while Compare is on, each
+ * with the action that shows it. Side by Side has none: Y shows whichever layout was chosen last.
  */
-const COMPARE_MENU: { mode: CompareMode; action?: string; label: ParseKeys }[] = [
-  { mode: 'sideBySide', label: 'editor.compare.sideBySide' },
-  { mode: 'vertical', action: 'compare_split_vertical', label: 'editor.compare.splitVertical' },
-  { mode: 'horizontal', action: 'compare_split_horizontal', label: 'editor.compare.splitHorizontal' },
+const COMPARE_LAYOUTS: { mode: CompareMode; action?: string; label: ParseKeys; Icon: LucideIcon }[] = [
+  { mode: 'sideBySide', label: 'editor.compare.sideBySide', Icon: Columns2 },
+  {
+    mode: 'vertical',
+    action: 'compare_split_vertical',
+    label: 'editor.compare.splitVertical',
+    Icon: SquareSplitHorizontal,
+  },
+  {
+    mode: 'horizontal',
+    action: 'compare_split_horizontal',
+    label: 'editor.compare.splitHorizontal',
+    Icon: SquareSplitVertical,
+  },
 ];
 
 interface EditorToolbarProps {
@@ -200,14 +225,18 @@ const EditorToolbar = memo(
       showContextMenu(
         e.clientX,
         e.clientY,
-        COMPARE_MENU.map(({ mode, action, label }) => ({
+        COMPARE_LAYOUTS.map(({ mode, action, label, Icon }) => ({
           label: t(label),
+          icon: Icon,
           checked: compareView === mode,
-          shortcut: (action && formatActionCombo(action, keybinds, osPlatform)) || undefined,
+          shortcut: compareShortcut(action),
           onClick: () => toggleCompareMode(mode),
         })),
       );
     };
+
+    const compareShortcut = (action?: string) =>
+      (action && formatActionCombo(action, keybinds, osPlatform)) || undefined;
 
     const exifItems = [
       {
@@ -506,6 +535,30 @@ const EditorToolbar = memo(
           >
             <Settings size={20} />
           </button>
+          {compareView !== 'off' && (
+            <div className="flex items-center gap-0.5 bg-surface rounded-full p-1 compact:p-0.5">
+              {COMPARE_LAYOUTS.map(({ mode, action, label, Icon }) => {
+                const shortcut = compareShortcut(action);
+                return (
+                  <button
+                    key={mode}
+                    aria-pressed={compareView === mode}
+                    className={clsx(
+                      'p-1 rounded-full transition-colors',
+                      compareView === mode
+                        ? 'bg-accent text-button-text'
+                        : 'text-text-secondary hover:bg-card-active hover:text-text-primary',
+                    )}
+                    onClick={() => showCompareMode(mode)}
+                    onKeyDown={handleButtonKeyDown}
+                    data-tooltip={shortcut ? `${t(label)} (${shortcut})` : t(label)}
+                  >
+                    <Icon size={18} />
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <button
             className={clsx(
               'p-2 compact:p-1.5 rounded-full transition-colors',
@@ -518,7 +571,7 @@ const EditorToolbar = memo(
             onKeyDown={handleButtonKeyDown}
             data-tooltip={t('editor.toolbar.tooltips.compare')}
           >
-            <Columns2 size={20} />
+            <Blend size={20} />
           </button>
           <button
             className={clsx(

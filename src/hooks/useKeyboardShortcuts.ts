@@ -21,7 +21,7 @@ import {
 } from './useLibraryActions';
 import type { PathCommand, PhotoCommand } from './usePhotoCommands';
 import { findToggleTargetStack } from '../utils/imageStacks';
-import { toggleCompare, toggleCompareMode, toggleShowOriginal } from '../utils/compare';
+import { cycleCompareKey, toggleCompareMode, toggleShowOriginal } from '../utils/compare';
 import { ImageFlag } from '../utils/imageFlags';
 import { KEYWORD_SET_SIZE, getActiveKeywordSet, getKeywordSets } from '../utils/keywords';
 
@@ -504,7 +504,7 @@ export const useKeyboardShortcuts = ({
         shouldFire: (s: ReturnType<typeof getStoreState>) => !!s.editor.selectedImage,
         execute: (e: KeyboardEvent) => {
           e.preventDefault();
-          toggleCompare();
+          cycleCompareKey();
         },
       },
       compare_split_vertical: {
