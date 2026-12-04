@@ -520,8 +520,17 @@ export interface BrushSettings {
   tool: ToolType;
 }
 
+/** The Masks panel's brush and the AI panel's brush, each with its own settings (Plan item 111). */
+export enum BrushKind {
+  Mask = 'mask',
+  Ai = 'ai',
+}
+
+export const DEFAULT_BRUSH_SETTINGS: BrushSettings = { size: 50, feather: 50, tool: ToolType.Brush };
+
 export const BRUSH_SIZE_MIN = 1;
 export const BRUSH_SIZE_MAX = 1000;
+export const BRUSH_FEATHER_MAX = 100;
 
 export const stepBrushSize = (size: number, direction: 1 | -1) => {
   const step = Math.max(1, Math.round(size * 0.1));

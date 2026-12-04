@@ -36,7 +36,13 @@ import {
 } from './Masks';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 import { useEditorStore } from '../../../store/useEditorStore';
-import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, BrushSettings, OPTION_SEPARATOR } from '../../ui/AppProperties';
+import {
+  BRUSH_FEATHER_MAX,
+  BRUSH_SIZE_MAX,
+  BRUSH_SIZE_MIN,
+  BrushSettings,
+  OPTION_SEPARATOR,
+} from '../../ui/AppProperties';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
 
 export interface BrushToolsLabels {
@@ -72,7 +78,7 @@ export const BrushTools = ({
     <Slider
       defaultValue={50}
       label={labels.feather}
-      max={100}
+      max={BRUSH_FEATHER_MAX}
       min={0}
       onChange={(e) => onSettingsChange((s) => ({ ...s, feather: Number(e.target.value) }))}
       step={1}

@@ -10,11 +10,16 @@ import {
   getUpscaleFactor,
   pickCropGeometry,
 } from '../utils/adjustments';
-import { SelectedImage, WaveformData, BrushSettings } from '../components/ui/AppProperties';
+import {
+  SelectedImage,
+  WaveformData,
+  BrushKind,
+  BrushSettings,
+  DEFAULT_BRUSH_SETTINGS,
+} from '../components/ui/AppProperties';
 import { ChannelConfig } from '../components/adjustments/Curves';
 import { ImageDimensions } from '../hooks/useImageRenderSize';
 import type { PhotoSwapPhase } from '../hooks/usePhotoSwap';
-import { ToolType } from '../components/panel/right/Masks';
 import { OverlayMode } from '../components/panel/right/CropPanel';
 import type { SpeedEditTarget } from '../components/ui/Slider';
 import { describeHistoryChange } from '../utils/editHistory';
@@ -108,7 +113,8 @@ export interface EditorState {
   liveRotation: number | null;
   /** The Crop panel's values when it was opened (null outside Crop); Escape restores them. */
   cropSessionSnapshot: { path: string | null; geometry: CropGeometry } | null;
-  brushSettings: BrushSettings | null;
+  /** Each panel's brush; change them through `utils/brushSettings.ts`, which remembers them. */
+  brushSettings: Record<BrushKind, BrushSettings>;
 
   // Masks & AI
   activeMaskContainerId: string | null;
@@ -212,7 +218,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   copiedSectionAdjustments: null,
   copiedMask: null,
   copiedMaskPath: null,
-  brushSettings: { size: 50, feather: 50, tool: ToolType.Brush },
+  brushSettings: { [BrushKind.Mask]: DEFAULT_BRUSH_SETTINGS, [BrushKind.Ai]: DEFAULT_BRUSH_SETTINGS },
   copiedAdjustments: null,
 
   isGeneratingAiMask: false,

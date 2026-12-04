@@ -46,7 +46,6 @@ import {
   MaskType,
   SubMask,
   SubMaskMode,
-  ToolType,
   MASK_ICON_MAP,
   AI_MANUAL_CLEANUP_TYPES,
   AI_GENERATIVE_CREATION_TYPES,
@@ -55,8 +54,9 @@ import {
   getSubMaskName,
 } from './Masks';
 import { Adjustments, AiPatch, withAdditiveBases } from '../../../utils/adjustments';
-import { OPTION_SEPARATOR } from '../../ui/AppProperties';
+import { BrushKind, BrushSettings, OPTION_SEPARATOR } from '../../ui/AppProperties';
 import { createSubMask } from '../../../utils/maskUtils';
+import { selectBrushTool, updateBrushSettings } from '../../../utils/brushSettings';
 import Text from '../../ui/Text';
 import PanelHeader from '../../ui/PanelHeader';
 import { TEXT_COLOR_KEYS, TextColors, TextVariants, TextWeights } from '../../../types/typography';
@@ -261,7 +261,7 @@ export default function AIPanel() {
   const activePatchContainerId = useEditorStore((s) => s.activeAiPatchContainerId);
   const activeSubMaskId = useEditorStore((s) => s.activeAiSubMaskId);
   const adjustments = useEditorStore((s) => s.adjustments);
-  const brushSettings = useEditorStore((s) => s.brushSettings);
+  const brushSettings = useEditorStore((s) => s.brushSettings[BrushKind.Ai]);
   const isAIConnectorConnected = useEditorStore((s) => s.isAIConnectorConnected);
   const isGeneratingAi = useEditorStore((s) => s.isGeneratingAi);
   const isGeneratingAiMask = useEditorStore((s) => s.isGeneratingAiMask);
@@ -307,18 +307,9 @@ export default function AIPanel() {
   }, [aiProvider, isSignedIn, isPro, getToken]);
 
   const setBrushSettings = useCallback(
-    (updater: any) =>
-      setEditor((state) => ({ brushSettings: typeof updater === 'function' ? updater(state.brushSettings) : updater })),
-    [setEditor],
+    (updater: (settings: BrushSettings) => BrushSettings) => updateBrushSettings(BrushKind.Ai, updater),
+    [],
   );
-  const selectBrushToolForNewMask = useCallback(() => {
-    setEditor((state) => ({
-      brushSettings: {
-        ...(state.brushSettings ?? { size: 50, feather: 50, tool: ToolType.Brush }),
-        tool: ToolType.Brush,
-      },
-    }));
-  }, [setEditor]);
 
   const onSelectPatchContainer = useCallback(
     (id: string | null) => setEditor({ activeAiPatchContainerId: id }),
@@ -532,7 +523,7 @@ export default function AIPanel() {
     }
 
     if (type === Mask.Brush || type === Mask.Clone || type === Mask.Heal) {
-      selectBrushToolForNewMask();
+      selectBrushTool(BrushKind.Ai);
     }
 
     if (type === Mask.AiForeground) handleGenerateAiForegroundMask(subMask.id);
@@ -564,7 +555,7 @@ export default function AIPanel() {
     setExpandedContainers((prev) => new Set(prev).add(containerId));
 
     if (type === Mask.Brush || type === Mask.Clone || type === Mask.Heal) {
-      selectBrushToolForNewMask();
+      selectBrushTool(BrushKind.Ai);
     }
     if (type === Mask.AiForeground) handleGenerateAiForegroundMask(subMask.id);
   };

@@ -1,14 +1,24 @@
 import { useSettingsStore } from '../store/useSettingsStore';
+import { BRUSH_FEATHER_MAX, BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '../components/ui/AppProperties';
+
+const BRUSH_SIZE_RANGE = { min: BRUSH_SIZE_MIN, max: BRUSH_SIZE_MAX } as const;
+const BRUSH_FEATHER_RANGE = { min: 0, max: BRUSH_FEATHER_MAX } as const;
 
 /**
- * The remembered layout of this computer's window (Plan item 94): one `AppSettings.uiState`
- * object, kept apart from presets and other content. Every entry is a number with its allowed
- * range; add new entries here.
+ * The remembered interface state of this computer (Plan item 94): window layout and brush
+ * settings (Plan item 111), in one `AppSettings.uiState` object kept apart from presets and other
+ * content. Every entry is a number with its allowed range; add new entries here.
  */
 export const UI_STATE_RANGES = {
   leftPanelWidth: { min: 200, max: 500 },
   rightPanelWidth: { min: 280, max: 600 },
   filmstripHeight: { min: 100, max: 400 },
+  maskBrushSize: BRUSH_SIZE_RANGE,
+  maskBrushFeather: BRUSH_FEATHER_RANGE,
+  /** The Opacity a new Brush or Flow component of a mask starts at. */
+  maskBrushOpacity: { min: 0, max: 100 },
+  aiBrushSize: BRUSH_SIZE_RANGE,
+  aiBrushFeather: BRUSH_FEATHER_RANGE,
 } as const;
 
 export type UiStateKey = keyof typeof UI_STATE_RANGES;
@@ -31,6 +41,10 @@ export const readUiState = (uiState: unknown, key: UiStateKey): number | undefin
 
 let pendingChanges: UiState = {};
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** `key`'s latest remembered value, including a change not yet saved, or undefined. */
+export const currentUiState = (key: UiStateKey): number | undefined =>
+  pendingChanges[key] ?? readUiState(useSettingsStore.getState().appSettings?.uiState, key);
 
 const savePendingChanges = () => {
   saveTimer = null;

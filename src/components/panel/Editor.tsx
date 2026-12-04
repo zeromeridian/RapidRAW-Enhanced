@@ -23,7 +23,8 @@ import ImageCanvas from './editor/ImageCanvas';
 import SpeedEditOverlay from './editor/overlays/SpeedEditOverlay';
 import ZoneHoverReadout from './editor/overlays/ZoneHoverReadout';
 import { Mask, SubMask, SubMaskMode } from './right/Masks';
-import { Panel, TransformState, Invokes } from '../ui/AppProperties';
+import { BrushKind, Panel, TransformState, Invokes } from '../ui/AppProperties';
+import { brushKindForPanel } from '../../utils/brushSettings';
 import Text from '../ui/Text';
 import { TextColors, TextVariants, TextWeights } from '../../types/typography';
 import { canUndoEdit, useEditorStore } from '../../store/useEditorStore';
@@ -175,7 +176,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
   const isWbPickerActive = useEditorStore((s) => s.isWbPickerActive);
   const isTargetedAdjustmentActive = useEditorStore((s) => s.targetedAdjustment !== null);
   const liveRotation = useEditorStore((s) => s.liveRotation);
-  const brushSettings = useEditorStore((s) => s.brushSettings);
+  const brushSettings = useEditorStore((s) => s.brushSettings[brushKindForPanel(activeRightPanel) ?? BrushKind.Mask]);
   const activeMaskContainerId = useEditorStore((s) => s.activeMaskContainerId);
   const activeMaskId = useEditorStore((s) => s.activeMaskId);
   const activeAiPatchContainerId = useEditorStore((s) => s.activeAiPatchContainerId);

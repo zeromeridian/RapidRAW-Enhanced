@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { toast } from 'react-toastify';
 import { ImageFile, Panel, ExifOverlay, LibraryDisplayMode, stepBrushSize } from '../components/ui/AppProperties';
+import { brushKindForPanel, updateBrushSettings } from '../utils/brushSettings';
 import i18n from 'i18next';
 import { KEYBIND_DEFINITIONS, getEffectiveCombo, isTextEntryTarget, normalizeCombo } from '../utils/keyboardUtils';
 import { EditorState, canUndoEdit, getZoomPixelSize, useEditorStore } from '../store/useEditorStore';
@@ -141,9 +142,13 @@ export const useKeyboardShortcuts = ({
     };
 
     const isBrushPanelActive = (s: ReturnType<typeof getStoreState>) =>
-      !!s.editor.selectedImage &&
-      !!s.editor.brushSettings &&
-      (s.ui.activeRightPanel === Panel.Masks || s.ui.activeRightPanel === Panel.Ai);
+      !!s.editor.selectedImage && brushKindForPanel(s.ui.activeRightPanel) !== null;
+
+    const stepActiveBrushSize = (s: ReturnType<typeof getStoreState>, direction: 1 | -1) => {
+      const kind = brushKindForPanel(s.ui.activeRightPanel);
+      if (kind)
+        updateBrushSettings(kind, (settings) => ({ ...settings, size: stepBrushSize(settings.size, direction) }));
+    };
 
     const advanceToNextImage = (state: ReturnType<typeof getStoreState>) => {
       const currentPath = state.editor.selectedImage?.path || state.library.libraryActivePath;
@@ -718,18 +723,14 @@ export const useKeyboardShortcuts = ({
         shouldFire: isBrushPanelActive,
         execute: (e: any, s: any) => {
           e.preventDefault();
-          s.editor.setEditor({
-            brushSettings: { ...s.editor.brushSettings, size: stepBrushSize(s.editor.brushSettings.size || 50, 1) },
-          });
+          stepActiveBrushSize(s, 1);
         },
       },
       brush_size_down: {
         shouldFire: isBrushPanelActive,
         execute: (e: any, s: any) => {
           e.preventDefault();
-          s.editor.setEditor({
-            brushSettings: { ...s.editor.brushSettings, size: stepBrushSize(s.editor.brushSettings.size || 50, -1) },
-          });
+          stepActiveBrushSize(s, -1);
         },
       },
     };

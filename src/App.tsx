@@ -68,6 +68,7 @@ import {
 } from './components/ui/AppProperties';
 import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX } from './utils/libraryViews';
 import { clampUiState, readUiState, rememberUiState } from './utils/uiState';
+import { restoreBrushSettings } from './utils/brushSettings';
 
 import ImageProcessingManager from './components/managers/ImageProcessingManager';
 import ImageLoaderManager from './components/managers/ImageLoaderManager';
@@ -198,6 +199,13 @@ function App() {
       ...(filmstripHeight !== undefined ? { bottomPanelHeight: filmstripHeight } : {}),
     });
   }, [savedUiState, setUI]);
+  // Restored once: later saves only echo the brushes' own changes back (Plan item 111).
+  const areBrushesRestoredRef = useRef(false);
+  useEffect(() => {
+    if (!savedUiState || areBrushesRestoredRef.current) return;
+    areBrushesRestoredRef.current = true;
+    restoreBrushSettings(savedUiState);
+  }, [savedUiState]);
   const defaultLibraryViewMode = osPlatform === 'android' ? LibraryViewMode.Recursive : LibraryViewMode.Flat;
 
   const selectedImagePathRef = useRef<string | null>(null);

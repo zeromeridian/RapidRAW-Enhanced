@@ -60,7 +60,6 @@ import {
   OTHERS_MASK_TYPES,
   MASK_ICON_MAP,
   SubMaskMode,
-  ToolType,
   getSubMaskName,
   getMaskTypeName,
 } from './Masks';
@@ -80,8 +79,15 @@ import {
   LUMINANCE_MASK_RANGE_DEFAULTS,
 } from '../../../utils/adjustments';
 import { useContextMenu } from '../../../context/ContextMenuContext';
-import { OPTION_SEPARATOR, Orientation } from '../../ui/AppProperties';
+import { BrushKind, BrushSettings, OPTION_SEPARATOR, Orientation } from '../../ui/AppProperties';
 import { createSubMask, masksForApplying, withImageSize, withNewMaskFeather } from '../../../utils/maskUtils';
+import {
+  isBrushSubMaskType,
+  rememberBrushOpacity,
+  rememberedBrushOpacity,
+  selectBrushTool,
+  updateBrushSettings,
+} from '../../../utils/brushSettings';
 import { usePresets } from '../../../hooks/usePresets';
 import Text from '../../ui/Text';
 import PanelHeader from '../../ui/PanelHeader';
@@ -272,7 +278,7 @@ export default function MasksPanel() {
       activeMaskContainerId: state.activeMaskContainerId,
       activeMaskId: state.activeMaskId,
       adjustments: state.adjustments,
-      brushSettings: state.brushSettings,
+      brushSettings: state.brushSettings[BrushKind.Mask],
       copiedMask: state.copiedMask,
       histogram: state.histogram,
       isGeneratingAiMask: state.isGeneratingAiMask,
@@ -290,19 +296,9 @@ export default function MasksPanel() {
     useWaveformControls();
 
   const setBrushSettings = useCallback(
-    (updater: any) => {
-      setEditor((state) => ({ brushSettings: typeof updater === 'function' ? updater(state.brushSettings) : updater }));
-    },
-    [setEditor],
+    (updater: (settings: BrushSettings) => BrushSettings) => updateBrushSettings(BrushKind.Mask, updater),
+    [],
   );
-  const selectBrushToolForNewMask = useCallback(() => {
-    setEditor((state) => ({
-      brushSettings: {
-        ...(state.brushSettings ?? { size: 50, feather: 50, tool: ToolType.Brush }),
-        tool: ToolType.Brush,
-      },
-    }));
-  }, [setEditor]);
 
   const setCopiedMask = useCallback(
     (mask: MaskContainer) => {
@@ -459,6 +455,8 @@ export default function MasksPanel() {
       subMask.parameters.range = Math.min(imgW, imgH) * 0.1;
     }
 
+    if (isBrushSubMaskType(type)) subMask.opacity = rememberedBrushOpacity();
+
     if (type === Mask.Linear || type === Mask.Radial || type === Mask.Color || type === Mask.Luminance) {
       if (!subMask.parameters) subMask.parameters = {};
       subMask.parameters.isInitialDraw = true;
@@ -500,7 +498,7 @@ export default function MasksPanel() {
     onSelectContainer(newContainer.id);
     onSelectMask(subMask.id);
     setExpandedContainers((prev) => new Set(prev).add(newContainer.id));
-    if (type === Mask.Brush || type === Mask.Flow) selectBrushToolForNewMask();
+    if (isBrushSubMaskType(type)) selectBrushTool(BrushKind.Mask);
     if (type === Mask.AiForeground) handleGenerateAiForegroundMask(subMask.id);
     else if (type === Mask.AiSky) handleGenerateAiSkyMask(subMask.id);
     else if (type === Mask.AiDepth) handleGenerateAiDepthMask(subMask.id, subMask.parameters);
@@ -533,7 +531,7 @@ export default function MasksPanel() {
     onSelectContainer(containerId);
     onSelectMask(subMask.id);
     setExpandedContainers((prev) => new Set(prev).add(containerId));
-    if (type === Mask.Brush || type === Mask.Flow) selectBrushToolForNewMask();
+    if (isBrushSubMaskType(type)) selectBrushTool(BrushKind.Mask);
     if (type === Mask.AiForeground) handleGenerateAiForegroundMask(subMask.id);
     else if (type === Mask.AiSky) handleGenerateAiSkyMask(subMask.id);
     else if (type === Mask.AiDepth) handleGenerateAiDepthMask(subMask.id, subMask.parameters);
@@ -1929,11 +1927,15 @@ function SettingsPanel({
             max={100}
             min={0}
             value={(isComponentMode ? activeSubMask.opacity : displayContainer.opacity) ?? 100}
-            onChange={(e: any) =>
-              isComponentMode
-                ? updateSubMask(activeSubMask.id, { opacity: Number(e.target.value) })
-                : handleMaskPropertyChange('opacity', Number(e.target.value))
-            }
+            onChange={(e: any) => {
+              const opacity = Number(e.target.value);
+              if (!isComponentMode) {
+                handleMaskPropertyChange('opacity', opacity);
+                return;
+              }
+              updateSubMask(activeSubMask.id, { opacity });
+              if (isBrushSubMaskType(activeSubMask.type)) rememberBrushOpacity(opacity);
+            }}
             step={1}
             fillOrigin="min"
             onDragStateChange={onDragStateChange}

@@ -5,6 +5,17 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.133.0-dev-mask-brush-settings — 2026-12-04
+
+### Masks
+
+- The mask brush keeps its Size and Feather when you move to another
+  photo and after restarting the app.
+- The AI panel's brush has its own Size and Feather, kept apart from the
+  mask brush and remembered the same way.
+- A new Brush or Flow component starts at the Opacity you last set on
+  one, instead of 100.
+
 ## 1.132.1-dev-mask-edges — 2026-12-04
 
 ### Masks
