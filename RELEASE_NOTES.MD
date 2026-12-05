@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.138.5-dev-furka — 2026-12-05
+
+### Masks
+
+- An AI mask still being made when you open the next photo no longer
+  uses that photo by mistake, which could give a mask that does not fit
+  either photo. Such a request now stops with a message.
+
 ## 1.138.4-dev-furka — 2026-12-05
 
 ### Masks
