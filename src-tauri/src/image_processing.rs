@@ -3452,11 +3452,12 @@ fn yc_to_rgb(y: f32, cb: f32, cr: f32) -> (f32, f32, f32) {
     (r, g, b)
 }
 
-pub fn remove_raw_artifacts_and_enhance(
-    image: &mut DynamicImage,
-    color_nr_inv_sigma: f32,
-    sharpening_amount: f32,
-) {
+/// The former RAW pre-sharpening's default amount, kept for Super Resolution's input.
+const UPSCALE_PRESHARPEN: f32 = 0.35;
+
+/// Base colour noise reduction (the preprocessing setting): a cross-bilateral filter on the
+/// chroma, guided by luma. `color_nr_inv_sigma` is the inverse edge sigma (> 0).
+pub fn reduce_colour_noise(image: &mut DynamicImage, color_nr_inv_sigma: f32) {
     let mut buffer = image.to_rgb32f();
     let w = buffer.width() as usize;
     let h = buffer.height() as usize;
@@ -3559,16 +3560,24 @@ pub fn remove_raw_artifacts_and_enhance(
             });
     }
 
-    if sharpening_amount > 0.0 {
-        apply_gentle_detail_enhance(&mut buffer, &ycbcr_buffer, sharpening_amount);
-    }
-
     *image = DynamicImage::ImageRgb32F(buffer);
+}
+
+/// The fork's former RAW pre-sharpening at its default amount. Capture sharpening replaced it,
+/// but Super Resolution's model was trained on pre-sharpened photos, so its RAW input still
+/// gets it (owner decision C3, 2026-12-05).
+pub fn presharpen_for_upscale(buffer: &mut image::Rgb32FImage) {
+    let luma: Vec<f32> = buffer
+        .as_raw()
+        .par_chunks_exact(3)
+        .map(|p| rgb_to_yc_only(p[0], p[1], p[2]).0)
+        .collect();
+    apply_gentle_detail_enhance(buffer, &luma, UPSCALE_PRESHARPEN);
 }
 
 fn apply_gentle_detail_enhance(
     buffer: &mut image::ImageBuffer<image::Rgb<f32>, Vec<f32>>,
-    ycbcr_source: &[f32],
+    luma: &[f32],
     amount: f32,
 ) {
     let w = buffer.width() as usize;
@@ -3587,7 +3596,7 @@ fn apply_gentle_detail_enhance(
                 let mut count = 0;
                 for kx in -radius..=radius {
                     let sx = (x as i32 + kx).clamp(0, (w as i32) - 1) as usize;
-                    sum += ycbcr_source[(row_offset + sx) * 3];
+                    sum += luma[row_offset + sx];
                     count += 1;
                 }
                 *row_val = sum / count as f32;
@@ -3610,7 +3619,7 @@ fn apply_gentle_detail_enhance(
                 }
                 let blurred_val = blur_sum / count as f32;
 
-                let original_luma = ycbcr_source[(y * w + x) * 3];
+                let original_luma = luma[y * w + x];
 
                 let detail = original_luma - blurred_val;
 

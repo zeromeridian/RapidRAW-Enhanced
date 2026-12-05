@@ -2333,7 +2333,6 @@
       "nativeDpi": "Renderuj w natywnym DPI",
       "preprocessing": {
         "applyPreprocessing": "Zastosuj wstępne przetwarzanie do formatów innych niż RAW",
-        "applyPreprocessingDesc": "Jeśli włączone, redukcja szumu kolorów i wstępne wyostrzanie powyżej zostaną również zastosowane do standardowych formatów.",
         "colorNr": "Bazowa redukcja szumu koloru",
         "colorNrDesc": "Stosuje filtr na wczesnym etapie w celu usunięcia szumu koloru (Chroma). Wyższa wartość = Silniejsza redukcja szumów.",
         "defaultNonRawTonemapper": "Domyślne mapowanie tonów (Non-RAW)",
@@ -2352,8 +2351,6 @@
         },
         "linearRaw": "Liniowe przetwarzanie RAW",
         "linearRawDesc": "Koryguje zabarwienia koloru i różowy tint w niektórych plikach DNG. Zarządza sposobem interpretowania wstępnie przetworzonych danych liniowych.",
-        "sharpening": "Bazowe wyostrzanie wstępne",
-        "sharpeningDesc": "Stosuje łagodne uwydatnienie detali na początku procesu. Wyższa wartość = Silniejsze wyostrzanie.",
         "title": "Wstępne przetwarzanie obrazu",
         "tonemapperOptions": {
           "agx": "AgX",

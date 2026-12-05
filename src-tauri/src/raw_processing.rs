@@ -1,3 +1,4 @@
+use crate::capture_sharpening::Capture;
 use crate::demosaic::Mosaic;
 use crate::image_processing::apply_orientation;
 use anyhow::{Result, anyhow};
@@ -76,21 +77,22 @@ pub fn try_prefix<T>(prefix: &[u8], read: impl Fn(&[u8]) -> Option<T>) -> Option
         .filter(|_| !PREFIX_WARNED.with(Cell::get))
 }
 
+/// The developed RAW, oriented, and what capture sharpening needs to know about it.
 pub fn develop_raw_image(
     file_bytes: &[u8],
     fast_demosaic: bool,
     highlight_compression: f32,
     linear_mode: String,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
-) -> Result<DynamicImage> {
-    let (developed_image, orientation) = develop_internal(
+) -> Result<(DynamicImage, Capture)> {
+    let (developed_image, orientation, capture) = develop_internal(
         file_bytes,
         fast_demosaic,
         highlight_compression,
         linear_mode,
         cancel_token,
     )?;
-    Ok(apply_orientation(developed_image, orientation))
+    Ok((apply_orientation(developed_image, orientation), capture))
 }
 
 fn is_linear_raw_format(raw_image: &RawImage) -> bool {
@@ -115,7 +117,7 @@ fn develop_internal(
     highlight_compression: f32,
     linear_mode: String,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
-) -> Result<(DynamicImage, Orientation)> {
+) -> Result<(DynamicImage, Orientation, Capture)> {
     let check_cancel = || -> Result<()> {
         if let Some((tracker, generation)) = &cancel_token
             && tracker.load(Ordering::SeqCst) != *generation
@@ -158,14 +160,17 @@ fn develop_internal(
     } else {
         demosaic_calibrated(&raw_image)
     };
-    let (mut developed_intermediate, rescale_factor) = match demosaiced {
-        Some(rgb) => (Intermediate::ThreeColor(rgb), 1.0),
-        None => develop_with_rawler(
-            &mut raw_image,
-            is_linear_format,
-            fast_demosaic,
-            apply_calibration,
-        )?,
+    let (mut developed_intermediate, rescale_factor, capture) = match demosaiced {
+        Some((rgb, capture)) => (Intermediate::ThreeColor(rgb), 1.0, capture),
+        None => {
+            let (intermediate, rescale_factor) = develop_with_rawler(
+                &mut raw_image,
+                is_linear_format,
+                fast_demosaic,
+                apply_calibration,
+            )?;
+            (intermediate, rescale_factor, Capture::default())
+        }
     };
 
     drop(raw_image);
@@ -270,7 +275,7 @@ fn develop_internal(
         }
     };
 
-    Ok((dynamic_image, orientation))
+    Ok((dynamic_image, orientation, capture))
 }
 
 /// rawler's development without its sRGB gamma, and the factor that scales its result to 0–1
@@ -324,8 +329,9 @@ fn develop_with_rawler(
 /// demosaicing (`crate::demosaic`) in place of rawler's PPG and X-Trans demosaicing: white
 /// balance, demosaic, rawler's camera matrix and rawler's default crop. `None` for a sensor
 /// it does not handle (four colours, unusual black levels, Fuji's rotated sensors), which
-/// rawler then develops.
-fn demosaic_calibrated(raw_image: &RawImage) -> Option<RgbF32> {
+/// rawler then develops. Also gives the blur radius the mosaic shows and the matrix, for
+/// capture sharpening.
+fn demosaic_calibrated(raw_image: &RawImage) -> Option<(RgbF32, Capture)> {
     if raw_image.fuji_rotation_width.is_some() {
         return None;
     }
@@ -347,7 +353,8 @@ fn demosaic_calibrated(raw_image: &RawImage) -> Option<RgbF32> {
         .unwrap_or(domain);
 
     let mut rgb = mosaic.demosaic_crop(crop);
-    if let Some(cam2rgb) = camera_to_srgb(raw_image) {
+    let cam2rgb = camera_to_srgb(raw_image);
+    if let Some(cam2rgb) = cam2rgb {
         rgb.par_iter_mut().for_each(|p| {
             let [r, g, b] = *p;
             *p = cam2rgb.map(|row| (row[0] * r + row[1] * g + row[2] * b).max(0.0));
@@ -355,7 +362,11 @@ fn demosaic_calibrated(raw_image: &RawImage) -> Option<RgbF32> {
     } else {
         log::warn!("No colour matrix for this camera, keeping camera RGB.");
     }
-    Some(RgbF32::new_with(rgb, crop.d.w, crop.d.h))
+    let capture = Capture {
+        radius: mosaic.blur_radius(),
+        camera: cam2rgb.map(|matrix| matrix.map(|row| [row[0], row[1], row[2]])),
+    };
+    Some((RgbF32::new_with(rgb, crop.d.w, crop.d.h), capture))
 }
 
 /// rawler's camera RGB to linear sRGB matrix (its `Calibrate` step): from the D65 colour

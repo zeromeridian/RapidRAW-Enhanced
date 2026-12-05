@@ -14,7 +14,7 @@ const RESTART_KEYS = new Set([
 const DECODE_KEYS = new Set([
   'rawHighlightCompression',
   'rawPreprocessingColorNr',
-  'rawPreprocessingSharpening',
+  'captureSharpening',
   'applyPreprocessingToNonRaws',
 ]);
 
@@ -30,7 +30,7 @@ const readProcessingSettings = (appSettings: AppSettings | null, osPlatform: str
   thumbnailWorkerThreads: appSettings?.thumbnailWorkerThreads ?? 4,
   imageCacheSize: appSettings?.imageCacheSize ?? 5,
   rawPreprocessingColorNr: appSettings?.rawPreprocessingColorNr ?? 0.5,
-  rawPreprocessingSharpening: appSettings?.rawPreprocessingSharpening ?? 0.35,
+  captureSharpening: appSettings?.captureSharpening ?? 100,
   applyPreprocessingToNonRaws: appSettings?.applyPreprocessingToNonRaws ?? false,
 });
 

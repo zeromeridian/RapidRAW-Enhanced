@@ -328,6 +328,13 @@ details are in `RELEASE_NOTES.MD`.
   Markesteijn; on the graphics card, with the same method on the
   processor as fallback. Colour, white balance and highlights are
   unchanged; thumbnails keep the fast decode.
+- **Capture sharpening (RapidRAW "Furka" engine, ported in wave 5)**:
+  RawTherapee-style deconvolution of RAWs with the blur radius measured
+  from each mosaic, sparing flat areas and nearly clipped highlights; on
+  the graphics card with a processor fallback. One app-wide strength
+  (Settings → Processing → Capture Sharpening, 0–100, default 100)
+  replaces the base pre-sharpening; non-RAWs get none. Super Resolution
+  keeps the pre-sharpened input its model was trained with.
 - **Compare Before and After**, like Lightroom Classic: Side by Side
   (zoom and pan linked) or a split of one photo, left/right or
   top/bottom, with a draggable line; small "Before"/"After" labels in the

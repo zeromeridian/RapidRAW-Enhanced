@@ -5,6 +5,52 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.138.3-dev-furka — 2026-12-05
+
+### RAW decoding
+
+- Capture sharpening is back to its earlier speed: the change in
+  1.138.2 made it slower and is undone.
+
+## 1.138.2-dev-furka — 2026-12-05
+
+### RAW decoding
+
+- Capture sharpening on the graphics card works in a different way. The
+  result is unchanged, but it turned out slower, so the next version
+  undoes it.
+
+## 1.138.1-dev-furka — 2026-12-05
+
+### RAW decoding
+
+- Capture sharpening writes how long each of its steps takes to the log,
+  to guide making it faster.
+
+## 1.138.0-dev-furka — 2026-12-05
+
+> **RAW files look sharper.** Capture sharpening from RapidRAW 1.7
+> ("Furka") replaces the base pre-sharpening, so every RAW file renders
+> with crisper fine detail after updating. Files you exported earlier
+> stay as they are until you export them again.
+
+### RAW decoding
+
+- **Capture sharpening** restores the fine detail the lens, sensor and
+  demosaicing soften. It measures how soft each RAW file is and sharpens
+  only real detail: flat areas such as skies and nearly clipped
+  highlights are left alone. Runs on the graphics card, or on the
+  processor without one.
+- Set its strength under Settings → Processing → Image Preprocessing →
+  **Capture Sharpening** (0–100, default 100). It replaces the **Base
+  Pre-Sharpening** slider; a value you had set there is not carried
+  over.
+- JPEG, TIFF and other non-RAW files are no longer pre-sharpened.
+  **Apply Preprocessing to Non-RAWs** now applies only the base colour
+  noise reduction.
+- AI Super Resolution still feeds its AI model the pre-sharpened photo
+  it was trained with, so its results look as before.
+
 ## 1.137.1-dev-furka — 2026-12-05
 
 ### RAW decoding

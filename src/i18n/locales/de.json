@@ -2239,7 +2239,6 @@
       "nativeDpi": "In nativer DPI rendern",
       "preprocessing": {
         "applyPreprocessing": "Vorverarbeitung auf Nicht-RAWs anwenden",
-        "applyPreprocessingDesc": "Wenn aktiviert, wird die Rauschreduzierung und Vorschärfung auch auf Standardformate angewendet.",
         "colorNr": "Basis-Farbrauschreduzierung",
         "colorNrDesc": "Wendet früh in der Pipeline einen Filter an, um Farbrauschen zu entfernen. Höherer Wert = Stärkere Reduzierung.",
         "defaultNonRawTonemapper": "Standard-Tonemapper (Nicht-RAW)",
@@ -2258,8 +2257,6 @@
         },
         "linearRaw": "Lineare RAW-Verarbeitung",
         "linearRawDesc": "Behebt Farbstiche in einigen DNG-Dateien. Steuert, wie bereits verarbeitete lineare RAW-Daten interpretiert werden.",
-        "sharpening": "Basis-Vorschärfung",
-        "sharpeningDesc": "Wendet eine sanfte Detailverbesserung früh in der Pipeline an. Höherer Wert = Mehr Schärfung.",
         "title": "Bildvorverarbeitung",
         "tonemapperOptions": {
           "agx": "AgX",

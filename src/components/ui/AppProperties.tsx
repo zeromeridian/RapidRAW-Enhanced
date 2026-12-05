@@ -412,7 +412,7 @@ export interface AppSettings {
   adjustmentLayout?: AdjustmentLayout;
   rawHighlightCompression?: number;
   rawPreprocessingColorNr?: number;
-  rawPreprocessingSharpening?: number;
+  captureSharpening?: number;
   applyPreprocessingToNonRaws?: boolean;
   thumbnailResolution?: number;
   thumbnailWorkerThreads?: number;

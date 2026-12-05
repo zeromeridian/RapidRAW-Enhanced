@@ -2,14 +2,13 @@ use crate::Cursor;
 use crate::app_settings::{AppSettings, load_settings};
 use crate::app_state::{AppState, LoadedImage};
 use crate::cache_utils::{DecodeFingerprint, DecodeNotice, DecodedImage};
+use crate::capture_sharpening::Capture;
 use crate::colour_profile;
 use crate::exif_processing;
 use crate::file_management::{parse_virtual_path, read_file_mapped};
 use crate::formats::{is_heif_file, is_raw_file};
 use crate::image_processing::ImageMetadata;
-use crate::image_processing::{
-    apply_orientation, apply_srgb_to_linear, remove_raw_artifacts_and_enhance,
-};
+use crate::image_processing::{apply_orientation, apply_srgb_to_linear, reduce_colour_noise};
 use crate::mask_generation::{MaskDefinition, SubMask, generate_mask_bitmap};
 use anyhow::{Context, Result, anyhow};
 use base64::{Engine as _, engine::general_purpose};
@@ -92,9 +91,10 @@ pub enum BaseSize {
 }
 
 /// Applies the non-destructive base-image stages that precede geometry: the
-/// cached AI denoise result, the cached Super Resolution result, then AI
-/// patches. With `BaseSize::Upscaled` the result can be `ai_upscale::FACTOR`
-/// times the decoded size; crops and masks stay in decoded-size pixels.
+/// cached AI denoise result, the cached Super Resolution result, capture
+/// sharpening, then AI patches. With `BaseSize::Upscaled` the result can be
+/// `ai_upscale::FACTOR` times the decoded size; crops and masks stay in
+/// decoded-size pixels.
 pub fn prepare_base_image<'a>(
     base_image: &'a DynamicImage,
     path: &str,
@@ -113,6 +113,8 @@ pub fn prepare_base_image<'a>(
             crate::ai_upscale::apply_ai_upscale(base_image, denoised, path, adjustments)
         }
     };
+    // Sharpens only the decoded size: a Super Resolution result came from a pre-sharpened input.
+    let prepared = crate::capture_sharpening::apply(prepared, path);
     if !has_patches {
         return Ok(prepared);
     }
@@ -142,7 +144,8 @@ pub fn load_base_image_from_bytes(
 }
 
 /// Like `load_base_image_from_bytes`, and also says what the user should be told about the
-/// decode (a RAW replaced by its embedded preview, an HDR HEIF image).
+/// decode (a RAW replaced by its embedded preview, an HDR HEIF image). A full decode tells
+/// capture sharpening how to sharpen it (nothing for a non-RAW or an embedded preview).
 fn decode_base_image(
     bytes: &[u8],
     path_for_ext_check: &str,
@@ -150,6 +153,31 @@ fn decode_base_image(
     settings: &AppSettings,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<(DynamicImage, Option<DecodeNotice>)> {
+    let (image, notice, capture) = decode_pixels(
+        bytes,
+        path_for_ext_check,
+        use_fast_raw_dev,
+        settings,
+        cancel_token,
+    )?;
+    if !use_fast_raw_dev {
+        crate::capture_sharpening::remember(
+            path_for_ext_check,
+            image.dimensions(),
+            capture,
+            settings,
+        );
+    }
+    Ok((image, notice))
+}
+
+fn decode_pixels(
+    bytes: &[u8],
+    path_for_ext_check: &str,
+    use_fast_raw_dev: bool,
+    settings: &AppSettings,
+    cancel_token: Option<(Arc<AtomicUsize>, usize)>,
+) -> Result<(DynamicImage, Option<DecodeNotice>, Option<Capture>)> {
     let highlight_compression = settings.raw_highlight_compression.unwrap_or(2.5);
     let linear_mode = settings.linear_raw_mode.clone();
     let color_nr_setting = settings.raw_preprocessing_color_nr.unwrap_or(0.5);
@@ -159,7 +187,6 @@ fn decode_base_image(
         let x = color_nr_setting.clamp(0.01, 1.0);
         (12.0 / x - 10.0).max(0.1)
     };
-    let sharpening_amount = settings.raw_preprocessing_sharpening.unwrap_or(0.35);
     let apply_to_non_raws = settings.apply_preprocessing_to_non_raws.unwrap_or(false);
 
     crate::exif_processing::persist_exif_if_missing(
@@ -178,22 +205,18 @@ fn decode_base_image(
                 cancel_token,
             )
         }) {
-            Ok(Ok(mut image)) => {
-                if !use_fast_raw_dev && (color_nr_amount > 0.0 || sharpening_amount > 0.0) {
+            Ok(Ok((mut image, capture))) => {
+                if !use_fast_raw_dev && color_nr_amount > 0.0 {
                     let start = Instant::now();
-                    remove_raw_artifacts_and_enhance(
-                        &mut image,
-                        color_nr_amount,
-                        sharpening_amount,
-                    );
+                    reduce_colour_noise(&mut image, color_nr_amount);
                     let duration = start.elapsed();
                     log::info!(
-                        "Raw enhancing for '{}' took {:?}",
+                        "Raw colour noise reduction for '{}' took {:?}",
                         path_for_ext_check,
                         duration
                     );
                 }
-                Ok((image, None))
+                Ok((image, None, Some(capture)))
             }
             Ok(Err(e)) => {
                 let classified = classify_raw_develop_error(path_for_ext_check, e);
@@ -208,13 +231,13 @@ fn decode_base_image(
                     classified
                 );
                 embedded_preview_instead(bytes, path_for_ext_check)
-                    .map(|preview| (preview, Some(DecodeNotice::EmbeddedPreview)))
+                    .map(|preview| (preview, Some(DecodeNotice::EmbeddedPreview), None))
                     .ok_or(classified)
             }
             Err(_) => {
                 log::error!("Panic while processing RAW file: {}", path_for_ext_check);
                 embedded_preview_instead(bytes, path_for_ext_check)
-                    .map(|preview| (preview, Some(DecodeNotice::EmbeddedPreview)))
+                    .map(|preview| (preview, Some(DecodeNotice::EmbeddedPreview), None))
                     .ok_or_else(|| anyhow!("Failed to process RAW file: {}", path_for_ext_check))
             }
         }
@@ -238,21 +261,18 @@ fn decode_base_image(
             (load_image_with_orientation(bytes, cancel_token)?, None)
         };
 
-        if apply_to_non_raws
-            && !use_fast_raw_dev
-            && (color_nr_amount > 0.0 || sharpening_amount > 0.0)
-        {
+        if apply_to_non_raws && !use_fast_raw_dev && color_nr_amount > 0.0 {
             let start = Instant::now();
-            remove_raw_artifacts_and_enhance(&mut image, color_nr_amount, sharpening_amount);
+            reduce_colour_noise(&mut image, color_nr_amount);
             let duration = start.elapsed();
             log::info!(
-                "Enhancing non-RAW '{}' took {:?}",
+                "Colour noise reduction for non-RAW '{}' took {:?}",
                 path_for_ext_check,
                 duration
             );
         }
 
-        Ok((image, notice))
+        Ok((image, notice, None))
     }
 }
 

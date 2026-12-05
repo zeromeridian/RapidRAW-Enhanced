@@ -380,19 +380,19 @@ export default function ProcessingSettings({ query }: SettingsPageProps) {
               ),
             },
             {
-              id: 'preprocessing-sharpening',
-              label: t('settings.processing.preprocessing.sharpening'),
-              description: t('settings.processing.preprocessing.sharpeningDesc'),
+              id: 'capture-sharpening',
+              label: t('settings.processing.preprocessing.captureSharpening'),
+              description: t('settings.processing.preprocessing.captureSharpeningDesc'),
               control: (
                 <div className="w-full">
                   <Slider
                     label={t('settings.tagging.amount')}
                     min={0}
-                    max={1.0}
-                    step={0.05}
-                    value={values.rawPreprocessingSharpening}
-                    defaultValue={0.35}
-                    onChange={(e) => change('rawPreprocessingSharpening', parseFloat(String(e.target.value)))}
+                    max={100}
+                    step={1}
+                    value={values.captureSharpening}
+                    defaultValue={100}
+                    onChange={(e) => change('captureSharpening', parseFloat(String(e.target.value)))}
                     fillOrigin="min"
                   />
                 </div>

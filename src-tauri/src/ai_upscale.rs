@@ -6,6 +6,9 @@
 use crate::ai_base_cache::{BaseCache, CachedBase, base_fingerprint, entry_key, source_string};
 use crate::ai_denoise::DenoiseBlend;
 use crate::app_state::{AppState, LoadedImage};
+use crate::file_management::parse_virtual_path;
+use crate::formats::is_raw_file;
+use crate::image_processing::presharpen_for_upscale;
 use image::{DynamicImage, GenericImageView, Rgb32FImage};
 use rayon::prelude::*;
 use std::borrow::Cow;
@@ -389,20 +392,33 @@ pub fn apply_ai_upscale<'a>(
     };
     let amount = detail_amount(adjustments);
     if amount > 0.0 {
-        match image.as_rgb32f() {
-            Some(source) => enhance_detail(&mut out, source, amount),
-            None => enhance_detail(&mut out, &image.to_rgb32f(), amount),
-        }
+        enhance_detail(&mut out, &model_input(&image, path), amount);
     }
     Cow::Owned(DynamicImage::ImageRgb32F(out))
 }
 
+/// `image` as the model sees it: a RAW gets the former pre-sharpening, which the model was
+/// trained with and capture sharpening no longer leaves in the base (owner decision C3).
+fn model_input<'a>(image: &'a DynamicImage, path: &str) -> Cow<'a, Rgb32FImage> {
+    match image.as_rgb32f() {
+        Some(rgb) if !is_raw_file(parse_virtual_path(path).0) => Cow::Borrowed(rgb),
+        _ => Cow::Owned(presharpened(image.to_rgb32f(), path)),
+    }
+}
+
+fn presharpened(mut rgb: Rgb32FImage, path: &str) -> Rgb32FImage {
+    if is_raw_file(parse_virtual_path(path).0) {
+        presharpen_for_upscale(&mut rgb);
+    }
+    rgb
+}
+
 fn input_image(base: &DynamicImage, path: &str, input: Input) -> Result<Rgb32FImage, String> {
     match input {
-        Input::Original => Ok(base.to_rgb32f()),
+        Input::Original => Ok(presharpened(base.to_rgb32f(), path)),
         Input::Denoised => crate::ai_denoise::full_strength(path)
             .filter(|entry| entry.image.dimensions() == base.dimensions())
-            .map(|entry| entry.image.as_ref().clone())
+            .map(|entry| presharpened(entry.image.as_ref().clone(), path))
             .ok_or_else(|| "AI denoise result is not available".to_string()),
     }
 }

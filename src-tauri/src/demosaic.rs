@@ -16,6 +16,7 @@ use anyhow::{Result, anyhow};
 use rawler::RawImageData;
 use rawler::imgop::{Point, Rect};
 use rawler::rawimage::{RawImage, RawPhotometricInterpretation};
+use rayon::prelude::*;
 use wgpu::util::DeviceExt;
 
 use crate::image_processing::GpuContext;
@@ -34,6 +35,11 @@ const PIXEL_BYTES: usize = 12;
 /// Pixels copied back from the GPU at a time (48 MB), so the staging buffer stays small.
 const READBACK_PIXELS: usize = 1 << 22;
 const GPU_TIMEOUT: Duration = Duration::from_secs(60);
+/// `blur_radius`: darkest green photosite it compares, clipping level, and how much brighter a
+/// photosite must be than all its green neighbours to count as a lone hot pixel.
+const BLUR_FLOOR: f32 = 1000.0 / 65535.0;
+const BLUR_CLIP: f32 = 0.98;
+const BLUR_LONE_RATIO: f32 = 4.0;
 
 const BAYER_STAGES: &[&str] = &[
     "unpack",
@@ -189,10 +195,10 @@ struct Kernels {
     pipelines: HashMap<&'static str, wgpu::ComputePipeline>,
 }
 
-type Built = (Arc<wgpu::Device>, Result<Kernels, String>);
+/// GPU kernels built once per device: the device they belong to and the result of building them.
+pub(crate) type Built<K> = Mutex<Option<(Arc<wgpu::Device>, Result<K, String>)>>;
 
-/// The kernels, built once per device.
-static KERNELS: Mutex<Option<Built>> = Mutex::new(None);
+static KERNELS: Built<Kernels> = Mutex::new(None);
 
 /// The GPU decoding runs on: the app's context once it exists (`use_gpu`).
 static DECODE_GPU: Mutex<Option<GpuContext>> = Mutex::new(None);
@@ -256,7 +262,7 @@ impl Kernels {
 
 /// Runs `run`, failing with the first GPU error it raised (out of memory, validation,
 /// internal) instead of leaving it to the device's error handler.
-fn scoped<T>(device: &wgpu::Device, run: impl FnOnce() -> Result<T>) -> Result<T> {
+pub(crate) fn scoped<T>(device: &wgpu::Device, run: impl FnOnce() -> Result<T>) -> Result<T> {
     let out_of_memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
     let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
@@ -272,8 +278,15 @@ fn scoped<T>(device: &wgpu::Device, run: impl FnOnce() -> Result<T>) -> Result<T
     result
 }
 
-fn with_kernels<T>(device: &Arc<wgpu::Device>, f: impl FnOnce(&Kernels) -> Result<T>) -> Result<T> {
-    let mut guard = KERNELS.lock().unwrap_or_else(|e| e.into_inner());
+/// Calls `f` with the kernels in `slot`, built for `device` first if they are missing or
+/// belong to another device. A failed build is kept, so it is not retried on every call.
+pub(crate) fn with_built<K, T>(
+    slot: &Built<K>,
+    device: &Arc<wgpu::Device>,
+    build: impl FnOnce(&wgpu::Device) -> K,
+    f: impl FnOnce(&K) -> Result<T>,
+) -> Result<T> {
+    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
     if guard
         .as_ref()
         .is_some_and(|(owner, _)| !Arc::ptr_eq(owner, device))
@@ -281,14 +294,18 @@ fn with_kernels<T>(device: &Arc<wgpu::Device>, f: impl FnOnce(&Kernels) -> Resul
         *guard = None;
     }
     let (_, kernels) = guard.get_or_insert_with(|| {
-        let kernels = scoped(device, || Ok(Kernels::new(device)));
+        let kernels = scoped(device, || Ok(build(device)));
         (Arc::clone(device), kernels.map_err(|e| e.to_string()))
     });
     f(kernels.as_ref().map_err(|e| anyhow!("{}", e))?)
 }
 
-/// Makes decoding demosaic on `context`'s GPU and builds the kernels (on a warm-up thread,
-/// so the first RAW does not wait for them).
+fn with_kernels<T>(device: &Arc<wgpu::Device>, f: impl FnOnce(&Kernels) -> Result<T>) -> Result<T> {
+    with_built(&KERNELS, device, Kernels::new, f)
+}
+
+/// Makes decoding demosaic and capture-sharpen on `context`'s GPU and builds both kernels (on
+/// a warm-up thread, so the first RAW does not wait for them).
 pub fn use_gpu(context: &GpuContext) {
     *DECODE_GPU.lock().unwrap_or_else(|e| e.into_inner()) = Some(context.clone());
     if let Err(e) = with_kernels(&context.device, |_| Ok(())) {
@@ -297,10 +314,22 @@ pub fn use_gpu(context: &GpuContext) {
             e
         );
     }
+    if let Err(e) = crate::capture_sharpening::warm(&context.device) {
+        log::warn!(
+            "Capture sharpening on the CPU, the GPU could not build its kernels: {}",
+            e
+        );
+    }
 }
 
-fn decode_gpu() -> Option<GpuContext> {
-    DECODE_GPU.lock().unwrap_or_else(|e| e.into_inner()).clone()
+/// Runs `run` on the decoding GPU, failing with the first GPU error it raised (`scoped`);
+/// `None` when there is no decoding GPU.
+pub(crate) fn on_decode_gpu<T>(run: impl FnOnce(&GpuContext) -> Result<T>) -> Option<Result<T>> {
+    let context = DECODE_GPU
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()?;
+    Some(scoped(&context.device, || run(&context)))
 }
 
 /// The sensor area to demosaic: the active area, or the whole image.
@@ -330,14 +359,14 @@ fn white_level(raw_image: &RawImage) -> f32 {
         .unwrap_or(u16::MAX as u32) as f32
 }
 
-fn whole(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
+pub(crate) fn whole(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry {
         binding,
         resource: buffer.as_entire_binding(),
     }
 }
 
-fn storage(
+pub(crate) fn storage(
     device: &wgpu::Device,
     label: &'static str,
     bytes: u64,
@@ -351,7 +380,12 @@ fn storage(
     })
 }
 
-fn upload(queue: &wgpu::Queue, buffer: &wgpu::Buffer, offset: usize, bytes: &[u8]) -> Result<()> {
+pub(crate) fn upload(
+    queue: &wgpu::Queue,
+    buffer: &wgpu::Buffer,
+    offset: usize,
+    bytes: &[u8],
+) -> Result<()> {
     let size = NonZeroU64::new(bytes.len().div_ceil(4) as u64 * 4)
         .ok_or_else(|| anyhow!("Empty GPU upload"))?;
     let mut view = queue
@@ -364,14 +398,14 @@ fn upload(queue: &wgpu::Queue, buffer: &wgpu::Buffer, offset: usize, bytes: &[u8
 }
 
 /// Waits until the GPU has finished the work submitted so far.
-fn wait(device: &wgpu::Device) -> Result<()> {
+pub(crate) fn wait(device: &wgpu::Device) -> Result<()> {
     device
         .poll(wgpu::PollType::Wait {
             submission_index: None,
             timeout: Some(GPU_TIMEOUT),
         })
         .map(drop)
-        .map_err(|e| anyhow!("Demosaic: {}", e))
+        .map_err(|e| anyhow!("Decoding GPU: {}", e))
 }
 
 /// Copies `pixels` RGB pixels from `buffer` back, `READBACK_PIXELS` at a time, straight into
@@ -479,14 +513,71 @@ impl<'a> Mosaic<'a> {
         self.domain
     }
 
+    /// Upstream's estimate (`699e27db`) of the Gaussian blur radius capture sharpening undoes:
+    /// the steepest brightness ratio `r` between diagonal green photosites, skipping clipped
+    /// areas and lone hot pixels, gives `σ = sqrt(1 / ln r)` (a sharper sensor allows steeper
+    /// steps). `None` for a mosaic without any step.
+    pub fn blur_radius(&self) -> Option<f32> {
+        let Rect { p, d } = self.domain;
+        let (x0, x1) = (p.x + 3, (p.x + d.w).saturating_sub(3));
+        let (y0, y1) = (p.y + 2, (p.y + d.h).saturating_sub(3));
+        if x1 <= x0 || y1 <= y0 {
+            return None;
+        }
+        let green = |y: usize, x: usize| self.colors[y % 6][x % 6] == 1;
+        let value = |y: usize, x: usize| {
+            (self.sample(y * self.stride + x) - self.black[(y & 1) * 2 + (x & 1)]) * self.scale
+        };
+        let unreliable = |(by, bx): (usize, usize), (py, px): (usize, usize), bright: f32| {
+            let mut lone = true;
+            for y in by - 2..=by + 2 {
+                for x in bx - 2..=bx + 2 {
+                    if !green(y, x) || (y, x) == (by, bx) || (y, x) == (py, px) {
+                        continue;
+                    }
+                    let v = value(y, x);
+                    if v >= BLUR_CLIP {
+                        return true;
+                    }
+                    lone &= v * BLUR_LONE_RATIO < bright;
+                }
+            }
+            lone
+        };
+        let ratio = (y0..y1)
+            .into_par_iter()
+            .map(|y| {
+                let mut best = 1.0f32;
+                for x in (x0..x1).filter(|&x| green(y, x)) {
+                    let here = value(y, x);
+                    for nx in [x - 1, x + 1].into_iter().filter(|&nx| green(y + 1, nx)) {
+                        let there = value(y + 1, nx);
+                        let (bright, dim, at, other) = if here > there {
+                            (here, there, (y, x), (y + 1, nx))
+                        } else {
+                            (there, here, (y + 1, nx), (y, x))
+                        };
+                        if dim > BLUR_FLOOR
+                            && bright < BLUR_CLIP
+                            && bright > best * dim
+                            && !unreliable(at, other, bright)
+                        {
+                            best = bright / dim;
+                        }
+                    }
+                }
+                best
+            })
+            .reduce(|| 1.0, f32::max);
+        (ratio > 1.0).then(|| (1.0 / ratio.ln()).sqrt())
+    }
+
     /// Demosaics `crop` (sensor coordinates, inside [`Self::domain`]): white-balanced camera
     /// RGB, row by row. On the GPU when it can, otherwise with the CPU port (same algorithm).
     pub fn demosaic_crop(&self, crop: Rect) -> Vec<[f32; 3]> {
         let started = Instant::now();
-        let gpu = decode_gpu().map(|context| {
-            scoped(&context.device, || {
-                with_kernels(&context.device, |kernels| self.run(kernels, &context, crop))
-            })
+        let gpu = on_decode_gpu(|context| {
+            with_kernels(&context.device, |kernels| self.run(kernels, context, crop))
         });
         let (processor, rgb) = match gpu {
             Some(Ok(rgb)) => ("GPU", rgb),
@@ -804,6 +895,29 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_blur_radius_follows_the_steepest_green_step() {
+        for pattern in [Pattern::Bayer, Pattern::XTrans] {
+            let flat = samples(pattern, |_, _| [0.3, 0.4, 0.2]);
+            assert_eq!(mosaic(&flat, pattern).blur_radius(), None);
+
+            // A hard step from 0.1 to 0.5 in green: ratio 5, so σ = sqrt(1 / ln 5) ≈ 0.79.
+            let step = samples(pattern, |x, _| {
+                let g = if x >= WIDTH / 2 { 0.5 } else { 0.1 };
+                [0.3, g, 0.2]
+            });
+            let radius = mosaic(&step, pattern).blur_radius().expect("a step");
+            let expected = (1.0 / 5f32.ln()).sqrt();
+            assert!(
+                (radius - expected).abs() < 0.02,
+                "{:?}: {} instead of {}",
+                pattern as u8,
+                radius,
+                expected
+            );
         }
     }
 

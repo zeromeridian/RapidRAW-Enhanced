@@ -2286,7 +2286,6 @@
       "nativeDpi": "Renderizar em DPI nativo",
       "preprocessing": {
         "applyPreprocessing": "Aplicar Pré-processamento em Não-RAWs",
-        "applyPreprocessingDesc": "Se ativado, a redução de ruído de cor base e a pré-nitidez acima também serão aplicadas a formatos padrão.",
         "colorNr": "Redução Base de Ruído de Cor",
         "colorNrDesc": "Aplica um filtro bilateral cruzado no início do pipeline para remover o ruído de croma. Valor mais alto = Redução mais forte.",
         "defaultNonRawTonemapper": "Mapeador de Tons Padrão Não-RAW",
@@ -2305,8 +2304,6 @@
         },
         "linearRaw": "Processamento Linear RAW",
         "linearRawDesc": "Corrige tons de cor ou tonalidade rosa em alguns arquivos DNG. Controla como os dados LinearRAW já processados são interpretados.",
-        "sharpening": "Pré-nitidez Base",
-        "sharpeningDesc": "Aplica aprimoramento suave de detalhes no início do pipeline. Valor mais alto = Mais nitidez.",
         "title": "Pré-processamento de Imagem",
         "tonemapperOptions": {
           "agx": "AgX",

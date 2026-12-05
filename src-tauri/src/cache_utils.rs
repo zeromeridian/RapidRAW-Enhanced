@@ -278,7 +278,7 @@ pub fn raw_decode_settings_key(settings: &AppSettings) -> String {
         settings.raw_highlight_compression,
         settings.linear_raw_mode,
         settings.raw_preprocessing_color_nr,
-        settings.raw_preprocessing_sharpening,
+        settings.capture_sharpening,
         settings.apply_preprocessing_to_non_raws,
     )
 }
@@ -476,7 +476,7 @@ mod tests {
         std::fs::write(&path, b"x").unwrap();
         let settings = AppSettings::default();
         let changed = AppSettings {
-            raw_preprocessing_sharpening: Some(0.9),
+            capture_sharpening: Some(40.0),
             ..AppSettings::default()
         };
 

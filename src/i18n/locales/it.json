@@ -2286,7 +2286,6 @@
       "nativeDpi": "Renderizza al DPI nativo",
       "preprocessing": {
         "applyPreprocessing": "Applica Pre-elaborazione a File non RAW",
-        "applyPreprocessingDesc": "Se abilitato, la riduzione del rumore cromatico di base e la pre-nitidezza indicate sopra verranno applicate anche ai formati standard.",
         "colorNr": "Riduzione Rumore Cromatico di Base",
         "colorNrDesc": "Applica un filtro bilaterale incrociato all'inizio del processo per rimuovere il rumore cromatico. Valore più alto = Riduzione Rumore (NR) più forte.",
         "defaultNonRawTonemapper": "Tonemapper Predefinito per Non-RAW",
@@ -2305,8 +2304,6 @@
         },
         "linearRaw": "Elaborazione RAW Lineare",
         "linearRawDesc": "Risolve dominanti di colore o tinta rosa in alcuni file DNG. Controlla come vengono interpretati i dati LinearRAW già elaborati.",
-        "sharpening": "Pre-Nitidezza di Base",
-        "sharpeningDesc": "Applica un leggero aumento dei dettagli all'inizio del processo. Valore più alto = Maggiore nitidezza.",
         "title": "Pre-elaborazione Immagine",
         "tonemapperOptions": {
           "agx": "AgX",

@@ -2237,7 +2237,6 @@
       "nativeDpi": "本来の解像度でレンダリング",
       "preprocessing": {
         "applyPreprocessing": "RAW以外の画像にも事前処理を適用",
-        "applyPreprocessingDesc": "有効にすると、上記のカラーノイズ低減と事前シャープ処理が標準フォーマットの画像にも適用されます。",
         "colorNr": "カラーノイズ低減 (基本)",
         "colorNrDesc": "パイプラインの初期段階でクロスバイラテラルフィルタを適用し、カラーノイズを除去します。値が大きいほど効果が強まります。",
         "defaultNonRawTonemapper": "標準トーンマッパー (RAW以外)",
@@ -2256,8 +2255,6 @@
         },
         "linearRaw": "Linear RAW 処理",
         "linearRawDesc": "一部のDNGファイルで発生する色かぶりやピンク色のノイズを修正します。処理済みのLinearRAWデータの解釈方法を設定します。",
-        "sharpening": "事前シャープ処理 (基本)",
-        "sharpeningDesc": "パイプラインの初期段階で控えめなディテール強調を行います。値が大きいほどシャープになります。",
         "title": "画像の事前処理",
         "tonemapperOptions": {
           "agx": "AgX",
