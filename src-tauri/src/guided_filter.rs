@@ -1,8 +1,9 @@
 //! Upstream's guided filter and tone base (`shaders/guided.wgsl`, upstream `66fa1600`,
-//! `9fc41e4a` and the Furka tone commits up to `30cbd32d`), which Highlights, Shadows,
-//! Whites, Blacks, Contrast, Clarity, Structure, Centré's clarity and Dehaze build on.
-//! The textures are built once per input texture, at most `GF_SHORT_EDGE` px on the short
-//! side, and read by the main shader at the `*_BINDING` slots below.
+//! `9fc41e4a`, `93d60247` and the Furka tone commits up to `30cbd32d`), which Highlights,
+//! Shadows, Whites, Blacks, Contrast, Clarity, Structure, Centré's clarity, Dehaze and
+//! Sharpening build on. The textures are built once per input texture, at most
+//! `GF_SHORT_EDGE` px on the short side, and read by the main shader at the `*_BINDING`
+//! slots below.
 
 use wgpu::util::DeviceExt;
 
@@ -54,28 +55,58 @@ struct GfParams {
     _pad: f32,
 }
 
+/// What a render reads from the guided textures, from least to most.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum GuidedNeed {
+    /// Nothing: the filter is not built and the main shader gets placeholders.
+    None,
+    /// Only Sharpening's band (`sh_level`, `sh_band`): positive Sharpening on the photo or
+    /// a mask, without any slider below.
+    SharpenBand,
+    /// Everything: a slider built on the tone base or Dehaze is used.
+    All,
+}
+
 /// The guided filter's textures of one input texture.
 pub struct GuidedTextures {
     /// Fine grid: the tonal guided filter's (a, b) of log2 luminance (the local mean is
-    /// `a * i + b`), Dehaze's local brightness.
+    /// `a * i + b`), Dehaze's local brightness; then Sharpening's wide band and local level
+    /// (`sh_band`). Built for [`GuidedNeed::SharpenBand`] too, with (a, b) left unset.
     pub coeffs_view: wgpu::TextureView,
+    /// The rest, built only for [`GuidedNeed::All`].
+    tone: Option<ToneViews>,
+}
+
+/// [`GuidedTextures`] built for [`GuidedNeed::All`] only.
+struct ToneViews {
     /// Fine grid: the tone base (`tb_stamp`).
-    pub tone_base_view: wgpu::TextureView,
+    tone_base_view: wgpu::TextureView,
     /// Half grid: Dehaze's haze veil (a, b) over its brightness guide.
-    pub haze_view: wgpu::TextureView,
+    haze_view: wgpu::TextureView,
     /// `AIRLIGHT_TEXELS` × 1: Dehaze's airlight, the scene mean and the tone stats.
-    pub airlight_view: wgpu::TextureView,
+    airlight_view: wgpu::TextureView,
 }
 
 impl GuidedTextures {
-    /// The views in the order of [`GUIDED_BINDINGS`].
-    pub fn views(&self) -> [&wgpu::TextureView; 4] {
-        [
-            &self.coeffs_view,
-            &self.tone_base_view,
-            &self.haze_view,
-            &self.airlight_view,
-        ]
+    /// Whether these textures hold everything `need` reads.
+    pub fn covers(&self, need: GuidedNeed) -> bool {
+        self.tone.is_some() || need <= GuidedNeed::SharpenBand
+    }
+
+    /// The views in the order of [`GUIDED_BINDINGS`], `placeholder` for those not built.
+    pub fn views<'a>(
+        &'a self,
+        placeholder: &'a wgpu::TextureView,
+    ) -> [&'a wgpu::TextureView; GUIDED_BINDINGS.len()] {
+        match &self.tone {
+            Some(tone) => [
+                &self.coeffs_view,
+                &tone.tone_base_view,
+                &tone.haze_view,
+                &tone.airlight_view,
+            ],
+            None => [&self.coeffs_view, placeholder, placeholder, placeholder],
+        }
     }
 }
 
@@ -86,6 +117,8 @@ pub struct GuidedFilterPipelines {
     blur_h: wgpu::ComputePipeline,
     blur_v: wgpu::ComputePipeline,
     coeffs: wgpu::ComputePipeline,
+    sh_level: wgpu::ComputePipeline,
+    sh_band: wgpu::ComputePipeline,
     tb_bilateral: wgpu::ComputePipeline,
     tb_refine: wgpu::ComputePipeline,
     tb_decimate: wgpu::ComputePipeline,
@@ -171,6 +204,8 @@ impl GuidedFilterPipelines {
             blur_h: pipeline("gf_blur_h"),
             blur_v: pipeline("gf_blur_v"),
             coeffs: pipeline("gf_coeffs"),
+            sh_level: pipeline("sh_level"),
+            sh_band: pipeline("sh_band"),
             tb_bilateral: pipeline("tb_bilateral"),
             tb_refine: pipeline("tb_refine"),
             tb_decimate: pipeline("tb_decimate"),
@@ -193,27 +228,28 @@ impl GuidedFilterPipelines {
     }
 }
 
-/// Whether a render needs the guided textures: a slider built on them is set on the photo
-/// or a mask (Highlights, Shadows, Whites, Blacks, Contrast, Clarity, Structure, Dehaze;
-/// Centré's clarity on the photo). Otherwise the filter is not built and the main shader
-/// gets placeholders, so photos without them pay nothing (owner 2026-12-03).
-pub fn is_needed(adjustments: &AllAdjustments) -> bool {
+/// What a render reads from the guided textures. [`GuidedNeed::All`] when a slider built on
+/// the tone base or Dehaze is set on the photo or a mask (Highlights, Shadows, Whites,
+/// Blacks, Contrast, Clarity, Structure, Dehaze; Centré's clarity on the photo);
+/// otherwise [`GuidedNeed::SharpenBand`] when Sharpening is positive on the photo or a mask
+/// (negative Sharpening only softens toward the sharpness blur). Photos without either pay
+/// nothing (owner 2026-12-03), and sharpened ones only the two sharpening passes.
+pub fn need(adjustments: &AllAdjustments) -> GuidedNeed {
     let global = &adjustments.global;
-    let masks = adjustments.mask_adjustments[..(adjustments.mask_count as usize).min(MAX_MASKS)]
-        .iter()
-        .flat_map(|mask| {
-            [
-                mask.highlights,
-                mask.shadows,
-                mask.whites,
-                mask.blacks,
-                mask.contrast,
-                mask.clarity,
-                mask.structure,
-                mask.dehaze,
-            ]
-        });
-    [
+    let masks = &adjustments.mask_adjustments[..(adjustments.mask_count as usize).min(MAX_MASKS)];
+    let tone_masks = masks.iter().flat_map(|mask| {
+        [
+            mask.highlights,
+            mask.shadows,
+            mask.whites,
+            mask.blacks,
+            mask.contrast,
+            mask.clarity,
+            mask.structure,
+            mask.dehaze,
+        ]
+    });
+    let tone = [
         global.highlights,
         global.shadows,
         global.whites,
@@ -225,8 +261,18 @@ pub fn is_needed(adjustments: &AllAdjustments) -> bool {
         global.centré,
     ]
     .into_iter()
-    .chain(masks)
-    .any(|value| value != 0.0)
+    .chain(tone_masks)
+    .any(|value| value != 0.0);
+    let sharpen = std::iter::once(global.sharpness)
+        .chain(masks.iter().map(|mask| mask.sharpness))
+        .any(|value| value > 0.0);
+    if tone {
+        GuidedNeed::All
+    } else if sharpen {
+        GuidedNeed::SharpenBand
+    } else {
+        GuidedNeed::None
+    }
 }
 
 /// The fine grid: the input scaled to at most `GF_SHORT_EDGE` px on the short side, never
@@ -253,49 +299,55 @@ fn scaled_radius(base_radius: f32, fine_short: u32, div: f32) -> u32 {
         .max(1.0) as u32
 }
 
-/// Builds the guided textures of `input` (`width` × `height`; display-encoded unless
-/// `is_raw` is 1, as the main shader reads it).
+/// Builds the guided textures `need` reads of `input` (`width` × `height`; display-encoded
+/// unless `is_raw` is 1, as the main shader reads it). `need` must not be
+/// [`GuidedNeed::None`].
 pub fn build(
     context: &GpuContext,
     pipelines: &GuidedFilterPipelines,
     input: &wgpu::TextureView,
     size: (u32, u32),
     is_raw: u32,
+    need: GuidedNeed,
 ) -> GuidedTextures {
-    let textures = build_textures(context, pipelines, input, size, is_raw);
+    let textures = build_textures(context, pipelines, input, size, is_raw, need);
     let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
     GuidedTextures {
         coeffs_view: view(&textures.coeffs),
-        tone_base_view: view(&textures.tone_base),
-        haze_view: view(&textures.haze),
-        airlight_view: view(&textures.airlight),
+        tone: textures.tone.map(|tone| ToneViews {
+            tone_base_view: view(&tone.tone_base),
+            haze_view: view(&tone.haze),
+            airlight_view: view(&tone.airlight),
+        }),
     }
 }
 
 /// [`build`]'s textures.
 struct BuiltTextures {
     coeffs: wgpu::Texture,
+    tone: Option<ToneTextures>,
+}
+
+/// [`BuiltTextures`] built for [`GuidedNeed::All`] only.
+struct ToneTextures {
     tone_base: wgpu::Texture,
     haze: wgpu::Texture,
     airlight: wgpu::Texture,
 }
 
-/// [`build`]'s passes, in upstream's order (`build_guided_coeffs`, `30cbd32d`, without its
-/// sharpening passes).
+/// [`build`]'s passes, in upstream's order (`build_guided_coeffs`, `30cbd32d`); for
+/// [`GuidedNeed::SharpenBand`] only the sharpening passes at its end.
 fn build_textures(
     context: &GpuContext,
     pipelines: &GuidedFilterPipelines,
     input: &wgpu::TextureView,
     (width, height): (u32, u32),
     is_raw: u32,
+    need: GuidedNeed,
 ) -> BuiltTextures {
     let device = &context.device;
     let fine = fine_size(width, height);
     let fine_short = fine.0.min(fine.1);
-    let tone = divided(fine, TB_FINE_DIV);
-    let broad = divided(fine, TB_BROAD_DIV);
-    let half = divided(fine, HZ_DIV);
-    let half_coarse = divided(half, GF_COARSE_DIV);
 
     let make_texture = |label: &'static str, (w, h): (u32, u32)| {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -333,28 +385,10 @@ fn build_textures(
         })
     };
 
-    let (tone_base, moments) = make_texture("GF Moments / Tone Base", fine);
     let tmp = make_view("GF Ping Pong", fine);
-    let (coeffs, blurred) = make_texture("GF Tonal Coeffs", fine);
-    let ab = make_view("GF Coeffs Scratch", fine);
-    let tb_luma = make_view("Tone Base Luma", tone);
-    let mut tb_ping = make_view("Tone Base Ping", tone);
-    let mut tb_pong = make_view("Tone Base Pong", tone);
-    let tb_coarse = make_view("Tone Base Coarse", broad);
-    let tb_wide = make_view("Tone Base Wide", broad);
-    let tb_fit = make_view("Tone Base Fit", broad);
-    let hz_a = make_view("Haze Ping", half);
-    let hz_b = make_view("Haze Pong", half);
-    let hz_coarse = make_view("Haze Coarse", half_coarse);
-    let (haze, haze_view) = make_texture("Haze Coeffs", half);
-    let (airlight, airlight_view) = make_texture("Haze Airlight", (AIRLIGHT_TEXELS, 1));
-
+    // The result (`sh_band`); before it, the tone passes' scratch.
+    let (coeffs, ab) = make_texture("GF Coeffs", fine);
     let params_tonal = make_params(GF_TONAL_RADIUS, GF_TONAL_EPS, 1);
-    let params_tb_fine = make_params(TB_FINE_RADIUS, TB_FINE_RANGE, TB_FINE_DIV);
-    let params_tb_broad = make_params(TB_BROAD_RADIUS, 0.0, TB_BROAD_DIV);
-    let params_tb_clip = make_params(TB_CLIP_RADIUS, 0.0, TB_BROAD_DIV);
-    let params_hz_patch = make_params(HZ_PATCH_RADIUS, HZ_GF_EPS, HZ_DIV);
-    let params_hz_gf = make_params(HZ_GF_RADIUS, HZ_GF_EPS, HZ_DIV);
 
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("Guided Filter Encoder"),
@@ -394,209 +428,252 @@ fn build_textures(
     };
     let p = pipelines;
 
-    // Log2 luminance moments, then the tonal guided filter's (a, b), blurred: Dehaze's
-    // local brightness.
-    pass(&p.downsample, input, input, &moments, &params_tonal, fine);
-    pass(&p.blur_h, &moments, &moments, &tmp, &params_tonal, fine);
-    pass(&p.blur_v, &tmp, &tmp, &blurred, &params_tonal, fine);
-    pass(&p.coeffs, &blurred, &blurred, &ab, &params_tonal, fine);
-    pass(&p.blur_h, &ab, &ab, &tmp, &params_tonal, fine);
-    pass(&p.blur_v, &tmp, &tmp, &blurred, &params_tonal, fine);
+    // With the tone passes: the tone textures and the tonal (a, b) `sh_band` keeps.
+    let tone_passes = if need == GuidedNeed::All {
+        let tone = divided(fine, TB_FINE_DIV);
+        let broad = divided(fine, TB_BROAD_DIV);
+        let half = divided(fine, HZ_DIV);
+        let half_coarse = divided(half, GF_COARSE_DIV);
 
-    // Dehaze: the airlight from the brightest dark channel, then the haze veil as an
-    // edge-aware guided filter of the dark channel's opening.
-    pass(
-        &p.hz_downsample,
-        input,
-        input,
-        &hz_a,
-        &params_hz_patch,
-        half,
-    );
-    pass(
-        &p.box_down,
-        &hz_a,
-        &hz_a,
-        &hz_coarse,
-        &params_hz_patch,
-        half_coarse,
-    );
-    pass(
-        &p.hz_airlight,
-        &hz_coarse,
-        &hz_coarse,
-        &airlight_view,
-        &params_hz_patch,
-        (1, 1),
-    );
-    pass(
-        &p.hz_min_h,
-        &hz_a,
-        &airlight_view,
-        &hz_b,
-        &params_hz_patch,
-        half,
-    );
-    pass(&p.hz_min_v, &hz_b, &hz_b, &hz_a, &params_hz_patch, half);
-    pass(&p.hz_max_h, &hz_a, &hz_a, &hz_b, &params_hz_patch, half);
-    pass(&p.hz_max_v, &hz_b, &hz_b, &hz_a, &params_hz_patch, half);
-    pass(&p.blur_h, &hz_a, &hz_a, &hz_b, &params_hz_gf, half);
-    pass(&p.blur_v, &hz_b, &hz_b, &hz_a, &params_hz_gf, half);
-    pass(&p.hz_coeffs, &hz_a, &hz_a, &hz_b, &params_hz_gf, half);
-    pass(&p.blur_h, &hz_b, &hz_b, &hz_a, &params_hz_gf, half);
-    pass(&p.blur_v, &hz_a, &hz_a, &haze_view, &params_hz_gf, half);
+        let (tone_base, moments) = make_texture("GF Moments / Tone Base", fine);
+        let blurred = make_view("GF Tonal Coeffs", fine);
+        let tb_luma = make_view("Tone Base Luma", tone);
+        let mut tb_ping = make_view("Tone Base Ping", tone);
+        let mut tb_pong = make_view("Tone Base Pong", tone);
+        let tb_coarse = make_view("Tone Base Coarse", broad);
+        let tb_wide = make_view("Tone Base Wide", broad);
+        let tb_fit = make_view("Tone Base Fit", broad);
+        let hz_a = make_view("Haze Ping", half);
+        let hz_b = make_view("Haze Pong", half);
+        let hz_coarse = make_view("Haze Coarse", half_coarse);
+        let (haze, haze_view) = make_texture("Haze Coeffs", half);
+        let (airlight, airlight_view) = make_texture("Haze Airlight", (AIRLIGHT_TEXELS, 1));
 
-    // Tone base: a bilateral fine level on the half grid, refined at full grid, its broad
-    // fit, tone guide, white level, key and clipped areas, stamped into one texture.
-    pass(
-        &p.box_down,
-        &moments,
-        &moments,
-        &tb_luma,
-        &params_tb_fine,
-        tone,
-    );
-    pass(
-        &p.blur_h,
-        &tb_luma,
-        &tb_luma,
-        &tb_ping,
-        &params_tb_fine,
-        tone,
-    );
-    pass(
-        &p.blur_v,
-        &tb_ping,
-        &tb_ping,
-        &tb_pong,
-        &params_tb_fine,
-        tone,
-    );
-    for _ in 0..TB_FINE_ITERATIONS {
+        let params_tb_fine = make_params(TB_FINE_RADIUS, TB_FINE_RANGE, TB_FINE_DIV);
+        let params_tb_broad = make_params(TB_BROAD_RADIUS, 0.0, TB_BROAD_DIV);
+        let params_tb_clip = make_params(TB_CLIP_RADIUS, 0.0, TB_BROAD_DIV);
+        let params_hz_patch = make_params(HZ_PATCH_RADIUS, HZ_GF_EPS, HZ_DIV);
+        let params_hz_gf = make_params(HZ_GF_RADIUS, HZ_GF_EPS, HZ_DIV);
+
+        // Log2 luminance moments, then the tonal guided filter's (a, b), blurred: Dehaze's
+        // local brightness.
+        pass(&p.downsample, input, input, &moments, &params_tonal, fine);
+        pass(&p.blur_h, &moments, &moments, &tmp, &params_tonal, fine);
+        pass(&p.blur_v, &tmp, &tmp, &blurred, &params_tonal, fine);
+        pass(&p.coeffs, &blurred, &blurred, &ab, &params_tonal, fine);
+        pass(&p.blur_h, &ab, &ab, &tmp, &params_tonal, fine);
+        pass(&p.blur_v, &tmp, &tmp, &blurred, &params_tonal, fine);
+
+        // Dehaze: the airlight from the brightest dark channel, then the haze veil as an
+        // edge-aware guided filter of the dark channel's opening.
         pass(
-            &p.tb_bilateral,
+            &p.hz_downsample,
+            input,
+            input,
+            &hz_a,
+            &params_hz_patch,
+            half,
+        );
+        pass(
+            &p.box_down,
+            &hz_a,
+            &hz_a,
+            &hz_coarse,
+            &params_hz_patch,
+            half_coarse,
+        );
+        pass(
+            &p.hz_airlight,
+            &hz_coarse,
+            &hz_coarse,
+            &airlight_view,
+            &params_hz_patch,
+            (1, 1),
+        );
+        pass(
+            &p.hz_min_h,
+            &hz_a,
+            &airlight_view,
+            &hz_b,
+            &params_hz_patch,
+            half,
+        );
+        pass(&p.hz_min_v, &hz_b, &hz_b, &hz_a, &params_hz_patch, half);
+        pass(&p.hz_max_h, &hz_a, &hz_a, &hz_b, &params_hz_patch, half);
+        pass(&p.hz_max_v, &hz_b, &hz_b, &hz_a, &params_hz_patch, half);
+        pass(&p.blur_h, &hz_a, &hz_a, &hz_b, &params_hz_gf, half);
+        pass(&p.blur_v, &hz_b, &hz_b, &hz_a, &params_hz_gf, half);
+        pass(&p.hz_coeffs, &hz_a, &hz_a, &hz_b, &params_hz_gf, half);
+        pass(&p.blur_h, &hz_b, &hz_b, &hz_a, &params_hz_gf, half);
+        pass(&p.blur_v, &hz_a, &hz_a, &haze_view, &params_hz_gf, half);
+
+        // Tone base: a bilateral fine level on the half grid, refined at full grid, its broad
+        // fit, tone guide, white level, key and clipped areas, stamped into one texture.
+        pass(
+            &p.box_down,
+            &moments,
+            &moments,
             &tb_luma,
-            &tb_pong,
+            &params_tb_fine,
+            tone,
+        );
+        pass(
+            &p.blur_h,
+            &tb_luma,
+            &tb_luma,
             &tb_ping,
             &params_tb_fine,
             tone,
         );
-        std::mem::swap(&mut tb_ping, &mut tb_pong);
-    }
-    pass(
-        &p.tb_refine,
-        &tb_pong,
-        &moments,
-        &tmp,
-        &params_tb_fine,
-        fine,
-    );
-    pass(
-        &p.tb_decimate,
-        &tmp,
-        &tmp,
-        &tb_coarse,
-        &params_tb_broad,
-        broad,
-    );
-    pass(&p.box_down, &tmp, &tmp, &tb_wide, &params_tb_broad, broad);
-    pass(
-        &p.blur_h,
-        &tb_wide,
-        &tb_wide,
-        &tb_fit,
-        &params_tb_broad,
-        broad,
-    );
-    pass(
-        &p.blur_v,
-        &tb_fit,
-        &tb_fit,
-        &tb_wide,
-        &params_tb_broad,
-        broad,
-    );
-    pass(
-        &p.tb_fit,
-        &tb_wide,
-        &tb_wide,
-        &tb_fit,
-        &params_tb_broad,
-        broad,
-    );
-    pass(
-        &p.blur_h,
-        &tb_fit,
-        &tb_fit,
-        &tb_wide,
-        &params_tb_broad,
-        broad,
-    );
-    pass(
-        &p.blur_v,
-        &tb_wide,
-        &tb_wide,
-        &tb_fit,
-        &params_tb_broad,
-        broad,
-    );
-    pass(
-        &p.tb_merge,
-        &tb_fit,
-        &tb_coarse,
-        &tb_wide,
-        &params_tb_broad,
-        broad,
-    );
-    pass(&p.tb_pack, &tb_wide, &tmp, &ab, &params_tb_broad, fine);
-    pass(&p.tb_tone, &tb_fit, &ab, &tmp, &params_tb_broad, fine);
-    pass(
-        &p.tb_peak,
-        &tb_coarse,
-        &tb_coarse,
-        &airlight_view,
-        &params_tb_broad,
-        (1, 1),
-    );
-    pass(
-        &p.tb_clip,
-        &tb_coarse,
-        &airlight_view,
-        &tb_wide,
-        &params_tb_clip,
-        broad,
-    );
-    pass(
-        &p.blur_h,
-        &tb_wide,
-        &tb_wide,
-        &tb_fit,
-        &params_tb_clip,
-        broad,
-    );
-    pass(
-        &p.blur_v,
-        &tb_fit,
-        &tb_fit,
-        &tb_wide,
-        &params_tb_clip,
-        broad,
-    );
-    pass(
-        &p.tb_stamp,
-        &tmp,
-        &tb_wide,
-        &moments,
-        &params_tb_broad,
-        fine,
-    );
+        pass(
+            &p.blur_v,
+            &tb_ping,
+            &tb_ping,
+            &tb_pong,
+            &params_tb_fine,
+            tone,
+        );
+        for _ in 0..TB_FINE_ITERATIONS {
+            pass(
+                &p.tb_bilateral,
+                &tb_luma,
+                &tb_pong,
+                &tb_ping,
+                &params_tb_fine,
+                tone,
+            );
+            std::mem::swap(&mut tb_ping, &mut tb_pong);
+        }
+        pass(
+            &p.tb_refine,
+            &tb_pong,
+            &moments,
+            &tmp,
+            &params_tb_fine,
+            fine,
+        );
+        pass(
+            &p.tb_decimate,
+            &tmp,
+            &tmp,
+            &tb_coarse,
+            &params_tb_broad,
+            broad,
+        );
+        pass(&p.box_down, &tmp, &tmp, &tb_wide, &params_tb_broad, broad);
+        pass(
+            &p.blur_h,
+            &tb_wide,
+            &tb_wide,
+            &tb_fit,
+            &params_tb_broad,
+            broad,
+        );
+        pass(
+            &p.blur_v,
+            &tb_fit,
+            &tb_fit,
+            &tb_wide,
+            &params_tb_broad,
+            broad,
+        );
+        pass(
+            &p.tb_fit,
+            &tb_wide,
+            &tb_wide,
+            &tb_fit,
+            &params_tb_broad,
+            broad,
+        );
+        pass(
+            &p.blur_h,
+            &tb_fit,
+            &tb_fit,
+            &tb_wide,
+            &params_tb_broad,
+            broad,
+        );
+        pass(
+            &p.blur_v,
+            &tb_wide,
+            &tb_wide,
+            &tb_fit,
+            &params_tb_broad,
+            broad,
+        );
+        pass(
+            &p.tb_merge,
+            &tb_fit,
+            &tb_coarse,
+            &tb_wide,
+            &params_tb_broad,
+            broad,
+        );
+        pass(&p.tb_pack, &tb_wide, &tmp, &ab, &params_tb_broad, fine);
+        pass(&p.tb_tone, &tb_fit, &ab, &tmp, &params_tb_broad, fine);
+        pass(
+            &p.tb_peak,
+            &tb_coarse,
+            &tb_coarse,
+            &airlight_view,
+            &params_tb_broad,
+            (1, 1),
+        );
+        pass(
+            &p.tb_clip,
+            &tb_coarse,
+            &airlight_view,
+            &tb_wide,
+            &params_tb_clip,
+            broad,
+        );
+        pass(
+            &p.blur_h,
+            &tb_wide,
+            &tb_wide,
+            &tb_fit,
+            &params_tb_clip,
+            broad,
+        );
+        pass(
+            &p.blur_v,
+            &tb_fit,
+            &tb_fit,
+            &tb_wide,
+            &params_tb_clip,
+            broad,
+        );
+        pass(
+            &p.tb_stamp,
+            &tmp,
+            &tb_wide,
+            &moments,
+            &params_tb_broad,
+            fine,
+        );
+
+        Some((
+            ToneTextures {
+                tone_base,
+                haze,
+                airlight,
+            },
+            blurred,
+        ))
+    } else {
+        None
+    };
+
+    // Sharpening: the local level (sqrt of linear luminance), then its wide band, stored
+    // beside the tonal (a, b) (without the tone passes `sh_band` copies unused values).
+    pass(&p.sh_level, input, input, &tmp, &params_tonal, fine);
+    let tonal_coeffs = tone_passes.as_ref().map_or(&tmp, |(_, blurred)| blurred);
+    pass(&p.sh_band, &tmp, tonal_coeffs, &ab, &params_tonal, fine);
 
     context.queue.submit(Some(encoder.finish()));
     BuiltTextures {
         coeffs,
-        tone_base,
-        haze,
-        airlight,
+        tone: tone_passes.map(|(textures, _)| textures),
     }
 }
 
@@ -631,22 +708,28 @@ mod tests {
     fn only_the_sliders_built_on_the_filter_need_it() {
         let mut adjustments = AllAdjustments::default();
         adjustments.global.exposure = 1.0;
+        adjustments.global.sharpness = -0.5;
+        assert_eq!(need(&adjustments), GuidedNeed::None);
         adjustments.global.sharpness = 0.5;
-        assert!(!is_needed(&adjustments));
+        assert_eq!(need(&adjustments), GuidedNeed::SharpenBand);
 
         adjustments.global.centré = 0.3;
-        assert!(is_needed(&adjustments));
+        assert_eq!(need(&adjustments), GuidedNeed::All);
         adjustments.global.centré = 0.0;
         adjustments.global.contrast = 0.2;
-        assert!(is_needed(&adjustments));
+        assert_eq!(need(&adjustments), GuidedNeed::All);
         adjustments.global.contrast = 0.0;
+        adjustments.global.sharpness = 0.0;
 
         // A mask counts only while it is among the active ones.
-        adjustments.mask_adjustments[1].whites = -0.2;
+        adjustments.mask_adjustments[1].sharpness = 0.4;
+        adjustments.mask_adjustments[2].whites = -0.2;
         adjustments.mask_count = 1;
-        assert!(!is_needed(&adjustments));
+        assert_eq!(need(&adjustments), GuidedNeed::None);
         adjustments.mask_count = 2;
-        assert!(is_needed(&adjustments));
+        assert_eq!(need(&adjustments), GuidedNeed::SharpenBand);
+        adjustments.mask_count = 3;
+        assert_eq!(need(&adjustments), GuidedNeed::All);
     }
 
     #[test]
@@ -683,10 +766,26 @@ mod tests {
             .collect()
     }
 
-    /// Left half dark, right half bright (linear values, as a RAW input): far from the edge
-    /// the tonal local mean and the tone base keep the side's own level (a ≈ 0, b ≈ its
-    /// log2), while across the edge the filter follows the photo (a near 1), so it does not
-    /// halo. The tone stats find the brightest level and a key between the two halves.
+    /// Left half dark, right half bright (linear values, as a RAW input).
+    fn split_input(
+        context: &GpuContext,
+        (width, height): (u32, u32),
+        dark: f32,
+        bright: f32,
+    ) -> crate::gpu_compute::Slot {
+        let image =
+            image::DynamicImage::ImageRgb32F(image::ImageBuffer::from_fn(width, height, |x, _| {
+                let v = if x < width / 2 { dark } else { bright };
+                image::Rgb([v, v, v])
+            }));
+        crate::gpu_compute::upload_image(context, &image)
+    }
+
+    /// On [`split_input`], far from the edge the tonal local mean and the tone base keep
+    /// the side's own level (a ≈ 0, b ≈ its log2), while across the edge the filter follows
+    /// the photo (a near 1), so it does not halo. The tone stats find the brightest level
+    /// and a key between the two halves. Sharpening's band is 0 on flat areas, its level
+    /// the sqrt of the side's luminance, and it leaves the strong edge out.
     #[test]
     fn tone_base_keeps_flat_areas_and_follows_edges() {
         let Some(context) = crate::gpu_processing::headless_gpu_context() else {
@@ -695,22 +794,30 @@ mod tests {
         };
         let (width, height) = (400, 300);
         let (dark, bright) = (0.02_f32, 0.5_f32);
-        let image =
-            image::DynamicImage::ImageRgb32F(image::ImageBuffer::from_fn(width, height, |x, _| {
-                let v = if x < width / 2 { dark } else { bright };
-                image::Rgb([v, v, v])
-            }));
-        let input = crate::gpu_compute::upload_image(&context, &image);
+        let input = split_input(&context, (width, height), dark, bright);
         let pipelines = GuidedFilterPipelines::new(&context.device);
-        let textures = build_textures(&context, &pipelines, &input.view, (width, height), 1);
+        let textures = build_textures(
+            &context,
+            &pipelines,
+            &input.view,
+            (width, height),
+            1,
+            GuidedNeed::All,
+        );
+        let tone = textures.tone.expect("All builds the tone textures");
 
         let coeffs = read_rgba32(&context, &textures.coeffs);
-        let tone_base = read_rgba32(&context, &textures.tone_base);
+        let tone_base = read_rgba32(&context, &tone.tone_base);
         let row = (height / 2 * width) as usize;
         for (x, level) in [(10, dark), (width - 10, bright)] {
-            let [a, b, _, _] = coeffs[row + x as usize];
+            let [a, b, band, sh_level] = coeffs[row + x as usize];
             assert!(a.abs() < 1e-3, "x {x}: a {a}");
             assert!((b - level.log2()).abs() < 1e-2, "x {x}: b {b}");
+            assert!(band.abs() < 1e-4, "x {x}: band {band}");
+            assert!(
+                (sh_level - level.sqrt()).abs() < 1e-3,
+                "x {x}: level {sh_level}"
+            );
             let base_level = tone_base[row + x as usize][0];
             assert!(
                 (base_level - level.log2()).abs() < 1e-2,
@@ -719,12 +826,64 @@ mod tests {
         }
         let [edge_a, _, _, _] = coeffs[row + (width / 2) as usize];
         assert!(edge_a > 0.5, "edge a {edge_a}");
+        // A strong edge is left out of the wide band (range weight), so it does not halo.
+        for x in [width / 2 - 1, width / 2] {
+            let [_, _, band, _] = coeffs[row + x as usize];
+            assert!(band.abs() < 1e-4, "strong edge x {x}: band {band}");
+        }
 
-        let [_, _, peak, key] = read_rgba32(&context, &textures.airlight)[2];
+        let [_, _, peak, key] = read_rgba32(&context, &tone.airlight)[2];
         assert!((peak - bright.log2()).abs() < 1e-2, "peak {peak}");
         assert!(
             key > dark.log2() - 1e-2 && key < bright.log2() + 1e-2,
             "key {key}"
+        );
+    }
+
+    /// Across a soft edge Sharpening's band is negative on the dark side and positive on
+    /// the bright one; Sharpening alone builds only that band, the same as the full build.
+    #[test]
+    fn sharpen_band_alone_matches_the_full_build() {
+        let Some(context) = crate::gpu_processing::headless_gpu_context() else {
+            eprintln!("No GPU adapter; skipping the guided filter test.");
+            return;
+        };
+        // A 1080 px short side: the wide band's full radius (`SH_REF_SHORT`).
+        let (width, height) = (1200, 1080);
+        let input = split_input(&context, (width, height), 0.18, 0.22);
+        let pipelines = GuidedFilterPipelines::new(&context.device);
+        let alone = build_textures(
+            &context,
+            &pipelines,
+            &input.view,
+            (width, height),
+            1,
+            GuidedNeed::SharpenBand,
+        );
+        let full = build_textures(
+            &context,
+            &pipelines,
+            &input.view,
+            (width, height),
+            1,
+            GuidedNeed::All,
+        );
+        assert!(alone.tone.is_none());
+
+        let band = |texture: &wgpu::Texture| {
+            read_rgba32(&context, texture)
+                .into_iter()
+                .map(|c| [c[2], c[3]])
+                .collect::<Vec<_>>()
+        };
+        let alone_band = band(&alone.coeffs);
+        assert_eq!(alone_band, band(&full.coeffs));
+        let row = (height / 2 * width) as usize;
+        let [dark_side, _] = alone_band[row + (width / 2 - 1) as usize];
+        let [bright_side, _] = alone_band[row + (width / 2) as usize];
+        assert!(
+            dark_side < -1e-3 && bright_side > 1e-3,
+            "band across the edge {dark_side}, {bright_side}"
         );
     }
 }

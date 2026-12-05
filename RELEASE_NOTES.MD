@@ -5,6 +5,31 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.136.0-dev-furka — 2026-12-04
+
+> **Sharpened photos will look different.** Sharpening now uses the new
+> sharpening from RapidRAW 1.7 ("Furka"). Every photo, preset and Orbit
+> Blend Pad result that uses Sharpening renders differently after
+> updating, and so do photos with a manual Chromatic Aberration
+> correction (slightly). Files you exported earlier stay as they are
+> until you export them again.
+
+### Develop
+
+- **Sharpening** no longer draws light or dark halos along edges, and
+  works the same at any Exposure. It sharpens fine detail and slightly
+  larger texture together, holds each pixel within the brightness of its
+  neighbours, and leaves deep shadows and near-white areas alone.
+- **Threshold** now sets how faint a detail can be and still be left
+  unsharpened, so a higher value keeps flat areas and noise smooth.
+  Masks keep their own Threshold.
+- With **Luminance** noise reduction on, Sharpening leaves the noise it
+  removed alone.
+- Negative Sharpening softens evenly, without wormy edges, also when
+  Clarity, Structure or the tone sliders are used.
+- **Chromatic Aberration** correction shifts red and blue by fractions
+  of a pixel, so corrected edges are cleaner and fringes no longer step.
+
 ## 1.135.0-dev-furka — 2026-12-04
 
 > **Your edits will look different.** The tone sliders and Dehaze now use
@@ -22,9 +47,10 @@ description.
   edges. Highlights recovers much more from bright skies and clouds and
   holds blown-out areas at white instead of turning them grey.
 - **Whites** and **Blacks** shape the ends of the tone range after
-  Contrast. Blacks is about as strong as Whites now: it reaches true
-  black, and raising it lifts what Contrast crushed without flattening
-  the shadows.
+  Contrast. Whites now brightens only the brightest tones instead of the
+  whole photo, so it is much gentler than before. Blacks is stronger: it
+  reaches true black, and raising it lifts what Contrast crushed without
+  flattening the shadows.
 - **Contrast** curves around the photo's own middle tone, so dark and
   bright photos keep detail at both ends instead of crushing to black.
 - **Clarity** and **Structure** (and Centré's clarity) use the same base:

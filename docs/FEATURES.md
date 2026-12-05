@@ -314,6 +314,14 @@ details are in `RELEASE_NOTES.MD`.
   Clarity and Structure work on the same base; Dehaze estimates the haze
   colour from the photo (negative values add mist). Existing edits render
   with the new engine.
+- **Halo-free Sharpening (RapidRAW "Furka" engine, ported in wave 5)**:
+  fine detail plus a slightly wider edge-aware band, the same at any
+  Exposure, held within each pixel's neighbourhood so it draws no halos;
+  Threshold cores faint detail, Luminance NR raises it so noise stays
+  removed, and negative Sharpening softens without wormy edges. Masks
+  keep their own Sharpening and Threshold. Manual Chromatic Aberration
+  shifts red and blue by fractions of a pixel. Existing edits render with
+  the new sharpening.
 - **Compare Before and After**, like Lightroom Classic: Side by Side
   (zoom and pan linked) or a split of one photo, left/right or
   top/bottom, with a draggable line; small "Before"/"After" labels in the

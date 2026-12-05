@@ -12,7 +12,7 @@ use wgpu::util::{DeviceExt, TextureDataOrder};
 
 use crate::app_state::GpuLane;
 use crate::custom_profile::ProfileTable;
-use crate::guided_filter::{GUIDED_BINDINGS, GuidedFilterPipelines, GuidedTextures};
+use crate::guided_filter::{GUIDED_BINDINGS, GuidedFilterPipelines, GuidedNeed, GuidedTextures};
 use crate::image_processing::{AllAdjustments, GpuContext, MAX_MASKS};
 use crate::lut_processing::Lut;
 use crate::render_source::RenderSource;
@@ -1771,12 +1771,21 @@ impl GpuProcessor {
         Ok(Some(blurred))
     }
 
-    /// The guided filter's textures of `input`, built on its first render that needs them.
-    fn guided_textures(&self, input: &RenderInput, is_raw: u32) -> Arc<GuidedTextures> {
+    /// The guided filter's textures of `input`, built on its first render that needs them
+    /// and rebuilt in full when a later render needs more than Sharpening's band.
+    fn guided_textures(
+        &self,
+        input: &RenderInput,
+        is_raw: u32,
+        need: GuidedNeed,
+    ) -> Arc<GuidedTextures> {
         let key = (input.generation, is_raw);
         let mut cache = self.guided_cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, textures)) = cache.iter().find(|(k, _)| *k == key) {
-            return Arc::clone(textures);
+        if let Some(index) = cache.iter().position(|(k, _)| *k == key) {
+            if cache[index].1.covers(need) {
+                return Arc::clone(&cache[index].1);
+            }
+            cache.remove(index);
         }
         let textures = Arc::new(crate::guided_filter::build(
             &self.context,
@@ -1784,6 +1793,7 @@ impl GpuProcessor {
             input.texture_view,
             (input.width, input.height),
             is_raw,
+            need,
         ));
         if cache.len() >= GUIDED_CACHE_ENTRIES {
             cache.remove(0);
@@ -2056,10 +2066,11 @@ impl GpuProcessor {
             RenderOutputPrecision::SixteenBit => RenderedPixels::U16(vec![0u16; output_len]),
         };
 
-        let guided = crate::guided_filter::is_needed(&adjustments)
-            .then(|| self.guided_textures(&input, adjustments.global.is_raw_image));
+        let guided_need = crate::guided_filter::need(&adjustments);
+        let guided = (guided_need != GuidedNeed::None)
+            .then(|| self.guided_textures(&input, adjustments.global.is_raw_image, guided_need));
         let guided_views = match &guided {
-            Some(guided) => guided.views(),
+            Some(guided) => guided.views(&self.pipelines.dummy_blur_view),
             None => [&self.pipelines.dummy_blur_view; GUIDED_BINDINGS.len()],
         };
         profile_mark(device, "guided filter");
