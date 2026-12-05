@@ -1,12 +1,19 @@
+use crate::demosaic::Mosaic;
 use crate::image_processing::apply_orientation;
 use anyhow::{Result, anyhow};
 use image::{DynamicImage, ImageBuffer, Rgba};
 use rawler::{
     decoders::{Orientation, RawDecodeParams},
-    imgop::develop::{DemosaicAlgorithm, Intermediate, ProcessingStep, RawDevelop},
+    imgop::{
+        develop::{DemosaicAlgorithm, Intermediate, ProcessingStep, RawDevelop},
+        matrix::{multiply, normalize, pseudo_inverse},
+        xyz::{Illuminant, SRGB_TO_XYZ_D65},
+    },
+    pixarray::RgbF32,
     rawimage::{RawImage, RawPhotometricInterpretation},
     rawsource::RawSource,
 };
+use rayon::prelude::*;
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{
@@ -142,48 +149,26 @@ fn develop_internal(
         _ => (false, true),
     };
 
-    let original_white_level = raw_image
-        .whitelevel
-        .0
-        .first()
-        .cloned()
-        .unwrap_or(u16::MAX as u32) as f32;
-    let original_black_level = raw_image
-        .blacklevel
-        .levels
-        .first()
-        .map(|r| r.as_f32())
-        .unwrap_or(0.0);
-
-    for level in raw_image.whitelevel.0.iter_mut() {
-        *level = u32::MAX;
-    }
-
-    let mut developer = RawDevelop::default();
-
-    if is_linear_format {
-        developer.steps.retain(|&step| {
-            step != ProcessingStep::SRgb
-                && step != ProcessingStep::Demosaic
-                && (apply_calibration || step != ProcessingStep::Calibrate)
-        });
-    } else if fast_demosaic {
-        developer.demosaic_algorithm = DemosaicAlgorithm::Speed;
-        developer.steps.retain(|&step| step != ProcessingStep::SRgb);
-    } else {
-        developer.steps.retain(|&step| step != ProcessingStep::SRgb);
-    }
-
     raw_image.wb_coeffs =
         crate::multi_exposure::neutralize_wb_if_multiexposure(raw_image.wb_coeffs, file_bytes);
 
     check_cancel()?;
-    let mut developed_intermediate = developer.develop_intermediate(&raw_image)?;
+    let demosaiced = if is_linear_format || fast_demosaic {
+        None
+    } else {
+        demosaic_calibrated(&raw_image)
+    };
+    let (mut developed_intermediate, rescale_factor) = match demosaiced {
+        Some(rgb) => (Intermediate::ThreeColor(rgb), 1.0),
+        None => develop_with_rawler(
+            &mut raw_image,
+            is_linear_format,
+            fast_demosaic,
+            apply_calibration,
+        )?,
+    };
 
     drop(raw_image);
-
-    let denominator = (original_white_level - original_black_level).max(1.0);
-    let rescale_factor = (u32::MAX as f32 - original_black_level) / denominator;
 
     let safe_highlight_compression = highlight_compression.max(1.01);
 
@@ -286,6 +271,112 @@ fn develop_internal(
     };
 
     Ok((dynamic_image, orientation))
+}
+
+/// rawler's development without its sRGB gamma, and the factor that scales its result to 0–1
+/// of the white level: the white level is lifted first, so highlights are not clipped.
+fn develop_with_rawler(
+    raw_image: &mut RawImage,
+    is_linear_format: bool,
+    fast_demosaic: bool,
+    apply_calibration: bool,
+) -> Result<(Intermediate, f32)> {
+    let original_white_level = raw_image
+        .whitelevel
+        .0
+        .first()
+        .cloned()
+        .unwrap_or(u16::MAX as u32) as f32;
+    let original_black_level = raw_image
+        .blacklevel
+        .levels
+        .first()
+        .map(|r| r.as_f32())
+        .unwrap_or(0.0);
+
+    for level in raw_image.whitelevel.0.iter_mut() {
+        *level = u32::MAX;
+    }
+
+    let mut developer = RawDevelop::default();
+
+    if is_linear_format {
+        developer.steps.retain(|&step| {
+            step != ProcessingStep::SRgb
+                && step != ProcessingStep::Demosaic
+                && (apply_calibration || step != ProcessingStep::Calibrate)
+        });
+    } else if fast_demosaic {
+        developer.demosaic_algorithm = DemosaicAlgorithm::Speed;
+        developer.steps.retain(|&step| step != ProcessingStep::SRgb);
+    } else {
+        developer.steps.retain(|&step| step != ProcessingStep::SRgb);
+    }
+
+    let intermediate = developer.develop_intermediate(raw_image)?;
+
+    let denominator = (original_white_level - original_black_level).max(1.0);
+    let rescale_factor = (u32::MAX as f32 - original_black_level) / denominator;
+    Ok((intermediate, rescale_factor))
+}
+
+/// What `develop_with_rawler` gives for a full decode, already scaled to 0–1, with upstream's
+/// demosaicing (`crate::demosaic`) in place of rawler's PPG and X-Trans demosaicing: white
+/// balance, demosaic, rawler's camera matrix and rawler's default crop. `None` for a sensor
+/// it does not handle (four colours, unusual black levels, Fuji's rotated sensors), which
+/// rawler then develops.
+fn demosaic_calibrated(raw_image: &RawImage) -> Option<RgbF32> {
+    if raw_image.fuji_rotation_width.is_some() {
+        return None;
+    }
+    let wb = if raw_image.wb_coeffs[0].is_nan() {
+        [1.0; 3]
+    } else {
+        [
+            raw_image.wb_coeffs[0],
+            raw_image.wb_coeffs[1],
+            raw_image.wb_coeffs[2],
+        ]
+    };
+    let mosaic = Mosaic::new(raw_image, wb)?;
+    let domain = mosaic.domain();
+    let crop = raw_image
+        .crop_area
+        .map(|crop| crop.intersection(&domain))
+        .filter(|crop| !crop.is_empty())
+        .unwrap_or(domain);
+
+    let mut rgb = mosaic.demosaic_crop(crop);
+    if let Some(cam2rgb) = camera_to_srgb(raw_image) {
+        rgb.par_iter_mut().for_each(|p| {
+            let [r, g, b] = *p;
+            *p = cam2rgb.map(|row| (row[0] * r + row[1] * g + row[2] * b).max(0.0));
+        });
+    } else {
+        log::warn!("No colour matrix for this camera, keeping camera RGB.");
+    }
+    Some(RgbF32::new_with(rgb, crop.d.w, crop.d.h))
+}
+
+/// rawler's camera RGB to linear sRGB matrix (its `Calibrate` step): from the D65 colour
+/// matrix, or the first one.
+fn camera_to_srgb(raw_image: &RawImage) -> Option<[[f32; 4]; 3]> {
+    let (_, matrix) = raw_image
+        .color_matrix
+        .iter()
+        .find(|(illuminant, _)| **illuminant == Illuminant::D65)
+        .or_else(|| raw_image.color_matrix.iter().next())?;
+    if matrix.len() % 3 != 0 {
+        return None;
+    }
+    let mut xyz2cam = [[0.0f32; 3]; 4];
+    for (row, values) in xyz2cam.iter_mut().zip(matrix.chunks_exact(3)) {
+        row.copy_from_slice(values);
+    }
+    Some(pseudo_inverse(normalize(multiply(
+        &xyz2cam,
+        &SRGB_TO_XYZ_D65,
+    ))))
 }
 
 pub fn get_fast_demosaic_scale_factor(

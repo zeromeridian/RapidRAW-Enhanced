@@ -24,6 +24,7 @@ mod cache_utils;
 mod colour_profile;
 mod culling;
 mod custom_profile;
+mod demosaic;
 mod denoising;
 mod editor_round_trip;
 mod effect_maps;

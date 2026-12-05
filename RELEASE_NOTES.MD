@@ -5,6 +5,32 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.137.1-dev-furka — 2026-12-05
+
+### RAW decoding
+
+- RAW files demosaiced on the graphics card are handed back with less
+  copying, so they open a little faster.
+
+## 1.137.0-dev-furka — 2026-12-04
+
+> **RAW files look slightly different.** RAW files from Bayer and
+> Fujifilm X-Trans cameras are now demosaiced with the methods from
+> RapidRAW 1.7 ("Furka"), so fine detail and edges render a little
+> differently after updating. Colours, white balance and highlights stay
+> as before. Files you exported earlier stay as they are until you export
+> them again.
+
+### RAW decoding
+
+- **Bayer** RAW files are demosaiced with RCD and residual
+  interpolation: sharper fine detail, cleaner colour along edges, and no
+  maze patterns or green checkerboard in bright flat areas such as snow.
+- **Fujifilm X-Trans** RAW files are demosaiced with three-pass
+  Markesteijn: crisper detail and fewer false colours.
+- Demosaicing runs on the graphics card. Without a usable graphics card
+  the same method runs on the processor.
+
 ## 1.136.0-dev-furka — 2026-12-04
 
 > **Sharpened photos will look different.** Sharpening now uses the new

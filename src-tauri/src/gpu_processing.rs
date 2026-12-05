@@ -599,6 +599,7 @@ pub fn get_or_init_gpu_context(
     };
     let warm_context = new_context.clone();
     std::thread::spawn(move || {
+        crate::demosaic::use_gpu(&warm_context);
         warm_context.compute().warm(&warm_context.device);
     });
     *context_lock = Some(new_context.clone());

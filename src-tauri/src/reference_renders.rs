@@ -27,12 +27,15 @@ pub(crate) struct ReferenceRenderer {
 }
 
 impl ReferenceRenderer {
-    /// `None` on a machine without a usable GPU adapter. Loads the bundled Lensfun database, as
-    /// start-up does, so version 2 lens corrections find their profiles.
+    /// `None` on a machine without a usable GPU adapter. Loads the bundled Lensfun database and
+    /// demosaics RAW files on its GPU, as start-up does, so version 2 lens corrections find
+    /// their profiles and RAW files decode as in the app.
     pub fn new() -> Option<Self> {
         crate::lens_correction::use_bundled_database();
+        let context = headless_gpu_context()?;
+        crate::demosaic::use_gpu(&context);
         Some(Self {
-            context: headless_gpu_context()?,
+            context,
             lane: GpuLane::default(),
             luts: LutCache::default(),
             settings: AppSettings::default(),

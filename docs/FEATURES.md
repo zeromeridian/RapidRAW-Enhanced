@@ -322,6 +322,12 @@ details are in `RELEASE_NOTES.MD`.
   keep their own Sharpening and Threshold. Manual Chromatic Aberration
   shifts red and blue by fractions of a pixel. Existing edits render with
   the new sharpening.
+- **GPU demosaicing (RapidRAW "Furka" engine, ported in wave 5)**: Bayer
+  RAWs use RCD with residual interpolation (no maze patterns, no green
+  checkerboard in bright flat areas), Fujifilm X-Trans RAWs three-pass
+  Markesteijn; on the graphics card, with the same method on the
+  processor as fallback. Colour, white balance and highlights are
+  unchanged; thumbnails keep the fast decode.
 - **Compare Before and After**, like Lightroom Classic: Side by Side
   (zoom and pan linked) or a split of one photo, left/right or
   top/bottom, with a draggable line; small "Before"/"After" labels in the
