@@ -3,32 +3,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'react-toastify';
 import { useEditorStore } from '../store/useEditorStore';
 import { useEditorActions } from './useEditorActions';
-import { Adjustments, AiPatch, MaskContainer, Coord } from '../utils/adjustments';
+import { Adjustments, AiPatch, MaskContainer, Coord, pickWarpGeometry } from '../utils/adjustments';
 import { Mask, SubMask } from '../components/panel/right/Masks';
 import { Invokes } from '../components/ui/AppProperties';
 import { aiSubMasksToMake } from '../utils/maskUtils';
 import { useAuth } from '@clerk/react';
-
-const getTransformAdjustments = (adj: Adjustments) => ({
-  transformDistortion: adj.transformDistortion,
-  transformVertical: adj.transformVertical,
-  transformHorizontal: adj.transformHorizontal,
-  transformRotate: adj.transformRotate,
-  transformAspect: adj.transformAspect,
-  transformScale: adj.transformScale,
-  transformXOffset: adj.transformXOffset,
-  transformYOffset: adj.transformYOffset,
-  transformConstrainCrop: adj.transformConstrainCrop,
-  lensDistortionAmount: adj.lensDistortionAmount,
-  lensVignetteAmount: adj.lensVignetteAmount,
-  lensTcaAmount: adj.lensTcaAmount,
-  lensDistortionParams: adj.lensDistortionParams,
-  lensMaker: adj.lensMaker,
-  lensModel: adj.lensModel,
-  lensDistortionEnabled: adj.lensDistortionEnabled,
-  lensTcaEnabled: adj.lensTcaEnabled,
-  lensVignetteEnabled: adj.lensVignetteEnabled,
-});
 
 /** The mask or AI edit component `id`, whose other parameters a newly made bitmap keeps. */
 const findSubMask = (adjustments: Adjustments, id: string): SubMask | undefined =>
@@ -177,7 +156,7 @@ export function useAiMasking() {
       }));
 
       try {
-        const transformAdjustments = getTransformAdjustments(adjustments);
+        const transformAdjustments = pickWarpGeometry(adjustments);
         const newMaskParams: any = await invoke(Invokes.GenerateAiSubjectMask, {
           jsAdjustments: transformAdjustments,
           endPoint: [endPoint.x, endPoint.y],
@@ -293,7 +272,7 @@ export function useAiMasking() {
     setEditor({ isGeneratingAiMask: true });
 
     try {
-      const transformAdjustments = getTransformAdjustments(adjustments);
+      const transformAdjustments = pickWarpGeometry(adjustments);
       const isInpaintMask = !!adjustments.aiPatches?.some((p: AiPatch) =>
         p.subMasks.some((sm: SubMask) => sm.id === subMaskId),
       );
@@ -326,7 +305,7 @@ export function useAiMasking() {
     setEditor({ isGeneratingAiMask: true });
 
     try {
-      const transformAdjustments = getTransformAdjustments(adjustments);
+      const transformAdjustments = pickWarpGeometry(adjustments);
       const newParameters = await invoke('generate_ai_depth_mask', {
         jsAdjustments: transformAdjustments,
         path: selectedImage.path,
@@ -359,7 +338,7 @@ export function useAiMasking() {
     setEditor({ isGeneratingAiMask: true });
 
     try {
-      const transformAdjustments = getTransformAdjustments(adjustments);
+      const transformAdjustments = pickWarpGeometry(adjustments);
       const newParameters = await invoke(Invokes.GenerateAiForegroundMask, {
         jsAdjustments: transformAdjustments,
         flipHorizontal: adjustments.flipHorizontal,
@@ -385,7 +364,7 @@ export function useAiMasking() {
     setEditor({ isGeneratingAiMask: true });
 
     try {
-      const transformAdjustments = getTransformAdjustments(adjustments);
+      const transformAdjustments = pickWarpGeometry(adjustments);
       const newParameters = await invoke(Invokes.GenerateAiSkyMask, {
         jsAdjustments: transformAdjustments,
         path: selectedImage.path,
@@ -412,7 +391,7 @@ export function useAiMasking() {
     setEditor({ isGeneratingAiMask: true });
 
     try {
-      const transformAdjustments = getTransformAdjustments(adjustments);
+      const transformAdjustments = pickWarpGeometry(adjustments);
       const newParameters = await invoke<Record<string, unknown>>(Invokes.GenerateAiTextMask, {
         jsAdjustments: transformAdjustments,
         path: selectedImage.path,
@@ -464,7 +443,7 @@ export function useAiMasking() {
       adjustments?.aiPatches?.flatMap((p: AiPatch) => p.subMasks).find((sm: SubMask) => sm.id === activeAiSubMaskId);
 
     if (activeSubMask?.type === 'ai-subject' && selectedImage?.path) {
-      const transformAdjustments = getTransformAdjustments(adjustments);
+      const transformAdjustments = pickWarpGeometry(adjustments);
       invoke('precompute_ai_subject_mask', {
         jsAdjustments: transformAdjustments,
         path: selectedImage.path,

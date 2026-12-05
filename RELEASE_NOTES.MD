@@ -5,6 +5,17 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.138.4-dev-furka — 2026-12-05
+
+### Masks
+
+- AI masks (Sky, Subject, Foreground, Text, Depth) and AI edits now line
+  up with the photo when lens correction is on. Before, the AI looked at
+  the photo without the lens correction Develop shows, so a mask could hold a shifted
+  copy of poles, lamps or edges. Masks made earlier keep the offset until
+  you generate them again.
+- AI masks also follow Guided Upright now.
+
 ## 1.138.3-dev-furka — 2026-12-05
 
 ### RAW decoding

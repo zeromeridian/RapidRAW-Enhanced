@@ -12,7 +12,7 @@ use tokio::task::JoinHandle;
 use wgpu::{Texture, TextureView};
 
 use crate::ai_processing::AiState;
-use crate::cache_utils::DecodedImageCache;
+use crate::cache_utils::{DecodedImageCache, WarpedImageCache};
 use crate::gpu_processing::GpuProcessor;
 use crate::image_processing::GpuContext;
 use crate::launch_request::ExternalEditSession;
@@ -319,7 +319,7 @@ pub struct AppState {
     pub geometry_cache: Mutex<HashMap<u64, DynamicImage>>,
     pub thumbnail_base_cache: Mutex<HashMap<String, ThumbnailBase>>,
     pub load_image_generation: Arc<AtomicUsize>,
-    pub full_warped_cache: Mutex<Option<(u64, Arc<DynamicImage>)>>,
+    pub full_warped_cache: Mutex<Option<WarpedImageCache>>,
     /// The editor's patched full-resolution base (`lib::prepare_preview_source`).
     pub patched_cache: Mutex<Option<(u64, Arc<DynamicImage>)>>,
     /// That base shrunk for upload to the GPU (`lib::prepare_preview_source`).

@@ -1686,8 +1686,11 @@ export type MotionBlurLayer = 'auto' | 'subject' | 'panning' | 'uniform';
 export const DEFAULT_MOTION_BLUR_HIGHLIGHTS = 30;
 export const DEFAULT_MOTION_BLUR_DEPTH = 50;
 
-/** Values that warp the effect maps onto the image; mirrors `GEOMETRY_KEYS` in `cache_utils.rs`. */
-export const EFFECT_MAP_GEOMETRY_KEYS = [
+/**
+ * Values that warp the photo (transform, Guided Upright, lens corrections), as the backend reads
+ * them for the AI tools and effect maps; mirrors `GEOMETRY_KEYS` in `cache_utils.rs`.
+ */
+export const WARP_GEOMETRY_KEYS = [
   'transformDistortion',
   'transformVertical',
   'transformHorizontal',
@@ -1710,6 +1713,8 @@ export const EFFECT_MAP_GEOMETRY_KEYS = [
   'lensTcaEnabled',
   'lensVignetteEnabled',
 ] as const satisfies ReadonlyArray<keyof Adjustments>;
+
+export type WarpGeometry = Pick<Adjustments, (typeof WARP_GEOMETRY_KEYS)[number]>;
 
 /** Lens Blur's focus range when an edit has none; mirrors the fallbacks in `lens_blur.rs`. */
 export const LENS_BLUR_RANGE_DEFAULTS = { minDepth: 20, maxDepth: 100, minFade: 15, maxFade: 15 } as const;
@@ -1748,6 +1753,10 @@ export const luminanceMaskRangeAround = (luminance: number) => {
 export const pickCropGeometry = (adjustments: Adjustments): CropGeometry =>
   Object.fromEntries(CROP_GEOMETRY_KEYS.map((key) => [key, structuredClone(adjustments[key])])) as CropGeometry;
 
+/** The edit's `WARP_GEOMETRY_KEYS`: what the backend needs to warp the photo as Develop shows it. */
+export const pickWarpGeometry = (adjustments: Adjustments): WarpGeometry =>
+  Object.fromEntries(WARP_GEOMETRY_KEYS.map((key) => [key, adjustments[key]])) as WarpGeometry;
+
 /**
  * The Before photo of Compare and Show Original: the photo as a reset leaves it, framed like the
  * edit (its crop, rotation, flips, transform and lens corrections), so both line up.
@@ -1755,7 +1764,7 @@ export const pickCropGeometry = (adjustments: Adjustments): CropGeometry =>
 export const getBeforeAdjustments = (adjustments: Adjustments, isRaw: boolean): Adjustments => ({
   ...getInitialAdjustments(isRaw),
   ...pickCropGeometry(adjustments),
-  ...Object.fromEntries(EFFECT_MAP_GEOMETRY_KEYS.map((key) => [key, adjustments[key]])),
+  ...pickWarpGeometry(adjustments),
 });
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>

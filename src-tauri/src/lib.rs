@@ -118,8 +118,8 @@ use tempfile::NamedTempFile;
 use tokio::sync::Mutex as TokioMutex;
 
 use crate::cache_utils::{
-    DecodedImageCache, GEOMETRY_KEYS, calculate_full_job_hash, calculate_geometry_hash,
-    calculate_patch_hash, calculate_transform_hash, calculate_visual_hash,
+    DecodedImageCache, GEOMETRY_KEYS, WarpedImageCache, calculate_full_job_hash,
+    calculate_geometry_hash, calculate_patch_hash, calculate_transform_hash, calculate_visual_hash,
 };
 use crate::file_management::{parse_virtual_path, read_file_mapped};
 use crate::formats::is_raw_file;
@@ -426,33 +426,78 @@ pub fn full_warped_image(
     apply_geometry_warp(build_full_source_image(decoded, is_raw), js_adjustments).into_owned()
 }
 
+/// The open photo as `full_warped_image` warps it for `js_adjustments`, cached.
 pub fn get_cached_full_warped_image(
     state: &tauri::State<AppState>,
     js_adjustments: &serde_json::Value,
 ) -> Result<Arc<DynamicImage>, String> {
-    let path = editor_image_path(state).ok_or("No original image loaded")?;
-    let with_profile = lens_correction::with_lens_profile(&path, js_adjustments);
+    cached_warped_image(state, open_photo(state)?, js_adjustments)
+}
+
+/// `get_cached_full_warped_image`, refused when the open photo is not `path`: a request sent
+/// before another photo opened, whose result the AI caches would file under `path`.
+pub fn get_cached_full_warped_image_of(
+    state: &tauri::State<AppState>,
+    path: &str,
+    js_adjustments: &serde_json::Value,
+) -> Result<Arc<DynamicImage>, String> {
+    let loaded = open_photo(state)?;
+    if loaded.path != path {
+        return Err("Another photo was opened while this one was being processed".to_string());
+    }
+    cached_warped_image(state, loaded, js_adjustments)
+}
+
+/// The open photo's path and image, read together so they belong to the same photo.
+fn open_photo(state: &tauri::State<AppState>) -> Result<LoadedImage, String> {
+    state
+        .original_image
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| "No original image loaded".to_string())
+}
+
+fn cached_warped_image(
+    state: &tauri::State<AppState>,
+    loaded: LoadedImage,
+    js_adjustments: &serde_json::Value,
+) -> Result<Arc<DynamicImage>, String> {
+    let with_profile = lens_correction::with_lens_profile(&loaded.path, js_adjustments);
     let js_adjustments = with_profile.as_ref();
     let geo_hash = calculate_geometry_hash(js_adjustments);
 
+    if let Some(cached) = state
+        .full_warped_cache
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|cache| cache.get(&loaded.image, geo_hash))
     {
-        let cache_lock = state.full_warped_cache.lock().unwrap();
-        if let Some((hash, img)) = cache_lock.as_ref()
-            && *hash == geo_hash
-        {
-            return Ok(Arc::clone(img));
-        }
+        return Ok(cached);
     }
 
-    let (base_arc, is_raw) = get_original_image(state)?;
-    let warped_arc = Arc::new(full_warped_image(base_arc.as_ref(), is_raw, js_adjustments));
+    let warped = Arc::new(full_warped_image(
+        loaded.image.as_ref(),
+        loaded.is_raw,
+        js_adjustments,
+    ));
 
+    // Stored only while its photo is still open (`load_image` clears the cache when another
+    // opens), so a request that outlives the switch leaves nothing behind.
+    let open = state.original_image.lock().unwrap();
+    if open
+        .as_ref()
+        .is_some_and(|open| Arc::ptr_eq(&open.image, &loaded.image))
     {
-        let mut cache_lock = state.full_warped_cache.lock().unwrap();
-        *cache_lock = Some((geo_hash, Arc::clone(&warped_arc)));
+        *state.full_warped_cache.lock().unwrap() = Some(WarpedImageCache::new(
+            &loaded.image,
+            geo_hash,
+            Arc::clone(&warped),
+        ));
     }
 
-    Ok(warped_arc)
+    Ok(warped)
 }
 
 #[tauri::command]

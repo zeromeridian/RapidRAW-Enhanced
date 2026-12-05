@@ -23,7 +23,7 @@ use crate::ai_processing::{
 use crate::app_settings::{AppSettings, settings_snapshot};
 use crate::app_state::AppState;
 use crate::cache_utils::GEOMETRY_KEYS;
-use crate::get_cached_full_warped_image;
+use crate::{get_cached_full_warped_image, get_cached_full_warped_image_of};
 
 const NO_FOREGROUND_FOUND: &str = "No foreground found";
 const NO_SKY_FOUND: &str = "No sky found";
@@ -358,7 +358,7 @@ pub async fn generate_ai_sky_mask(
     .await
     .map_err(|e| e.to_string())?;
 
-    let warped_image = get_cached_full_warped_image(&state, &js_adjustments)?;
+    let warped_image = get_cached_full_warped_image_of(&state, &path, &js_adjustments)?;
 
     let features = cached_esam3_features(
         &state.ai_state,
@@ -399,7 +399,7 @@ pub async fn generate_ai_text_mask(
     .await
     .map_err(|e| e.to_string())?;
 
-    let warped_image = get_cached_full_warped_image(&state, &js_adjustments)?;
+    let warped_image = get_cached_full_warped_image_of(&state, &path, &js_adjustments)?;
 
     let features = cached_esam3_features(
         &state.ai_state,
@@ -460,7 +460,7 @@ pub async fn generate_ai_depth_mask(
         match &ai_state.depth_map {
             Some(cached) if cached.path_hash == path_hash => cached.clone(),
             _ => {
-                let warped_image = get_cached_full_warped_image(&state, &js_adjustments)?;
+                let warped_image = get_cached_full_warped_image_of(&state, &path, &js_adjustments)?;
                 let new_cache = depth_map(&models, &warped_image, path_hash)?;
                 ai_state.depth_map = Some(new_cache.clone());
                 new_cache
@@ -595,7 +595,7 @@ pub async fn generate_ai_subject_mask(
         match &ai_state.embeddings {
             Some(cached) if cached.path_hash == path_hash => cached.clone(),
             _ => {
-                let warped_image = get_cached_full_warped_image(&state, &js_adjustments)?;
+                let warped_image = get_cached_full_warped_image_of(&state, &path, &js_adjustments)?;
                 let new_embeddings = subject_embeddings(&models, &warped_image, path_hash)?;
                 ai_state.embeddings = Some(new_embeddings.clone());
                 new_embeddings
@@ -606,7 +606,11 @@ pub async fn generate_ai_subject_mask(
     let refinement_image = if skip_refinement.unwrap_or(false) {
         None
     } else {
-        Some(get_cached_full_warped_image(&state, &js_adjustments)?)
+        Some(get_cached_full_warped_image_of(
+            &state,
+            &path,
+            &js_adjustments,
+        )?)
     };
     let geometry = MaskGeometry {
         rotation,
@@ -664,7 +668,7 @@ pub async fn precompute_ai_subject_mask(
         return Ok(());
     }
 
-    let warped_image = get_cached_full_warped_image(&state, &js_adjustments)?;
+    let warped_image = get_cached_full_warped_image_of(&state, &path, &js_adjustments)?;
     ai_state.embeddings = Some(subject_embeddings(&models, &warped_image, path_hash)?);
 
     Ok(())

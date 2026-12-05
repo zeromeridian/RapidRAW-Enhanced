@@ -6,7 +6,14 @@ import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'react-toastify';
 
 import { ImageDimensions, RenderSize, useImageRenderSize } from '../../hooks/useImageRenderSize';
-import { Adjustments, AiPatch, MaskContainer, getUpscaleFactor } from '../../utils/adjustments';
+import {
+  Adjustments,
+  AiPatch,
+  MaskContainer,
+  getUpscaleFactor,
+  pickCropGeometry,
+  pickWarpGeometry,
+} from '../../utils/adjustments';
 import {
   calculateCenteredCrop,
   fitCropTowards,
@@ -1651,38 +1658,7 @@ export default function Editor({ onBackToLibrary, onContextMenu, onImageSelect, 
 
     if (!activeMaskDef) return null;
 
-    const geometryKeys = [
-      'crop',
-      'rotation',
-      'flipHorizontal',
-      'flipVertical',
-      'orientationSteps',
-      'transformDistortion',
-      'transformVertical',
-      'transformHorizontal',
-      'transformRotate',
-      'transformAspect',
-      'transformScale',
-      'transformXOffset',
-      'transformYOffset',
-      'transformConstrainCrop',
-      'lensDistortionAmount',
-      'lensVignetteAmount',
-      'lensTcaAmount',
-      'lensCorrectionVersion',
-      'lensCorrectionMode',
-      'lensDistortionParams',
-      'lensMaker',
-      'lensModel',
-      'lensDistortionEnabled',
-      'lensTcaEnabled',
-      'lensVignetteEnabled',
-    ];
-
-    const geometry: any = {};
-    geometryKeys.forEach((k) => {
-      geometry[k] = (adjustments as any)[k];
-    });
+    const geometry = { ...pickCropGeometry(adjustments), ...pickWarpGeometry(adjustments) };
 
     const subMasks = activeMaskDef.subMasks?.map((sm: any) => {
       const { parameters, ...rest } = sm;

@@ -25,7 +25,7 @@ import {
   sceneOverlay,
   sceneUniforms,
 } from './scene';
-import { Adjustments, EFFECT_MAP_GEOMETRY_KEYS, EffectMapKey } from '../../../utils/adjustments';
+import { Adjustments, EffectMapKey, WARP_GEOMETRY_KEYS } from '../../../utils/adjustments';
 
 type DepthScopeProps = {
   scene: DepthScene;
@@ -116,7 +116,7 @@ const fetchPreview = (mapKey: EffectMapKey | undefined, mapValue: string, signat
 };
 
 const geometrySignature = (adjustments: Adjustments) =>
-  EFFECT_MAP_GEOMETRY_KEYS.map((key) => JSON.stringify(adjustments[key] ?? null)).join('|');
+  WARP_GEOMETRY_KEYS.map((key) => JSON.stringify(adjustments[key] ?? null)).join('|');
 
 const SAMPLE_RADIUS = 1;
 

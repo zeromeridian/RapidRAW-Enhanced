@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::SystemTime;
 
 pub const GEOMETRY_KEYS: &[&str] = &[
@@ -304,6 +304,31 @@ impl DecodeFingerprint {
     }
 }
 
+/// The open photo warped for masks and the AI tools (`get_cached_full_warped_image`), tied to
+/// the decoded photo it came from, so it never stands in for another photo with the same
+/// geometry. The photo is held weakly: the cache does not keep a closed photo in memory.
+pub struct WarpedImageCache {
+    source: Weak<DynamicImage>,
+    geometry_hash: u64,
+    image: Arc<DynamicImage>,
+}
+
+impl WarpedImageCache {
+    pub fn new(source: &Arc<DynamicImage>, geometry_hash: u64, image: Arc<DynamicImage>) -> Self {
+        Self {
+            source: Arc::downgrade(source),
+            geometry_hash,
+            image,
+        }
+    }
+
+    /// The warped image when it was made from `source` with `geometry_hash`.
+    pub fn get(&self, source: &Arc<DynamicImage>, geometry_hash: u64) -> Option<Arc<DynamicImage>> {
+        (self.geometry_hash == geometry_hash && Weak::ptr_eq(&self.source, &Arc::downgrade(source)))
+            .then(|| Arc::clone(&self.image))
+    }
+}
+
 /// What the user is told about a decoded file each time it opens in Develop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -468,6 +493,23 @@ mod tests {
         assert!(!cache.contains("a.raf", &fingerprint(2)));
         assert!(cache.get("a.raf", &fingerprint(2)).is_none());
         assert!(!cache.contains("a.raf", &fingerprint(1)));
+    }
+
+    #[test]
+    fn warped_cache_answers_only_for_its_own_photo_and_geometry() {
+        let photo = Arc::new(DynamicImage::new_rgb8(2, 2));
+        let warped = Arc::new(DynamicImage::new_rgb8(2, 2));
+        let cache = WarpedImageCache::new(&photo, 7, Arc::clone(&warped));
+
+        assert!(
+            cache
+                .get(&photo, 7)
+                .is_some_and(|hit| Arc::ptr_eq(&hit, &warped))
+        );
+        assert!(cache.get(&photo, 8).is_none());
+        // Another photo with the same pixels and geometry: a shot of the same scene.
+        let next_photo = Arc::new(DynamicImage::new_rgb8(2, 2));
+        assert!(cache.get(&next_photo, 7).is_none());
     }
 
     #[test]
