@@ -1,0 +1,77 @@
+import { invoke } from '@tauri-apps/api/core';
+import type { TFunction } from 'i18next';
+import { toast } from 'react-toastify';
+import { Album, AlbumItem, Invokes } from '../components/ui/AppProperties';
+import { useLibraryStore } from '../store/useLibraryStore';
+import { useSettingsStore } from '../store/useSettingsStore';
+import { useUIStore } from '../store/useUIStore';
+
+/** Album helpers shared by the album tree, the right-click menus, the menu bar and the keys (Plan item 75). */
+
+export const findAlbum = (nodes: AlbumItem[], albumId: string): Album | null => {
+  for (const node of nodes) {
+    if (node.id === albumId && node.type === 'album') return node as Album;
+    if (node.type === 'group') {
+      const found = findAlbum(node.children, albumId);
+      if (found) return found;
+    }
+  }
+  return null;
+};
+
+export const refreshAlbumTree = async (): Promise<AlbumItem[]> => {
+  const albumTree = await invoke<AlbumItem[]>(Invokes.GetAlbums);
+  useLibraryStore.getState().setLibrary({ albumTree });
+  return albumTree;
+};
+
+/** Adds `paths` to an album; resolves to how many were not in it yet. */
+export const addPhotosToAlbum = async (albumId: string, paths: string[]): Promise<number> => {
+  const album = findAlbum(useLibraryStore.getState().albumTree, albumId);
+  const added = album ? paths.filter((path) => !album.images.includes(path)).length : paths.length;
+  await invoke(Invokes.AddToAlbum, { albumId, paths });
+  await refreshAlbumTree();
+  return added;
+};
+
+/** Says how many photos `addPhotosToAlbum` added, or that they were all in the album already. */
+export const toastAddedToAlbum = (t: TFunction, added: number, albumName: string) =>
+  added > 0
+    ? toast.success(t('library.albums.addedToAlbum', { count: added, album: albumName }))
+    : toast.info(t('library.albums.alreadyInAlbum', { album: albumName }));
+
+/** Removes `paths` from an album; resolves to the saved album tree. */
+export const removePhotosFromAlbum = async (albumId: string, paths: string[]): Promise<AlbumItem[]> => {
+  const tree = structuredClone(useLibraryStore.getState().albumTree);
+  const album = findAlbum(tree, albumId);
+  if (album) album.images = album.images.filter((path) => !paths.includes(path));
+  await invoke(Invokes.SaveAlbums, { tree });
+  return refreshAlbumTree();
+};
+
+/**
+ * The target album, Lightroom Classic's target collection: the one the target key and Add to Target Album
+ * fill. `null` when none is set or the saved one no longer exists.
+ */
+export const getTargetAlbum = (): Album | null => {
+  const targetAlbumId = useSettingsStore.getState().appSettings?.targetAlbumId;
+  return targetAlbumId ? findAlbum(useLibraryStore.getState().albumTree, targetAlbumId) : null;
+};
+
+export const setTargetAlbumId = (targetAlbumId: string | null) => {
+  const { appSettings, handleSettingsChange } = useSettingsStore.getState();
+  if (appSettings && (appSettings.targetAlbumId ?? null) !== targetAlbumId) {
+    void handleSettingsChange({ ...appSettings, targetAlbumId });
+  }
+};
+
+/**
+ * For albums no longer in `albumTree` (deleted, or with their group): forgets the target album and leaves
+ * the open album's view for the folder shown before it.
+ */
+export const forgetMissingAlbums = (albumTree: AlbumItem[]) => {
+  const targetAlbumId = useSettingsStore.getState().appSettings?.targetAlbumId;
+  if (targetAlbumId && !findAlbum(albumTree, targetAlbumId)) setTargetAlbumId(null);
+  const { activeAlbumId } = useLibraryStore.getState();
+  if (activeAlbumId && !findAlbum(albumTree, activeAlbumId)) useUIStore.getState().collectionLeaveHandler?.();
+};

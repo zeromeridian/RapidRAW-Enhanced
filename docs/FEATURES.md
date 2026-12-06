@@ -189,6 +189,13 @@ details are in `RELEASE_NOTES.MD`.
 - Rating filters and Select by offer ≤, =, and ≥ comparisons; the Quick
   Filter's open state and every filter choice persist between launches, and
   filters apply before RAW+JPEG grouping.
+- Albums like Lightroom Classic's collections: drag photos onto an album
+  (groups and folder drags refused), a target album (right-click Set as /
+  Clear Target Album, marked "+" in the tree) filled or emptied with
+  Shift+B, the photo right-click menu or Library → Albums, New Album
+  (Cmd/Ctrl+N or the Albums header "+") that can include the selected
+  photos and become the target, and a toast with the number added.
+- Add Folder is a button below the folder search, always visible.
 - The selection advances when a rating, flag, label, or tag change hides the
   active image under the current filter.
 - File-name templates for rename, import, and export with the syntax

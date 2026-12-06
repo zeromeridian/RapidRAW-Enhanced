@@ -18,6 +18,7 @@ import {
   LayoutTemplate,
   Layers,
   PencilSparkles,
+  Plus,
   Redo,
   RefreshCw,
   RotateCcw,
@@ -91,6 +92,13 @@ import type { MenuOptionSource } from '../utils/menuBar';
 import { getRejectedPathsForLoadedFolder, isImageFlagTag } from '../utils/imageFlags';
 import { USER_TAG_PREFIX } from '../utils/keywords';
 import { showProgressToast } from '../utils/progressToast';
+import {
+  addPhotosToAlbum,
+  forgetMissingAlbums,
+  getTargetAlbum,
+  setTargetAlbumId,
+  toastAddedToAlbum,
+} from '../utils/albums';
 
 /** Open as Layers asks first above this many photos: each is a full-size 16-bit layer. */
 const OPEN_AS_LAYERS_CONFIRM_ABOVE = 10;
@@ -251,13 +259,8 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
             label: item.name,
             icon: ResolvedIcon,
             onClick: () => {
-              invoke(Invokes.AddToAlbum, { albumId: item.id, paths: pathsToAdd })
-                .then(() => {
-                  console.log(`Added image(s) to ${item.name}`);
-                  invoke(Invokes.GetAlbums).then((res: any) =>
-                    useLibraryStore.getState().setLibrary({ albumTree: res }),
-                  );
-                })
+              addPhotosToAlbum(item.id, pathsToAdd)
+                .then((added) => toastAddedToAlbum(t, added, item.name))
                 .catch((err) => toast.error(t('contextMenus.toasts.failedAddToAlbum', { err })));
             },
           };
@@ -387,6 +390,22 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       };
     },
     [buildAddToAlbumMenu, t],
+  );
+
+  // Add to Target Album, or Remove from it when all of `paths` are in it already; off while no target is set.
+  const buildTargetAlbumOption = useCallback(
+    (paths: string[]): Option => {
+      const target = getTargetAlbum();
+      const isInTarget = !!target && paths.every((path) => target.images.includes(path));
+      const option = photoCommandOption('toggleTargetAlbum', paths, {
+        label: t(
+          isInTarget ? 'contextMenus.thumbnail.removeFromTargetAlbum' : 'contextMenus.thumbnail.addToTargetAlbum',
+        ),
+        icon: isInTarget ? X : Plus,
+      });
+      return target ? option : { ...option, disabled: true };
+    },
+    [photoCommandOption, t],
   );
 
   const handleEditorContextMenu = useCallback(
@@ -830,6 +849,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
         },
         { type: OPTION_SEPARATOR },
         buildAddToAlbumOption(finalSelection),
+        buildTargetAlbumOption(finalSelection),
         ...(activeAlbumId
           ? [
               photoCommandOption('removeFromAlbum', finalSelection, {
@@ -878,6 +898,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       buildDeleteRejectedOption,
       getCommonTags,
       buildAddToAlbumOption,
+      buildTargetAlbumOption,
       handleCopyAdjustments,
       handlePasteAdjustments,
       photoCommandOption,
@@ -1339,6 +1360,21 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
                       ...(moveOptions.length > 0 ? [{ type: OPTION_SEPARATOR }, ...moveOptions] : []),
                     ],
               },
+              ...(item.type === 'album'
+                ? [
+                    item.id === getTargetAlbum()?.id
+                      ? {
+                          label: t('contextMenus.albums.clearTargetAlbum'),
+                          icon: X,
+                          onClick: () => setTargetAlbumId(null),
+                        }
+                      : {
+                          label: t('contextMenus.albums.setTargetAlbum'),
+                          icon: Plus,
+                          onClick: () => setTargetAlbumId(item.id),
+                        },
+                  ]
+                : []),
               { type: OPTION_SEPARATOR },
               {
                 label:
@@ -1368,8 +1404,11 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
                       };
                       del(newTree);
                       invoke(Invokes.SaveAlbums, { tree: newTree })
-                        .then(() => invoke(Invokes.GetAlbums))
-                        .then((sorted: any) => setLibrary({ albumTree: sorted }))
+                        .then(() => invoke<AlbumItem[]>(Invokes.GetAlbums))
+                        .then((sorted) => {
+                          setLibrary({ albumTree: sorted });
+                          forgetMissingAlbums(sorted);
+                        })
                         .catch((err) => toast.error(t('contextMenus.toasts.failedDelete', { err })));
                     },
                   },

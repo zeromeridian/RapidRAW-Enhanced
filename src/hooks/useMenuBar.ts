@@ -166,10 +166,6 @@ export function useMenuBar({
     keyboardShortcuts: openSettingsPage('shortcuts'),
     leftPanel: visibilityToggle('folderTree'),
     lensGeometry: toolPanel(Panel.LensGeometry),
-    newAlbum: {
-      canRun: () => true,
-      run: () => useUIStore.getState().setUI({ albumActionTarget: null, isCreateAlbumModalOpen: true }),
-    },
     newFolder: {
       canRun: () => !!getOpenFolder(),
       run: () => useUIStore.getState().setUI({ folderActionTarget: getOpenFolder(), isCreateFolderModalOpen: true }),

@@ -5,11 +5,19 @@ import type { ParseKeys, TFunction } from 'i18next';
 import { Maximize2, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
-import { Album, AlbumItem, Invokes } from '../components/ui/AppProperties';
+import { AlbumItem, Invokes } from '../components/ui/AppProperties';
 import { useEditorStore } from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
+import {
+  addPhotosToAlbum,
+  findAlbum,
+  getTargetAlbum,
+  refreshAlbumTree,
+  removePhotosFromAlbum,
+  toastAddedToAlbum,
+} from '../utils/albums';
 import { autoStackCreatedImages } from '../utils/autoStacking';
 import { unstackImagePaths } from '../utils/imageStacks';
 import { getEnabledCopySuffix } from '../utils/outputNaming';
@@ -41,6 +49,7 @@ export type PhotoCommand =
   | 'removeFromAlbum'
   | 'superResolutionOff'
   | 'superResolutionOn'
+  | 'toggleTargetAlbum'
   | 'unstack'
   | 'upgradeLensCorrection';
 
@@ -90,20 +99,6 @@ const isEditedPhotoOnly = (paths: string[]) =>
 const canEdit = (paths: string[]) =>
   hasPhotos(paths) && (!isEditedPhotoOnly(paths) || !!useEditorStore.getState().selectedImage?.isReady);
 
-const refreshAlbumTree = async () =>
-  useLibraryStore.getState().setLibrary({ albumTree: await invoke<AlbumItem[]>(Invokes.GetAlbums) });
-
-const findAlbum = (nodes: AlbumItem[], albumId: string): Album | null => {
-  for (const node of nodes) {
-    if (node.id === albumId && node.type === 'album') return node as Album;
-    if (node.type === 'group') {
-      const found = findAlbum(node.children, albumId);
-      if (found) return found;
-    }
-  }
-  return null;
-};
-
 export function usePhotoCommands({ refreshImageList }: { refreshImageList(): Promise<void> }) {
   const { t } = useTranslation();
   const { handleAutoAdjustments, handleAutoStraighten, applyAdjustmentsToPaths } = useEditorActions();
@@ -135,25 +130,43 @@ export function usePhotoCommands({ refreshImageList }: { refreshImageList(): Pro
       await refreshImageList();
     };
 
+    // Keeps the open album's view in step after photos left it.
+    const showOnlyAlbumPhotos = (albumTree: AlbumItem[], albumId: string) => {
+      const { activeAlbumId, setLibrary } = useLibraryStore.getState();
+      const savedAlbum = activeAlbumId === albumId ? findAlbum(albumTree, albumId) : null;
+      if (savedAlbum) {
+        setLibrary((state) => ({
+          imageList: state.imageList.filter((image) => savedAlbum.images.includes(image.path)),
+        }));
+      }
+    };
+
     const removeFromAlbum = async (paths: string[]) => {
-      const { activeAlbumId, albumTree, setLibrary } = useLibraryStore.getState();
+      const { activeAlbumId } = useLibraryStore.getState();
       if (!activeAlbumId) return;
-      const newTree = structuredClone(albumTree);
-      const album = findAlbum(newTree, activeAlbumId);
-      if (!album) return;
-      album.images = album.images.filter((path) => !paths.includes(path));
       try {
-        await invoke(Invokes.SaveAlbums, { tree: newTree });
-        const sortedTree = await invoke<AlbumItem[]>(Invokes.GetAlbums);
-        setLibrary({ albumTree: sortedTree });
-        const savedAlbum = findAlbum(sortedTree, activeAlbumId);
-        if (savedAlbum) {
-          setLibrary((state) => ({
-            imageList: state.imageList.filter((image) => savedAlbum.images.includes(image.path)),
-          }));
-        }
+        showOnlyAlbumPhotos(await removePhotosFromAlbum(activeAlbumId, paths), activeAlbumId);
       } catch (err) {
         toast.error(t('contextMenus.toasts.failedRemoveImages', { err }));
+      }
+    };
+
+    // Lightroom Classic's B: adds the photos to the target album, or takes them out when all are in it.
+    const toggleTargetAlbum = async (paths: string[]) => {
+      const target = getTargetAlbum();
+      if (!target) {
+        toast.info(t('library.albums.noTargetAlbum'));
+        return;
+      }
+      try {
+        if (paths.every((path) => target.images.includes(path))) {
+          showOnlyAlbumPhotos(await removePhotosFromAlbum(target.id, paths), target.id);
+          toast.info(t('library.albums.removedFromAlbum', { count: paths.length, album: target.name }));
+        } else {
+          toastAddedToAlbum(t, await addPhotosToAlbum(target.id, paths), target.name);
+        }
+      } catch (err) {
+        toast.error(t('contextMenus.toasts.failedAddToAlbum', { err }));
       }
     };
 
@@ -305,6 +318,8 @@ export function usePhotoCommands({ refreshImageList }: { refreshImageList(): Pro
         canRun: (paths) => hasPhotos(paths) && !!useLibraryStore.getState().activeAlbumId,
         run: (paths) => void removeFromAlbum(paths),
       },
+      // Runs without a target too, so the key can say how to set one.
+      toggleTargetAlbum: { canRun: hasPhotos, run: (paths) => void toggleTargetAlbum(paths) },
       unstack: {
         canRun: (paths) =>
           (useSettingsStore.getState().appSettings?.imageStacks || []).some((stack) =>

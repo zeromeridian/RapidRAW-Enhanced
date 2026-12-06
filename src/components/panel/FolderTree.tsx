@@ -36,7 +36,10 @@ import { useShallow } from 'zustand/react/shallow';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { AlbumItem, AlbumGroup, Album, Invokes, FolderTreeSort, SortDirection } from '../ui/AppProperties';
+import { toast } from 'react-toastify';
+import { addPhotosToAlbum, forgetMissingAlbums, toastAddedToAlbum } from '../../utils/albums';
 import {
+  isLibraryFilesDrag,
   mayContainLibraryDragPayload,
   readLibraryDragPayload,
   writeLibraryDragPayload,
@@ -303,7 +306,18 @@ function FolderSortMenu({
   );
 }
 
-function SectionHeader({ title, isOpen, onToggle }: { title: string; isOpen: boolean; onToggle: () => void }) {
+function SectionHeader({
+  title,
+  isOpen,
+  onToggle,
+  addAction,
+}: {
+  title: string;
+  isOpen: boolean;
+  onToggle: () => void;
+  /** A "+" shown while the pointer is over the header, as Lightroom Classic's panel headers have. */
+  addAction?: { tooltip: string; onClick: (event: React.MouseEvent) => void };
+}) {
   const { t } = useTranslation();
 
   return (
@@ -323,6 +337,18 @@ function SectionHeader({ title, isOpen, onToggle }: { title: string; isOpen: boo
         {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
       </div>
       <span className="ml-1 uppercase tracking-wider select-none">{title}</span>
+      {addAction && (
+        <button
+          className="ml-auto p-0.5 rounded-md text-text-secondary opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-card-active hover:text-text-primary transition-opacity"
+          onClick={(event) => {
+            event.stopPropagation();
+            addAction.onClick(event);
+          }}
+          data-tooltip={addAction.tooltip}
+        >
+          <Plus size={14} />
+        </button>
+      )}
     </Text>
   );
 }
@@ -344,6 +370,7 @@ function AlbumTreeNode({
   onSelectAlbum,
   onContextMenu,
   selectedAlbumId,
+  targetAlbumId,
   showImageCounts,
 }: {
   item: AlbumItem;
@@ -352,12 +379,17 @@ function AlbumTreeNode({
   onSelectAlbum: (id: string, name: string, images: string[]) => void;
   onContextMenu: (e: any, item: AlbumItem) => void;
   selectedAlbumId: string | null;
+  targetAlbumId: string | null;
   showImageCounts: boolean;
 }) {
+  const { t } = useTranslation();
   const isGroup = item.type === 'group';
   const isExpanded = expandedGroups.has(item.id);
   const isSelected = item.id === selectedAlbumId;
   const imageCount = getAlbumImageCount(item);
+  const [isDropTarget, setIsDropTarget] = useState(false);
+  // Photos dropped on an album join it; groups and folder drags are refused, so no drop mark shows.
+  const acceptsDrag = (dataTransfer: DataTransfer) => !isGroup && isLibraryFilesDrag(dataTransfer);
 
   let ItemIcon = isGroup ? (isExpanded ? FolderOpen : Folder) : AlbumIcon;
   if (item.icon && ALBUM_ICONS[item.icon]) {
@@ -373,10 +405,33 @@ function AlbumTreeNode({
           {
             'bg-surface': isSelected,
             'hover:bg-card-active': !isSelected,
+            'ring-1 ring-inset ring-accent bg-accent/10': isDropTarget,
           },
         )}
         onClick={() => (isGroup ? onToggle(item.id) : onSelectAlbum(item.id, item.name, (item as Album).images))}
         onContextMenu={(e) => onContextMenu(e, item)}
+        onDragEnter={(event) => {
+          if (acceptsDrag(event.dataTransfer)) event.preventDefault();
+        }}
+        onDragOver={(event) => {
+          if (!acceptsDrag(event.dataTransfer)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'copy';
+          setIsDropTarget(true);
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsDropTarget(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setIsDropTarget(false);
+          const payload = readLibraryDragPayload(event.dataTransfer);
+          if (isGroup || payload?.kind !== 'files') return;
+          void addPhotosToAlbum(item.id, payload.paths)
+            .then((added) => toastAddedToAlbum(t, added, item.name))
+            .catch((err) => toast.error(t('contextMenus.toasts.failedAddToAlbum', { err })));
+        }}
       >
         <div className="relative w-5 h-5 flex items-center justify-center p-0.5 rounded-sm text-text-secondary shrink-0">
           <AnimatePresence mode="wait" initial={false}>
@@ -409,6 +464,12 @@ function AlbumTreeNode({
             </Text>
           )}
         </span>
+
+        {item.id === targetAlbumId && (
+          <span className="text-text-secondary shrink-0" data-tooltip={t('library.albums.targetAlbum')}>
+            <Plus size={14} />
+          </span>
+        )}
 
         {isGroup && (
           <div
@@ -448,6 +509,7 @@ function AlbumTreeNode({
                       onSelectAlbum={onSelectAlbum}
                       onContextMenu={onContextMenu}
                       selectedAlbumId={selectedAlbumId}
+                      targetAlbumId={targetAlbumId}
                       showImageCounts={showImageCounts}
                     />
                   </motion.div>
@@ -742,7 +804,10 @@ export default function FolderTree({
   const showHeaderButtons = isHovering || isSortMenuOpen;
 
   useEffect(() => {
-    invoke(Invokes.GetAlbums).then((res: any) => useLibraryStore.getState().setLibrary({ albumTree: res }));
+    invoke<AlbumItem[]>(Invokes.GetAlbums).then((albumTree) => {
+      useLibraryStore.getState().setLibrary({ albumTree });
+      forgetMissingAlbums(albumTree);
+    });
   }, []);
 
   const toggleSection = (section: string) => {
@@ -973,6 +1038,15 @@ export default function FolderTree({
                 )}
               </AnimatePresence>
             </div>
+            <Text
+              as="button"
+              weight={TextWeights.medium}
+              className="mt-2 flex items-center gap-2 w-full bg-surface rounded-md px-3 py-2 compact:py-1 text-sm compact:text-xs hover:bg-card-active hover:text-text-primary transition-colors"
+              onClick={onOpenFolder}
+            >
+              <Plus size={16} className="shrink-0" />
+              <span className="select-none truncate">{t('library.folders.addFolder')}</span>
+            </Text>
           </div>
 
           <LayoutGroup id="folder-tree">
@@ -1048,6 +1122,10 @@ export default function FolderTree({
                       title={t('library.folders.sections.albums')}
                       isOpen={isAlbumsOpen}
                       onToggle={() => toggleSection('albums')}
+                      addAction={{
+                        tooltip: t('library.folders.tooltips.newAlbum'),
+                        onClick: (event) => onAlbumContextMenu(event, null),
+                      }}
                     />
                   </div>
                   <AnimatePresence>
@@ -1081,6 +1159,7 @@ export default function FolderTree({
                                   onSelectAlbum={onSelectAlbum}
                                   onContextMenu={onAlbumContextMenu}
                                   selectedAlbumId={activeAlbumId}
+                                  targetAlbumId={appSettings?.targetAlbumId ?? null}
                                   showImageCounts={showImageCounts && isHovering}
                                 />
                               </motion.div>
@@ -1156,33 +1235,6 @@ export default function FolderTree({
                                 />
                               </motion.div>
                             ))}
-                          </AnimatePresence>
-
-                          <AnimatePresence initial={false}>
-                            {isHovering && !isSearching && (
-                              <motion.div
-                                layout="position"
-                                initial={{ opacity: 0, height: 0, overflow: 'hidden' }}
-                                animate={{ opacity: 1, height: 'auto', overflow: 'hidden' }}
-                                exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
-                                transition={{ duration: 0.2 }}
-                              >
-                                <Text
-                                  as="div"
-                                  weight={TextWeights.medium}
-                                  className="flex items-center gap-2 p-2 compact:py-1 mt-1 compact:mt-0.5 rounded-md transition-colors transition-opacity opacity-70 hover:opacity-100 hover:bg-card-active cursor-pointer hover:text-text-primary"
-                                  onClick={(e: React.MouseEvent) => {
-                                    e.stopPropagation();
-                                    onOpenFolder();
-                                  }}
-                                >
-                                  <div className="relative w-4 h-4 ml-1 shrink-0 flex items-center justify-center">
-                                    <Plus size={16} />
-                                  </div>
-                                  <span className="select-none">{t('library.folders.addFolder')}</span>
-                                </Text>
-                              </motion.div>
-                            )}
                           </AnimatePresence>
                         </div>
                       </motion.div>

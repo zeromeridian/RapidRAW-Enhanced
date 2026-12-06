@@ -456,6 +456,8 @@ export interface AppSettings {
   libraryDisplayMode?: LibraryDisplayMode;
   /** The metadata filter bar's columns, left to right; absent gives `DEFAULT_METADATA_COLUMNS`. */
   libraryFilterColumns?: MetadataField[];
+  /** The target album (Lightroom Classic's target collection, Plan item 75); `utils/albums.ts`. */
+  targetAlbumId?: string | null;
   grouping?: GroupingMode;
   requireMatchingExif?: boolean;
   groupEditedFiles?: boolean;

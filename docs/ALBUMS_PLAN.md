@@ -6,6 +6,16 @@ copy), SFTP upload, and smart albums. Owner request and decisions
 2026-11-26. Plan entries: `UPSTREAM_FEATURE_GAP.md` items 75–78. Each item
 is its own MINOR on its own `dev/…` branch from `develop`.
 
+## Progress
+
+- Item 75: built `1.144.0` on `dev/library-small` (wave 6, with item 99),
+  awaiting owner check and commit. Shared helpers in `src/utils/albums.ts`;
+  photo drags carry an extra `application/x-thisisraw-files` type so an
+  album can refuse folder drags while still over it; the "+" on the Albums
+  header opens the album root right-click menu (New Album, New Group).
+  Adding through the right-click menu now also toasts the count.
+- Items 76–78: not started.
+
 ## Owner decisions (2026-11-26)
 
 1. **Order:** item 75 (New Album, drag and drop, target album) → item 76
@@ -258,8 +268,8 @@ strings in `en.json` only (porting rule on translations).
 
 ## Open points (ask one at a time when each item starts)
 
-- Item 75: does Include selected photos default to on? (Proposal: on
-  when photos are selected.)
+- Item 75: does Include selected photos default to on? **Answered (owner
+  2026-12-06): on when photos are selected** (hidden when none).
 - Item 77: one upload target per album, or reusable targets (servers)
   picked per album? (Proposal: reusable servers, album picks one plus a
   remote folder.)

@@ -5,6 +5,33 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.144.1-dev-library-small — 2026-12-06
+
+### Library
+
+- Fixed: deleting the album you are viewing (or its group) now goes back
+  to the folder shown before it, instead of still showing the deleted
+  album's photos. Back and Forward skip deleted albums.
+
+## 1.144.0-dev-library-small — 2026-12-06
+
+### Library
+
+- Albums work more like Lightroom Classic's collections:
+  - Drag photos onto an album to add them. Groups and folders are not
+    album drop targets.
+  - Set a target album (right-click an album → Set as Target Album; it
+    shows a "+" after its name). Shift+B, the photo right-click menu and
+    Library → Albums → Add to Target Album then add the selected photos to
+    it, or remove them when they are all in it already.
+  - New Album (Cmd/Ctrl+N, or the "+" that appears when you point at the
+    Albums heading) can include the selected photos right away and make
+    the new album the target album.
+  - Adding photos to an album now confirms how many were added.
+- Add Folder is now a button below the folder search, always visible,
+  instead of a row that appeared at the end of the folder list only on
+  hover.
+
 ## 1.143.1-dev-library-small — 2026-12-06
 
 ### Develop

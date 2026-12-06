@@ -26,7 +26,6 @@ export type MenuCommand =
   | 'keyboardShortcuts'
   | 'leftPanel'
   | 'lensGeometry'
-  | 'newAlbum'
   | 'newFolder'
   | 'quit'
   | 'readXmp'
@@ -193,9 +192,10 @@ export const MENU_BAR: MenuDefinition[] = [
       ]),
       submenu('menuBar.items.albums', [
         options('addToAlbum'),
+        action('toggle_target_album', 'contextMenus.thumbnail.addToTargetAlbum'),
         command('removeFromAlbum', 'menuBar.items.removeFromAlbum'),
         SEPARATOR,
-        command('newAlbum', 'menuBar.items.newAlbum'),
+        action('new_album', 'menuBar.items.newAlbum'),
       ]),
       SEPARATOR,
       action('refine_photos', 'menuBar.items.refinePhotos'),

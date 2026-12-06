@@ -359,6 +359,20 @@ export const useKeyboardShortcuts = ({
           handleRefinePhotos();
         },
       },
+      new_album: {
+        shouldFire: () => true,
+        execute: (e: KeyboardEvent, s: ReturnType<typeof getStoreState>) => {
+          e.preventDefault();
+          s.ui.setUI({ albumActionTarget: null, isCreateAlbumModalOpen: true });
+        },
+      },
+      toggle_target_album: {
+        shouldFire: () => photoCommands.toggleTargetAlbum.canRun(getActionPaths()),
+        execute: (e: KeyboardEvent) => {
+          e.preventDefault();
+          photoCommands.toggleTargetAlbum.run(getActionPaths());
+        },
+      },
       preview_prev: {
         shouldFire: (s: any) => !!s.editor.selectedImage,
         execute: (e: any, s: any) => {

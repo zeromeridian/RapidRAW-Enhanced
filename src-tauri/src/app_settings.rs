@@ -967,6 +967,10 @@ pub struct AppSettings {
     /// the frontend's defaults (Date, Camera, Lens, Focal Length).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_filter_columns: Option<Vec<String>>,
+    /// The target album's id (Lightroom Classic's target collection); absent
+    /// when none is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_album_id: Option<String>,
     #[serde(default)]
     pub grouping: Option<String>,
     #[serde(default)]
@@ -1201,6 +1205,7 @@ impl Default for AppSettings {
             folder_tree_sort: Some(FolderTreeSort::default()),
             library_display_mode: Some("grid".to_string()),
             library_filter_columns: None,
+            target_album_id: None,
             grouping: Some("off".to_string()),
             require_matching_exif: Some(false),
             group_edited_files: Some(true),

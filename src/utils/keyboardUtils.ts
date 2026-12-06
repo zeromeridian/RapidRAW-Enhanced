@@ -107,6 +107,19 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     section: 'library',
   },
   {
+    action: 'new_album',
+    description: 'settings.keybinds.actions.new_album',
+    defaultCombo: ['ctrl', 'KeyN'],
+    section: 'library',
+  },
+  {
+    // Lightroom Classic's B for the target collection; plain B is Show Original here.
+    action: 'toggle_target_album',
+    description: 'settings.keybinds.actions.toggle_target_album',
+    defaultCombo: ['shift', 'KeyB'],
+    section: 'library',
+  },
+  {
     action: 'preview_prev',
     description: 'settings.keybinds.actions.preview_prev',
     defaultCombo: ['ArrowLeft'],

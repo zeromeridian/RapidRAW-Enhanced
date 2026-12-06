@@ -12,6 +12,7 @@ import PanoramaModal from './PanoramaModal';
 import HdrModal from './HdrModal';
 import NegativeConversionModal from './NegativeConversionModal';
 import DenoiseModal from './DenoiseModal';
+import CreateAlbumModal from './CreateAlbumModal';
 import CreateFolderModal from './CreateFolderModal';
 import RenameFolderModal from './RenameFolderModal';
 import RenameFileModal from './RenameFileModal';
@@ -47,7 +48,7 @@ export interface AppModalsProps {
   handleRate: (rating: number, paths?: string[]) => void;
   executeDelete: (paths: string[], options: any) => Promise<void>;
   handleSaveCollage: (base64Data: string, firstPath: string) => Promise<string>;
-  handleCreateAlbumItem: (name: string, type: 'album' | 'group') => Promise<void>;
+  handleCreateAlbumItem: (name: string, type: 'album' | 'group') => Promise<string | null>;
   handleRenameAlbumItem: (newName: string) => Promise<void>;
 }
 
@@ -290,13 +291,10 @@ export default function AppModals(props: AppModalsProps) {
         onClose={() => setUI({ isRenameFolderModalOpen: false })}
         onSave={props.handleRenameFolder}
       />
-      <CreateFolderModal
+      <CreateAlbumModal
         isOpen={isCreateAlbumModalOpen}
         onClose={() => setUI({ isCreateAlbumModalOpen: false })}
-        onSave={(name) => props.handleCreateAlbumItem(name, 'album')}
-        title={t('contextMenus.albums.newAlbum')}
-        placeholder={t('modals.createAlbum.placeholder')}
-        buttonText={t('modals.createFolder.create')}
+        onCreate={(name) => props.handleCreateAlbumItem(name, 'album')}
       />
       <CreateFolderModal
         isOpen={isCreateAlbumGroupModalOpen}

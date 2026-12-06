@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import Text from '../ui/Text';
 import { TextVariants } from '../../types/typography';
@@ -10,6 +10,8 @@ interface FolderModalProps {
   title?: string;
   placeholder?: string;
   buttonText?: string;
+  /** Options shown between the name field and the buttons. */
+  children?: ReactNode;
 }
 
 export default function CreateFolderModal({
@@ -19,6 +21,7 @@ export default function CreateFolderModal({
   title,
   placeholder,
   buttonText,
+  children,
 }: FolderModalProps) {
   const { t } = useTranslation();
   const [name, setName] = useState('');
@@ -94,6 +97,7 @@ export default function CreateFolderModal({
           type="text"
           value={name}
         />
+        {children}
         <div className="flex justify-end gap-3 mt-5">
           <button
             className="px-4 py-2 rounded-md text-text-secondary hover:bg-surface transition-colors"

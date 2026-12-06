@@ -13,6 +13,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { computeFilteredLibrary, computeSortedLibrary } from './useSortedLibrary';
 import { getRefineChanges, ImageFlag, IMAGE_FLAG_PREFIX } from '../utils/imageFlags';
 import { USER_TAG_PREFIX, isSameKeyword } from '../utils/keywords';
+import { refreshAlbumTree } from '../utils/albums';
 
 export const clearLibrarySelection = () => {
   useLibraryStore.getState().setLibrary({
@@ -557,8 +558,9 @@ export function useLibraryActions(handleImageSelect?: (path: string) => void) {
     }
   }, []);
 
-  const handleCreateAlbumItem = useCallback(async (name: string, type: 'album' | 'group') => {
-    const { albumTree, setLibrary } = useLibraryStore.getState();
+  // Resolves to the new album's or group's id, or `null` when it could not be saved.
+  const handleCreateAlbumItem = useCallback(async (name: string, type: 'album' | 'group'): Promise<string | null> => {
+    const { albumTree } = useLibraryStore.getState();
     const { albumActionTarget } = useUIStore.getState();
 
     const newTree = structuredClone(albumTree);
@@ -615,14 +617,14 @@ export function useLibraryActions(handleImageSelect?: (path: string) => void) {
       return false;
     };
 
-    if (insert(newTree, actualTarget)) {
-      try {
-        await invoke(Invokes.SaveAlbums, { tree: newTree });
-        const sortedTree = await invoke(Invokes.GetAlbums);
-        setLibrary({ albumTree: sortedTree as AlbumItem[] });
-      } catch (err) {
-        toast.error(`Failed to create: ${err}`);
-      }
+    if (!insert(newTree, actualTarget)) return null;
+    try {
+      await invoke(Invokes.SaveAlbums, { tree: newTree });
+      await refreshAlbumTree();
+      return newItem.id;
+    } catch (err) {
+      toast.error(`Failed to create: ${err}`);
+      return null;
     }
   }, []);
 

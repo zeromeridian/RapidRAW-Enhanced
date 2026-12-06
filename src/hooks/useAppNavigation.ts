@@ -18,6 +18,7 @@ import { computeSortedLibrary } from './useSortedLibrary';
 import { mergeXmpImageStacks } from '../utils/imageStacks';
 import { createProvisionalFolderTrees, mergeRefreshedFolderTrees } from '../utils/folderTreeCache';
 import { USER_TAG_PREFIX, formatKeyword } from '../utils/keywords';
+import { findAlbum } from '../utils/albums';
 import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX, isPathWithin } from '../utils/libraryViews';
 
 interface CatalogFolderSnapshot {
@@ -743,8 +744,12 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
 
   const handleNavStep = useCallback(
     (step: 1 | -1) => {
-      const { navHistory, navIndex, setLibrary } = useLibraryStore.getState();
-      const targetIndex = navIndex + step;
+      const { navHistory, navIndex, albumTree, setLibrary } = useLibraryStore.getState();
+      let targetIndex = navIndex + step;
+      // Deleted albums are passed over.
+      while (navHistory[targetIndex]?.type === 'album' && !findAlbum(albumTree, navHistory[targetIndex].path)) {
+        targetIndex += step;
+      }
       const target = navHistory[targetIndex];
       if (!target) return;
 

@@ -326,6 +326,7 @@
     "albums": {
       "alreadyAtRoot": "Already at Root",
       "alreadyHere": "Already Here",
+      "clearTargetAlbum": "Clear Target Album",
       "confirmDeleteAlbum": "Confirm Delete Album",
       "confirmDeleteGroupEmpty": "Confirm Delete Album Group",
       "confirmDeleteGroupNested": "Confirm Delete Group & All Nested Albums",
@@ -337,7 +338,8 @@
       "newGroup": "New Group",
       "renameAlbum": "Rename Album",
       "renameGroup": "Rename Group",
-      "rootDir": "Root Directory"
+      "rootDir": "Root Directory",
+      "setTargetAlbum": "Set as Target Album"
     },
     "colors": {
       "blue": "Blue",
@@ -423,6 +425,8 @@
     "thumbnail": {
       "openIn": "Open in",
       "addToAlbum": "Add to Album",
+      "addToTargetAlbum": "Add to Target Album",
+      "removeFromTargetAlbum": "Remove from Target Album",
       "autoAdjust_one": "Auto Adjust Image",
       "autoAdjust_other": "Auto Adjust Images",
       "autoLensCorrection_one": "Auto Lens Correction",
@@ -1389,6 +1393,15 @@
     }
   },
   "library": {
+    "albums": {
+      "addedToAlbum_one": "{{count}} photo added to {{album}}",
+      "addedToAlbum_other": "{{count}} photos added to {{album}}",
+      "alreadyInAlbum": "Already in {{album}}",
+      "noTargetAlbum": "No target album. Right-click an album and choose Set as Target Album.",
+      "removedFromAlbum_one": "{{count}} photo removed from {{album}}",
+      "removedFromAlbum_other": "{{count}} photos removed from {{album}}",
+      "targetAlbum": "Target album"
+    },
     "community": {
       "actionSave": "Save",
       "actionSaved": "Saved",
@@ -1481,7 +1494,8 @@
         "expand": "Expand",
         "sortFolders": "Sort Folders",
         "navBack": "Go Back",
-        "navForward": "Go Forward"
+        "navForward": "Go Forward",
+        "newAlbum": "New album or group"
       }
     },
     "grid": {
@@ -1884,7 +1898,10 @@
       "title": "Copy & Paste Settings"
     },
     "createAlbum": {
-      "placeholder": "Enter album name..."
+      "includeSelected_one": "Include the selected photo",
+      "includeSelected_other": "Include the {{count}} selected photos",
+      "placeholder": "Enter album name...",
+      "setAsTarget": "Set as target album"
     },
     "createFolder": {
       "cancel": "Cancel",
@@ -2556,6 +2573,8 @@
         "delete_selected": "Delete selected file(s)",
         "rename_photos": "Rename selected photo(s)",
         "refine_photos": "Refine photos (unflagged to Rejected, Selected to Unflagged)",
+        "new_album": "New album",
+        "toggle_target_album": "Add to or remove from the target album",
         "deselect_all": "Deselect all images",
         "focus_search": "Focus search field",
         "flag_deferred": "Flag: Deferred",
