@@ -5,6 +5,13 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.143.1-dev-library-small — 2026-12-06
+
+### Develop
+
+- Fixed: a new virtual copy created from the filmstrip now shows its
+  thumbnail right away instead of a grey placeholder until clicked.
+
 ## 1.143.0-dev-library-small — 2026-12-06
 
 ### Library
