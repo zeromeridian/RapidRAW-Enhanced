@@ -28,6 +28,7 @@ import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useLibraryActions } from '../../../hooks/useLibraryActions';
 import { COLOR_LABELS, Color } from '../../../utils/adjustments';
 import { isImageFlagTag } from '../../../utils/imageFlags';
+import { thumbnailStateClass } from '../../ui/ThumbnailCell';
 import { USER_TAG_PREFIX, formatKeyword, isSameKeyword, parseKeywordPath } from '../../../utils/keywords';
 import { IconAperture, IconFocalLength, IconIso, IconShutter } from '../editor/ExifIcons';
 import { getDisplayFilename } from '../../../utils/outputNaming';
@@ -413,12 +414,6 @@ function CullingPreview({
       setSyncViewport({ isActive: true, zoom, pan, isDragging: false });
     }
   };
-
-  const ringClass = isActive
-    ? 'ring-2 ring-inset ring-accent'
-    : isSelected
-      ? 'ring-2 ring-inset ring-gray-400'
-      : 'group-hover:ring-2 group-hover:ring-inset group-hover:ring-hover-color';
 
   const effectiveDragging = isDragging || (syncViewport.isActive && syncViewport.isDragging);
 
@@ -891,7 +886,7 @@ function CullingPreview({
       <div
         className={clsx(
           'absolute inset-0 rounded-lg pointer-events-none z-30 transition-all duration-150 ring-2 ring-inset ring-transparent',
-          ringClass,
+          thumbnailStateClass({ isActive, isSelected }, 'inset'),
         )}
       />
     </div>

@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.141.0-dev-library-small — 2026-12-06
+
+### Library
+
+- Thumbnails in the grid, list, filmstrip and culling view now share one
+  look for the active, selected and rejected photo and for their badges,
+  so upcoming changes to them apply everywhere at once. Nothing looks
+  different yet.
+
 ## 1.140.1-dev-natural-fit — 2026-12-06
 
 ### Tone

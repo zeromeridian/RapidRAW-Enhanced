@@ -1,0 +1,289 @@
+import { Blend, Layers, Maximize2, SlidersHorizontal, Star } from 'lucide-react';
+import clsx from 'clsx';
+import { useTranslation } from 'react-i18next';
+import { COLOR_LABELS, Color } from '../../utils/adjustments';
+import { ImageFlag } from '../../utils/imageFlags';
+import { StackMemberPosition, StackVisualInfo } from '../../utils/imageGrouping';
+import { toggleStacksOfPaths } from '../../hooks/useLibraryActions';
+import { useSettingsStore } from '../../store/useSettingsStore';
+import { TextColors, TextVariants } from '../../types/typography';
+import Text from './Text';
+
+/**
+ * The parts every thumbnail cell shares (Plan item 117): Library grid, list, filmstrip and culling
+ * draw their states, rejected dimming, badges and stack marks from here, in the theme's named cell
+ * colours (`--app-cell*`, `themes.ts`).
+ */
+
+export interface ThumbnailState {
+  isActive: boolean;
+  isSelected: boolean;
+  /** Draws the hover ring without the pointer, e.g. while a context menu is open on the cell. */
+  isForcedHover?: boolean;
+}
+
+/**
+ * Where a cell draws its state: `inset` on an overlay inside the cell (grid, culling), `outset`
+ * around the cell itself (filmstrip), `row` as a tinted list row.
+ */
+export type ThumbnailStatePlacement = 'inset' | 'outset' | 'row';
+
+const STATE_CLASSES: Record<
+  ThumbnailStatePlacement,
+  { active: string; selected: string; forcedHover: string; idle: string }
+> = {
+  inset: {
+    active: 'ring-2 ring-inset ring-cell-active',
+    selected: 'ring-2 ring-inset ring-cell-selected',
+    forcedHover: 'ring-2 ring-inset ring-hover-color',
+    idle: 'group-hover:ring-2 group-hover:ring-inset group-hover:ring-hover-color',
+  },
+  outset: {
+    active: 'ring-2 ring-cell-active shadow-md',
+    selected: 'ring-2 ring-cell-selected',
+    forcedHover: 'ring-2 ring-hover-color',
+    idle: 'hover:ring-2 hover:ring-hover-color',
+  },
+  row: {
+    active: 'ring-1 ring-inset ring-cell-active bg-cell-active/10',
+    selected: 'ring-1 ring-inset ring-cell-active/50 bg-cell-active/5',
+    forcedHover: 'bg-surface/80 rounded-md',
+    idle: 'hover:bg-surface/80 hover:rounded-md',
+  },
+};
+
+export function thumbnailStateClass(
+  { isActive, isSelected, isForcedHover = false }: ThumbnailState,
+  placement: ThumbnailStatePlacement,
+): string {
+  const classes = STATE_CLASSES[placement];
+  if (isActive) return classes.active;
+  if (isSelected) return classes.selected;
+  return isForcedHover ? classes.forcedHover : classes.idle;
+}
+
+/** Dims a rejected photo. Place it in the `relative` image area. */
+export function RejectedDim({ flag }: { flag: ImageFlag }) {
+  if (flag !== ImageFlag.Rejected) return null;
+  return <div className="absolute inset-0 z-10 bg-cell-rejected pointer-events-none" />;
+}
+
+const badgeSlotClass = (shown: boolean, maxWidth: 'max-w-3' | 'max-w-7' | 'max-w-10', spaced: boolean) =>
+  clsx(
+    'flex items-center transition-all duration-200 ease-out overflow-hidden',
+    shown ? `${maxWidth} opacity-100 scale-100` : 'max-w-0 opacity-0 scale-75 pointer-events-none',
+    shown && spaced ? 'ml-1.5' : 'ml-0',
+  );
+
+/**
+ * The badge pill in a thumbnail's top right corner (edited, AI upscaled, LUT not saved, colour
+ * label, rating, RAW+JPEG group), over a soft shade that keeps it readable on bright photos.
+ * `compact` is the filmstrip's size.
+ */
+export function ThumbnailBadges({
+  tags,
+  rating,
+  isEdited,
+  isUpscaled = false,
+  unsavedLutName,
+  groupBadge,
+  compact = false,
+}: {
+  tags?: string[] | null;
+  rating: number;
+  isEdited: boolean;
+  isUpscaled?: boolean;
+  /** The name of a LUT the photo carries that this computer's LUT folder does not have. */
+  unsavedLutName?: string;
+  /** A RAW+JPEG group; a stack shows `StackMarks` instead, so leave it out for stacks. */
+  groupBadge?: { label: string; count?: number };
+  compact?: boolean;
+}) {
+  const { t } = useTranslation();
+  const displayEditIcon = useSettingsStore((s) => s.appSettings?.displayEditIcon ?? true);
+
+  const colorTag = tags?.find((tag) => tag.startsWith('color:'))?.substring(6);
+  const colorLabel = COLOR_LABELS.find((c: Color) => c.name === colorTag);
+
+  const hasEditIcon = isEdited && displayEditIcon;
+  const hasLutIcon = unsavedLutName !== undefined;
+  const hasIconBefore = hasEditIcon || isUpscaled || hasLutIcon;
+  const hasColorLabel = !!colorLabel;
+  const hasRating = rating > 0;
+  const hasGroupBadge = !!groupBadge;
+  const hasAnyBadge = hasIconBefore || hasColorLabel || hasRating || hasGroupBadge;
+
+  return (
+    <>
+      <div
+        className={clsx(
+          'absolute top-0 right-0 bg-linear-to-bl via-black/0 to-transparent pointer-events-none z-0 transition-opacity duration-200 ease-in-out',
+          compact ? 'w-3/4 h-3/4 from-black/25' : 'w-1/2 h-1/2 from-black/20',
+          hasAnyBadge ? 'opacity-100' : 'opacity-0',
+        )}
+      />
+
+      <div
+        className={clsx(
+          'absolute flex items-center justify-end z-10 pointer-events-none',
+          compact ? 'top-1 right-1' : 'top-1.5 right-1.5',
+        )}
+      >
+        <div
+          className={clsx(
+            'rounded-full h-5 px-1.5 flex items-center justify-center gap-0 pointer-events-auto transition-all duration-200 ease-out origin-top-right bg-black/30 shadow-md',
+            hasAnyBadge ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none',
+          )}
+        >
+          <div className={clsx('text-white', badgeSlotClass(hasEditIcon, 'max-w-3', false))}>
+            <SlidersHorizontal size={12} />
+          </div>
+
+          <div
+            className={clsx('text-white', badgeSlotClass(isUpscaled, 'max-w-3', hasEditIcon))}
+            data-tooltip={isUpscaled ? t('adjustments.details.aiUpscale') : undefined}
+          >
+            <Maximize2 size={12} />
+          </div>
+
+          <div
+            className={clsx('text-white', badgeSlotClass(hasLutIcon, 'max-w-3', hasEditIcon || isUpscaled))}
+            data-tooltip={hasLutIcon ? t('ui.lut.notSavedMark', { name: unsavedLutName }) : undefined}
+          >
+            <Blend size={12} />
+          </div>
+
+          <div className={clsx('justify-center shrink-0', badgeSlotClass(hasColorLabel, 'max-w-3', hasIconBefore))}>
+            <div
+              className="w-3 h-3 rounded-full transition-colors duration-200"
+              style={{ backgroundColor: colorLabel ? colorLabel.color : 'transparent' }}
+            />
+          </div>
+
+          <div
+            className={clsx('gap-0.5 shrink-0', badgeSlotClass(hasRating, 'max-w-7', hasIconBefore || hasColorLabel))}
+          >
+            <Text variant={TextVariants.small} color={TextColors.white}>
+              {rating}
+            </Text>
+            <Star size={12} className="text-white fill-white" />
+          </div>
+
+          <div
+            className={clsx(
+              'shrink-0 rounded-sm',
+              badgeSlotClass(hasGroupBadge, 'max-w-10', hasIconBefore || hasColorLabel || hasRating),
+            )}
+            data-tooltip={groupBadge?.label}
+          >
+            <Layers size={12} className="text-white" />
+            {!!groupBadge?.count && (
+              <Text variant={TextVariants.small} color={TextColors.white} className="ml-0.5">
+                {groupBadge.count}
+              </Text>
+            )}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Collapses or expands the stack `path` belongs to (its count square and grip bars, as in Lightroom Classic). */
+const toggleStackOfPath = (path: string) => toggleStacksOfPaths([path]);
+
+const startsStack = (position: StackMemberPosition) => position === 'first' || position === 'only';
+const endsStack = (position: StackMemberPosition) => position === 'last' || position === 'only';
+
+/**
+ * Behind each photo of an expanded stack, Lightroom Classic style (Plan item 82): one slightly
+ * lighter band joins the stack's cells across the `gap` between them, with grip bars at its start
+ * and end that collapse the stack. Place it first in a `relative` cell wrapper.
+ */
+export const StackBand = ({ info, gap, path }: { info?: StackVisualInfo; gap: number; path: string }) => {
+  const { t } = useTranslation();
+  if (!info || info.collapsed) return null;
+  const half = gap / 2;
+  const grip = (side: 'left' | 'right') => (
+    <button
+      type="button"
+      className="absolute top-0 bottom-0 flex items-center justify-center gap-px pointer-events-auto cursor-pointer opacity-60 hover:opacity-100"
+      style={{ [side]: 0, width: half }}
+      data-tooltip={t('ui.bottomBar.tooltips.toggleStack')}
+      onClick={(event) => {
+        event.stopPropagation();
+        toggleStackOfPath(path);
+      }}
+    >
+      <span className="w-px h-6 max-h-[40%] bg-text-secondary" />
+      <span className="w-px h-6 max-h-[40%] bg-text-secondary" />
+    </button>
+  );
+  return (
+    <div
+      className={clsx(
+        'absolute pointer-events-none bg-text-primary/[0.08]',
+        startsStack(info.position) && 'rounded-l-md',
+        endsStack(info.position) && 'rounded-r-md',
+      )}
+      style={{ top: -half / 2, bottom: -half / 2, left: -half, right: -half }}
+    >
+      {startsStack(info.position) && grip('left')}
+      {endsStack(info.position) && grip('right')}
+    </div>
+  );
+};
+
+/**
+ * The stack marks on a photo itself (Plan item 82): the top of the stack shows Lightroom Classic's
+ * count square, which collapses or expands the stack, and in an expanded stack a thin accent
+ * outline; the other photos a small stack icon. Place it in the `relative` image area.
+ */
+export const StackMarks = ({
+  info,
+  count,
+  label,
+  path,
+  compact = false,
+}: {
+  info?: StackVisualInfo;
+  count?: number;
+  label?: string;
+  path: string;
+  compact?: boolean;
+}) => {
+  if (!info) return null;
+  const corner = compact ? 'top-0.5 left-0.5' : 'top-1.5 left-1.5';
+  if (!info.isCover) {
+    return (
+      <div
+        className={clsx('absolute z-20 rounded-sm bg-black/55 text-white p-0.5 pointer-events-none', corner)}
+        data-tooltip={label}
+      >
+        <Layers size={compact ? 9 : 11} />
+      </div>
+    );
+  }
+  return (
+    <>
+      {!info.collapsed && (
+        <div className="absolute inset-0 z-20 ring-1 ring-inset ring-accent/80 pointer-events-none" />
+      )}
+      <button
+        type="button"
+        className={clsx(
+          'absolute z-20 rounded-sm bg-white text-black font-semibold leading-none tabular-nums cursor-pointer shadow-[0_1px_3px_rgba(0,0,0,0.6)] hover:bg-white/80',
+          compact ? 'min-w-3.5 h-3.5 px-0.5 text-[9px]' : 'min-w-4 h-4 px-1 text-[10px]',
+          corner,
+        )}
+        data-tooltip={label}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggleStackOfPath(path);
+        }}
+      >
+        {count}
+      </button>
+    </>
+  );
+};

@@ -1,19 +1,18 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
-import { Image as ImageIcon, Layers, Star, SlidersHorizontal } from 'lucide-react';
+import { Image as ImageIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { Grid, useGridCallbackRef } from 'react-window';
 import { useTranslation } from 'react-i18next';
 import { ImageFile, SelectedImage, ThumbnailAspectRatio, GroupingMode } from '../ui/AppProperties';
-import { Color, COLOR_LABELS } from '../../utils/adjustments';
 import Text from '../ui/Text';
 import { TextColors, TextVariants, TextWeights } from '../../types/typography';
 import { useProcessStore } from '../../store/useProcessStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { GroupBadgeInfo } from '../../utils/imageGrouping';
-import { StackBand, StackMarks } from './library/LibraryItems';
-import { getImageFlag, ImageFlag } from '../../utils/imageFlags';
+import { getImageFlag } from '../../utils/imageFlags';
 import ImageFlagBadge from '../ui/ImageFlagBadge';
+import { RejectedDim, StackBand, StackMarks, ThumbnailBadges, thumbnailStateClass } from '../ui/ThumbnailCell';
 import { useCtrlClickMenuGuard } from '../../hooks/useCtrlClickMenuGuard';
 
 const HORIZONTAL_PADDING = 4;
@@ -88,19 +87,8 @@ const FilmstripThumbnail = memo(
 
     const { path, tags, is_edited: isEdited } = imageFile;
     const rating = imageRatings?.[path] || 0;
-    const colorTag = tags?.find((t: string) => t.startsWith('color:'))?.substring(6);
-    const colorLabel = COLOR_LABELS.find((c: Color) => c.name === colorTag);
     const imageFlag = getImageFlag(tags);
     const isVirtualCopy = path.includes('?vc=');
-    const displayEditIcon = useSettingsStore((s) => s.appSettings?.displayEditIcon ?? true);
-    const showEditIcon = isEdited && displayEditIcon;
-
-    const hasEditIcon = !!showEditIcon;
-    const hasColorLabel = !!colorLabel;
-    const hasRating = rating > 0;
-    // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
-    const hasGroupBadge = !!stackBadge?.label && !stackBadge.stackVisual;
-    const hasAnyOverlay = hasEditIcon || hasColorLabel || hasRating || hasGroupBadge;
 
     const cleanPath = path.split('?')[0];
     const filename = cleanPath.split(/[\\/]/).pop() || '';
@@ -165,19 +153,13 @@ const FilmstripThumbnail = memo(
       });
     }, []);
 
-    const ringClass = isActive
-      ? 'ring-2 ring-accent shadow-md'
-      : isSelected
-        ? 'ring-2 ring-gray-400'
-        : 'hover:ring-2 hover:ring-hover-color';
-
     const imageClasses = `w-full h-full group-hover:scale-[1.02] transition-transform duration-300`;
 
     return (
       <div
         className={clsx(
-          'h-full w-full rounded-md overflow-hidden cursor-pointer shrink-0 group relative transition-all duration-150 bg-surface',
-          ringClass,
+          'h-full w-full rounded-md overflow-hidden cursor-pointer shrink-0 group relative transition-all duration-150 bg-cell',
+          thumbnailStateClass({ isActive, isSelected }, 'outset'),
         )}
         {...ctrlClickMenuGuard}
         onClick={(e: any) => {
@@ -231,84 +213,30 @@ const FilmstripThumbnail = memo(
             ))}
           </div>
         ) : (
-          <div className="w-full h-full flex items-center justify-center bg-surface">
+          <div className="w-full h-full flex items-center justify-center bg-cell">
             <ImageIcon size={24} className="text-text-secondary animate-pulse" />
           </div>
         )}
 
-        {imageFlag === ImageFlag.Rejected && <div className="absolute inset-0 z-10 bg-black/45 pointer-events-none" />}
+        <RejectedDim flag={imageFlag} />
 
         {/* Lightroom Classic's filmstrip number: the photo's place in the list, bold in the corner. */}
         <span className="absolute top-0.5 left-1.5 z-10 text-sm font-bold leading-none tabular-nums text-white/70 [text-shadow:0_1px_3px_rgb(0_0_0/0.6)] select-none pointer-events-none">
           {index + 1}
         </span>
 
-        <div
-          className={clsx(
-            'absolute top-0 right-0 w-3/4 h-3/4 bg-linear-to-bl from-black/25 via-black/0 to-transparent pointer-events-none z-0 transition-opacity duration-200 ease-in-out',
-            hasAnyOverlay ? 'opacity-100' : 'opacity-0',
-          )}
+        <ThumbnailBadges
+          tags={tags}
+          rating={rating}
+          isEdited={isEdited}
+          // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
+          groupBadge={
+            stackBadge?.label && !stackBadge.stackVisual
+              ? { label: stackBadge.label, count: stackBadge.count }
+              : undefined
+          }
+          compact
         />
-
-        <div className="absolute top-1 right-1 flex items-center justify-end z-10 pointer-events-none">
-          <div
-            className={clsx(
-              'rounded-full h-5 px-1.5 flex items-center justify-center gap-0 pointer-events-auto transition-all duration-200 ease-out origin-top-right bg-black/30 shadow-md',
-              hasAnyOverlay ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none',
-            )}
-          >
-            <div
-              className={clsx(
-                'text-white flex items-center transition-all duration-200 ease-out overflow-hidden',
-                hasEditIcon ? 'max-w-3 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-              )}
-            >
-              <SlidersHorizontal size={12} />
-            </div>
-
-            <div
-              className={clsx(
-                'flex items-center justify-center shrink-0 transition-all duration-200 ease-out overflow-hidden',
-                hasColorLabel ? 'max-w-3 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-                hasColorLabel && hasEditIcon ? 'ml-1.5' : 'ml-0',
-              )}
-            >
-              <div
-                className="w-3 h-3 rounded-full transition-colors duration-200"
-                style={{ backgroundColor: colorLabel ? colorLabel.color : 'transparent' }}
-              />
-            </div>
-
-            <div
-              className={clsx(
-                'flex items-center gap-0.5 shrink-0 transition-all duration-200 ease-out overflow-hidden',
-                hasRating ? 'max-w-7 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-                hasRating && (hasEditIcon || hasColorLabel) ? 'ml-1.5' : 'ml-0',
-              )}
-            >
-              <Text variant={TextVariants.small} color={TextColors.white}>
-                {rating}
-              </Text>
-              <Star size={12} className="text-white fill-white" />
-            </div>
-
-            <div
-              className={clsx(
-                'flex items-center shrink-0 transition-all duration-200 ease-out overflow-hidden rounded-sm',
-                hasGroupBadge ? 'max-w-10 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-                hasGroupBadge && (hasEditIcon || hasColorLabel || hasRating) ? 'ml-1.5' : 'ml-0',
-              )}
-              data-tooltip={stackBadge?.label}
-            >
-              <Layers size={12} className="text-white" />
-              {!!stackBadge?.count && (
-                <Text variant={TextVariants.small} color={TextColors.white} className="ml-0.5">
-                  {stackBadge.count}
-                </Text>
-              )}
-            </div>
-          </div>
-        </div>
 
         {isVirtualCopy && (
           <>

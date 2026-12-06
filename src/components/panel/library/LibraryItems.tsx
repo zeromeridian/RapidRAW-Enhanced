@@ -1,15 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import {
-  Image as ImageIcon,
-  Folder,
-  FolderOpen,
-  Star as StarIcon,
-  SlidersHorizontal,
-  Maximize2,
-  CloudOff,
-  Layers,
-  Blend,
-} from 'lucide-react';
+import { Image as ImageIcon, Folder, FolderOpen, Star as StarIcon, CloudOff } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { COLOR_LABELS, Color } from '../../../utils/adjustments';
@@ -21,17 +11,16 @@ import { useProcessStore } from '../../../store/useProcessStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { IconAperture, IconFocalLength, IconIso, IconShutter } from '../editor/ExifIcons';
 import { reorderStackPaths } from '../../../utils/imageStacks';
-import { StackMemberPosition, StackVisualInfo } from '../../../utils/imageGrouping';
 import { getDisplayFilename, getFileTypeBadgeLabel } from '../../../utils/outputNaming';
-import { getImageFlag, ImageFlag } from '../../../utils/imageFlags';
+import { getImageFlag } from '../../../utils/imageFlags';
 import ImageFlagBadge from '../../ui/ImageFlagBadge';
+import { RejectedDim, StackBand, StackMarks, ThumbnailBadges, thumbnailStateClass } from '../../ui/ThumbnailCell';
 import { writeLibraryDragPayload } from '../../../utils/libraryDragDrop';
 import { lightsOutTarget } from '../../../utils/lightsOut';
 import { getImageDimensions } from '../../../utils/imageDimensions';
 import { getShotDetails } from '../../../utils/exifValues';
 import { CLOUD_THUMBNAIL_RETRY_MS } from '../../../hooks/useThumbnails';
 import { useCtrlClickMenuGuard } from '../../../hooks/useCtrlClickMenuGuard';
-import { toggleStacksOfPaths } from '../../../hooks/useLibraryActions';
 import { isLutNotSaved, useLutFingerprints } from '../../../hooks/useLuts';
 
 type StackDropEdge = 'before' | 'after';
@@ -43,105 +32,6 @@ const PATH_KEY_SEPARATOR = '\u0000';
 
 // Corner radius of a grid thumbnail (`rounded-md`), so Lights Out lights exactly its shape.
 const THUMBNAIL_RADIUS = 6;
-
-/** Collapses or expands the stack `path` belongs to (its count square and grip bars, as in Lightroom Classic). */
-const toggleStackOfPath = (path: string) => toggleStacksOfPaths([path]);
-
-const startsStack = (position: StackMemberPosition) => position === 'first' || position === 'only';
-const endsStack = (position: StackMemberPosition) => position === 'last' || position === 'only';
-
-/**
- * Behind each photo of an expanded stack, Lightroom Classic style (Plan item 82): one slightly
- * lighter band joins the stack's cells across the `gap` between them, with grip bars at its start
- * and end that collapse the stack. Place it first in a `relative` cell wrapper.
- */
-export const StackBand = ({ info, gap, path }: { info?: StackVisualInfo; gap: number; path: string }) => {
-  const { t } = useTranslation();
-  if (!info || info.collapsed) return null;
-  const half = gap / 2;
-  const grip = (side: 'left' | 'right') => (
-    <button
-      type="button"
-      className="absolute top-0 bottom-0 flex items-center justify-center gap-px pointer-events-auto cursor-pointer opacity-60 hover:opacity-100"
-      style={{ [side]: 0, width: half }}
-      data-tooltip={t('ui.bottomBar.tooltips.toggleStack')}
-      onClick={(event) => {
-        event.stopPropagation();
-        toggleStackOfPath(path);
-      }}
-    >
-      <span className="w-px h-6 max-h-[40%] bg-text-secondary" />
-      <span className="w-px h-6 max-h-[40%] bg-text-secondary" />
-    </button>
-  );
-  return (
-    <div
-      className={clsx(
-        'absolute pointer-events-none bg-text-primary/[0.08]',
-        startsStack(info.position) && 'rounded-l-md',
-        endsStack(info.position) && 'rounded-r-md',
-      )}
-      style={{ top: -half / 2, bottom: -half / 2, left: -half, right: -half }}
-    >
-      {startsStack(info.position) && grip('left')}
-      {endsStack(info.position) && grip('right')}
-    </div>
-  );
-};
-
-/**
- * The stack marks on a photo itself (Plan item 82): the top of the stack shows Lightroom Classic's
- * count square, which collapses or expands the stack, and in an expanded stack a thin accent
- * outline; the other photos a small stack icon. Place it in the `relative` image area.
- */
-export const StackMarks = ({
-  info,
-  count,
-  label,
-  path,
-  compact = false,
-}: {
-  info?: StackVisualInfo;
-  count?: number;
-  label?: string;
-  path: string;
-  compact?: boolean;
-}) => {
-  if (!info) return null;
-  const corner = compact ? 'top-0.5 left-0.5' : 'top-1.5 left-1.5';
-  if (!info.isCover) {
-    return (
-      <div
-        className={clsx('absolute z-20 rounded-sm bg-black/55 text-white p-0.5 pointer-events-none', corner)}
-        data-tooltip={label}
-      >
-        <Layers size={compact ? 9 : 11} />
-      </div>
-    );
-  }
-  return (
-    <>
-      {!info.collapsed && (
-        <div className="absolute inset-0 z-20 ring-1 ring-inset ring-accent/80 pointer-events-none" />
-      )}
-      <button
-        type="button"
-        className={clsx(
-          'absolute z-20 rounded-sm bg-white text-black font-semibold leading-none tabular-nums cursor-pointer shadow-[0_1px_3px_rgba(0,0,0,0.6)] hover:bg-white/80',
-          compact ? 'min-w-3.5 h-3.5 px-0.5 text-[9px]' : 'min-w-4 h-4 px-1 text-[10px]',
-          corner,
-        )}
-        data-tooltip={label}
-        onClick={(event) => {
-          event.stopPropagation();
-          toggleStackOfPath(path);
-        }}
-      >
-        {count}
-      </button>
-    </>
-  );
-};
 
 interface ImageLayer {
   id: string;
@@ -182,8 +72,6 @@ const ThumbnailComponent = ({
   const ctrlClickMenuGuard = useCtrlClickMenuGuard((e) => onImageClick(path, e));
   const data = useProcessStore((s) => s.thumbnails[path]);
   const exifOverlay = useSettingsStore((s) => s.appSettings?.exifOverlay || ExifOverlay.Off);
-  const displayEditIcon = useSettingsStore((s) => s.appSettings?.displayEditIcon ?? true);
-  const showEditIcon = isEdited && displayEditIcon;
   const lutFingerprints = useLutFingerprints();
 
   const [showPlaceholder, setShowPlaceholder] = useState(false);
@@ -268,37 +156,16 @@ const ThumbnailComponent = ({
     });
   }, []);
 
-  const ringClass = isActive
-    ? 'ring-2 ring-inset ring-accent'
-    : isSelected
-      ? 'ring-2 ring-inset ring-gray-400'
-      : isForcedHover
-        ? 'ring-2 ring-inset ring-hover-color'
-        : 'group-hover:ring-2 group-hover:ring-inset group-hover:ring-hover-color';
-
-  const colorTag = tags?.find((t: string) => t.startsWith('color:'))?.substring(6);
-  const colorLabel = COLOR_LABELS.find((c: Color) => c.name === colorTag);
   const imageFlag = getImageFlag(tags);
 
   const isAlways = exifOverlay === ExifOverlay.Always;
   const isHover = exifOverlay === ExifOverlay.Hover;
   const showFileTypeBadge = exifOverlay !== ExifOverlay.Off;
 
-  const hasEditIcon = !!showEditIcon;
-  const hasUpscaleIcon = !!isUpscaled;
-  // The photo carries a LUT this computer's LUT folder does not have (Looks → LUTs saves it).
-  const hasLutIcon = isLutNotSaved(lut, lutFingerprints);
-  const hasColorLabel = !!colorLabel;
-  const hasRating = rating > 0;
-  // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
-  const hasGroupBadge = !!groupBadgeLabel && !stackVisual;
-  const hasIconBefore = hasEditIcon || hasUpscaleIcon || hasLutIcon;
-  const hasAnyOverlay = hasIconBefore || hasColorLabel || hasRating || hasGroupBadge;
-
   return (
     <div
       className={clsx(
-        'aspect-square bg-surface rounded-md overflow-hidden cursor-pointer group relative flex flex-col transition-all duration-150 transform-gpu [-webkit-mask-image:-webkit-radial-gradient(white,black)]',
+        'aspect-square bg-cell rounded-md overflow-hidden cursor-pointer group relative flex flex-col transition-all duration-150 transform-gpu [-webkit-mask-image:-webkit-radial-gradient(white,black)]',
         isStackDragging && 'opacity-50',
       )}
       data-bench-id="thumbnail"
@@ -343,7 +210,7 @@ const ThumbnailComponent = ({
         />
       )}
       <ImageFlagBadge flag={imageFlag} className="absolute bottom-1.5 left-2 z-30 pointer-events-none" />
-      <div className="@container relative w-full flex-1 min-h-0 z-0 bg-surface">
+      <div className="@container relative w-full flex-1 min-h-0 z-0 bg-cell">
         {number !== undefined && (
           // Lightroom Classic's cell number: large and faint in the corner, over the photo with
           // a weak difference blend, so it shows on dark and bright photos and beside them alike.
@@ -385,13 +252,13 @@ const ThumbnailComponent = ({
           showPlaceholder &&
           (isCloudPlaceholder ? (
             <div
-              className="absolute inset-0 w-full h-full flex items-center justify-center bg-surface"
+              className="absolute inset-0 w-full h-full flex items-center justify-center bg-cell"
               data-tooltip={t('library.items.cloudPlaceholder')}
             >
               <CloudOff className="text-text-secondary" />
             </div>
           ) : (
-            <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-surface">
+            <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-cell">
               <ImageIcon className="text-text-secondary animate-pulse" />
             </div>
           ))}
@@ -405,92 +272,18 @@ const ThumbnailComponent = ({
           </div>
         )}
 
-        {imageFlag === ImageFlag.Rejected && <div className="absolute inset-0 z-10 bg-black/45 pointer-events-none" />}
+        <RejectedDim flag={imageFlag} />
       </div>
 
-      <div
-        className={clsx(
-          'absolute top-0 right-0 w-1/2 h-1/2 bg-linear-to-bl from-black/20 via-black/0 to-transparent pointer-events-none z-0 transition-opacity duration-200 ease-in-out',
-          hasAnyOverlay ? 'opacity-100' : 'opacity-0',
-        )}
+      <ThumbnailBadges
+        tags={tags}
+        rating={rating}
+        isEdited={!!isEdited}
+        isUpscaled={!!isUpscaled}
+        unsavedLutName={isLutNotSaved(lut, lutFingerprints) ? lut.name : undefined}
+        // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
+        groupBadge={groupBadgeLabel && !stackVisual ? { label: groupBadgeLabel } : undefined}
       />
-
-      <div className="absolute top-1.5 right-1.5 flex items-center justify-end z-10 pointer-events-none">
-        <div
-          className={clsx(
-            'rounded-full h-5 px-1.5 flex items-center justify-center gap-0 pointer-events-auto transition-all duration-200 ease-out origin-top-right bg-black/30 shadow-md',
-            hasAnyOverlay ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none',
-          )}
-        >
-          <div
-            className={clsx(
-              'text-white flex items-center transition-all duration-200 ease-out overflow-hidden',
-              hasEditIcon ? 'max-w-3 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-            )}
-          >
-            <SlidersHorizontal size={12} />
-          </div>
-
-          <div
-            className={clsx(
-              'text-white flex items-center transition-all duration-200 ease-out overflow-hidden',
-              hasUpscaleIcon ? 'max-w-3 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-              hasUpscaleIcon && hasEditIcon ? 'ml-1.5' : 'ml-0',
-            )}
-            data-tooltip={hasUpscaleIcon ? t('adjustments.details.aiUpscale') : undefined}
-          >
-            <Maximize2 size={12} />
-          </div>
-
-          <div
-            className={clsx(
-              'text-white flex items-center transition-all duration-200 ease-out overflow-hidden',
-              hasLutIcon ? 'max-w-3 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-              hasLutIcon && (hasEditIcon || hasUpscaleIcon) ? 'ml-1.5' : 'ml-0',
-            )}
-            data-tooltip={hasLutIcon ? t('ui.lut.notSavedMark', { name: lut.name }) : undefined}
-          >
-            <Blend size={12} />
-          </div>
-
-          <div
-            className={clsx(
-              'flex items-center justify-center shrink-0 transition-all duration-200 ease-out overflow-hidden',
-              hasColorLabel ? 'max-w-3 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-              hasColorLabel && hasIconBefore ? 'ml-1.5' : 'ml-0',
-            )}
-          >
-            <div
-              className="w-3 h-3 rounded-full transition-colors duration-200"
-              style={{ backgroundColor: colorLabel ? colorLabel.color : 'transparent' }}
-            />
-          </div>
-
-          <div
-            className={clsx(
-              'flex items-center gap-0.5 shrink-0 transition-all duration-200 ease-out overflow-hidden',
-              hasRating ? 'max-w-7 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-              hasRating && (hasIconBefore || hasColorLabel) ? 'ml-1.5' : 'ml-0',
-            )}
-          >
-            <Text variant={TextVariants.small} color={TextColors.white}>
-              {rating}
-            </Text>
-            <StarIcon size={12} className="text-white fill-white" />
-          </div>
-
-          <div
-            className={clsx(
-              'flex items-center shrink-0 transition-all duration-200 ease-out overflow-hidden rounded-sm',
-              hasGroupBadge ? 'max-w-10 opacity-100 scale-100' : 'max-w-0 opacity-0 scale-75 pointer-events-none',
-              hasGroupBadge && (hasIconBefore || hasColorLabel || hasRating) ? 'ml-1.5' : 'ml-0',
-            )}
-            data-tooltip={groupBadgeLabel}
-          >
-            <Layers size={12} className="text-white" />
-          </div>
-        </div>
-      </div>
 
       <div
         className={clsx(
@@ -684,7 +477,10 @@ const ThumbnailComponent = ({
       </div>
 
       <div
-        className={clsx('absolute inset-0 rounded-md pointer-events-none z-30 transition-all duration-150', ringClass)}
+        className={clsx(
+          'absolute inset-0 rounded-md pointer-events-none z-30 transition-all duration-150',
+          thumbnailStateClass({ isActive, isSelected, isForcedHover }, 'inset'),
+        )}
       />
     </div>
   );
@@ -833,16 +629,11 @@ const ListItemComponent = ({
   const borderClass =
     (isSelected || isActive) && isNextSelected ? 'border-b border-transparent' : 'border-b border-border-color/30';
 
-  const stateClass = isActive
-    ? `ring-1 ring-inset ring-accent bg-accent/10 ${roundingClass}`
-    : isSelected
-      ? `ring-1 ring-inset ring-accent/50 bg-accent/5 ${roundingClass}`
-      : 'hover:bg-surface/80 hover:rounded-md';
-
   return (
     <div
       className={clsx(
-        `flex items-center w-full h-full cursor-pointer transition-all duration-150 ${borderClass} ${roundingClass} ${stateClass}`,
+        `flex items-center w-full h-full cursor-pointer transition-all duration-150 ${borderClass} ${roundingClass}`,
+        thumbnailStateClass({ isActive, isSelected }, 'row'),
         'relative',
         isStackDragging && 'opacity-50',
       )}
@@ -893,7 +684,7 @@ const ListItemComponent = ({
         style={{ width: getW('thumbnail') }}
         className="flex items-center justify-center p-1.5 h-full overflow-hidden"
       >
-        <div className="w-full h-full relative overflow-hidden rounded-sm bg-surface flex items-center justify-center">
+        <div className="w-full h-full relative overflow-hidden rounded-sm bg-cell flex items-center justify-center">
           <ImageFlagBadge flag={imageFlag} className="absolute bottom-1 left-1 z-20 pointer-events-none" />
           {layers.length > 0 && (
             <div className="absolute inset-0 w-full h-full flex items-center justify-center">
@@ -934,9 +725,7 @@ const ListItemComponent = ({
               </div>
             ))}
 
-          {imageFlag === ImageFlag.Rejected && (
-            <div className="absolute inset-0 z-10 bg-black/45 pointer-events-none" />
-          )}
+          <RejectedDim flag={imageFlag} />
 
           <StackMarks info={stackVisual} count={stackBadgeCount} label={stackBadgeLabel} path={path} compact />
 

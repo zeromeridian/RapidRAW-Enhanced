@@ -15,6 +15,10 @@
   --color-accent: var(--app-accent);
   --color-border-color: var(--app-border-color);
   --color-hover-color: var(--app-hover-color);
+  --color-cell: var(--app-cell);
+  --color-cell-active: var(--app-cell-active);
+  --color-cell-selected: var(--app-cell-selected);
+  --color-cell-rejected: var(--app-cell-rejected);
 
   --font-sans: var(--font-family);
 

@@ -7,12 +7,25 @@ export interface ThemeProps {
   splashImage: string;
 }
 
+/**
+ * Thumbnail cell colours (`ThumbnailCell.tsx`): the cell behind a photo, the active and selected
+ * marks and the dimming of a rejected photo. Shared by every theme until one sets its own.
+ */
+const CELL_COLORS = {
+  '--app-cell': 'var(--app-surface)',
+  '--app-cell-active': 'var(--app-accent)',
+  // Tailwind's gray-400.
+  '--app-cell-selected': 'oklch(70.7% 0.022 261.325)',
+  '--app-cell-rejected': 'rgb(0 0 0 / 0.45)',
+};
+
 export const THEMES: Array<ThemeProps> = [
   {
     id: Theme.Dark,
     name: 'settings.themes.dark',
     splashImage: '/splash-dark.jpg',
     cssVariables: {
+      ...CELL_COLORS,
       '--app-bg-primary': 'rgb(24, 24, 24)',
       '--app-bg-secondary': 'rgb(35, 35, 35)',
       '--app-surface': 'rgb(28, 28, 28)',
@@ -30,6 +43,7 @@ export const THEMES: Array<ThemeProps> = [
     name: 'settings.themes.light',
     splashImage: '/splash-light.jpg',
     cssVariables: {
+      ...CELL_COLORS,
       '--app-bg-primary': 'rgb(245, 245, 245)',
       '--app-bg-secondary': 'rgb(255, 255, 255)',
       '--app-surface': 'rgb(241, 241, 241)',
@@ -47,6 +61,7 @@ export const THEMES: Array<ThemeProps> = [
     name: 'settings.themes.grey',
     splashImage: '/splash-grey.jpg',
     cssVariables: {
+      ...CELL_COLORS,
       '--app-bg-primary': 'rgb(112, 112, 112)',
       '--app-bg-secondary': 'rgb(118, 118, 118)',
       '--app-surface': 'rgb(108, 108, 108)',
