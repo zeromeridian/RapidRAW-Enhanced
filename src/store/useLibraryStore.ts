@@ -8,6 +8,8 @@ export interface NavHistoryItem {
   path: string;
   albumName?: string;
   images?: string[];
+  /** A keyword view's tags; its `path` joins them, so the same view is not added twice. */
+  keywords?: string[];
 }
 
 export interface SearchCriteria {
@@ -30,8 +32,8 @@ interface LibraryState {
   activeAlbumId: string | null;
   expandedAlbumGroups: Set<string>;
 
-  // Keyword view: the stored tag whose images are listed
-  activeKeyword: string | null;
+  // Keyword view: the stored tags whose images are listed (all or any, by the search's AND/OR); empty outside it
+  activeKeywords: string[];
 
   // Images & Selection
   imageList: Array<ImageFile>;
@@ -79,7 +81,7 @@ export const useLibraryStore = create<LibraryState>((set) => ({
   activeAlbumId: null,
   expandedAlbumGroups: new Set<string>(),
 
-  activeKeyword: null,
+  activeKeywords: [],
 
   imageList: [],
   imageRatings: {},

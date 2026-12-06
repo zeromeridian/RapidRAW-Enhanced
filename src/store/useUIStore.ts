@@ -229,8 +229,9 @@ interface UIState {
   setCustomEscapeHandler: (handler: (() => void) | null) => void;
   imageSelectHandler: ((path: string) => void) | null;
   setImageSelectHandler: (handler: ((path: string) => void) | null) => void;
-  keywordSelectHandler: ((tag: string) => void) | null;
-  setKeywordSelectHandler: (handler: ((tag: string) => void) | null) => void;
+  // Shows the keyword view of these stored tags; none leaves it
+  keywordSelectHandler: ((tags: string[]) => void) | null;
+  setKeywordSelectHandler: (handler: ((tags: string[]) => void) | null) => void;
   // Leaves an album or keyword view for the folder shown before it
   collectionLeaveHandler: (() => void) | null;
   setCollectionLeaveHandler: (handler: (() => void) | null) => void;

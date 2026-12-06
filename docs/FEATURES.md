@@ -579,8 +579,13 @@ details are in `RELEASE_NOTES.MD`.
 - Library-wide **Keyword List** in the Tagging panel (tree, counts, search,
   checkboxes that add or remove a keyword for the selection, a separate AI tag
   group); clicking a keyword shows every library photo with it or its child
-  keywords; clicking it again, or the × beside the view name in the
-  Library header (also for albums), returns to the previous folder.
+  keywords, shown as a removable chip in the Library search field;
+  Cmd/Ctrl-click adds or removes further keywords, combined by the
+  search's AND/OR switch (kept across restarts). Clicking the only shown
+  keyword again, or removing the last chip, returns to the previous
+  folder (albums keep the × beside the view name in the Library header).
+  The Library search field is always open and takes the header's free
+  width.
   Library-wide rename, move, merge, and delete as a cancellable
   background job. The Tagging panel is available in the editor and next to
   the Library grid (stays open across restarts; drop photos on a keyword to

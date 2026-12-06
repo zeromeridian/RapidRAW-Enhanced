@@ -17,7 +17,7 @@ import { clearLibrarySelection } from './useLibraryActions';
 import { computeSortedLibrary } from './useSortedLibrary';
 import { mergeXmpImageStacks } from '../utils/imageStacks';
 import { createProvisionalFolderTrees, mergeRefreshedFolderTrees } from '../utils/folderTreeCache';
-import { USER_TAG_PREFIX, formatKeyword } from '../utils/keywords';
+import { displayTag } from '../utils/keywords';
 import { findAlbum } from '../utils/albums';
 import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX, isPathWithin } from '../utils/libraryViews';
 
@@ -163,7 +163,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       currentFolderPath: null,
       pendingFolderPath: null,
       activeAlbumId: null,
-      activeKeyword: null,
+      activeKeywords: [],
       imageList: [],
       imageRatings: {},
       folderTrees: [],
@@ -483,7 +483,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
             imageList,
             imageRatings: ratings,
             activeAlbumId: null,
-            activeKeyword: null,
+            activeKeywords: [],
             isViewLoading: stillLoading,
             ...(destinationCommitted
               ? {}
@@ -660,8 +660,9 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     async (
       viewPath: string,
       getImagePaths: () => Promise<string[]>,
-      collection: { activeAlbumId: string | null; activeKeyword: string | null },
+      collection: { activeAlbumId: string | null; activeKeywords: string[] },
       preserveEditor: boolean,
+      keepSearch = false,
     ) => {
       const folderLoadGeneration = ++folderLoadGenerationRef.current;
       const { setLibrary } = useLibraryStore.getState();
@@ -694,7 +695,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
           libraryScrollTop: 0,
           ...(preserveEditor ? {} : { multiSelectedPaths: [], libraryActivePath: null }),
         });
-        if (!preserveEditor) {
+        if (!preserveEditor && !keepSearch) {
           useLibraryStore.getState().setSearchCriteria({ tags: [], text: '', mode: 'OR' });
         }
       } catch (err) {
@@ -718,25 +719,38 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       await loadImageCollection(
         `${ALBUM_VIEW_PREFIX}${albumName}`,
         async () => imagePaths,
-        { activeAlbumId: albumId, activeKeyword: null },
+        { activeAlbumId: albumId, activeKeywords: [] },
         preserveEditor,
       );
     },
     [loadImageCollection],
   );
 
-  /** Shows every library image carrying a stored tag; a user keyword includes its child keywords. */
+  /**
+   * Shows every library image carrying the stored tags: all of them with the search's AND, any with OR. A
+   * user keyword includes its child keywords. Changing the tags of a keyword view keeps the search.
+   */
   const handleSelectKeyword = useCallback(
-    async (tag: string, preserveEditor = false, skipHistory = false) => {
-      if (!skipHistory) {
-        useLibraryStore.getState().pushNavHistory({ type: 'keyword', path: tag });
-      }
-      const label = formatKeyword(tag.startsWith(USER_TAG_PREFIX) ? tag.slice(USER_TAG_PREFIX.length) : tag);
+    async (tags: string[], preserveEditor = false, skipHistory = false, keepSearch?: boolean) => {
+      const { activeKeywords, searchCriteria, pushNavHistory } = useLibraryStore.getState();
+      if (!skipHistory) pushNavHistory({ type: 'keyword', path: tags.join('\n'), keywords: tags });
+      const keep = keepSearch ?? activeKeywords.length > 0;
+      // A new keyword view starts with a cleared search, so with OR.
+      const matchAll = keep && searchCriteria.mode === 'AND';
+      const label = tags.map(displayTag).join(', ');
       await loadImageCollection(
         `${KEYWORD_VIEW_PREFIX}${label}`,
-        () => invoke<string[]>(Invokes.GetKeywordImagePaths, { tag }),
-        { activeAlbumId: null, activeKeyword: tag },
+        async () => {
+          const [first = [], ...rest] = await Promise.all(
+            tags.map((tag) => invoke<string[]>(Invokes.GetKeywordImagePaths, { tag })),
+          );
+          if (!matchAll) return [...new Set([first, ...rest].flat())];
+          const restSets = rest.map((paths) => new Set(paths));
+          return first.filter((path) => restSets.every((paths) => paths.has(path)));
+        },
+        { activeAlbumId: null, activeKeywords: tags },
         preserveEditor,
+        keep,
       );
     },
     [loadImageCollection],
@@ -757,7 +771,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       if (target.type === 'folder') {
         handleSelectSubfolder(target.path, false, undefined, true, false, true);
       } else if (target.type === 'keyword') {
-        handleSelectKeyword(target.path, false, true);
+        handleSelectKeyword(target.keywords!, false, true);
       } else {
         handleSelectAlbum(target.path, target.albumName!, target.images!, false, true);
       }
@@ -969,8 +983,16 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
           await handleSelectSubfolder(rootFolders[0], false, undefined, false);
         }
       } else if (pathToSelect && pathToSelect.startsWith(KEYWORD_VIEW_PREFIX)) {
-        if (folderState?.activeKeyword) {
-          await handleSelectKeyword(folderState.activeKeyword);
+        // Settings saved before several keywords hold one `activeKeyword`.
+        const keywords: string[] = folderState?.activeKeywords?.length
+          ? folderState.activeKeywords
+          : folderState?.activeKeyword
+            ? [folderState.activeKeyword]
+            : [];
+        if (keywords.length > 0) {
+          const matchAll = !!folderState?.keywordMatchAll;
+          useLibraryStore.getState().setSearchCriteria({ tags: [], text: '', mode: matchAll ? 'AND' : 'OR' });
+          await handleSelectKeyword(keywords, false, false, true);
         } else {
           await handleSelectSubfolder(rootFolders[0], false, undefined, false);
         }

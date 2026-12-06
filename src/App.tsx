@@ -358,9 +358,9 @@ function App() {
 
   useEffect(() => {
     const { setKeywordSelectHandler } = useUIStore.getState();
-    setKeywordSelectHandler(handleSelectKeyword);
+    setKeywordSelectHandler((tags) => (tags.length > 0 ? void handleSelectKeyword(tags) : handleLeaveCollectionView()));
     return () => setKeywordSelectHandler(null);
-  }, [handleSelectKeyword]);
+  }, [handleSelectKeyword, handleLeaveCollectionView]);
 
   useEffect(() => {
     const { setCollectionLeaveHandler } = useUIStore.getState();
@@ -377,8 +377,8 @@ function App() {
   const handleLibraryRefresh = useCallback(async () => {
     if (currentFolderPath) {
       if (currentFolderPath.startsWith(KEYWORD_VIEW_PREFIX)) {
-        const { activeKeyword } = useLibraryStore.getState();
-        if (activeKeyword) await handleSelectKeyword(activeKeyword, true, true);
+        const { activeKeywords } = useLibraryStore.getState();
+        if (activeKeywords.length > 0) await handleSelectKeyword(activeKeywords, true, true);
       } else if (currentFolderPath.startsWith(ALBUM_VIEW_PREFIX)) {
         const { activeAlbumId, albumTree } = useLibraryStore.getState();
         if (activeAlbumId) {

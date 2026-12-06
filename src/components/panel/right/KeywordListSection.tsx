@@ -62,11 +62,10 @@ export default function KeywordListSection({ targetPaths }: KeywordListSectionPr
   const appliedCounts = useAppliedKeywordCounts(targetPaths);
   const { handleSetTag } = useLibraryActions();
   const { showContextMenu } = useContextMenu();
-  const activeKeyword = useLibraryStore((state) => state.activeKeyword);
+  const activeKeywords = useLibraryStore((state) => state.activeKeywords);
   const keywordJob = useProcessStore((state) => state.keywordJob);
   const setProcess = useProcessStore((state) => state.setProcess);
   const keywordSelectHandler = useUIStore((state) => state.keywordSelectHandler);
-  const collectionLeaveHandler = useUIStore((state) => state.collectionLeaveHandler);
   const isAiGroupOpen = useUIStore((state) => state.taggingSectionsOpen[AI_GROUP_SECTION] ?? false);
   const toggleTaggingSection = useUIStore((state) => state.toggleTaggingSection);
   const [query, setQuery] = useState('');
@@ -157,12 +156,24 @@ export default function KeywordListSection({ targetPaths }: KeywordListSectionPr
     showContextMenu(event.clientX, event.clientY, [rescanOption]);
   };
 
+  // A click shows the keyword's photos, or leaves when it is the only one shown;
+  // Cmd/Ctrl-click adds it to the shown keywords or removes it.
+  const selectKeyword = (tag: string, toggle: boolean) => {
+    if (!toggle) {
+      keywordSelectHandler?.(activeKeywords.length === 1 && activeKeywords[0] === tag ? [] : [tag]);
+      return;
+    }
+    keywordSelectHandler?.(
+      activeKeywords.includes(tag) ? activeKeywords.filter((shown) => shown !== tag) : [...activeKeywords, tag],
+    );
+  };
+
   const openContextMenu = (event: React.MouseEvent, tag: string) => {
     event.preventDefault();
     event.stopPropagation();
     const isUserKeyword = tag.startsWith(USER_TAG_PREFIX);
     showContextMenu(event.clientX, event.clientY, [
-      { label: t('editor.tagging.showKeywordImages'), icon: Images, onClick: () => keywordSelectHandler?.(tag) },
+      { label: t('editor.tagging.showKeywordImages'), icon: Images, onClick: () => keywordSelectHandler?.([tag]) },
       ...(isUserKeyword
         ? [
             {
@@ -219,6 +230,8 @@ export default function KeywordListSection({ targetPaths }: KeywordListSectionPr
     const appliedCount = appliedCounts.get(tag) || 0;
     const isApplied = targetPaths.length > 0 && appliedCount === targetPaths.length;
     const isUserKeyword = tag.startsWith(USER_TAG_PREFIX);
+    const isShown = activeKeywords.includes(tag);
+    const isSoleShown = isShown && activeKeywords.length === 1;
     return (
       <div
         className={clsx(
@@ -256,12 +269,12 @@ export default function KeywordListSection({ targetPaths }: KeywordListSectionPr
         <button
           className={clsx(
             'grow min-w-0 text-left truncate text-sm transition-colors hover:text-accent',
-            activeKeyword === tag ? 'text-accent' : 'text-text-primary',
+            isShown ? 'text-accent' : 'text-text-primary',
           )}
           data-tooltip={
-            activeKeyword === tag ? t('library.header.leaveCollectionView') : t('editor.tagging.showKeywordImages')
+            isSoleShown ? t('library.header.leaveCollectionView') : t('editor.tagging.showKeywordImagesTooltip')
           }
-          onClick={() => (activeKeyword === tag ? collectionLeaveHandler?.() : keywordSelectHandler?.(tag))}
+          onClick={(event) => selectKeyword(tag, event.metaKey || event.ctrlKey)}
           type="button"
         >
           {name}

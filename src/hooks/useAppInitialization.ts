@@ -115,7 +115,8 @@ export const useAppInitialization = ({
     currentFolderPath,
     expandedFolders,
     activeAlbumId,
-    activeKeyword,
+    activeKeywords,
+    keywordMatchAll,
     expandedAlbumGroups,
     setSortCriteria,
     setFilterCriteria,
@@ -127,7 +128,9 @@ export const useAppInitialization = ({
       currentFolderPath: state.currentFolderPath,
       expandedFolders: state.expandedFolders,
       activeAlbumId: state.activeAlbumId,
-      activeKeyword: state.activeKeyword,
+      activeKeywords: state.activeKeywords,
+      // How a keyword view of several keywords combines them, kept with it.
+      keywordMatchAll: state.activeKeywords.length > 1 && state.searchCriteria.mode === 'AND',
       expandedAlbumGroups: state.expandedAlbumGroups,
       setSortCriteria: state.setSortCriteria,
       setFilterCriteria: state.setFilterCriteria,
@@ -394,14 +397,17 @@ export const useAppInitialization = ({
       currentFolderPath: null,
       expandedFolders: [],
       activeAlbumId: null,
-      activeKeyword: null,
+      activeKeywords: [],
+      keywordMatchAll: false,
       expandedAlbumGroups: [],
     };
 
     const pathChanged = prevFolderState.currentFolderPath !== currentFolderPath;
     const expandedChanged = JSON.stringify(prevFolderState.expandedFolders || []) !== JSON.stringify(currentExpanded);
     const albumChanged = prevFolderState.activeAlbumId !== activeAlbumId;
-    const keywordChanged = (prevFolderState.activeKeyword ?? null) !== activeKeyword;
+    const keywordChanged =
+      JSON.stringify(prevFolderState.activeKeywords ?? []) !== JSON.stringify(activeKeywords) ||
+      !!prevFolderState.keywordMatchAll !== keywordMatchAll;
     const albumExpandedChanged =
       JSON.stringify(prevFolderState.expandedAlbumGroups || []) !== JSON.stringify(currentExpandedAlbums);
 
@@ -412,7 +418,8 @@ export const useAppInitialization = ({
           currentFolderPath,
           expandedFolders: currentExpanded,
           activeAlbumId,
-          activeKeyword,
+          activeKeywords,
+          keywordMatchAll,
           expandedAlbumGroups: currentExpandedAlbums,
         },
       });
@@ -421,7 +428,8 @@ export const useAppInitialization = ({
     currentFolderPath,
     expandedFolders,
     activeAlbumId,
-    activeKeyword,
+    activeKeywords,
+    keywordMatchAll,
     expandedAlbumGroups,
     appSettings,
     handleSettingsChange,

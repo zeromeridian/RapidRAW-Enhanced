@@ -87,8 +87,17 @@ pub struct LastFolderState {
     pub expanded_folders: Vec<String>,
     #[serde(default)]
     pub active_album_id: Option<String>,
-    #[serde(default)]
+    /// Settings saved before several keywords: the keyword view's one tag.
+    /// Read for them, never written again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_keyword: Option<String>,
+    /// The keyword view's tags; empty outside it.
+    #[serde(default)]
+    pub active_keywords: Vec<String>,
+    /// Whether the keyword view lists images with all its tags (AND)
+    /// rather than any of them (OR).
+    #[serde(default)]
+    pub keyword_match_all: bool,
     #[serde(default)]
     pub expanded_album_groups: Vec<String>,
 }

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
-import { Search, Loader2, X, SlidersHorizontal, ChevronUp, ChevronDown, HelpCircle } from 'lucide-react';
+import { Search, Loader2, X, SlidersHorizontal, ChevronUp, ChevronDown, HelpCircle, Tag } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { useLibraryStore } from '../../../store/useLibraryStore';
@@ -21,6 +21,7 @@ import Dropdown from '../../ui/Dropdown';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useUIStore } from '../../../store/useUIStore';
 import { ADVANCED_QUERY_REGEX } from '../../../hooks/useSortedLibrary';
+import { displayTag } from '../../../utils/keywords';
 
 function DropdownMenu({ buttonContent, buttonTitle, children, contentClassName = 'w-56' }: any) {
   const [isOpen, setIsOpen] = useState(false);
@@ -128,56 +129,30 @@ const SegmentedSwitch = ({ options, value, onChange }: SegmentedSwitchProps) => 
   );
 };
 
+/**
+ * The library search, always open and as wide as the header allows. In a keyword view its
+ * keywords lead as chips: removing one shows the rest, removing the last returns to the folder.
+ */
 export function SearchInput({ indexingProgress, isIndexing }: any) {
   const { t } = useTranslation();
-  const { searchCriteria, setSearchCriteria } = useLibraryStore(
-    useShallow((state) => ({ searchCriteria: state.searchCriteria, setSearchCriteria: state.setSearchCriteria })),
+  const { searchCriteria, setSearchCriteria, activeKeywords } = useLibraryStore(
+    useShallow((state) => ({
+      searchCriteria: state.searchCriteria,
+      setSearchCriteria: state.setSearchCriteria,
+      activeKeywords: state.activeKeywords,
+    })),
   );
-  const [isSearchActive, setIsSearchActive] = useState(false);
+  const keywordSelectHandler = useUIStore((state) => state.keywordSelectHandler);
   const inputRef = useRef<HTMLInputElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
   const { tags, text, mode } = searchCriteria;
   const searchFocusRequest = useUIStore((state) => state.searchFocusRequest);
   const lastSearchFocusRequest = useRef(searchFocusRequest);
 
-  const [contentWidth, setContentWidth] = useState(0);
-
-  useEffect(() => {
-    if (isSearchActive) {
-      inputRef.current?.focus();
-    }
-  }, [isSearchActive]);
-
   useEffect(() => {
     if (searchFocusRequest === lastSearchFocusRequest.current) return;
     lastSearchFocusRequest.current = searchFocusRequest;
-    setIsSearchActive(true);
     inputRef.current?.focus();
   }, [searchFocusRequest]);
-
-  useEffect(() => {
-    function handleClickOutside(event: any) {
-      if (containerRef.current && !containerRef.current.contains(event.target) && tags.length === 0 && !text) {
-        setIsSearchActive(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [tags, text]);
-
-  useEffect(() => {
-    if (contentRef.current) {
-      const timer = setTimeout(() => {
-        if (contentRef.current) {
-          setContentWidth(contentRef.current.scrollWidth);
-        }
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-  }, [tags, text, isSearchActive]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchCriteria((prev) => ({ ...prev, text: e.target.value }));
@@ -211,7 +186,7 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
 
   const clearSearch = () => {
     setSearchCriteria({ tags: [], text: '', mode: 'OR' });
-    setIsSearchActive(false);
+    if (activeKeywords.length > 0) keywordSelectHandler?.([]);
     inputRef.current?.blur();
   };
 
@@ -220,9 +195,11 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
       ...prev,
       mode: prev.mode === 'AND' ? 'OR' : 'AND',
     }));
+    // The switch also combines the keyword view's keywords, so their photos load again.
+    if (activeKeywords.length > 1) keywordSelectHandler?.(activeKeywords);
   };
 
-  const isActive = isSearchActive || tags.length > 0 || !!text;
+  const hasSearch = tags.length > 0 || !!text || activeKeywords.length > 0;
   const placeholderText =
     isIndexing && indexingProgress.total > 0
       ? t('library.header.search.indexingProgress', {
@@ -231,40 +208,46 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
         })
       : isIndexing
         ? t('library.header.search.indexingImages')
-        : tags.length > 0
+        : tags.length > 0 || activeKeywords.length > 0
           ? t('library.header.search.addFilterOrSearch')
           : t('library.header.search.searchOrQuery');
 
-  const INACTIVE_WIDTH = 48;
-  const PADDING_AND_ICONS_WIDTH = 100;
-  const MAX_WIDTH = 680;
-
-  const calculatedWidth = Math.min(MAX_WIDTH, contentWidth + PADDING_AND_ICONS_WIDTH);
-
   return (
-    <motion.div
-      animate={{ width: isActive ? calculatedWidth : INACTIVE_WIDTH }}
-      className="relative flex items-center bg-surface rounded-md h-12 compact:h-9 overflow-hidden"
-      initial={false}
-      transition={{ type: 'spring', stiffness: 400, damping: 35 }}
+    // The header is the size container: the field takes up to 40% of it, within limits.
+    <div
+      className="relative flex items-center bg-surface rounded-md h-12 compact:h-9 overflow-hidden w-[clamp(16rem,40cqw,42.5rem)] compact:w-[clamp(14rem,35cqw,36rem)]"
       onClick={() => inputRef.current?.focus()}
     >
-      <button
-        className="h-12 compact:h-9 w-12 flex items-center justify-center text-text-primary z-10 shrink-0 bg-surface outline-hidden"
-        onClick={(e) => {
-          e.stopPropagation();
-          if (!isActive) setIsSearchActive(true);
-          inputRef.current?.focus();
-        }}
+      <div
+        className="h-12 compact:h-9 w-12 compact:w-9 flex items-center justify-center text-text-primary shrink-0"
         data-tooltip={t('library.header.search.tooltipSearchFilter')}
       >
         <Search className="w-4 h-4" />
-      </button>
-      <div
-        className="flex-1 min-w-0 h-full overflow-hidden flex items-center pl-1"
-        style={{ opacity: isActive ? 1 : 0, pointerEvents: isActive ? 'auto' : 'none', transition: 'opacity 0.2s' }}
-      >
-        <div ref={contentRef} className="flex items-center gap-2 h-full flex-nowrap min-w-[250px] pr-2">
+      </div>
+      <div className="flex-1 min-w-0 h-full overflow-x-auto [scrollbar-width:none] flex items-center">
+        <div className="flex items-center gap-2 h-full flex-nowrap grow pr-2">
+          {activeKeywords.map((tag) => (
+            <motion.div
+              key={`keyword:${tag}`}
+              layout
+              initial={{ opacity: 0, scale: 0.5 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="flex items-center gap-1 bg-accent/20 px-2 py-1 rounded-sm group cursor-pointer shrink-0"
+              data-tooltip={t('library.header.search.removeKeyword')}
+              onClick={(e) => {
+                e.stopPropagation();
+                keywordSelectHandler?.(activeKeywords.filter((shown) => shown !== tag));
+              }}
+            >
+              <Tag size={12} className="text-accent" />
+              <Text variant={TextVariants.small} color={TextColors.primary} weight={TextWeights.medium}>
+                {displayTag(tag)}
+              </Text>
+              <span className="rounded-full group-hover:bg-black/20 p-0.5 transition-colors">
+                <X size={12} />
+              </span>
+            </motion.div>
+          ))}
           {tags.map((tag) => {
             const match = tag.match(ADVANCED_QUERY_REGEX);
             const isQuery = !!match;
@@ -302,11 +285,7 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
           <input
             className="grow w-full h-full bg-transparent text-text-primary placeholder-text-secondary border-none focus:outline-hidden min-w-[150px]"
             disabled={isIndexing}
-            onBlur={() => {
-              if (tags.length === 0 && !text) setIsSearchActive(false);
-            }}
             onChange={handleInputChange}
-            onFocus={() => setIsSearchActive(true)}
             onKeyDown={handleKeyDown}
             placeholder={placeholderText}
             ref={inputRef}
@@ -315,11 +294,8 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
           />
         </div>
       </div>
-      <div
-        className="shrink-0 flex items-center gap-1 pr-2 bg-surface z-10"
-        style={{ opacity: isActive ? 1 : 0, pointerEvents: isActive ? 'auto' : 'none', transition: 'opacity 0.2s' }}
-      >
-        {tags.length > 0 && (
+      <div className="shrink-0 flex items-center gap-1 pr-2 bg-surface z-10">
+        {(tags.length > 0 || activeKeywords.length > 1) && (
           <button
             onMouseDown={(e) => e.preventDefault()}
             onClick={toggleMode}
@@ -337,7 +313,7 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
         >
           <HelpCircle size={16} />
         </div>
-        {(tags.length > 0 || text) && !isIndexing && (
+        {hasSearch && !isIndexing && (
           <button
             onMouseDown={(e) => e.preventDefault()}
             onClick={clearSearch}
@@ -353,7 +329,7 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
           </div>
         )}
       </div>
-    </motion.div>
+    </div>
   );
 }
 

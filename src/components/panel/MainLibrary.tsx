@@ -51,7 +51,7 @@ import ImportProgress from './library/ImportProgress';
 import MetadataFilterBar, { useMetadataFilterLabels } from './library/MetadataFilterBar';
 import { MetadataField } from '../../utils/metadataFilter';
 import { getActiveFilterCriteria } from '../../utils/libraryFilters';
-import { isCollectionView } from '../../utils/libraryViews';
+import { KEYWORD_VIEW_PREFIX, isCollectionView } from '../../utils/libraryViews';
 
 export interface ColumnWidths {
   thumbnail: number;
@@ -215,6 +215,7 @@ export default function MainLibrary(props: MainLibraryProps) {
   );
   const toggleMetadataFilterBar = useUIStore((state) => state.toggleMetadataFilterBar);
   const collectionLeaveHandler = useUIStore((state) => state.collectionLeaveHandler);
+  const isKeywordView = !!props.currentFolderPath?.startsWith(KEYWORD_VIEW_PREFIX);
   const { fieldLabel, valueLabel } = useMetadataFilterLabels();
 
   useEffect(() => {
@@ -607,7 +608,7 @@ export default function MainLibrary(props: MainLibraryProps) {
   return (
     <div className="relative flex-1 flex flex-col h-full min-w-0 bg-bg-secondary rounded-lg overflow-hidden">
       <header
-        className="p-4 compact:px-3 compact:py-2 shrink-0 flex justify-between items-center border-b border-surface gap-4 compact:gap-3"
+        className="@container p-4 compact:px-3 compact:py-2 shrink-0 flex justify-between items-center border-b border-surface gap-4 compact:gap-3"
         onMouseEnter={() => setIsProgressHovered(true)}
         onMouseLeave={() => setIsProgressHovered(false)}
       >
@@ -617,14 +618,15 @@ export default function MainLibrary(props: MainLibraryProps) {
           </Text>
           {!props.isAndroid && (
             <div className="flex h-5 min-w-0 items-center gap-2 overflow-hidden">
-              {props.currentFolderPath ? (
+              {/* A keyword view shows its keywords as chips in the search field instead. */}
+              {props.currentFolderPath && !isKeywordView ? (
                 <Text className={activeFilterLabels.length > 0 ? 'max-w-[40%] shrink truncate' : 'max-w-full truncate'}>
                   {props.currentFolderPath}
                 </Text>
               ) : (
                 <p className="text-sm invisible select-none pointer-events-none h-5 overflow-hidden"></p>
               )}
-              {isCollectionView(props.currentFolderPath) && (
+              {isCollectionView(props.currentFolderPath) && !isKeywordView && (
                 <button
                   className="shrink-0 rounded-sm p-0.5 text-text-secondary transition-colors hover:bg-surface hover:text-text-primary"
                   data-tooltip={t('library.header.leaveCollectionView')}

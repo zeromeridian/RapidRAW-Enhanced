@@ -455,10 +455,12 @@ export function useTauriListeners({
             keywordSets: applyKeywordOperationToSets(getKeywordSets(appSettings), operation),
           });
         }
-        const { activeKeyword } = useLibraryStore.getState();
-        const nextKeyword = activeKeyword && applyKeywordOperationToTag(activeKeyword, operation);
-        if (activeKeyword && nextKeyword !== activeKeyword) {
-          if (nextKeyword) useUIStore.getState().keywordSelectHandler?.(nextKeyword);
+        // A renamed or moved keyword of the keyword view is followed; a deleted one is dropped.
+        const { activeKeywords } = useLibraryStore.getState();
+        const nextKeywords = activeKeywords.map((tag) => applyKeywordOperationToTag(tag, operation));
+        if (nextKeywords.some((tag, index) => tag !== activeKeywords[index])) {
+          const remaining = nextKeywords.filter((tag): tag is string => !!tag);
+          if (remaining.length > 0) useUIStore.getState().keywordSelectHandler?.(remaining);
           else refs.current.refreshImageList();
         }
       }),

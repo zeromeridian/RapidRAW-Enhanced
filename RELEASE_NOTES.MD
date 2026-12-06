@@ -5,6 +5,21 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.146.0-dev-library-small — 2026-12-06
+
+### Library
+
+- Clicking a keyword in the Tagging panel's Keyword List now shows its
+  photos with the keyword as a chip in the search field. Cmd/Ctrl-click
+  further keywords to see photos with any of them (OR) or all of them
+  (AND), set by the search's AND/OR switch. Removing a chip drops that
+  keyword; removing the last one, or clearing the search, returns to the
+  previous folder. The keywords and their AND/OR choice are kept across
+  restarts.
+- The Library search field is always open and uses the free space in
+  the header, so longer searches stay readable. It narrows in small
+  windows and in Compact density.
+
 ## 1.145.0-dev-library-small — 2026-12-06
 
 ### Shortcuts
