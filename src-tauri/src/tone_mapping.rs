@@ -2,9 +2,9 @@
 //! and the Natural tone curve.
 //!
 //! Natural renders RAW files the way Lightroom Classic's Adobe Standard
-//! profile does at zero settings: one camera-independent curve, shaped like
-//! Adobe's published default tone curve (the "ACR3" curve that Adobe
-//! Standard profiles embed), extended over the decoder's highlight headroom
+//! profile does at zero settings: one camera-independent curve, fitted to
+//! Lightroom Classic exports of Fujifilm, Canon and OM RAWs (Plan item 1),
+//! extended over the decoder's highlight headroom
 //! so bright skies roll off into white instead of clipping at linear 1.0.
 //! Like Adobe's `RGBTone`, the curve is applied to the largest and smallest
 //! channel in linear ProPhoto primaries and the middle channel is
@@ -95,15 +95,18 @@ pub fn apply_default_tone_mapper(adjustments: &mut serde_json::Value, is_raw: bo
 /// default highlight headroom (`rawHighlightCompression`, 2.5).
 pub const NATURAL_HEADROOM: f32 = 2.5;
 /// Rational curve `x(x + B) / (x(Cx + D) + 1)`, normalised so that
-/// `NATURAL_HEADROOM` maps to 1. Fitted (sRGB-encoded least squares) to
-/// Adobe's default tone curve with the scene scaled by 1/1.6 (about -0.68 EV),
-/// which puts scene mid-grey 0.18 at sRGB 130/255. Provisional until the fit
-/// against Lightroom Classic reference exports (see docs/HANDOFF.md).
-pub const NATURAL_CURVE_B: f32 = 0.071_452_37;
-pub const NATURAL_CURVE_C: f32 = 6.436_48;
-pub const NATURAL_CURVE_D: f32 = 0.906_852_5;
+/// `NATURAL_HEADROOM` maps to 1. Fitted (Plan item 1, 2026-12-06) to Lightroom
+/// Classic's Adobe Standard at zero settings on six RAWs from Fujifilm, Canon
+/// and OM: least squares in 8-bit sRGB levels between quantiles of the
+/// largest ProPhoto channel (`reference_renders` `natural_curve_fit`). Scene
+/// mid-grey 0.18 lands at sRGB 172/255; mean error 6.1 levels (31.9 before);
+/// each camera stays within about ±0.3 EV of Lightroom Classic.
+pub const NATURAL_CURVE_B: f32 = 0.028_851_127;
+pub const NATURAL_CURVE_C: f32 = 22.266_897;
+pub const NATURAL_CURVE_D: f32 = 2.043_117;
 /// Tone-mapped value of the smallest channel at which a pixel starts to blend
-/// toward neutral white; at 1.0 the blend is complete.
+/// toward neutral white; at 1.0 the blend is complete. Checked with the fit:
+/// any start from 0.7 to 1.0 matches Lightroom Classic's highlights equally.
 pub const NATURAL_WHITE_BLEND_START: f32 = 0.8;
 
 const PRIMARIES_PROPHOTO: [Vec2; 3] = [
@@ -124,16 +127,53 @@ static PIPE_TONE_MATRICES: LazyLock<(Mat3, Mat3)> = LazyLock::new(|| {
     (pipe_to_tone, pipe_to_tone.inverse())
 });
 
-fn natural_curve_unnormalised(x: f32) -> f32 {
-    x * (x + NATURAL_CURVE_B) / (x * (NATURAL_CURVE_C * x + NATURAL_CURVE_D) + 1.0)
+/// Natural's curve constants `[B, C, D]`, as [`rational_tone_curve`] takes them.
+pub(crate) const NATURAL_CURVE: [f32; 3] = [NATURAL_CURVE_B, NATURAL_CURVE_C, NATURAL_CURVE_D];
+
+/// Natural's curve shape with its constants `[B, C, D]` as parameters, so the
+/// fit against Lightroom Classic (Plan item 1) can try others: 0 maps to 0,
+/// the headroom and everything above it maps to 1.
+pub(crate) fn rational_tone_curve(x: f32, [b, c, d]: [f32; 3]) -> f32 {
+    let unnormalised = |x: f32| x * (x + b) / (x * (c * x + d) + 1.0);
+    unnormalised(x.clamp(0.0, NATURAL_HEADROOM)) / unnormalised(NATURAL_HEADROOM)
 }
 
-/// Natural tone curve on one scene-linear value: 0 maps to 0, the headroom
-/// and everything above it maps to 1.
-pub fn natural_curve(x: f32) -> f32 {
-    let x = x.clamp(0.0, NATURAL_HEADROOM);
-    natural_curve_unnormalised(x) / natural_curve_unnormalised(NATURAL_HEADROOM)
+/// A linear pipeline-RGB pixel in the linear ProPhoto primaries Natural tones
+/// in, negative values cut to 0.
+pub(crate) fn natural_tone_space(rgb: Vec3) -> Vec3 {
+    (PIPE_TONE_MATRICES.0 * rgb.max(Vec3::ZERO)).max(Vec3::ZERO)
 }
+
+/// Scene mid-grey (0.18) on which the tone sliders' constants were tuned.
+const SCENE_MID_GREY: f32 = 0.18;
+/// Where the tone sliders' constants expect scene mid-grey on screen, linear
+/// display light (sRGB 130/255): where Natural showed it when Whites and Blacks
+/// were tuned against Lightroom Classic (`1.139.0`), before its own fit (Plan
+/// item 1); Basic shows it close by (about 125).
+const TONE_SLIDER_MID_GREY_DISPLAY: f32 = 0.223_228;
+/// Natural's curve constants before Plan item 1, on which the tone sliders
+/// were tuned; kept only to check `TONE_SLIDER_MID_GREY_DISPLAY`.
+#[cfg(test)]
+const NATURAL_CURVE_BEFORE_FIT: [f32; 3] = [0.071_452_37, 6.436_48, 0.906_852_5];
+
+/// How many EV brighter Natural shows a scene than the tone sliders' constants
+/// expect: the EV that takes the scene value Natural shows as the sliders'
+/// mid-grey up to scene mid-grey. The tone sliders add it (and the file's
+/// exposure compensation, which Natural applies after them) to the light they
+/// measure, so they act on the same on-screen tones under every tone mapper
+/// (shader `tone_reference_ev`). Follows the curve's constants alone.
+static NATURAL_TONE_OFFSET_EV: LazyLock<f32> = LazyLock::new(|| {
+    let (mut low, mut high) = (1.0e-4f32, NATURAL_HEADROOM);
+    for _ in 0..60 {
+        let middle = (low * high).sqrt();
+        if rational_tone_curve(middle, NATURAL_CURVE) < TONE_SLIDER_MID_GREY_DISPLAY {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    (SCENE_MID_GREY / low).log2()
+});
 
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
@@ -143,17 +183,22 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
 /// Natural tone mapping of one linear pipeline-RGB pixel, returning linear
 /// display RGB in `[0, 1]`. Mirrors `natural_tonemap` in `shaders/image/natural_tonemap.wgsl`.
 pub fn natural_tone_rgb(rgb: Vec3) -> Vec3 {
-    let (pipe_to_tone, tone_to_pipe) = *PIPE_TONE_MATRICES;
-    let tone = (pipe_to_tone * rgb.max(Vec3::ZERO)).max(Vec3::ZERO);
+    natural_tone_rgb_with(rgb, NATURAL_CURVE, NATURAL_WHITE_BLEND_START)
+}
+
+/// [`natural_tone_rgb`] with the curve's `[B, C, D]` and the white-blend start
+/// as parameters, for the fit against Lightroom Classic (Plan item 1).
+pub(crate) fn natural_tone_rgb_with(rgb: Vec3, curve: [f32; 3], white_blend_start: f32) -> Vec3 {
+    let tone = natural_tone_space(rgb);
     let max_c = tone.max_element();
     let min_c = tone.min_element();
-    let max_out = natural_curve(max_c);
-    let min_out = natural_curve(min_c);
+    let max_out = rational_tone_curve(max_c, curve);
+    let min_out = rational_tone_curve(min_c, curve);
     let position = (tone - Vec3::splat(min_c)) / (max_c - min_c).max(1.0e-6);
     let toned = Vec3::splat(min_out) + (max_out - min_out) * position;
-    let white_blend = smoothstep(NATURAL_WHITE_BLEND_START, 1.0, min_out);
+    let white_blend = smoothstep(white_blend_start, 1.0, min_out);
     let toned = toned.lerp(Vec3::splat(max_out), white_blend);
-    (tone_to_pipe * toned).clamp(Vec3::ZERO, Vec3::ONE)
+    (PIPE_TONE_MATRICES.1 * toned).clamp(Vec3::ZERO, Vec3::ONE)
 }
 
 /// CPU twin of the shader's Natural branch for RAW images, used where an
@@ -187,8 +232,10 @@ pub fn natural_wgsl_constants() -> String {
          const NATURAL_CURVE_C: f32 = {NATURAL_CURVE_C:?};\n\
          const NATURAL_CURVE_D: f32 = {NATURAL_CURVE_D:?};\n\
          const NATURAL_WHITE_BLEND_START: f32 = {NATURAL_WHITE_BLEND_START:?};\n\
+         const NATURAL_TONE_OFFSET: f32 = {:?};\n\
          const NATURAL_PIPE_TO_TONE: mat3x3<f32> = {};\n\
          const NATURAL_TONE_TO_PIPE: mat3x3<f32> = {};\n",
+        *NATURAL_TONE_OFFSET_EV,
         wgsl_mat3(pipe_to_tone),
         wgsl_mat3(tone_to_pipe),
     )
@@ -197,6 +244,10 @@ pub fn natural_wgsl_constants() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn natural_curve(x: f32) -> f32 {
+        rational_tone_curve(x, NATURAL_CURVE)
+    }
 
     fn srgb_8bit(linear: f32) -> f32 {
         let encoded = if linear <= 0.003_130_8 {
@@ -307,11 +358,31 @@ mod tests {
 
     #[test]
     fn natural_curve_places_mid_grey_and_keeps_highlight_room() {
-        assert!((srgb_8bit(natural_curve(0.18)) - 130.0).abs() < 1.0);
+        assert!((srgb_8bit(natural_curve(0.18)) - 172.0).abs() < 1.0);
         // Scene white (1.0) stays below display white, so highlights do not clip.
-        assert!(srgb_8bit(natural_curve(1.0)) < 245.0);
+        assert!(srgb_8bit(natural_curve(1.0)) < 250.0);
         // The shadow slope stays open instead of crushing toward black.
         assert!(natural_curve(0.01) > 0.005);
+    }
+
+    #[test]
+    fn the_tone_sliders_mid_grey_is_where_natural_showed_it_when_they_were_tuned() {
+        let before = rational_tone_curve(SCENE_MID_GREY, NATURAL_CURVE_BEFORE_FIT);
+        assert!((srgb_8bit(before) - srgb_8bit(TONE_SLIDER_MID_GREY_DISPLAY)).abs() < 0.5);
+        assert!((srgb_8bit(TONE_SLIDER_MID_GREY_DISPLAY) - 130.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn natural_tone_offset_brings_natural_back_to_the_sliders_mid_grey() {
+        let offset = *NATURAL_TONE_OFFSET_EV;
+        let shown = natural_curve(SCENE_MID_GREY * (-offset).exp2());
+        assert!((shown - TONE_SLIDER_MID_GREY_DISPLAY).abs() < 1.0e-5);
+        // The fitted curve shows mid-grey brighter than the sliders' reference.
+        assert!(offset > 0.5 && offset < 1.0, "offset {offset}");
+        assert!(
+            natural_wgsl_constants()
+                .contains(&format!("const NATURAL_TONE_OFFSET: f32 = {offset:?};"))
+        );
     }
 
     #[test]

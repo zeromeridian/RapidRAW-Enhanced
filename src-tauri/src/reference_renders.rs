@@ -443,6 +443,358 @@ mod tests {
         }
     }
 
+    /// Every how many pixels the curve fit reads one: enough for smooth quantiles, quick on
+    /// 50 MP photos; a prime, so it does not run along rows.
+    const FIT_PIXEL_STEP: usize = 7;
+    /// How many quantiles each photo contributes to the curve fit, evenly spaced in rank.
+    const FIT_QUANTILES: usize = 200;
+    /// Lightroom Classic values at or above this (linear) are clipped and say nothing about
+    /// the curve.
+    const FIT_LRC_CLIPPED: f32 = 0.995;
+
+    /// Every `FIT_PIXEL_STEP`th pixel of `image` (linear pipeline RGB), times `scale`.
+    fn sampled_pixels(image: &image::Rgb32FImage, scale: f32) -> Vec<glam::Vec3> {
+        image
+            .pixels()
+            .step_by(FIT_PIXEL_STEP)
+            .map(|pixel| glam::Vec3::from_array(pixel.0) * scale)
+            .collect()
+    }
+
+    /// Each pixel's largest channel in Natural's tone space (linear ProPhoto), the channel the
+    /// curve maps unchanged, sorted.
+    fn sorted_largest_tone_channels(pixels: &[glam::Vec3]) -> Vec<f32> {
+        let mut values: Vec<f32> = pixels
+            .iter()
+            .map(|&rgb| crate::tone_mapping::natural_tone_space(rgb).max_element())
+            .collect();
+        values.sort_by(f32::total_cmp);
+        values
+    }
+
+    /// Bands of displayed brightness (the largest linear ProPhoto channel, lower bound
+    /// inclusive) in which the fit compares how close to neutral pixels are: a midtone band as
+    /// the control for the apps' overall colour difference, then the highlights the white
+    /// blend acts on.
+    const WHITENESS_BANDS: [(f32, f32); 4] = [(0.2, 0.6), (0.6, 0.8), (0.8, 0.95), (0.95, 0.995)];
+    /// The white-blend starts the fit tries (1.0: no blend).
+    const WHITE_BLEND_STARTS: [f32; 7] = [0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0];
+
+    /// Per band of `WHITENESS_BANDS`, the mean smallest-to-largest channel ratio (1: neutral)
+    /// of displayed pixels (linear pipeline RGB) in it, and how many there were.
+    fn whiteness(displayed: impl Iterator<Item = glam::Vec3>) -> [(f64, usize); 4] {
+        let mut bands = [(0f64, 0usize); 4];
+        for rgb in displayed {
+            let tone = crate::tone_mapping::natural_tone_space(rgb);
+            let max = tone.max_element();
+            if let Some(band) = WHITENESS_BANDS
+                .iter()
+                .position(|&(low, high)| max >= low && max < high)
+            {
+                bands[band].0 += f64::from(tone.min_element() / max);
+                bands[band].1 += 1;
+            }
+        }
+        bands.map(|(sum, count)| (sum / count.max(1) as f64, count))
+    }
+
+    /// The value at each of `FIT_QUANTILES` evenly spaced ranks of sorted `values`.
+    fn quantiles(values: &[f32]) -> Vec<f32> {
+        (0..FIT_QUANTILES)
+            .map(|i| {
+                let rank = (i as f64 + 0.5) / FIT_QUANTILES as f64;
+                values[((rank * values.len() as f64) as usize).min(values.len() - 1)]
+            })
+            .collect()
+    }
+
+    /// A linear value as an 8-bit sRGB level (unrounded).
+    fn srgb_level(linear: f32) -> f64 {
+        let v = f64::from(linear.clamp(0.0, 1.0));
+        let encoded = if v <= 0.003_130_8 {
+            12.92 * v
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        encoded * 255.0
+    }
+
+    /// One photo's curve samples: ThisIsRAW's scene value and Lightroom Classic's displayed
+    /// value at the same quantile, without the pairs Lightroom Classic clipped; and the
+    /// sampled pixels behind them (linear pipeline RGB), for the white-blend comparison.
+    struct FitPhoto {
+        stem: String,
+        pairs: Vec<(f32, f32)>,
+        scene: Vec<glam::Vec3>,
+        lrc: Vec<glam::Vec3>,
+    }
+
+    impl FitPhoto {
+        /// RMS distance in 8-bit sRGB levels between the curve `[B, C, D]` applied to the
+        /// scene values times `2^ev` and Lightroom Classic's values.
+        fn rms(&self, curve: [f32; 3], ev: f32) -> f64 {
+            let scale = ev.exp2();
+            let sum: f64 = self
+                .pairs
+                .iter()
+                .map(|&(scene, lrc)| {
+                    let toned = crate::tone_mapping::rational_tone_curve(scene * scale, curve);
+                    (srgb_level(toned) - srgb_level(lrc)).powi(2)
+                })
+                .sum();
+            (sum / self.pairs.len().max(1) as f64).sqrt()
+        }
+
+        /// The exposure (EV) that brings the curve `[B, C, D]` closest to this photo: what
+        /// one curve for every camera leaves for this one (golden-section search).
+        fn best_ev(&self, curve: [f32; 3]) -> f32 {
+            let (mut low, mut high) = (-2.0f32, 2.0f32);
+            let ratio = (5.0f32.sqrt() - 1.0) / 2.0;
+            for _ in 0..60 {
+                let a = high - ratio * (high - low);
+                let b = low + ratio * (high - low);
+                if self.rms(curve, a) < self.rms(curve, b) {
+                    high = b;
+                } else {
+                    low = a;
+                }
+            }
+            (low + high) / 2.0
+        }
+    }
+
+    /// Whether the curve `[B, C, D]` rises over the whole range up to the headroom (the
+    /// derivative's numerator, `(D − BC)x² + 2x + B`, stays positive there).
+    fn rises(curve: [f32; 3]) -> bool {
+        let [b, c, d] = curve;
+        let headroom = crate::tone_mapping::NATURAL_HEADROOM;
+        b > 0.0
+            && c > 0.0
+            && d > 0.0
+            && (d - b * c) * headroom * headroom + 2.0 * headroom + b > 0.0
+    }
+
+    /// The minimum of `f` near `start` (Nelder–Mead simplex).
+    fn minimise(f: impl Fn([f64; 3]) -> f64, start: [f64; 3]) -> [f64; 3] {
+        let mut simplex: Vec<([f64; 3], f64)> = (0..4)
+            .map(|vertex| {
+                let mut point = start;
+                if vertex > 0 {
+                    point[vertex - 1] += 0.5;
+                }
+                (point, f(point))
+            })
+            .collect();
+        for _ in 0..3000 {
+            simplex.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let centroid: [f64; 3] =
+                std::array::from_fn(|k| simplex[..3].iter().map(|(p, _)| p[k]).sum::<f64>() / 3.0);
+            let worst = simplex[3].0;
+            let along = |t: f64| -> [f64; 3] {
+                std::array::from_fn(|k| centroid[k] + t * (worst[k] - centroid[k]))
+            };
+            let reflected = along(-1.0);
+            let reflected_value = f(reflected);
+            if reflected_value < simplex[0].1 {
+                let expanded = along(-2.0);
+                let expanded_value = f(expanded);
+                simplex[3] = if expanded_value < reflected_value {
+                    (expanded, expanded_value)
+                } else {
+                    (reflected, reflected_value)
+                };
+            } else if reflected_value < simplex[2].1 {
+                simplex[3] = (reflected, reflected_value);
+            } else {
+                let contracted = along(0.5);
+                let contracted_value = f(contracted);
+                if contracted_value < simplex[3].1 {
+                    simplex[3] = (contracted, contracted_value);
+                } else {
+                    let best = simplex[0].0;
+                    for vertex in simplex.iter_mut().skip(1) {
+                        vertex.0 = std::array::from_fn(|k| best[k] + 0.5 * (vertex.0[k] - best[k]));
+                        vertex.1 = f(vertex.0);
+                    }
+                }
+            }
+        }
+        simplex.sort_by(|a, b| a.1.total_cmp(&b.1));
+        simplex[0].0
+    }
+
+    /// Plan item 1: how far Natural's tone curve is from Lightroom Classic's Adobe Standard,
+    /// and the one curve for every camera that comes closest. Per photo of
+    /// `NATURAL_FIT_PHOTOS`, ThisIsRAW's input to the curve (the RAW decoded as export decodes
+    /// it, times the file's exposure compensation, as an unedited RAW renders) is paired with
+    /// the Lightroom Classic export by quantiles of each pixel's largest ProPhoto channel, the
+    /// channel the curve maps unchanged; so the pictures need no alignment. Prints per photo
+    /// the error of the current and the fitted curve and the exposure each would still need,
+    /// then the fitted constants; then, with the fitted curve, how close to neutral highlights
+    /// come out at each white-blend start against Lightroom Classic. Needs no GPU.
+    /// Run: `cargo test natural_curve_fit -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the fit photos and their Lightroom Classic exports in images/"]
+    fn natural_curve_fit() {
+        use crate::reference_edits::NATURAL_FIT_PHOTOS;
+        use crate::tone_mapping::{
+            NATURAL_CURVE, NATURAL_WHITE_BLEND_START, natural_tone_rgb_with, rational_tone_curve,
+        };
+        let settings = AppSettings::default();
+        let photos: Vec<FitPhoto> = NATURAL_FIT_PHOTOS
+            .iter()
+            .map(|name| {
+                let path = photos_dir().join(name).to_string_lossy().into_owned();
+                let stem = Path::new(name)
+                    .file_stem()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                let decoded = crate::export_processing::load_export_source(&path, &settings)
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let ev = crate::baseline_exposure::natural_exposure_ev(&path);
+                let scene = sampled_pixels(&decoded.to_rgb32f(), ev.exp2());
+                let export = photos_dir()
+                    .join("tone-sweeps-lrc")
+                    .join(format!("{stem}_plain.tif"));
+                let lrc = image::open(&export)
+                    .unwrap_or_else(|error| panic!("{}: {error}", export.display()));
+                let lrc = crate::image_processing::apply_srgb_to_linear(DynamicImage::ImageRgb32F(
+                    lrc.to_rgb32f(),
+                ));
+                let lrc = sampled_pixels(&lrc.to_rgb32f(), 1.0);
+                let pairs = quantiles(&sorted_largest_tone_channels(&scene))
+                    .into_iter()
+                    .zip(quantiles(&sorted_largest_tone_channels(&lrc)))
+                    .filter(|&(_, lrc)| lrc < FIT_LRC_CLIPPED)
+                    .collect();
+                eprintln!("{stem}: file exposure compensation {ev:+.2} EV");
+                FitPhoto {
+                    stem,
+                    pairs,
+                    scene,
+                    lrc,
+                }
+            })
+            .collect();
+
+        let current = NATURAL_CURVE;
+        let cost = |curve: [f32; 3]| {
+            if !rises(curve) {
+                return f64::MAX;
+            }
+            photos
+                .iter()
+                .map(|photo| photo.rms(curve, 0.0))
+                .sum::<f64>()
+                / photos.len() as f64
+        };
+        let to_curve = |logs: [f64; 3]| logs.map(|log| log.exp() as f32);
+        let fitted = to_curve(minimise(
+            |logs| cost(to_curve(logs)),
+            current.map(|value| f64::from(value).ln()),
+        ));
+
+        eprintln!("\n| Photo | Current RMS | Current needs | Fitted RMS | Fitted needs |");
+        eprintln!("|---|---|---|---|---|");
+        for photo in &photos {
+            eprintln!(
+                "| {} | {:.1} | {:+.2} EV | {:.1} | {:+.2} EV |",
+                photo.stem,
+                photo.rms(current, 0.0),
+                photo.best_ev(current),
+                photo.rms(fitted, 0.0),
+                photo.best_ev(fitted),
+            );
+        }
+        eprintln!("| mean | {:.1} | | {:.1} | |", cost(current), cost(fitted));
+        for (label, curve) in [("current", current), ("fitted", fitted)] {
+            let levels: Vec<String> = [0.01f32, 0.05, 0.18, 0.5, 1.0, 2.0]
+                .iter()
+                .map(|&x| format!("{x} → {:.0}", srgb_level(rational_tone_curve(x, curve))))
+                .collect();
+            eprintln!("{label} {curve:?}: {}", levels.join(", "));
+        }
+
+        // How close to neutral each band comes out, as ThisIsRAW's ratio minus Lightroom
+        // Classic's, less the same difference in the midtone control band.
+        let bands: Vec<String> = WHITENESS_BANDS[1..]
+            .iter()
+            .map(|(low, high)| format!("{low}–{high}"))
+            .collect();
+        eprintln!(
+            "\nWhiteness against LrC, fitted curve (control-corrected; + = whiter than LrC; current start {NATURAL_WHITE_BLEND_START})"
+        );
+        eprintln!("| Start | {} | Mean square |", bands.join(" | "));
+        eprintln!("|---|{}---|", "---|".repeat(bands.len()));
+        let lrc_whiteness: Vec<_> = photos
+            .iter()
+            .map(|photo| whiteness(photo.lrc.iter().copied()))
+            .collect();
+        for start in WHITE_BLEND_STARTS {
+            let (mut sums, mut counts, mut square) = ([0f64; 3], [0usize; 3], 0f64);
+            for (photo, lrc) in photos.iter().zip(&lrc_whiteness) {
+                let tir = whiteness(
+                    photo
+                        .scene
+                        .iter()
+                        .map(|&rgb| natural_tone_rgb_with(rgb, fitted, start)),
+                );
+                let control = tir[0].0 - lrc[0].0;
+                for band in 1..WHITENESS_BANDS.len() {
+                    let count = tir[band].1.min(lrc[band].1);
+                    let difference = tir[band].0 - lrc[band].0 - control;
+                    sums[band - 1] += difference * count as f64;
+                    counts[band - 1] += count;
+                    square += difference * difference * count as f64;
+                }
+            }
+            let cells: Vec<String> = sums
+                .iter()
+                .zip(counts)
+                .map(|(sum, count)| format!("{:+.3}", sum / count.max(1) as f64))
+                .collect();
+            let total = counts.iter().sum::<usize>().max(1) as f64;
+            eprintln!(
+                "| {start} | {} | {:.5} |",
+                cells.join(" | "),
+                square / total
+            );
+        }
+    }
+
+    #[test]
+    fn curve_fit_helpers_find_a_known_curve() {
+        let curve = [0.05f32, 5.0, 1.0];
+        let photo = FitPhoto {
+            stem: "synthetic".into(),
+            pairs: (1..100)
+                .map(|i| {
+                    let scene = i as f32 / 40.0;
+                    (
+                        scene,
+                        crate::tone_mapping::rational_tone_curve(scene * 1.5, curve),
+                    )
+                })
+                .collect(),
+            scene: Vec::new(),
+            lrc: Vec::new(),
+        };
+        let grey_and_red = [glam::Vec3::splat(0.5), glam::Vec3::new(1.2, 0.2, 0.2)];
+        let bands = whiteness(grey_and_red.into_iter());
+        assert_eq!((bands[0].1, bands[1].1), (1, 1));
+        assert!((bands[0].0 - 1.0).abs() < 1e-4, "grey is neutral");
+        assert!(bands[1].0 < 0.5, "red is far from neutral");
+        assert!((photo.best_ev(curve) - 1.5f32.log2()).abs() < 0.01);
+        let found = minimise(
+            |logs| photo.rms(logs.map(|log| log.exp() as f32), 1.5f32.log2()),
+            [0.0, 1.0, 0.5],
+        );
+        assert!(photo.rms(found.map(|log| log.exp() as f32), 1.5f32.log2()) < 0.1);
+        assert!(rises(curve) && !rises([0.05, 5.0, -1.0]));
+        assert_eq!(quantiles(&[1.0, 2.0, 3.0, 4.0]).first(), Some(&1.0));
+    }
+
     #[test]
     fn tone_response_measures_each_band_from_the_plain_picture() {
         let mut plain = RgbImage::new(4, 1);

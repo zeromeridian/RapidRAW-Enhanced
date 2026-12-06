@@ -53,8 +53,10 @@ use crate::tagging::{
 
 /// Bumped when the engine renders existing edits differently, so cached thumbnails are made
 /// again: `v2` for the Furka engine (wave 5: tone sliders, Dehaze, sharpening, demosaic,
-/// capture sharpening, Whites/Blacks retune; `1.135.0`–`1.139.0`).
-pub const THUMBNAIL_RENDERER_VERSION: &str = "gpu-adjustments-v2";
+/// capture sharpening, Whites/Blacks retune; `1.135.0`–`1.139.0`); `v3` for Natural's curve
+/// fitted to Lightroom Classic and Canon Auto Lighting Optimizer no longer compensated (Plan
+/// item 1, `1.140.0`).
+pub const THUMBNAIL_RENDERER_VERSION: &str = "gpu-adjustments-v3";
 
 /// Part of the thumbnail key of non-RAW files only: since Plan item 58 (`1.127.0`) they are
 /// read with their embedded colour profile, so their thumbnails are made again while RAW

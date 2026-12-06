@@ -637,17 +637,28 @@ fn limit_local_gain(x: f32) -> f32 {
     return x / (1.0 + abs(x) / select(LC_DARK_LIMIT, LC_BRIGHT_LIMIT, x > 0.0));
 }
 
+// How many EV brighter the tone sliders measure the light than it is, so they act on the tones
+// the tone mapper shows (fork, Plan item 1): for RAWs under Natural, which shows mid-grey
+// brighter than the sliders' constants expect (`NATURAL_TONE_OFFSET`, from the curve) and adds
+// the file's exposure compensation after them; 0 under Basic and AgX.
+fn tone_reference_ev() -> f32 {
+    if (adjustments.global.tonemapper_mode == TONE_MAPPER_MODE_NATURAL && adjustments.global.is_raw_image == 1u) {
+        return NATURAL_TONE_OFFSET + adjustments.global.natural_exposure_ev;
+    }
+    return 0.0;
+}
+
 // The log2 level just under where the tone mapper shows white, which Highlights keeps the
-// photo's own white from passing: 1.0 for Basic, AgX's white (upstream), and for RAWs under
-// Natural its headroom at the photo's Natural exposure (fork; Natural maps
-// `NATURAL_HEADROOM` to white).
+// photo's own white from passing, as the tone sliders measure it (`tone_reference_ev`): 1.0
+// for Basic, AgX's white (upstream), and for RAWs under Natural its headroom (fork; Natural
+// maps `NATURAL_HEADROOM` to white).
 fn highlight_ceiling() -> f32 {
     let mode = adjustments.global.tonemapper_mode;
     if (mode == TONE_MAPPER_MODE_AGX) {
         return AGX_WHITE_LEVEL + HIGHLIGHT_CEILING;
     }
     if (mode == TONE_MAPPER_MODE_NATURAL && adjustments.global.is_raw_image == 1u) {
-        return log2(NATURAL_HEADROOM) - adjustments.global.natural_exposure_ev + HIGHLIGHT_CEILING;
+        return log2(NATURAL_HEADROOM) + NATURAL_TONE_OFFSET + HIGHLIGHT_CEILING;
     }
     return HIGHLIGHT_CEILING;
 }
@@ -2273,17 +2284,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         composite_rgb_linear = apply_calibrations(composite_rgb_linear, absolute_coord);
         composite_rgb_linear = apply_profile(composite_rgb_linear);
     }
-    // Tone stats (`tb_peak`): the photo's white level and key, both before Exposure.
+    // Tone stats (`tb_peak`): the photo's white level and key, both before Exposure. The tone
+    // sliders work on the light as the tone mapper shows it (`tone_reference_ev`).
     let tone_stats = textureLoad(airlight_texture, vec2<i32>(2, 0), 0);
-    let white_level = tone_stats.x + t_exposure;
+    let tone_reference = tone_reference_ev();
+    let tone_scale = exp2(tone_reference);
+    let white_level = tone_stats.x + t_exposure + tone_reference;
     let tone_broad = sampled_base.tone_detail * max(detail_core(sampled_base.tone_detail, LC_BROAD_CORE), textured);
-    let toned = apply_tonal_adjustments(composite_rgb_linear, detail_fine + lc_log_gain, detail_broad, tone_broad, sampled_base.clipped, t_highlights, t_shadows, white_level);
+    let toned = apply_tonal_adjustments(composite_rgb_linear * tone_scale, detail_fine + lc_log_gain, detail_broad, tone_broad, sampled_base.clipped, t_highlights, t_shadows, white_level);
     var contrast_key = 0.0;
     if (t_contrast != 0.0) {
-        contrast_key = toned_key(tone_stats.w + adjustments.global.exposure, tone_stats.x + adjustments.global.exposure);
+        let exposed = adjustments.global.exposure + tone_reference;
+        contrast_key = toned_key(tone_stats.w + exposed, tone_stats.x + exposed);
     }
     composite_rgb_linear = apply_contrast(toned.rgb, t_contrast, contrast_key);
-    composite_rgb_linear = apply_tone_ends(composite_rgb_linear, toned.w, detail_fine + lc_log_gain, tone_broad, t_highlights, t_whites, t_blacks);
+    composite_rgb_linear = apply_tone_ends(composite_rgb_linear, toned.w, detail_fine + lc_log_gain, tone_broad, t_highlights, t_whites, t_blacks) / tone_scale;
     if (!has_profile) {
         composite_rgb_linear = apply_calibrations(composite_rgb_linear, absolute_coord);
     }

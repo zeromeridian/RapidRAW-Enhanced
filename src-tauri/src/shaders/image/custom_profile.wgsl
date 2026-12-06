@@ -63,9 +63,14 @@ fn bake_profile(@builtin(global_invocation_id) id: vec3<u32>) {
         color = apply_color_calibration(color, g.color_calibration);
         color = apply_profile(color);
     }
-    let toned = apply_tonal_adjustments(color, 0.0, 0.0, 0.0, 0.0, g.highlights, g.shadows, g.exposure);
-    color = apply_contrast(toned.rgb, g.contrast, toned_key(PROFILE_BAKE_KEY + g.exposure, g.exposure));
-    color = apply_tone_ends(color, toned.w, 0.0, 0.0, g.highlights, g.whites, g.blacks);
+    // As in `main`, the tone sliders see the light as the tone mapper shows it; the bake carries
+    // no file's exposure compensation (`natural_exposure_ev` is 0), so a profile fits any photo.
+    let tone_reference = tone_reference_ev();
+    let tone_scale = exp2(tone_reference);
+    let exposed = g.exposure + tone_reference;
+    let toned = apply_tonal_adjustments(color * tone_scale, 0.0, 0.0, 0.0, 0.0, g.highlights, g.shadows, exposed);
+    color = apply_contrast(toned.rgb, g.contrast, toned_key(PROFILE_BAKE_KEY + exposed, exposed));
+    color = apply_tone_ends(color, toned.w, 0.0, 0.0, g.highlights, g.whites, g.blacks) / tone_scale;
     if (!has_profile) {
         color = apply_color_calibration(color, g.color_calibration);
     }

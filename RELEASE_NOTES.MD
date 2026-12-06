@@ -5,6 +5,46 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.140.1-dev-natural-fit — 2026-12-06
+
+### Tone
+
+- Under **Natural**, Highlights, Shadows, Whites and Blacks act on the
+  same tones on screen as before Natural became brighter: Blacks no
+  longer darkens the midtones too much, and Whites to the left pulls the
+  highlights as strongly as before. They also follow a RAW file's own
+  exposure compensation (such as Fujifilm DR200), so they act on the
+  tones you see. Basic and AgX are unchanged.
+- Custom profiles made from a photo in Natural bake its tone sliders the
+  way they look in Natural.
+
+## 1.140.0-dev-natural-fit — 2026-12-06
+
+> **RAW photos in Natural look brighter.** Natural's tone curve is now
+> measured against Lightroom Classic's Adobe Standard instead of
+> estimated. Every RAW photo that uses Natural, including unedited ones,
+> presets and Orbit Blend Pad results, renders brighter after updating.
+> Files you exported earlier stay as they are until you export them
+> again.
+
+### Tone
+
+- **Natural** now renders RAW photos about as bright as Lightroom
+  Classic does with Adobe Standard: midtones and shadows sit noticeably
+  higher than before, highlights still roll off into white. One curve
+  serves every camera; Fujifilm, Canon and OM photos land within about
+  a third of a stop of Lightroom Classic.
+- Canon photos taken with **Auto Lighting Optimizer** on no longer get
+  extra brightness in Natural, matching Lightroom Classic. Highlight
+  Tone Priority is still compensated.
+- Lightroom Classic edits read from XMP render closer to Lightroom
+  Classic, since they use Natural.
+
+### Library
+
+- Thumbnails are made again once after updating, so they show the new
+  Natural look.
+
 ## 1.139.0-dev-furka — 2026-12-05
 
 > **Whites and Blacks look different.** Both sliders now work like

@@ -384,13 +384,14 @@ details are in `RELEASE_NOTES.MD`.
   sections and favourites convert once to the new sections.
 - **Natural** tone mapper (Light → Tone Mapper, next to Basic and AgX), the
   default for RAW photos without edits (a rating alone is not an edit) and
-  for the Global Tonemapper Override's RAW choice: a Lightroom Classic Adobe
-  Standard-like rendering for every camera, with open shadows and highlights
+  for the Global Tonemapper Override's RAW choice: one curve for every
+  camera, measured against Lightroom Classic's Adobe Standard (Fujifilm,
+  Canon and OM within about ±0.3 EV), with open shadows and highlights
   that roll off into white instead of clipping early, keeping hue. It adds
   back the exposure a RAW file asks for (DNG baseline exposure and the
   camera's highlight-protection modes, such as Fujifilm DR200/DR400, Canon
   Highlight Tone Priority, Nikon Active D-Lighting, and OM/Olympus
-  gradation). Non-RAW images render as in Basic. Existing edits keep their
+  gradation; not Canon Auto Lighting Optimizer, as in Lightroom Classic). Non-RAW images render as in Basic. Existing edits keep their
   tone mapper; Reset returns a RAW to Natural, and syncing, pasting or a
   preset applied to an unedited RAW keeps it.
 - Lightroom-style **Reset** in Develop: a button in the bottom bar,

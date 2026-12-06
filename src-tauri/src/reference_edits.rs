@@ -247,7 +247,20 @@ pub(crate) const TONE_SWEEP_PHOTOS: [&str; 4] = [
     "fuji-original.RAF",
     "canon-original.CR3",
     "om3-original.ORF",
-    "dusk-original.ORF",
+    "om3-dusk-original.ORF",
+];
+
+/// The photos of `images/` Natural's tone curve is fitted to (Plan item 1, owner 2026-12-06):
+/// two per camera, chosen to cover high contrast, middle tones, high key and low key, each with
+/// a Lightroom Classic export at Adobe Standard with every slider at 0 (the "TIR plain" preset;
+/// 16-bit sRGB TIFF, 2560 px long edge) as `images/tone-sweeps-lrc/<stem>_plain.tif`.
+pub(crate) const NATURAL_FIT_PHOTOS: [&str; 6] = [
+    "fuji-high-contrast.RAF",
+    "fuji-midtones.RAF",
+    "canon-midtones.CR3",
+    "canon-highkey.CR3",
+    "om3-midtones.ORF",
+    "om3-dusk-original.ORF",
 ];
 
 /// The tone sliders it compares, one at a time (owner 2026-12-05: Whites and Blacks, the two

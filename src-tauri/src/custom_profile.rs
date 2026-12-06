@@ -506,6 +506,11 @@ impl Bake {
             Shaper::default()
         };
         let mut adjustments = get_all_adjustments_from_json(&table_json, is_raw, None);
+        // The tone sliders bake against the photo's tone mapper, as they render with it (shader
+        // `tone_reference_ev`).
+        adjustments.global.tonemapper_mode = crate::tone_mapping::tone_mapper_mode(
+            crate::tone_mapping::resolved_tone_mapper(edit, is_raw),
+        );
         adjustments.global.has_profile = u32::from(base.is_some());
         adjustments.global.profile_stops_below = shaper.stops_below;
         adjustments.global.profile_stops_above = shaper.stops_above;

@@ -1,7 +1,7 @@
 //! Exposure that a RAW file says should be added back: the DNG
 //! `BaselineExposure` tags and the exposure the camera held back in its
 //! highlight-preserving modes (Fujifilm DR200/DR400, Canon Highlight Tone
-//! Priority and Auto Lighting Optimizer, Nikon HLG and Active D-Lighting,
+//! Priority, Nikon HLG and Active D-Lighting,
 //! Olympus/OM gradation, Pentax DR expansion), read from the maker notes like
 //! darktable's `_check_highlight_preservation`.
 //!
@@ -205,19 +205,15 @@ fn first_integer(ifd: &IFD, tag: u16) -> Option<i32> {
     ifd.get_entry(tag)?.value.get_i32(0).ok().flatten()
 }
 
+/// Highlight Tone Priority holds back 1 EV. Auto Lighting Optimizer is not
+/// counted (fork deviation, Plan item 1, owner 2026-12-06): upstream and
+/// darktable add 0.33–0.66 EV for it, but Lightroom Classic adds nothing, as
+/// measured on a Canon photo with it on.
 fn canon(makernote: &IFD) -> f32 {
-    let lighting_opt = integers(makernote, CANON_LIGHTING_OPT);
-    let auto_lighting_optimizer = match lighting_opt.get(2) {
-        Some(0) => 0.5,
-        Some(1) => 0.33,
-        Some(2) => 0.66,
-        _ => 0.0,
-    };
-    let highlight_tone_priority = match lighting_opt.get(3) {
+    match integers(makernote, CANON_LIGHTING_OPT).get(3) {
         Some(&state) if state > 0 => 1.0,
         _ => 0.0,
-    };
-    auto_lighting_optimizer + highlight_tone_priority
+    }
 }
 
 fn fuji(makernote: &IFD) -> f32 {
