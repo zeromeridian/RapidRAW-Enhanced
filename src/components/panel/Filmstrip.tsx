@@ -218,8 +218,6 @@ const FilmstripThumbnail = memo(
           </div>
         )}
 
-        <RejectedDim flag={imageFlag} />
-
         {/* Lightroom Classic's filmstrip number: the photo's place in the list, bold in the corner. */}
         <span className="absolute top-0.5 left-1.5 z-10 text-sm font-bold leading-none tabular-nums text-white/70 [text-shadow:0_1px_3px_rgb(0_0_0/0.6)] select-none pointer-events-none">
           {index + 1}
@@ -256,6 +254,8 @@ const FilmstripThumbnail = memo(
             </div>
           </>
         )}
+
+        <RejectedDim flag={imageFlag} className="z-30" />
       </div>
     );
   },

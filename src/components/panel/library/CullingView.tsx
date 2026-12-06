@@ -27,8 +27,8 @@ import { useProcessStore } from '../../../store/useProcessStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useLibraryActions } from '../../../hooks/useLibraryActions';
 import { COLOR_LABELS, Color } from '../../../utils/adjustments';
-import { isImageFlagTag } from '../../../utils/imageFlags';
-import { thumbnailStateClass } from '../../ui/ThumbnailCell';
+import { getImageFlag, isImageFlagTag } from '../../../utils/imageFlags';
+import { RejectedDim, thumbnailStateClass } from '../../ui/ThumbnailCell';
 import { USER_TAG_PREFIX, formatKeyword, isSameKeyword, parseKeywordPath } from '../../../utils/keywords';
 import { IconAperture, IconFocalLength, IconIso, IconShutter } from '../editor/ExifIcons';
 import { getDisplayFilename } from '../../../utils/outputNaming';
@@ -492,6 +492,9 @@ function CullingPreview({
           )}
         </div>
       </div>
+
+      {/* Over the photo and its background, below the rating and info bars, which stay usable. */}
+      <RejectedDim flag={getImageFlag(image.tags)} className="z-10 rounded-lg" />
 
       <AnimatePresence>
         {isInfoMenuVisible && (

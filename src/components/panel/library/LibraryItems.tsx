@@ -271,8 +271,6 @@ const ThumbnailComponent = ({
             <CloudOff size={12} className="text-white" />
           </div>
         )}
-
-        <RejectedDim flag={imageFlag} />
       </div>
 
       <ThumbnailBadges
@@ -476,6 +474,8 @@ const ThumbnailComponent = ({
         </div>
       </div>
 
+      <RejectedDim flag={imageFlag} className="z-30" />
+
       <div
         className={clsx(
           'absolute inset-0 rounded-md pointer-events-none z-30 transition-all duration-150',
@@ -633,7 +633,7 @@ const ListItemComponent = ({
     <div
       className={clsx(
         `flex items-center w-full h-full cursor-pointer transition-all duration-150 ${borderClass} ${roundingClass}`,
-        thumbnailStateClass({ isActive, isSelected }, 'row'),
+        isActive ? 'bg-cell-active/10' : isSelected ? 'bg-cell-active/5' : 'hover:bg-surface/80 hover:rounded-md',
         'relative',
         isStackDragging && 'opacity-50',
       )}
@@ -724,8 +724,6 @@ const ListItemComponent = ({
                 <ImageIcon size={14} className="text-text-secondary animate-pulse" />
               </div>
             ))}
-
-          <RejectedDim flag={imageFlag} />
 
           <StackMarks info={stackVisual} count={stackBadgeCount} label={stackBadgeLabel} path={path} compact />
 
@@ -826,6 +824,16 @@ const ListItemComponent = ({
           </div>
         </>
       )}
+
+      <RejectedDim flag={imageFlag} className={clsx('z-30', roundingClass)} />
+
+      <div
+        className={clsx(
+          'absolute inset-0 pointer-events-none z-30 transition-all duration-150',
+          roundingClass,
+          thumbnailStateClass({ isActive, isSelected }, 'row'),
+        )}
+      />
     </div>
   );
 };

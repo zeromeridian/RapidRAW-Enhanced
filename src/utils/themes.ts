@@ -16,7 +16,7 @@ const CELL_COLORS = {
   '--app-cell-active': 'var(--app-accent)',
   // Tailwind's gray-400.
   '--app-cell-selected': 'oklch(70.7% 0.022 261.325)',
-  '--app-cell-rejected': 'rgb(0 0 0 / 0.45)',
+  '--app-cell-rejected': 'rgb(0 0 0 / 0.6)',
 };
 
 export const THEMES: Array<ThemeProps> = [

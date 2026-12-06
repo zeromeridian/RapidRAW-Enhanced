@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.142.0-dev-library-small — 2026-12-06
+
+### Library
+
+- Rejected photos are much easier to spot: the whole thumbnail (photo,
+  number, file name and badges) is dimmed more strongly in the grid, list
+  and filmstrip, and culling now dims rejected photos too. The outline of
+  the active or selected photo stays fully visible.
+
 ## 1.141.0-dev-library-small — 2026-12-06
 
 ### Library

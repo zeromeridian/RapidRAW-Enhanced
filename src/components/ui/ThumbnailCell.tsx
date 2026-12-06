@@ -24,7 +24,9 @@ export interface ThumbnailState {
 
 /**
  * Where a cell draws its state: `inset` on an overlay inside the cell (grid, culling), `outset`
- * around the cell itself (filmstrip), `row` as a tinted list row.
+ * around the cell itself (filmstrip), `row` on an overlay inside a list row (the row tints its own
+ * background). Overlays go last in the cell, above `RejectedDim`, so a dimmed photo keeps a clear
+ * active or selected mark.
  */
 export type ThumbnailStatePlacement = 'inset' | 'outset' | 'row';
 
@@ -45,10 +47,10 @@ const STATE_CLASSES: Record<
     idle: 'hover:ring-2 hover:ring-hover-color',
   },
   row: {
-    active: 'ring-1 ring-inset ring-cell-active bg-cell-active/10',
-    selected: 'ring-1 ring-inset ring-cell-active/50 bg-cell-active/5',
-    forcedHover: 'bg-surface/80 rounded-md',
-    idle: 'hover:bg-surface/80 hover:rounded-md',
+    active: 'ring-1 ring-inset ring-cell-active',
+    selected: 'ring-1 ring-inset ring-cell-active/50',
+    forcedHover: '',
+    idle: '',
   },
 };
 
@@ -62,10 +64,14 @@ export function thumbnailStateClass(
   return isForcedHover ? classes.forcedHover : classes.idle;
 }
 
-/** Dims a rejected photo. Place it in the `relative` image area. */
-export function RejectedDim({ flag }: { flag: ImageFlag }) {
+/**
+ * Dims a rejected photo's whole cell (photo, number, text and badges), Lightroom Classic style, in
+ * the theme's `--app-cell-rejected`. Place it over the cell's content and before its state overlay;
+ * `className` gives its stacking layer.
+ */
+export function RejectedDim({ flag, className }: { flag: ImageFlag; className: string }) {
   if (flag !== ImageFlag.Rejected) return null;
-  return <div className="absolute inset-0 z-10 bg-cell-rejected pointer-events-none" />;
+  return <div className={clsx('absolute inset-0 bg-cell-rejected pointer-events-none', className)} />;
 }
 
 const badgeSlotClass = (shown: boolean, maxWidth: 'max-w-3' | 'max-w-7' | 'max-w-10', spaced: boolean) =>

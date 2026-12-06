@@ -136,7 +136,8 @@ details are in `RELEASE_NOTES.MD`.
   **Open in → Original File** opens a non-RAW file itself and refreshes its
   thumbnail when it is saved.
 - Rejected, Selected, Deferred, and Unflagged states with keyboard shortcuts,
-  thumbnail badges, rejected-image dimming, filtering, and rejected-file
+  thumbnail badges, rejected-image dimming (the whole thumbnail cell in the
+  grid, list and filmstrip; the photo in culling), filtering, and rejected-file
   deletion for the currently loaded folder view (bottom-bar button and
   **Delete Rejected Files** in the photo, Library background and Develop
   right-click menus).
