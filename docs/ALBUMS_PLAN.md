@@ -8,8 +8,9 @@ is its own MINOR on its own `dev/…` branch from `develop`.
 
 ## Progress
 
-- Item 75: built `1.144.0` on `dev/library-small` (wave 6, with item 99),
-  awaiting owner check and commit. Shared helpers in `src/utils/albums.ts`;
+- Item 75: done `1.144.0`–`1.144.1`, `169b1ddf` on `dev/library-small`
+  (wave 6, with item 99; owner-checked 2026-12-06; `1.144.1` leaves a
+  deleted open album's view). Shared helpers in `src/utils/albums.ts`;
   photo drags carry an extra `application/x-thisisraw-files` type so an
   album can refuse folder drags while still over it; the "+" on the Albums
   header opens the album root right-click menu (New Album, New Group).

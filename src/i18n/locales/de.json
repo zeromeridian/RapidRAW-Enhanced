@@ -1891,7 +1891,6 @@
       "notAssigned": "Nicht zugewiesen",
       "optimization": "Eingabegeräte-Optimierung",
       "optimizationDesc": "Wählen Sie das primäre Eingabegerät zum Schwenken und Zoomen.",
-      "pressKey": "Taste drücken... (Esc zum Löschen)",
       "resetDefaults": "Alles auf Standard zurücksetzen",
       "speed": "Geschwindigkeit",
       "speedEdit": {
@@ -2095,7 +2094,6 @@
         "select_all": "Alle Bilder auswählen",
         "show_library_grid": "Show Library Grid",
         "show_original": "Original anzeigen (Vorher/Nachher)",
-        "toggle_adjustments": "Anpassungen-Panel ein-/ausblenden",
         "toggle_ai": "KI-Panel ein-/ausblenden",
         "toggle_analytics": "Analyseanzeige ein-/ausblenden",
         "toggle_crop": "Zuschnitt / Gerade ausrichten umschalten",

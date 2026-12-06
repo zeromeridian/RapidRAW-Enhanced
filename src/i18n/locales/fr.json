@@ -1935,7 +1935,6 @@
       "notAssigned": "Non assigné",
       "optimization": "Optimisation du périphérique d'entrée",
       "optimizationDesc": "Choisissez le périphérique d'entrée principal que vous utilisez pour le panoramique et le zoom de la toile.",
-      "pressKey": "Appuyez sur une touche... (Échap pour effacer)",
       "resetDefaults": "Réinitialiser aux valeurs par défaut",
       "speed": "Vitesse",
       "speedEdit": {
@@ -2142,7 +2141,6 @@
         "select_all": "Sélectionner toutes les images",
         "show_library_grid": "Show Library Grid",
         "show_original": "Afficher l'original (avant/après)",
-        "toggle_adjustments": "Basculer le panneau des ajustements",
         "toggle_ai": "Basculer le panneau IA",
         "toggle_analytics": "Basculer l'affichage des analyses",
         "toggle_crop": "Basculer Recadrer / Redresser",

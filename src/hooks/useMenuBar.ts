@@ -20,7 +20,7 @@ import { useProcessStore } from '../store/useProcessStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { SettingsPageId, useUIStore } from '../store/useUIStore';
 import { getRejectedPathsForLoadedFolder } from '../utils/imageFlags';
-import { formatActionCombo } from '../utils/keyboardUtils';
+import { findCommandKeybind, formatActionCombo } from '../utils/keyboardUtils';
 import { isCollectionView } from '../utils/libraryViews';
 import {
   MenuCommand,
@@ -32,7 +32,13 @@ import {
   menusForView,
 } from '../utils/menuBar';
 import { backUpSettings, confirmWithAppModal, restoreSettings } from '../utils/settingsBackup';
-import { canRunShortcutAction, isTypingKeyPress, runShortcutAction } from './useKeyboardShortcuts';
+import {
+  MenuCommandHandler,
+  canRunShortcutAction,
+  isTypingKeyPress,
+  runShortcutAction,
+  setMenuCommandSource,
+} from './useKeyboardShortcuts';
 import { getActionPaths } from './useLibraryActions';
 import type { PathCommand, PhotoCommand } from './usePhotoCommands';
 
@@ -44,13 +50,6 @@ interface MenuBarProps {
   photoCommands: Record<PhotoCommand, PathCommand>;
   readXmpFromFolder(folderPath: string): Promise<void>;
   setLibraryViewMode(mode: LibraryViewMode): void;
-}
-
-interface MenuCommandHandler {
-  canRun(): boolean;
-  /** Shown as a check mark (an on/off entry). */
-  isChecked?(): boolean;
-  run(): void;
 }
 
 type NativeItem = MenuItem | CheckMenuItem | PredefinedMenuItem | Submenu;
@@ -211,6 +210,10 @@ export function useMenuBar({
   };
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
+  useEffect(() => {
+    setMenuCommandSource(() => commandsRef.current);
+    return () => setMenuCommandSource(null);
+  }, []);
   const menuOptionsRef = useRef(menuOptions);
   menuOptionsRef.current = menuOptions;
   const refreshRef = useRef<() => void>(() => {});
@@ -343,13 +346,19 @@ export function useMenuBar({
           break;
         case 'command': {
           const handler = () => commandsRef.current[entry.command];
+          // A command with a key runs through its keybind action, which skips the key press just handled.
+          const keybindAction = findCommandKeybind(entry.command);
           item = await addToggle(
             t(entry.label as ParseKeys),
             () => handler().canRun(),
             () => {
-              if (handler().canRun()) handler().run();
+              if (keybindAction) runAction(keybindAction);
+              else if (handler().canRun()) handler().run();
             },
-            { isChecked: handler().isChecked && (() => handler().isChecked?.() ?? false) },
+            {
+              accelerator: keybindAction && getMenuAccelerator(keybindAction, keybinds, osPlatform),
+              isChecked: handler().isChecked && (() => handler().isChecked?.() ?? false),
+            },
           );
           break;
         }
@@ -449,10 +458,12 @@ export function useMenuBar({
         };
       case 'command': {
         const handler = commandsRef.current[entry.command];
+        const keybindAction = findCommandKeybind(entry.command);
         return {
           label: t(entry.label as ParseKeys),
           checked: handler.isChecked?.(),
           disabled: !handler.canRun(),
+          shortcut: (keybindAction && formatActionCombo(keybindAction, keybinds, osPlatform)) || undefined,
           onClick: handler.run,
         };
       }

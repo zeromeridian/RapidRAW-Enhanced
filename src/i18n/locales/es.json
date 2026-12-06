@@ -1935,7 +1935,6 @@
       "notAssigned": "No asignado",
       "optimization": "Optimización del dispositivo de entrada",
       "optimizationDesc": "Elige el dispositivo de entrada principal que usas para desplazar y hacer zoom en el lienzo.",
-      "pressKey": "Presiona una tecla... (Esc para borrar)",
       "resetDefaults": "Restablecer todo a los valores predeterminados",
       "speed": "Velocidad",
       "speedEdit": {
@@ -2142,7 +2141,6 @@
         "select_all": "Seleccionar todas las imágenes",
         "show_library_grid": "Show Library Grid",
         "show_original": "Mostrar original (antes/después)",
-        "toggle_adjustments": "Alternar panel de Ajustes",
         "toggle_ai": "Alternar panel de IA",
         "toggle_analytics": "Alternar vista de análisis",
         "toggle_crop": "Alternar Recortar / Enderezar",

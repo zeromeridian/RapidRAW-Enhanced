@@ -5,6 +5,25 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.145.0-dev-library-small — 2026-12-06
+
+### Shortcuts
+
+- More functions have keyboard shortcuts, with Lightroom Classic's keys
+  where they are free: Show in Finder (Cmd/Ctrl+R), Unstack
+  (Cmd/Ctrl+Shift+G), Create Virtual Copy (Cmd/Ctrl+'), Auto Adjust
+  (Cmd/Ctrl+U), Black & White on or off (V), clipping warnings (J),
+  Tagging panel (Cmd/Ctrl+K), Keyboard Shortcuts (Cmd/Ctrl+/), filmstrip
+  (F6) and left panel (F7). Cull view, List view, Delete Rejected,
+  Panorama, HDR and Denoise can be given a key in Settings → Shortcuts.
+  The menu bar shows these keys.
+- D in the Library opens the active photo in Develop, like Lightroom
+  Classic.
+- Settings → Shortcuts: Esc now cancels recording a key instead of
+  clearing the shortcut. Each row has a button to clear its key, or to
+  restore the default key of a cleared one.
+- Fixed: a cleared shortcut no longer keeps working with its default key.
+
 ## 1.144.1-dev-library-small — 2026-12-06
 
 ### Library

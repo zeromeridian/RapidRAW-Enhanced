@@ -1889,7 +1889,6 @@
       "notAssigned": "未分配",
       "optimization": "输入设备优化",
       "optimizationDesc": "选择您用于平移和缩放画布的主要输入设备。",
-      "pressKey": "按下按键...（Esc 清除）",
       "resetDefaults": "全部重置为默认值",
       "speed": "速度",
       "speedEdit": {
@@ -2093,7 +2092,6 @@
         "select_all": "选择所有图像",
         "show_library_grid": "Show Library Grid",
         "show_original": "显示原始图像（前后对比）",
-        "toggle_adjustments": "切换调整面板",
         "toggle_ai": "切换 AI 面板",
         "toggle_analytics": "切换分析显示",
         "toggle_crop": "切换裁剪/拉直",

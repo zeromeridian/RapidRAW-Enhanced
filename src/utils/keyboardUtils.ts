@@ -1,10 +1,14 @@
 import { KEYWORD_SET_SIZE } from './keywords';
+import type { MenuCommand } from './menuBar';
 
 export interface KeybindDefinition {
   action: string;
   description: string;
+  /** Empty: bindable, but no key until the user sets one. */
   defaultCombo: string[];
   section: 'library' | 'view' | 'rating' | 'keywords' | 'panels' | 'editing';
+  /** The menu bar command the key runs (`useMenuBar`), so its menu entry shows the key. */
+  command?: MenuCommand;
 }
 
 export interface KeybindSection {
@@ -33,6 +37,20 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     description: 'settings.keybinds.actions.show_library_grid',
     defaultCombo: ['KeyG'],
     section: 'library',
+  },
+  {
+    action: 'show_library_cull',
+    description: 'settings.keybinds.actions.show_library_cull',
+    defaultCombo: [],
+    section: 'library',
+    command: 'displayCull',
+  },
+  {
+    action: 'show_library_list',
+    description: 'settings.keybinds.actions.show_library_list',
+    defaultCombo: [],
+    section: 'library',
+    command: 'displayList',
   },
   {
     action: 'copy_files',
@@ -119,6 +137,57 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     defaultCombo: ['shift', 'KeyB'],
     section: 'library',
   },
+  // Menu commands with Lightroom Classic's key where it is free here, else unbound (Plan item 101).
+  {
+    action: 'show_in_finder',
+    description: 'settings.keybinds.actions.show_in_finder',
+    defaultCombo: ['ctrl', 'KeyR'],
+    section: 'library',
+    command: 'showInFinder',
+  },
+  {
+    action: 'unstack',
+    description: 'settings.keybinds.actions.unstack',
+    defaultCombo: ['ctrl', 'shift', 'KeyG'],
+    section: 'library',
+    command: 'unstack',
+  },
+  {
+    action: 'create_virtual_copy',
+    description: 'settings.keybinds.actions.create_virtual_copy',
+    defaultCombo: ['ctrl', 'Quote'],
+    section: 'library',
+    command: 'createVirtualCopy',
+  },
+  {
+    action: 'delete_rejected',
+    description: 'settings.keybinds.actions.delete_rejected',
+    defaultCombo: [],
+    section: 'library',
+    command: 'deleteRejected',
+  },
+  {
+    // Lightroom Classic's Control+M and Control+H are Cmd+M and Cmd+H here (Minimize and Hide on macOS).
+    action: 'panorama',
+    description: 'settings.keybinds.actions.panorama',
+    defaultCombo: [],
+    section: 'library',
+    command: 'panorama',
+  },
+  {
+    action: 'hdr',
+    description: 'settings.keybinds.actions.hdr',
+    defaultCombo: [],
+    section: 'library',
+    command: 'hdr',
+  },
+  {
+    action: 'denoise',
+    description: 'settings.keybinds.actions.denoise',
+    defaultCombo: [],
+    section: 'library',
+    command: 'denoise',
+  },
   {
     action: 'preview_prev',
     description: 'settings.keybinds.actions.preview_prev',
@@ -189,6 +258,26 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     action: 'cycle_lights_out_reverse',
     description: 'settings.keybinds.actions.cycle_lights_out_reverse',
     defaultCombo: ['shift', 'KeyL'],
+    section: 'view',
+  },
+  {
+    action: 'toggle_left_panel',
+    description: 'settings.keybinds.actions.toggle_left_panel',
+    defaultCombo: ['F7'],
+    section: 'view',
+    command: 'leftPanel',
+  },
+  {
+    action: 'toggle_filmstrip',
+    description: 'settings.keybinds.actions.toggle_filmstrip',
+    defaultCombo: ['F6'],
+    section: 'view',
+    command: 'filmstrip',
+  },
+  {
+    action: 'toggle_clipping',
+    description: 'settings.keybinds.actions.toggle_clipping',
+    defaultCombo: ['KeyJ'],
     section: 'view',
   },
   {
@@ -348,6 +437,13 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     section: 'panels',
   },
   {
+    action: 'toggle_tagging',
+    description: 'settings.keybinds.actions.toggle_tagging',
+    defaultCombo: ['ctrl', 'KeyK'],
+    section: 'panels',
+    command: 'taggingPanel',
+  },
+  {
     action: 'toggle_library_exif',
     description: 'settings.keybinds.actions.toggle_library_exif',
     defaultCombo: ['KeyT'],
@@ -358,6 +454,13 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     description: 'settings.keybinds.actions.open_settings',
     defaultCombo: ['ctrl', 'Comma'],
     section: 'library',
+  },
+  {
+    action: 'show_keyboard_shortcuts',
+    description: 'settings.keybinds.actions.show_keyboard_shortcuts',
+    defaultCombo: ['ctrl', 'Slash'],
+    section: 'library',
+    command: 'keyboardShortcuts',
   },
   {
     action: 'focus_search',
@@ -395,6 +498,19 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     action: 'reset_adjustments',
     description: 'settings.keybinds.actions.reset_adjustments',
     defaultCombo: ['ctrl', 'shift', 'KeyR'],
+    section: 'editing',
+  },
+  {
+    action: 'auto_adjust',
+    description: 'settings.keybinds.actions.auto_adjust',
+    defaultCombo: ['ctrl', 'KeyU'],
+    section: 'editing',
+    command: 'autoAdjust',
+  },
+  {
+    action: 'toggle_black_and_white',
+    description: 'settings.keybinds.actions.toggle_black_and_white',
+    defaultCombo: ['KeyV'],
     section: 'editing',
   },
   {
@@ -474,11 +590,14 @@ const symMap: Record<string, string> = {
   PrintScreen: 'PrtSc',
 };
 
-/** The user's combo for a shortcut, or its default when none is set. */
+/** The user's combo for a shortcut, or its default when none is set; empty when the user cleared it. */
 export function getEffectiveCombo(definition: KeybindDefinition, keybinds?: Record<string, string[]>): string[] {
-  const userCombo = keybinds?.[definition.action];
-  return userCombo && userCombo.length > 0 ? userCombo : definition.defaultCombo;
+  return keybinds?.[definition.action] ?? definition.defaultCombo;
 }
+
+/** The keybind action that runs a menu bar command, if it has one. */
+export const findCommandKeybind = (command: MenuCommand) =>
+  KEYBIND_DEFINITIONS.find((definition) => definition.command === command)?.action;
 
 const NON_TEXT_INPUT_TYPES = new Set(['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file']);
 

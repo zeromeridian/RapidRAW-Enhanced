@@ -183,6 +183,15 @@ details are in `RELEASE_NOTES.MD`.
   resolution and megapixel count from EXIF, with a metadata-only RAW-decoder
   fallback for camera formats that omit EXIF pixel-dimension tags.
 - Configurable shortcuts for Library Grid and flag actions.
+- Lightroom Classic's shortcuts as the starting point for what is bindable:
+  Show in Finder (Cmd/Ctrl+R), Unstack (Cmd/Ctrl+Shift+G), Create Virtual
+  Copy (Cmd/Ctrl+'), Auto Adjust (Cmd/Ctrl+U), Black & White (V), clipping
+  warnings (J), Tagging panel (Cmd/Ctrl+K), Keyboard Shortcuts (Cmd/Ctrl+/),
+  filmstrip (F6), left panel (F7); Cull and List view, Delete Rejected,
+  Panorama, HDR and Denoise bindable without a default. D in the Library
+  opens the photo in Develop. A cleared shortcut stays off; each row in
+  Settings → Shortcuts can clear its key or restore its default, and Esc
+  cancels recording.
 - Library back/forward history across folders and albums, grid-row Up/Down
   navigation, Copy Image Path (Command/Ctrl+L), and copying adjustments with
   several images selected.

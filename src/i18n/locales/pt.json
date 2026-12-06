@@ -1935,7 +1935,6 @@
       "notAssigned": "Não atribuído",
       "optimization": "Otimização de Dispositivo de Entrada",
       "optimizationDesc": "Escolha o dispositivo de entrada principal que você usa para mover e dar zoom na tela.",
-      "pressKey": "Pressione uma tecla... (Esc para limpar)",
       "resetDefaults": "Redefinir Tudo para Padrões",
       "speed": "Velocidade",
       "speedEdit": {
@@ -2142,7 +2141,6 @@
         "select_all": "Selecionar todas as imagens",
         "show_library_grid": "Show Library Grid",
         "show_original": "Mostrar original (antes/depois)",
-        "toggle_adjustments": "Alternar painel de Ajustes",
         "toggle_ai": "Alternar painel de IA",
         "toggle_analytics": "Alternar exibição de Análises",
         "toggle_crop": "Alternar Cortar / Endireitar",

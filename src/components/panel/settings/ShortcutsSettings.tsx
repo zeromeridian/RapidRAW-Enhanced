@@ -1,13 +1,14 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import type { ParseKeys } from 'i18next';
-import { ArrowBigUp, ChevronRight, MousePointerClick, Move } from 'lucide-react';
+import { ArrowBigUp, ChevronRight, MousePointerClick, Move, RotateCcw, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Button from '../../ui/Button';
 import Switch from '../../ui/Switch';
 import Text from '../../ui/Text';
 import {
   formatKeyCode,
+  getEffectiveCombo,
   KeybindDefinition,
   KEYBIND_DEFINITIONS,
   KEYBIND_SECTIONS,
@@ -99,7 +100,8 @@ const MiniKey = ({ code, osPlatform }: { code: string; osPlatform: string }) => 
 );
 
 interface KeybindButtonProps {
-  currentCombo?: string[];
+  /** The bound keys (`getEffectiveCombo`); empty when unbound. */
+  combo: string[];
   def: KeybindDefinition;
   isConflicting: boolean;
   onSave(action: string, combo: string[]): void;
@@ -108,9 +110,12 @@ interface KeybindButtonProps {
   recordingAction: string | null;
 }
 
-/** A shortcut's keys; a click records new ones, Escape clears it. */
+/**
+ * A shortcut's keys; a click records new ones, Escape cancels recording. The button beside it clears the
+ * shortcut, or restores the default key of a cleared one (upstream `99cd7784`).
+ */
 const KeybindButton = ({
-  currentCombo,
+  combo,
   def,
   isConflicting,
   onSave,
@@ -124,12 +129,13 @@ const KeybindButton = ({
   useEffect(() => {
     if (!recording) return;
     const handler = (e: KeyboardEvent) => {
+      e.preventDefault();
       if (e.key === 'Escape') {
-        onSave(def.action, []);
+        // Keeps Escape from also leaving Settings.
+        e.stopImmediatePropagation();
         onStartRecording('');
         return;
       }
-      e.preventDefault();
       const parts = normalizeCombo(e, osPlatform);
       if (parts.length > 0 && !['ctrl', 'shift', 'alt'].includes(parts[parts.length - 1])) {
         onSave(def.action, parts);
@@ -140,11 +146,37 @@ const KeybindButton = ({
     return () => window.removeEventListener('keydown', handler, { capture: true });
   }, [recording, def.action, onSave, onStartRecording, osPlatform]);
 
-  const displayCombo = currentCombo !== undefined ? (currentCombo.length ? currentCombo : null) : def.defaultCombo;
+  const isAssigned = combo.length > 0;
+  // A cleared shortcut can get its default key back; one without a default has nothing to restore.
+  const rowAction = recording
+    ? { label: t('contextMenus.editor.cancel'), icon: X, run: () => onStartRecording('') }
+    : isAssigned
+      ? { label: t('settings.keybinds.clearShortcut'), icon: Trash2, run: () => onSave(def.action, []) }
+      : def.defaultCombo.length > 0
+        ? {
+            label: t('settings.keybinds.restoreDefault'),
+            icon: RotateCcw,
+            run: () => onSave(def.action, def.defaultCombo),
+          }
+        : null;
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="group/keybind flex items-center gap-1">
       {isConflicting && <span className="text-yellow-400 text-xs">⚠</span>}
+      {rowAction && (
+        <button
+          aria-label={rowAction.label}
+          className={clsx(
+            'flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-text-secondary hover:bg-surface hover:text-text-primary',
+            !recording && isAssigned && 'invisible group-hover/keybind:visible',
+          )}
+          data-tooltip={rowAction.label}
+          onClick={rowAction.run}
+          type="button"
+        >
+          <rowAction.icon size={14} />
+        </button>
+      )}
       <button onClick={() => onStartRecording(def.action)} className="flex items-center gap-1 flex-wrap shrink-0">
         {recording ? (
           <Text
@@ -167,8 +199,8 @@ const KeybindButton = ({
               isConflicting ? 'border-yellow-400' : 'border-border-color',
             )}
           >
-            {displayCombo ? (
-              displayCombo.map((k) => formatKeyCode(k, osPlatform)).join(' + ')
+            {isAssigned ? (
+              combo.map((k) => formatKeyCode(k, osPlatform)).join(' + ')
             ) : (
               <span className="text-text-secondary italic">{t('settings.controls.notAssigned')}</span>
             )}
@@ -189,9 +221,8 @@ export default function ShortcutsSettings({ query }: SettingsPageProps) {
   const conflictingKeys = useMemo(() => {
     const actionsByCombo = new Map<string, Set<string>>();
     for (const def of KEYBIND_DEFINITIONS) {
-      const userCombo = userKeybinds[def.action];
-      const effective = userCombo?.length ? userCombo : userCombo === undefined ? def.defaultCombo : null;
-      if (!effective) continue;
+      const effective = getEffectiveCombo(def, userKeybinds);
+      if (effective.length === 0) continue;
       const combo = effective.join('+');
       if (!actionsByCombo.has(combo)) actionsByCombo.set(combo, new Set());
       actionsByCombo.get(combo)!.add(def.action);
@@ -214,7 +245,7 @@ export default function ShortcutsSettings({ query }: SettingsPageProps) {
       label: t(def.description as ParseKeys),
       control: (
         <KeybindButton
-          currentCombo={userKeybinds[def.action]}
+          combo={getEffectiveCombo(def, userKeybinds)}
           def={def}
           isConflicting={conflictingKeys.has(def.action)}
           onSave={handleKeybindSave}

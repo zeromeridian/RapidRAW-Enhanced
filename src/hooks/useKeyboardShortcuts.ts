@@ -20,6 +20,7 @@ import {
   useLibraryActions,
 } from './useLibraryActions';
 import type { PathCommand, PhotoCommand } from './usePhotoCommands';
+import type { MenuCommand } from '../utils/menuBar';
 import { findToggleTargetStack } from '../utils/imageStacks';
 import { cycleCompareKey, toggleCompareMode, toggleShowOriginal } from '../utils/compare';
 import { ImageFlag } from '../utils/imageFlags';
@@ -38,6 +39,20 @@ const MENU_EVENT = {
 const SAME_PRESS_MS = 300;
 
 let shortcutRunner: { canRun(action: string): boolean; run(action: string): void } | null = null;
+
+/** A menu bar command as a key runs it (`useMenuBar`'s `commands`). */
+export interface MenuCommandHandler {
+  canRun(): boolean;
+  /** Shown as a check mark (an on/off entry). */
+  isChecked?(): boolean;
+  run(): void;
+}
+let menuCommandSource: (() => Partial<Record<MenuCommand, MenuCommandHandler>>) | null = null;
+/** Lets keys bound to a menu bar command (`KeybindDefinition.command`) run it; set by `useMenuBar`. */
+export const setMenuCommandSource = (source: typeof menuCommandSource) => {
+  menuCommandSource = source;
+};
+const getMenuCommand = (command: MenuCommand) => menuCommandSource?.()[command];
 let lastKeyAction: { action: string; time: number } | null = null;
 let lastKeyDownTime = 0;
 
@@ -129,7 +144,7 @@ export const useKeyboardShortcuts = ({
 
     for (const def of KEYBIND_DEFINITIONS) {
       const effective = getEffectiveCombo(def, keybinds);
-      if (effective) {
+      if (effective.length > 0) {
         comboMap.set(effective.join('+'), def.action);
       }
     }
@@ -535,11 +550,19 @@ export const useKeyboardShortcuts = ({
           toggleCompareMode('horizontal');
         },
       },
+      // In the Library it opens the active photo in Develop, as Lightroom Classic's D does.
       toggle_adjustments: {
-        shouldFire: (s: any) => !!s.editor.selectedImage,
-        execute: (e: any, s: any) => {
+        shouldFire: (s: ReturnType<typeof getStoreState>) =>
+          !!s.editor.selectedImage || s.library.libraryActivePath !== null,
+        execute: (e: KeyboardEvent, s: ReturnType<typeof getStoreState>) => {
           e.preventDefault();
-          s.ui.setRightPanel(Panel.Adjustments);
+          if (s.editor.selectedImage) {
+            s.ui.setRightPanel(Panel.Adjustments);
+            return;
+          }
+          handleImageSelect(s.library.libraryActivePath!);
+          // Opens the panel, never closes it (`setRightPanel` toggles).
+          if (s.ui.activeRightPanel !== Panel.Adjustments) s.ui.setRightPanel(Panel.Adjustments);
         },
       },
       toggle_crop_panel: {
@@ -769,7 +792,34 @@ export const useKeyboardShortcuts = ({
           stepActiveBrushSize(s, -1);
         },
       },
+      // The clipping warnings and Black & White are edit settings, so a key press is an undo step,
+      // as their switches are.
+      toggle_clipping: {
+        shouldFire: (s: ReturnType<typeof getStoreState>) => !!s.editor.selectedImage,
+        execute: (e: KeyboardEvent) => {
+          e.preventDefault();
+          setAdjustments((prev) => ({ ...prev, showClipping: !prev.showClipping }));
+        },
+      },
+      toggle_black_and_white: {
+        shouldFire: (s: ReturnType<typeof getStoreState>) => !!s.editor.selectedImage,
+        execute: (e: KeyboardEvent) => {
+          e.preventDefault();
+          setAdjustments((prev) => ({ ...prev, monochrome: !prev.monochrome }));
+        },
+      },
     };
+    // Keys bound to a menu bar command run the menu's own handler.
+    for (const { action, command } of KEYBIND_DEFINITIONS) {
+      if (!command) continue;
+      actions[action] = {
+        shouldFire: () => getMenuCommand(command)?.canRun() ?? false,
+        execute: (e: KeyboardEvent) => {
+          e.preventDefault();
+          getMenuCommand(command)?.run();
+        },
+      };
+    }
 
     const builtinShortcuts = [
       {
