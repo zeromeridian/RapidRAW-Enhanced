@@ -8,14 +8,13 @@ export interface ThemeProps {
 }
 
 /**
- * Thumbnail cell colours (`ThumbnailCell.tsx`): the cell behind a photo, the active and selected
- * marks and the dimming of a rejected photo. Shared by every theme until one sets its own.
+ * Thumbnail cell colours (`ThumbnailCell.tsx`) shared by every theme: the cell behind a photo and
+ * the dimming of a rejected photo. Each theme sets its own active and selected cell shading
+ * (`--app-cell-active`, `--app-cell-selected`), Lightroom Classic style: bright behind the active
+ * photo, mid-grey behind the selected ones (Plan item 113).
  */
 const CELL_COLORS = {
   '--app-cell': 'var(--app-surface)',
-  '--app-cell-active': 'var(--app-accent)',
-  // Tailwind's gray-400.
-  '--app-cell-selected': 'oklch(70.7% 0.022 261.325)',
   '--app-cell-rejected': 'rgb(0 0 0 / 0.6)',
 };
 
@@ -26,6 +25,9 @@ export const THEMES: Array<ThemeProps> = [
     splashImage: '/splash-dark.jpg',
     cssVariables: {
       ...CELL_COLORS,
+      // Lightroom Classic's measured active (196) and selected (120) cells.
+      '--app-cell-active': 'rgb(196, 196, 196)',
+      '--app-cell-selected': 'rgb(120, 120, 120)',
       '--app-bg-primary': 'rgb(24, 24, 24)',
       '--app-bg-secondary': 'rgb(35, 35, 35)',
       '--app-surface': 'rgb(28, 28, 28)',
@@ -44,6 +46,9 @@ export const THEMES: Array<ThemeProps> = [
     splashImage: '/splash-light.jpg',
     cssVariables: {
       ...CELL_COLORS,
+      // Darker than the light panels, so the active cell stands out the way a bright one does on dark.
+      '--app-cell-active': 'rgb(150, 150, 150)',
+      '--app-cell-selected': 'rgb(205, 205, 205)',
       '--app-bg-primary': 'rgb(245, 245, 245)',
       '--app-bg-secondary': 'rgb(255, 255, 255)',
       '--app-surface': 'rgb(241, 241, 241)',
@@ -62,6 +67,8 @@ export const THEMES: Array<ThemeProps> = [
     splashImage: '/splash-grey.jpg',
     cssVariables: {
       ...CELL_COLORS,
+      '--app-cell-active': 'rgb(215, 215, 215)',
+      '--app-cell-selected': 'rgb(150, 150, 150)',
       '--app-bg-primary': 'rgb(112, 112, 112)',
       '--app-bg-secondary': 'rgb(118, 118, 118)',
       '--app-surface': 'rgb(108, 108, 108)',

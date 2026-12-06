@@ -165,7 +165,8 @@ const ThumbnailComponent = ({
   return (
     <div
       className={clsx(
-        'aspect-square bg-cell rounded-md overflow-hidden cursor-pointer group relative flex flex-col transition-all duration-150 transform-gpu [-webkit-mask-image:-webkit-radial-gradient(white,black)]',
+        'aspect-square rounded-md p-1.5 cursor-pointer group relative transition-all duration-150',
+        thumbnailStateClass({ isActive, isSelected, isForcedHover }, 'shaded'),
         isStackDragging && 'opacity-50',
       )}
       data-bench-id="thumbnail"
@@ -209,279 +210,277 @@ const ThumbnailComponent = ({
           )}
         />
       )}
-      <ImageFlagBadge flag={imageFlag} className="absolute bottom-1.5 left-2 z-30 pointer-events-none" />
-      <div className="@container relative w-full flex-1 min-h-0 z-0 bg-cell">
-        {number !== undefined && (
-          // Lightroom Classic's cell number: large and faint in the corner, over the photo with
-          // a weak difference blend, so it shows on dark and bright photos and beside them alike.
-          <span className="absolute top-0 left-1.5 z-10 font-bold leading-none tabular-nums select-none pointer-events-none text-[24cqw] text-white/25 mix-blend-difference">
-            {number}
-          </span>
-        )}
-        <StackMarks info={stackVisual} count={groupBadgeCount} label={groupBadgeLabel} path={path} />
-        {layers.length > 0 && (
-          <div className="absolute inset-0 w-full h-full">
-            {layers.map((layer) => (
+      <div className="relative w-full h-full overflow-hidden flex flex-col transform-gpu [-webkit-mask-image:-webkit-radial-gradient(white,black)]">
+        <ImageFlagBadge flag={imageFlag} className="absolute bottom-1.5 left-2 z-30 pointer-events-none" />
+        <div className="@container relative w-full flex-1 min-h-0 z-0">
+          {number !== undefined && (
+            // Lightroom Classic's cell number: large and faint in the corner, over the photo with
+            // a weak difference blend, so it shows on dark and bright photos and beside them alike.
+            <span className="absolute top-0 left-1.5 z-10 font-bold leading-none tabular-nums select-none pointer-events-none text-[24cqw] text-white/25 mix-blend-difference">
+              {number}
+            </span>
+          )}
+          <StackMarks info={stackVisual} count={groupBadgeCount} label={groupBadgeLabel} path={path} />
+          {layers.length > 0 && (
+            <div className="absolute inset-0 w-full h-full">
+              {layers.map((layer) => (
+                <div
+                  key={layer.id}
+                  className="absolute inset-0 w-full h-full"
+                  style={{
+                    opacity: layer.opacity,
+                    transition: 'opacity 300ms ease-in-out',
+                  }}
+                  onTransitionEnd={() => handleTransitionEnd(layer.id)}
+                >
+                  <img
+                    alt={path.split(/[\\/]/).pop()}
+                    className={clsx(
+                      'w-full h-full transition-transform duration-300 will-change-transform relative',
+                      thumbnailAspectRatio === ThumbnailAspectRatio.Contain ? 'object-contain' : 'object-cover',
+                      isForcedHover ? 'scale-[1.02]' : 'group-hover:scale-[1.02]',
+                    )}
+                    decoding="async"
+                    loading="lazy"
+                    src={layer.url}
+                    onLoad={() => onLoad(path)}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {layers.length === 0 &&
+            showPlaceholder &&
+            (isCloudPlaceholder ? (
               <div
-                key={layer.id}
-                className="absolute inset-0 w-full h-full"
-                style={{
-                  opacity: layer.opacity,
-                  transition: 'opacity 300ms ease-in-out',
-                }}
-                onTransitionEnd={() => handleTransitionEnd(layer.id)}
+                className="absolute inset-0 w-full h-full flex items-center justify-center bg-cell"
+                data-tooltip={t('library.items.cloudPlaceholder')}
               >
-                <img
-                  alt={path.split(/[\\/]/).pop()}
-                  className={clsx(
-                    'w-full h-full transition-transform duration-300 will-change-transform relative',
-                    thumbnailAspectRatio === ThumbnailAspectRatio.Contain ? 'object-contain' : 'object-cover',
-                    isForcedHover ? 'scale-[1.02]' : 'group-hover:scale-[1.02]',
-                  )}
-                  decoding="async"
-                  loading="lazy"
-                  src={layer.url}
-                  onLoad={() => onLoad(path)}
-                />
+                <CloudOff className="text-text-secondary" />
+              </div>
+            ) : (
+              <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-cell">
+                <ImageIcon className="text-text-secondary animate-pulse" />
               </div>
             ))}
-          </div>
-        )}
 
-        {layers.length === 0 &&
-          showPlaceholder &&
-          (isCloudPlaceholder ? (
+          {isCloudPlaceholder && layers.length > 0 && (
             <div
-              className="absolute inset-0 w-full h-full flex items-center justify-center bg-cell"
+              className="absolute top-1.5 left-1.5 z-10 rounded-full h-5 w-5 flex items-center justify-center bg-black/40 shadow-md pointer-events-none"
               data-tooltip={t('library.items.cloudPlaceholder')}
             >
-              <CloudOff className="text-text-secondary" />
+              <CloudOff size={12} className="text-white" />
             </div>
-          ) : (
-            <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-cell">
-              <ImageIcon className="text-text-secondary animate-pulse" />
-            </div>
-          ))}
-
-        {isCloudPlaceholder && layers.length > 0 && (
-          <div
-            className="absolute top-1.5 left-1.5 z-10 rounded-full h-5 w-5 flex items-center justify-center bg-black/40 shadow-md pointer-events-none"
-            data-tooltip={t('library.items.cloudPlaceholder')}
-          >
-            <CloudOff size={12} className="text-white" />
-          </div>
-        )}
-      </div>
-
-      <ThumbnailBadges
-        tags={tags}
-        rating={rating}
-        isEdited={!!isEdited}
-        isUpscaled={!!isUpscaled}
-        unsavedLutName={isLutNotSaved(lut, lutFingerprints) ? lut.name : undefined}
-        // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
-        groupBadge={groupBadgeLabel && !stackVisual ? { label: groupBadgeLabel } : undefined}
-      />
-
-      <div
-        className={clsx(
-          'absolute bottom-0 left-0 right-0 h-16 transition-opacity duration-300 pointer-events-none z-10',
-          'bg-linear-to-t from-black/70 to-transparent',
-          isAlways ? 'opacity-0' : isHover ? 'opacity-100 group-hover:opacity-0' : 'opacity-100',
-        )}
-      />
-
-      <div
-        className={clsx(
-          'w-full transition-[grid-template-rows] duration-300 ease-in-out grid shrink-0 z-0',
-          isAlways ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
-        )}
-        aria-hidden="true"
-      >
-        <div className="min-h-0 overflow-hidden pointer-events-none invisible">
-          <div className="flex flex-col p-2 pb-1.5">
-            <div className="flex items-center justify-between gap-1 shrink-0">
-              <Text variant={TextVariants.small} className="min-w-0 flex-1 truncate pr-1">
-                {baseName}
-              </Text>
-              <div className="flex shrink-0 items-center gap-1">
-                {showFileTypeBadge && (
-                  <Text variant={TextVariants.small} className="rounded-sm border px-1 py-0.5 text-[8px] font-bold">
-                    {fileTypeLabel}
-                  </Text>
-                )}
-                {isVirtualCopy && (
-                  <Text variant={TextVariants.small} className="px-1.5 py-0.5 font-bold">
-                    VC
-                  </Text>
-                )}
-              </div>
-            </div>
-            <div className="pt-1.5 pb-0.5 flex flex-wrap items-center gap-x-2.5 shrink-0">
-              <div className="flex items-center gap-1">
-                <IconShutter className="w-2.5 h-2.5" />
-                <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                  {shutter || '-'}
-                </Text>
-              </div>
-              <div className="flex items-center gap-1">
-                <IconAperture className="w-2.5 h-2.5" />
-                <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                  {fNumber || '-'}
-                </Text>
-              </div>
-              <div className="flex items-center gap-1">
-                <IconIso className="w-2.5 h-2.5" />
-                <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                  {iso || '-'}
-                </Text>
-              </div>
-              <div className="flex items-center gap-1">
-                <IconFocalLength className="w-2.5 h-2.5" />
-                <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                  {focal || '-'}
-                </Text>
-              </div>
-              <div className="flex items-center gap-1">
-                <ImageIcon className="w-2.5 h-2.5" />
-                <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                  {resolution || '-'}
-                </Text>
-              </div>
-            </div>
-          </div>
+          )}
         </div>
-      </div>
 
-      <div
-        className={clsx(
-          'absolute bottom-0 left-0 right-0 flex flex-col p-2 pb-1.5 transition-all duration-300 ease-in-out z-20',
-          isAlways
-            ? 'bg-surface border-t border-border-color/50 pointer-events-auto'
-            : isHover
-              ? 'bg-transparent group-hover:bg-surface/60 backdrop-blur-none group-hover:backdrop-blur-md border-t border-transparent group-hover:border-border-color/50 pointer-events-none group-hover:pointer-events-auto'
-              : 'bg-transparent border-t border-transparent pointer-events-none',
-        )}
-      >
-        <div className="flex items-center justify-between gap-1 shrink-0">
-          <Text
-            variant={TextVariants.small}
-            className={clsx(
-              'min-w-0 flex-1 truncate pr-1 transition-colors duration-300',
-              isAlways ? 'text-white' : isHover ? 'text-white group-hover:text-white' : 'text-white',
-            )}
-          >
-            {baseName}
-          </Text>
-          <div className="flex shrink-0 items-center gap-1">
-            {showFileTypeBadge && (
-              <Text
-                as="div"
-                variant={TextVariants.small}
-                weight={TextWeights.bold}
-                className={clsx(
-                  'shrink-0 rounded-sm border px-1 py-0.5 text-[8px] font-bold tracking-wide transition-colors duration-300',
-                  isAlways
-                    ? 'border-border-color/70 bg-bg-primary/60 text-text-secondary'
-                    : 'border-white/20 bg-black/35 text-white/85 backdrop-blur-xs group-hover:border-border-color/70 group-hover:bg-bg-primary/60 group-hover:text-text-secondary group-hover:backdrop-blur-none',
-                )}
-              >
-                {fileTypeLabel}
-              </Text>
-            )}
-            {isVirtualCopy && (
-              <Text
-                as="div"
-                variant={TextVariants.small}
-                weight={TextWeights.bold}
-                className={clsx(
-                  'shrink-0 px-1.5 py-0.5 rounded-full transition-colors duration-300 font-bold pointer-events-auto',
-                  isAlways
-                    ? 'bg-border-color/30 text-text-primary shadow-none'
-                    : isHover
-                      ? 'bg-black/30 text-white backdrop-blur-xs shadow-md group-hover:bg-border-color/30 group-hover:text-text-primary group-hover:shadow-none group-hover:backdrop-blur-none'
-                      : 'bg-black/30 text-white backdrop-blur-xs shadow-md',
-                )}
-                data-tooltip={t('library.items.tooltipVirtualCopy')}
-              >
-                VC
-              </Text>
-            )}
+        <ThumbnailBadges
+          tags={tags}
+          rating={rating}
+          isEdited={!!isEdited}
+          isUpscaled={!!isUpscaled}
+          unsavedLutName={isLutNotSaved(lut, lutFingerprints) ? lut.name : undefined}
+          // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
+          groupBadge={groupBadgeLabel && !stackVisual ? { label: groupBadgeLabel } : undefined}
+        />
+
+        <div
+          className={clsx(
+            'absolute bottom-0 left-0 right-0 h-16 transition-opacity duration-300 pointer-events-none z-10',
+            'bg-linear-to-t from-black/70 to-transparent',
+            isAlways ? 'opacity-0' : isHover ? 'opacity-100 group-hover:opacity-0' : 'opacity-100',
+          )}
+        />
+
+        <div
+          className={clsx(
+            'w-full transition-[grid-template-rows] duration-300 ease-in-out grid shrink-0 z-0',
+            isAlways ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
+          )}
+          aria-hidden="true"
+        >
+          <div className="min-h-0 overflow-hidden pointer-events-none invisible">
+            <div className="flex flex-col p-2 pb-1.5">
+              <div className="flex items-center justify-between gap-1 shrink-0">
+                <Text variant={TextVariants.small} className="min-w-0 flex-1 truncate pr-1">
+                  {baseName}
+                </Text>
+                <div className="flex shrink-0 items-center gap-1">
+                  {showFileTypeBadge && (
+                    <Text variant={TextVariants.small} className="rounded-sm border px-1 py-0.5 text-[8px] font-bold">
+                      {fileTypeLabel}
+                    </Text>
+                  )}
+                  {isVirtualCopy && (
+                    <Text variant={TextVariants.small} className="px-1.5 py-0.5 font-bold">
+                      VC
+                    </Text>
+                  )}
+                </div>
+              </div>
+              <div className="pt-1.5 pb-0.5 flex flex-wrap items-center gap-x-2.5 shrink-0">
+                <div className="flex items-center gap-1">
+                  <IconShutter className="w-2.5 h-2.5" />
+                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
+                    {shutter || '-'}
+                  </Text>
+                </div>
+                <div className="flex items-center gap-1">
+                  <IconAperture className="w-2.5 h-2.5" />
+                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
+                    {fNumber || '-'}
+                  </Text>
+                </div>
+                <div className="flex items-center gap-1">
+                  <IconIso className="w-2.5 h-2.5" />
+                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
+                    {iso || '-'}
+                  </Text>
+                </div>
+                <div className="flex items-center gap-1">
+                  <IconFocalLength className="w-2.5 h-2.5" />
+                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
+                    {focal || '-'}
+                  </Text>
+                </div>
+                <div className="flex items-center gap-1">
+                  <ImageIcon className="w-2.5 h-2.5" />
+                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
+                    {resolution || '-'}
+                  </Text>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
         <div
           className={clsx(
-            'grid transition-[grid-template-rows,opacity] duration-300 ease-in-out shrink-0',
+            'absolute bottom-0 left-0 right-0 flex flex-col p-2 pb-1.5 transition-all duration-300 ease-in-out z-20',
             isAlways
-              ? 'grid-rows-[1fr] opacity-100'
+              ? 'bg-surface border-t border-border-color/50 pointer-events-auto'
               : isHover
-                ? 'grid-rows-[0fr] opacity-0 group-hover:grid-rows-[1fr] group-hover:opacity-100'
-                : 'grid-rows-[0fr] opacity-0',
+                ? 'bg-transparent group-hover:bg-surface/60 backdrop-blur-none group-hover:backdrop-blur-md border-t border-transparent group-hover:border-border-color/50 pointer-events-none group-hover:pointer-events-auto'
+                : 'bg-transparent border-t border-transparent pointer-events-none',
           )}
         >
-          <div className="overflow-hidden min-h-0">
-            <div
+          <div className="flex items-center justify-between gap-1 shrink-0">
+            <Text
+              variant={TextVariants.small}
               className={clsx(
-                'pt-1.5 pb-0.5 flex flex-wrap items-center gap-x-2.5 shrink-0 transition-transform duration-300 ease-in-out',
-                isAlways ? 'translate-y-0' : isHover ? 'translate-y-3 group-hover:translate-y-0' : 'translate-y-3',
+                'min-w-0 flex-1 truncate pr-1 transition-colors duration-300',
+                isAlways ? 'text-white' : isHover ? 'text-white group-hover:text-white' : 'text-white',
               )}
             >
+              {baseName}
+            </Text>
+            <div className="flex shrink-0 items-center gap-1">
+              {showFileTypeBadge && (
+                <Text
+                  as="div"
+                  variant={TextVariants.small}
+                  weight={TextWeights.bold}
+                  className={clsx(
+                    'shrink-0 rounded-sm border px-1 py-0.5 text-[8px] font-bold tracking-wide transition-colors duration-300',
+                    isAlways
+                      ? 'border-border-color/70 bg-bg-primary/60 text-text-secondary'
+                      : 'border-white/20 bg-black/35 text-white/85 backdrop-blur-xs group-hover:border-border-color/70 group-hover:bg-bg-primary/60 group-hover:text-text-secondary group-hover:backdrop-blur-none',
+                  )}
+                >
+                  {fileTypeLabel}
+                </Text>
+              )}
+              {isVirtualCopy && (
+                <Text
+                  as="div"
+                  variant={TextVariants.small}
+                  weight={TextWeights.bold}
+                  className={clsx(
+                    'shrink-0 px-1.5 py-0.5 rounded-full transition-colors duration-300 font-bold pointer-events-auto',
+                    isAlways
+                      ? 'bg-border-color/30 text-text-primary shadow-none'
+                      : isHover
+                        ? 'bg-black/30 text-white backdrop-blur-xs shadow-md group-hover:bg-border-color/30 group-hover:text-text-primary group-hover:shadow-none group-hover:backdrop-blur-none'
+                        : 'bg-black/30 text-white backdrop-blur-xs shadow-md',
+                  )}
+                  data-tooltip={t('library.items.tooltipVirtualCopy')}
+                >
+                  VC
+                </Text>
+              )}
+            </div>
+          </div>
+
+          <div
+            className={clsx(
+              'grid transition-[grid-template-rows,opacity] duration-300 ease-in-out shrink-0',
+              isAlways
+                ? 'grid-rows-[1fr] opacity-100'
+                : isHover
+                  ? 'grid-rows-[0fr] opacity-0 group-hover:grid-rows-[1fr] group-hover:opacity-100'
+                  : 'grid-rows-[0fr] opacity-0',
+            )}
+          >
+            <div className="overflow-hidden min-h-0">
               <div
-                className="flex items-center gap-1 text-text-secondary"
-                data-tooltip={t('library.items.tooltipShutterSpeed')}
+                className={clsx(
+                  'pt-1.5 pb-0.5 flex flex-wrap items-center gap-x-2.5 shrink-0 transition-transform duration-300 ease-in-out',
+                  isAlways ? 'translate-y-0' : isHover ? 'translate-y-3 group-hover:translate-y-0' : 'translate-y-3',
+                )}
               >
-                <IconShutter className="w-2.5 h-2.5" />
-                <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                  {shutter || '-'}
-                </Text>
-              </div>
-              <div
-                className="flex items-center gap-1 text-text-secondary"
-                data-tooltip={t('library.items.tooltipAperture')}
-              >
-                <IconAperture className="w-2.5 h-2.5" />
-                <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                  {fNumber || '-'}
-                </Text>
-              </div>
-              <div className="flex items-center gap-1 text-text-secondary" data-tooltip={t('library.items.tooltipIso')}>
-                <IconIso className="w-2.5 h-2.5" />
-                <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                  {iso || '-'}
-                </Text>
-              </div>
-              <div
-                className="flex items-center gap-1 text-text-secondary"
-                data-tooltip={t('library.items.tooltipFocalLength')}
-              >
-                <IconFocalLength className="w-2.5 h-2.5" />
-                <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                  {focal || '-'}
-                </Text>
-              </div>
-              <div
-                className="flex items-center gap-1 text-text-secondary"
-                data-tooltip={t('library.items.tooltipResolution')}
-              >
-                <ImageIcon className="w-2.5 h-2.5" />
-                <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                  {resolution || '-'}
-                </Text>
+                <div
+                  className="flex items-center gap-1 text-text-secondary"
+                  data-tooltip={t('library.items.tooltipShutterSpeed')}
+                >
+                  <IconShutter className="w-2.5 h-2.5" />
+                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
+                    {shutter || '-'}
+                  </Text>
+                </div>
+                <div
+                  className="flex items-center gap-1 text-text-secondary"
+                  data-tooltip={t('library.items.tooltipAperture')}
+                >
+                  <IconAperture className="w-2.5 h-2.5" />
+                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
+                    {fNumber || '-'}
+                  </Text>
+                </div>
+                <div
+                  className="flex items-center gap-1 text-text-secondary"
+                  data-tooltip={t('library.items.tooltipIso')}
+                >
+                  <IconIso className="w-2.5 h-2.5" />
+                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
+                    {iso || '-'}
+                  </Text>
+                </div>
+                <div
+                  className="flex items-center gap-1 text-text-secondary"
+                  data-tooltip={t('library.items.tooltipFocalLength')}
+                >
+                  <IconFocalLength className="w-2.5 h-2.5" />
+                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
+                    {focal || '-'}
+                  </Text>
+                </div>
+                <div
+                  className="flex items-center gap-1 text-text-secondary"
+                  data-tooltip={t('library.items.tooltipResolution')}
+                >
+                  <ImageIcon className="w-2.5 h-2.5" />
+                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
+                    {resolution || '-'}
+                  </Text>
+                </div>
               </div>
             </div>
           </div>
         </div>
+
+        <RejectedDim flag={imageFlag} className="z-30" />
       </div>
-
-      <RejectedDim flag={imageFlag} className="z-30" />
-
-      <div
-        className={clsx(
-          'absolute inset-0 rounded-md pointer-events-none z-30 transition-all duration-150',
-          thumbnailStateClass({ isActive, isSelected, isForcedHover }, 'inset'),
-        )}
-      />
     </div>
   );
 };
@@ -633,7 +632,7 @@ const ListItemComponent = ({
     <div
       className={clsx(
         `flex items-center w-full h-full cursor-pointer transition-all duration-150 ${borderClass} ${roundingClass}`,
-        isActive ? 'bg-cell-active/10' : isSelected ? 'bg-cell-active/5' : 'hover:bg-surface/80 hover:rounded-md',
+        isActive ? 'bg-cell-active/10' : isSelected ? 'bg-cell-selected/10' : 'hover:bg-surface/80 hover:rounded-md',
         'relative',
         isStackDragging && 'opacity-50',
       )}

@@ -174,6 +174,9 @@ details are in `RELEASE_NOTES.MD`.
   the current view, large and faint in the grid tile's corner (a soft
   blend keeps it visible on dark and bright photos) and bold in the
   filmstrip.
+- **Cell shading like Lightroom Classic's**: grid and filmstrip thumbnails
+  sit in a thin frame that turns bright behind the active photo and
+  mid-grey behind the selected ones (per theme); hover outlines the frame.
 - Compact neutral file-type badges in Library grid and list metadata, using a
   shared `RAW` label for camera formats and normalized labels such as `JPG` and
   `TIF` for rendered files. Grid metadata also shows the image pixel

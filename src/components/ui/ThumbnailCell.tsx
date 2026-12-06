@@ -23,32 +23,35 @@ export interface ThumbnailState {
 }
 
 /**
- * Where a cell draws its state: `inset` on an overlay inside the cell (grid, culling), `outset`
- * around the cell itself (filmstrip), `row` on an overlay inside a list row (the row tints its own
- * background). Overlays go last in the cell, above `RejectedDim`, so a dimmed photo keeps a clear
- * active or selected mark.
+ * Where a cell draws its state:
+ * - `shaded`: Lightroom Classic's cell shading (Plan item 113) on a thumbnail's frame, the cell
+ *   itself with padding around its content (grid, filmstrip); hover draws an outline in the frame.
+ *   Keep `RejectedDim` inside the content, so a rejected photo keeps its shaded frame.
+ * - `inset`: an outline on an overlay inside a large preview (culling).
+ * - `row`: an outline on an overlay inside a list row (the row tints its own background).
+ * Overlays go last in the cell, above `RejectedDim`, so a dimmed photo keeps a clear mark.
  */
-export type ThumbnailStatePlacement = 'inset' | 'outset' | 'row';
+export type ThumbnailStatePlacement = 'shaded' | 'inset' | 'row';
 
 const STATE_CLASSES: Record<
   ThumbnailStatePlacement,
   { active: string; selected: string; forcedHover: string; idle: string }
 > = {
+  shaded: {
+    active: 'bg-cell-active',
+    selected: 'bg-cell-selected',
+    forcedHover: 'bg-cell ring-2 ring-inset ring-hover-color',
+    idle: 'bg-cell hover:ring-2 hover:ring-inset hover:ring-hover-color',
+  },
   inset: {
     active: 'ring-2 ring-inset ring-cell-active',
     selected: 'ring-2 ring-inset ring-cell-selected',
     forcedHover: 'ring-2 ring-inset ring-hover-color',
     idle: 'group-hover:ring-2 group-hover:ring-inset group-hover:ring-hover-color',
   },
-  outset: {
-    active: 'ring-2 ring-cell-active shadow-md',
-    selected: 'ring-2 ring-cell-selected',
-    forcedHover: 'ring-2 ring-hover-color',
-    idle: 'hover:ring-2 hover:ring-hover-color',
-  },
   row: {
     active: 'ring-1 ring-inset ring-cell-active',
-    selected: 'ring-1 ring-inset ring-cell-active/50',
+    selected: 'ring-1 ring-inset ring-cell-selected',
     forcedHover: '',
     idle: '',
   },
@@ -65,9 +68,9 @@ export function thumbnailStateClass(
 }
 
 /**
- * Dims a rejected photo's whole cell (photo, number, text and badges), Lightroom Classic style, in
- * the theme's `--app-cell-rejected`. Place it over the cell's content and before its state overlay;
- * `className` gives its stacking layer.
+ * Dims a rejected photo with everything on it (number, text and badges), Lightroom Classic style,
+ * in the theme's `--app-cell-rejected`. Place it over the cell's content and before its state
+ * overlay; `className` gives its stacking layer.
  */
 export function RejectedDim({ flag, className }: { flag: ImageFlag; className: string }) {
   if (flag !== ImageFlag.Rejected) return null;

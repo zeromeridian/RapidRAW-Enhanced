@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.143.0-dev-library-small — 2026-12-06
+
+### Library
+
+- The active photo is much easier to find, like in Lightroom Classic:
+  thumbnails in the grid and filmstrip sit in a thin frame that turns
+  bright behind the active photo and mid-grey behind the other selected
+  photos, instead of a thin outline that got lost on bright photos.
+  Hovering a thumbnail outlines its frame.
+
 ## 1.142.0-dev-library-small — 2026-12-06
 
 ### Library

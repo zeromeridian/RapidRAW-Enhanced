@@ -158,8 +158,8 @@ const FilmstripThumbnail = memo(
     return (
       <div
         className={clsx(
-          'h-full w-full rounded-md overflow-hidden cursor-pointer shrink-0 group relative transition-all duration-150 bg-cell',
-          thumbnailStateClass({ isActive, isSelected }, 'outset'),
+          'h-full w-full rounded-md p-1 cursor-pointer shrink-0 group relative transition-all duration-150',
+          thumbnailStateClass({ isActive, isSelected }, 'shaded'),
         )}
         {...ctrlClickMenuGuard}
         onClick={(e: any) => {
@@ -167,95 +167,94 @@ const FilmstripThumbnail = memo(
           onImageSelect?.(path, e);
         }}
         onContextMenu={(e: any) => onContextMenu?.(e, path)}
-        style={{
-          zIndex: isActive ? 2 : isSelected ? 1 : 'auto',
-        }}
         data-tooltip={truncatedTitle}
       >
-        <StackMarks
-          info={stackBadge?.stackVisual}
-          count={stackBadge?.count}
-          label={stackBadge?.label}
-          path={path}
-          compact
-        />
-        <ImageFlagBadge flag={imageFlag} className="absolute bottom-1 left-2 z-30 pointer-events-none" />
-        {layers.length > 0 ? (
-          <div className="absolute inset-0 w-full h-full">
-            {layers.map((layer) => (
-              <div
-                key={layer.id}
-                className="absolute inset-0 w-full h-full"
-                style={{
-                  opacity: layer.opacity,
-                  transition: 'opacity 150ms ease-in-out',
-                  willChange: 'opacity',
-                }}
-                onTransitionEnd={() => handleTransitionEnd(layer.id)}
-              >
-                {thumbnailAspectRatio === ThumbnailAspectRatio.Contain && (
+        <div className="relative w-full h-full overflow-hidden">
+          <StackMarks
+            info={stackBadge?.stackVisual}
+            count={stackBadge?.count}
+            label={stackBadge?.label}
+            path={path}
+            compact
+          />
+          <ImageFlagBadge flag={imageFlag} className="absolute bottom-1 left-2 z-30 pointer-events-none" />
+          {layers.length > 0 ? (
+            <div className="absolute inset-0 w-full h-full">
+              {layers.map((layer) => (
+                <div
+                  key={layer.id}
+                  className="absolute inset-0 w-full h-full"
+                  style={{
+                    opacity: layer.opacity,
+                    transition: 'opacity 150ms ease-in-out',
+                    willChange: 'opacity',
+                  }}
+                  onTransitionEnd={() => handleTransitionEnd(layer.id)}
+                >
+                  {thumbnailAspectRatio === ThumbnailAspectRatio.Contain && (
+                    <img
+                      alt=""
+                      className="absolute inset-0 w-full h-full object-cover blur-md scale-110 opacity-50"
+                      src={layer.url}
+                    />
+                  )}
                   <img
-                    alt=""
-                    className="absolute inset-0 w-full h-full object-cover blur-md scale-110 opacity-50"
+                    alt={truncatedTitle}
+                    className={`${imageClasses} ${
+                      thumbnailAspectRatio === ThumbnailAspectRatio.Contain ? 'object-contain' : 'object-cover'
+                    } relative`}
+                    loading="lazy"
+                    decoding="async"
                     src={layer.url}
                   />
-                )}
-                <img
-                  alt={truncatedTitle}
-                  className={`${imageClasses} ${
-                    thumbnailAspectRatio === ThumbnailAspectRatio.Contain ? 'object-contain' : 'object-cover'
-                  } relative`}
-                  loading="lazy"
-                  decoding="async"
-                  src={layer.url}
-                />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="w-full h-full flex items-center justify-center bg-cell">
-            <ImageIcon size={24} className="text-text-secondary animate-pulse" />
-          </div>
-        )}
-
-        {/* Lightroom Classic's filmstrip number: the photo's place in the list, bold in the corner. */}
-        <span className="absolute top-0.5 left-1.5 z-10 text-sm font-bold leading-none tabular-nums text-white/70 [text-shadow:0_1px_3px_rgb(0_0_0/0.6)] select-none pointer-events-none">
-          {index + 1}
-        </span>
-
-        <ThumbnailBadges
-          tags={tags}
-          rating={rating}
-          isEdited={isEdited}
-          // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
-          groupBadge={
-            stackBadge?.label && !stackBadge.stackVisual
-              ? { label: stackBadge.label, count: stackBadge.count }
-              : undefined
-          }
-          compact
-        />
-
-        {isVirtualCopy && (
-          <>
-            <div className="absolute bottom-0 right-0 w-1/2 h-1/2 bg-linear-to-tl from-black/30 via-black/0 to-transparent pointer-events-none z-0" />
-
-            <div className="absolute bottom-1 right-1 z-10">
-              <Text
-                as="div"
-                variant={TextVariants.small}
-                color={TextColors.white}
-                weight={TextWeights.bold}
-                className="shadow-md text-[10px] px-1 py-0.5 rounded-full bg-black/30"
-                data-tooltip={t('ui.filmstrip.tooltips.virtualCopy')}
-              >
-                {t('ui.filmstrip.virtualCopyAbbreviation')}
-              </Text>
+                </div>
+              ))}
             </div>
-          </>
-        )}
+          ) : (
+            <div className="w-full h-full flex items-center justify-center bg-cell">
+              <ImageIcon size={24} className="text-text-secondary animate-pulse" />
+            </div>
+          )}
 
-        <RejectedDim flag={imageFlag} className="z-30" />
+          {/* Lightroom Classic's filmstrip number: the photo's place in the list, bold in the corner. */}
+          <span className="absolute top-0.5 left-1.5 z-10 text-sm font-bold leading-none tabular-nums text-white/70 [text-shadow:0_1px_3px_rgb(0_0_0/0.6)] select-none pointer-events-none">
+            {index + 1}
+          </span>
+
+          <ThumbnailBadges
+            tags={tags}
+            rating={rating}
+            isEdited={isEdited}
+            // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
+            groupBadge={
+              stackBadge?.label && !stackBadge.stackVisual
+                ? { label: stackBadge.label, count: stackBadge.count }
+                : undefined
+            }
+            compact
+          />
+
+          {isVirtualCopy && (
+            <>
+              <div className="absolute bottom-0 right-0 w-1/2 h-1/2 bg-linear-to-tl from-black/30 via-black/0 to-transparent pointer-events-none z-0" />
+
+              <div className="absolute bottom-1 right-1 z-10">
+                <Text
+                  as="div"
+                  variant={TextVariants.small}
+                  color={TextColors.white}
+                  weight={TextWeights.bold}
+                  className="shadow-md text-[10px] px-1 py-0.5 rounded-full bg-black/30"
+                  data-tooltip={t('ui.filmstrip.tooltips.virtualCopy')}
+                >
+                  {t('ui.filmstrip.virtualCopyAbbreviation')}
+                </Text>
+              </div>
+            </>
+          )}
+
+          <RejectedDim flag={imageFlag} className="z-30" />
+        </div>
       </div>
     );
   },
