@@ -51,7 +51,10 @@ use crate::tagging::{
     merge_xmp_keyword_tags, tags_from_xmp_keywords,
 };
 
-pub const THUMBNAIL_RENDERER_VERSION: &str = "gpu-adjustments-v1";
+/// Bumped when the engine renders existing edits differently, so cached thumbnails are made
+/// again: `v2` for the Furka engine (wave 5: tone sliders, Dehaze, sharpening, demosaic,
+/// capture sharpening, Whites/Blacks retune; `1.135.0`–`1.139.0`).
+pub const THUMBNAIL_RENDERER_VERSION: &str = "gpu-adjustments-v2";
 
 /// Part of the thumbnail key of non-RAW files only: since Plan item 58 (`1.127.0`) they are
 /// read with their embedded colour profile, so their thumbnails are made again while RAW

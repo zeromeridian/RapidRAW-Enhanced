@@ -5,6 +5,29 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.139.0-dev-furka — 2026-12-05
+
+> **Whites and Blacks look different.** Both sliders now work like
+> Lightroom Classic's. Every photo, preset and Orbit Blend Pad result
+> that uses Whites or Blacks renders differently after updating. Files
+> you exported earlier stay as they are until you export them again.
+
+### Tone
+
+- **Whites** to the right now brightens the whole photo, the shadows and
+  midtones as well as the highlights, like moving the white point in
+  Lightroom Classic. Before, it only touched the brightest tones and
+  looked weak. Whites to the left is unchanged.
+- **Blacks** now reaches into the midtones in both directions, like
+  moving the black point in Lightroom Classic: to the left it deepens
+  the shadows more strongly, to the right it lifts them further. The
+  highlights stay almost untouched.
+
+### Library
+
+- Thumbnails are made again once after updating, so they show the new
+  look of tone, sharpening and RAW decoding.
+
 ## 1.138.5-dev-furka — 2026-12-05
 
 ### Masks

@@ -117,10 +117,14 @@ pub(crate) fn scene(width: u32, height: u32) -> DynamicImage {
 
 mod tests {
     use super::*;
-    use crate::reference_edits::{EDIT_SET_VERSION, Feature, Photo, REFERENCE_EDITS, Size};
+    use crate::reference_edits::{
+        EDIT_SET_VERSION, Feature, Photo, REFERENCE_EDITS, Size, TONE_SWEEP_PHOTOS, tone_sweep,
+    };
+    use image::codecs::jpeg::JpegEncoder;
+    use image::imageops::FilterType;
     use image::{GenericImageView, GrayImage, RgbImage};
     use serde_json::json;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::time::Instant;
 
     /// Set (to anything) to record every reference again, replacing the stored ones: only on
@@ -281,6 +285,181 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    }
+
+    /// The long edge of the tone sweep's files, in pixels: the size the matching Lightroom
+    /// Classic exports use.
+    const SWEEP_LONG_EDGE: u32 = 2560;
+    const SWEEP_JPEG_QUALITY: u8 = 95;
+
+    /// Item 19b's phase (c): the photos of `TONE_SWEEP_PHOTOS`, plain and with each swept tone
+    /// slider alone (`reference_edits::tone_sweep`), saved as sRGB JPEGs to
+    /// `images/tone-sweeps/` (replacing the previous run) to compare with Lightroom Classic
+    /// exports of the same settings (presets in `images/lrc-presets/`).
+    /// Run on the Mac: `cargo test tone_slider_sweeps -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the owner's photos in images/ and a GPU (HANDOFF.md)"]
+    fn tone_slider_sweeps() {
+        let renderer = ReferenceRenderer::new().expect("the tone sweeps need a GPU");
+        let sweeps = photos_dir().join("tone-sweeps");
+        std::fs::create_dir_all(&sweeps).unwrap();
+        let mut failures = Vec::new();
+
+        for name in TONE_SWEEP_PHOTOS {
+            let path = photos_dir().join(name).to_string_lossy().into_owned();
+            let decoded = match renderer.load(&path) {
+                Ok(decoded) => decoded,
+                Err(error) => {
+                    failures.push(format!("cannot load {name}: {error}"));
+                    continue;
+                }
+            };
+            let stem = Path::new(name).file_stem().unwrap().to_string_lossy();
+            for (label, adjustments) in tone_sweep(name) {
+                let render = match renderer.render(
+                    &path,
+                    &decoded,
+                    &adjustments,
+                    RenderOutputPrecision::EightBit,
+                ) {
+                    Ok(render) => render,
+                    Err(error) => {
+                        failures.push(format!("{stem} {label}: render failed: {error}"));
+                        continue;
+                    }
+                };
+                let small = render
+                    .resize(SWEEP_LONG_EDGE, SWEEP_LONG_EDGE, FilterType::Lanczos3)
+                    .to_rgb8();
+                let file = sweeps.join(format!("{stem}_{label}.jpg"));
+                let writer = std::io::BufWriter::new(std::fs::File::create(&file).unwrap());
+                JpegEncoder::new_with_quality(writer, SWEEP_JPEG_QUALITY)
+                    .encode_image(&small)
+                    .unwrap();
+                eprintln!("{}", file.display());
+            }
+            renderer.forget_sources();
+        }
+        assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    }
+
+    /// Tone bands by the luma of a pixel in its app's plain picture, in 8-bit sRGB levels
+    /// (upper bounds, inclusive).
+    const TONE_BANDS: [(&str, u8); 5] = [
+        ("deep shadows", 25),
+        ("shadows", 76),
+        ("midtones", 178),
+        ("highlights", 229),
+        ("near white", 255),
+    ];
+
+    fn luma(pixel: &image::Rgb<u8>) -> f64 {
+        let [r, g, b] = pixel.0.map(f64::from);
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    /// How far `edited` moved from `plain` in each of `TONE_BANDS`: the share of pixels in the
+    /// band and their mean luma change in levels (`None` for an empty band).
+    fn tone_response(plain: &RgbImage, edited: &RgbImage) -> [(f64, Option<f64>); 5] {
+        let (mut counts, mut sums) = ([0u64; 5], [0f64; 5]);
+        for (before, after) in plain.pixels().zip(edited.pixels()) {
+            let level = luma(before);
+            let band = TONE_BANDS
+                .iter()
+                .position(|(_, upper)| level <= f64::from(*upper) + 0.5)
+                .unwrap_or(TONE_BANDS.len() - 1);
+            counts[band] += 1;
+            sums[band] += luma(after) - level;
+        }
+        let total = counts.iter().sum::<u64>().max(1) as f64;
+        std::array::from_fn(|band| {
+            let count = counts[band];
+            (
+                count as f64 / total,
+                (count > 0).then(|| sums[band] / count as f64),
+            )
+        })
+    }
+
+    /// Item 19b's phase (c): compares what each swept slider does in ThisIsRAW
+    /// (`images/tone-sweeps/`, from `tone_slider_sweeps`) and in Lightroom Classic
+    /// (`images/tone-sweeps-lrc/`, the same file names), each against its own plain picture,
+    /// so the apps' different base renderings drop out. Prints a table per photo, skipping
+    /// settings with no Lightroom Classic export; needs no GPU.
+    /// Run: `cargo test tone_sweep_responses -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the tone sweeps and the Lightroom Classic exports in images/"]
+    fn tone_sweep_responses() {
+        let path = |folder: &str, stem: &str, label: &str| {
+            photos_dir()
+                .join(folder)
+                .join(format!("{stem}_{label}.jpg"))
+        };
+        let open = |folder: &str, stem: &str, label: &str| {
+            let file = path(folder, stem, label);
+            image::open(&file)
+                .unwrap_or_else(|error| panic!("{}: {error}", file.display()))
+                .to_rgb8()
+        };
+        let cell = |change: Option<f64>| change.map_or("–".to_string(), |c| format!("{c:+.1}"));
+        let bands: Vec<_> = TONE_BANDS.iter().map(|(name, _)| *name).collect();
+
+        for name in TONE_SWEEP_PHOTOS {
+            let stem = Path::new(name).file_stem().unwrap().to_string_lossy();
+            let plains = [
+                ("TIR", open("tone-sweeps", &stem, "plain")),
+                ("LrC", open("tone-sweeps-lrc", &stem, "plain")),
+            ];
+            eprintln!("\n{stem}: mean luma change in levels, by tone band of the plain picture");
+            eprintln!("| Slider | App | {} |", bands.join(" | "));
+            eprintln!("|---|---|{}", "---|".repeat(bands.len()));
+            for (app, plain) in &plains {
+                let shares = tone_response(plain, plain).map(|(share, _)| share);
+                let shares: Vec<_> = shares
+                    .iter()
+                    .map(|share| format!("{:.0} %", share * 100.0))
+                    .collect();
+                eprintln!("| share of pixels | {app} | {} |", shares.join(" | "));
+            }
+            for (label, _) in tone_sweep(name).into_iter().skip(1) {
+                if !path("tone-sweeps-lrc", &stem, &label).exists() {
+                    continue;
+                }
+                for ((app, plain), folder) in plains.iter().zip(["tone-sweeps", "tone-sweeps-lrc"])
+                {
+                    let edited = open(folder, &stem, &label);
+                    assert_eq!(
+                        plain.dimensions(),
+                        edited.dimensions(),
+                        "{app} {stem} {label}: size differs from its plain picture"
+                    );
+                    let changes: Vec<_> = tone_response(plain, &edited)
+                        .iter()
+                        .map(|(_, change)| cell(*change))
+                        .collect();
+                    eprintln!("| {label} | {app} | {} |", changes.join(" | "));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tone_response_measures_each_band_from_the_plain_picture() {
+        let mut plain = RgbImage::new(4, 1);
+        plain.put_pixel(0, 0, image::Rgb([10, 10, 10]));
+        plain.put_pixel(1, 0, image::Rgb([128, 128, 128]));
+        plain.put_pixel(2, 0, image::Rgb([128, 128, 128]));
+        plain.put_pixel(3, 0, image::Rgb([240, 240, 240]));
+        let mut edited = plain.clone();
+        edited.put_pixel(1, 0, image::Rgb([138, 138, 138]));
+        edited.put_pixel(3, 0, image::Rgb([250, 250, 250]));
+        let response = tone_response(&plain, &edited);
+        assert_eq!(response[0], (0.25, Some(0.0)));
+        assert_eq!(response[1], (0.0, None));
+        let (share, change) = response[2];
+        assert_eq!(share, 0.5);
+        assert!((change.unwrap() - 5.0).abs() < 1e-9);
+        assert!((response[4].1.unwrap() - 10.0).abs() < 1e-9);
     }
 
     #[test]

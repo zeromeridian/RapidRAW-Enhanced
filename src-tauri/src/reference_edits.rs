@@ -240,6 +240,47 @@ fn base(tone_mapper: &str) -> Value {
     })
 }
 
+/// The photos of `images/` item 19b's phase (c) compares with Lightroom Classic: one each from
+/// Fujifilm, Canon and OM, chosen by the owner for their bright and deep tones, and a dark dusk
+/// scene (OM) where an early Blacks fit crushed the middle tones (2026-12-05).
+pub(crate) const TONE_SWEEP_PHOTOS: [&str; 4] = [
+    "fuji-original.RAF",
+    "canon-original.CR3",
+    "om3-original.ORF",
+    "dusk-original.ORF",
+];
+
+/// The tone sliders it compares, one at a time (owner 2026-12-05: Whites and Blacks, the two
+/// left open by phase (b)).
+pub(crate) const TONE_SWEEP_SLIDERS: [&str; 2] = ["whites", "blacks"];
+
+/// The values each swept slider is rendered at; the Lightroom Classic exports use the same ones.
+pub(crate) const TONE_SWEEP_VALUES: [i32; 2] = [-100, 100];
+
+/// The tone sweep of the photo `file`: its plain render, then each slider of
+/// `TONE_SWEEP_SLIDERS` alone at each of `TONE_SWEEP_VALUES`, each with a label for its file
+/// name (`plain`, `whites+100`). RAW files render with Natural, the default for unedited RAWs
+/// and the one matched to Adobe Standard; other files with Basic.
+pub(crate) fn tone_sweep(file: &str) -> Vec<(String, Value)> {
+    let tone_mapper = if crate::formats::is_raw_file(file) {
+        "natural"
+    } else {
+        "basic"
+    };
+    let plain = base(tone_mapper);
+    let swept = TONE_SWEEP_SLIDERS.iter().flat_map(|slider| {
+        TONE_SWEEP_VALUES.iter().map(move |value| {
+            (
+                format!("{slider}{value:+04}"),
+                with(base(tone_mapper), json!({ *slider: value })),
+            )
+        })
+    });
+    std::iter::once(("plain".to_string(), plain))
+        .chain(swept)
+        .collect()
+}
+
 /// `edit` with `changes` on top (top-level keys replaced).
 fn with(mut edit: Value, changes: Value) -> Value {
     if let (Some(edit), Value::Object(changes)) = (edit.as_object_mut(), changes) {
@@ -732,6 +773,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A tone sweep holds the plain render and each slider alone at each value, under unique
+    /// labels, with the tone mapper the photo's kind opens with.
+    #[test]
+    fn tone_sweeps_move_one_slider_at_a_time() {
+        let sweep = tone_sweep("photo.CR3");
+        assert_eq!(
+            sweep.len(),
+            1 + TONE_SWEEP_SLIDERS.len() * TONE_SWEEP_VALUES.len()
+        );
+        assert_eq!(sweep[0], ("plain".to_string(), base("natural")));
+        let (label, whites) = &sweep[2];
+        assert_eq!(label, "whites+100");
+        assert_eq!(whites["whites"], 100);
+        assert_eq!(whites["toneMapper"], "natural");
+        for (index, (label, edit)) in sweep.iter().enumerate() {
+            assert!(sweep[..index].iter().all(|(other, _)| other != label));
+            let moved = TONE_SWEEP_SLIDERS
+                .iter()
+                .filter(|slider| edit.get(**slider).is_some())
+                .count();
+            assert_eq!(moved, usize::from(index > 0), "{label}");
+        }
+        assert_eq!(tone_sweep("TIFF.tif")[0].1["toneMapper"], "basic");
     }
 
     /// The features an edit claims are really in it, as the renderer reads them.

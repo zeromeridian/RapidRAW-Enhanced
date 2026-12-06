@@ -310,7 +310,9 @@ details are in `RELEASE_NOTES.MD`.
   edge-aware base and keep its detail, with no halos; Highlights recovers
   more and holds clipped areas at the tone mapper's white (Basic, AgX, and
   Natural's headroom for RAWs); Blacks reaches true black and can lift
-  what Contrast crushed; Contrast curves around the photo's own median;
+  what Contrast crushed; Whites (to the right) and Blacks reach as far
+  as Lightroom Classic's, moving the white and black points of the whole
+  photo (fork tuning); Contrast curves around the photo's own median;
   Clarity and Structure work on the same base; Dehaze estimates the haze
   colour from the photo (negative values add mist). Existing edits render
   with the new engine.

@@ -571,20 +571,30 @@ const SHADOW_BLACK_LO: f32 = -10.0;
 const SHADOW_BLACK_HI: f32 = -6.5;
 const SHADOW_POP: f32 = 0.7;
 const SHADOW_POP_SIGMA: f32 = 1.0;
+// Whites and Blacks reach as far as Lightroom Classic's (fork, owner 2026-12-05, measured with
+// `reference_renders::tone_sweep_responses`): positive Whites lifts from the deep shadows up,
+// like LrC moving the white point, and Blacks pulls or lifts into the midtones, like LrC moving
+// the black point. Negative Whites already matched LrC and keeps upstream's values. Upstream's
+// values, for hand merges: positive Whites used `WHITE_PIVOT`, `WHITE_KNEE`, `WHITE_PUSH` 0.82
+// and `WHITE_PUSH_MAX` 3.0; `BLACK_PIVOT` -3.0, `BLACK_DROP_PIVOT` -3.75, `BLACK_KNEE` 1.5 for
+// both directions, `BLACK_LIFT` 1.0, `BLACK_MAX` 3.0, `BLACK_DROP` 6.0, `BLACK_DROP_MAX` 2.0.
 const WHITE_PIVOT: f32 = -2.3;
 const WHITE_KNEE: f32 = 0.3;
+const WHITE_PUSH_PIVOT: f32 = -6.7;
+const WHITE_PUSH_KNEE: f32 = 1.5;
 const WHITE_PULL: f32 = 1.0;
-const WHITE_PUSH: f32 = 0.82;
+const WHITE_PUSH: f32 = 1.15;
 const WHITE_MAX: f32 = 4.0;
-const WHITE_PUSH_MAX: f32 = 3.0;
-const BLACK_PIVOT: f32 = -3.0;
-const BLACK_DROP_PIVOT: f32 = -3.75;
+const WHITE_PUSH_MAX: f32 = 1.1;
+const BLACK_PIVOT: f32 = -1.0;
+const BLACK_DROP_PIVOT: f32 = -1.1;
 const BLACK_EASE: f32 = 0.8;
-const BLACK_KNEE: f32 = 1.5;
-const BLACK_LIFT: f32 = 1.0;
-const BLACK_DROP: f32 = 6.0;
-const BLACK_MAX: f32 = 3.0;
-const BLACK_DROP_MAX: f32 = 2.0;
+const BLACK_KNEE: f32 = 3.0;
+const BLACK_DROP_KNEE: f32 = 0.5;
+const BLACK_LIFT: f32 = 1.1;
+const BLACK_DROP: f32 = 1.25;
+const BLACK_MAX: f32 = 1.3;
+const BLACK_DROP_MAX: f32 = 8.0;
 const BLACK_POP: f32 = 0.7;
 const BLACK_FINE_POP: f32 = 0.35;
 const BLACK_FINE_CORE: f32 = 0.1;
@@ -768,14 +778,15 @@ fn apply_tone_ends(
     let kept = TONE_DETAIL_KEEP * shaped;
     let kept_broad = kept - TONE_DETAIL_KEEP * shape_detail(fine_detail, TONE_DETAIL_SIGMA);
     var ends = own;
-    let white_pivot = WHITE_PIVOT - max(tone_lift(-hl, tone_ramp(WHITE_PIVOT - HIGHLIGHT_PIVOT, HIGHLIGHT_KNEE), HIGHLIGHT_PULL, HIGHLIGHT_PUSH, HIGHLIGHT_MAX, HIGHLIGHT_PUSH_MAX), 0.0);
+    let white_pivot = select(WHITE_PIVOT, WHITE_PUSH_PIVOT, wh > 0.0) - max(tone_lift(-hl, tone_ramp(WHITE_PIVOT - HIGHLIGHT_PIVOT, HIGHLIGHT_KNEE), HIGHLIGHT_PULL, HIGHLIGHT_PUSH, HIGHLIGHT_MAX, HIGHLIGHT_PUSH_MAX), 0.0);
+    let white_knee = select(WHITE_KNEE, WHITE_PUSH_KNEE, wh > 0.0);
     let white_pull = min(WHITE_PULL, max(1.0 - TONE_SLOPE_FLOOR / max(slope, TONE_SLOPE_FLOOR), 0.0) / max(-wh, TONE_FLOOR));
     let white_held = select(TONE_DETAIL_KEEP, PULL_DETAIL_KEEP, wh < 0.0) * shaped;
-    let white_shift = tone_lift(-wh, tone_ramp(ends - white_held - white_pivot, WHITE_KNEE), white_pull, WHITE_PUSH, WHITE_MAX, WHITE_PUSH_MAX);
+    let white_shift = tone_lift(-wh, tone_ramp(ends - white_held - white_pivot, white_knee), white_pull, WHITE_PUSH, WHITE_MAX, WHITE_PUSH_MAX);
     ends -= white_shift;
     let pulled = min(ends - own, 0.0);
     let black_amount = select(bl, bl * (1.0 + BLACK_EASE * (1.0 - bl)), bl > 0.0);
-    let black_shift = tone_lift(black_amount, tone_ramp(select(BLACK_PIVOT, BLACK_DROP_PIVOT, bl < 0.0) - (ends - kept), BLACK_KNEE), BLACK_LIFT, BLACK_DROP, BLACK_MAX, BLACK_DROP_MAX);
+    let black_shift = tone_lift(black_amount, tone_ramp(select(BLACK_PIVOT, BLACK_DROP_PIVOT, bl < 0.0) - (ends - kept), select(BLACK_KNEE, BLACK_DROP_KNEE, bl < 0.0)), BLACK_LIFT, BLACK_DROP, BLACK_MAX, BLACK_DROP_MAX);
     let black_lift = max(black_shift, 0.0);
     let fine_kept = TONE_DETAIL_KEEP * shape_detail(fine_detail, TONE_DETAIL_SIGMA);
     ends += black_shift + black_lift * (BLACK_POP * shape_detail(kept_broad, SHADOW_POP_SIGMA)
