@@ -6,7 +6,9 @@ import { TextColors, TextVariants } from '../../types/typography';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { saveImageStacks } from '../../hooks/useLibraryActions';
-import { addCaptureTimeStacks, planCaptureTimeStacks } from '../../utils/imageStacks';
+import { addCaptureTimeStacks, planCaptureTimeStacks, selectStackTopPath } from '../../utils/imageStacks';
+import { StackTopRule } from '../ui/AppProperties';
+import StackTopDropdown from '../ui/StackTopDropdown';
 
 // Lightroom Classic offers 0 s to 1 h between stacks; the slider snaps to these gaps.
 const STACK_GAP_SECONDS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
@@ -25,6 +27,13 @@ export default function CaptureTimeStackModal({ isOpen, onClose, targetPaths }: 
   const [show, setShow] = useState(false);
   const imageList = useLibraryStore((state) => state.imageList);
   const imageStacks = useSettingsStore((state) => state.appSettings?.imageStacks);
+  const defaultTopRule = useSettingsStore((state) => state.appSettings?.stackTopRule ?? 'order');
+  const [topRule, setTopRule] = useState<StackTopRule>(defaultTopRule);
+
+  // Each opening starts from the setting; a change here is for this run only.
+  useEffect(() => {
+    if (isOpen) setTopRule(defaultTopRule);
+  }, [defaultTopRule, isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -42,6 +51,7 @@ export default function CaptureTimeStackModal({ isOpen, onClose, targetPaths }: 
     const paths = new Set(targetPaths);
     return imageList.filter((image) => paths.has(image.path));
   }, [imageList, targetPaths]);
+  const imagesByPath = useMemo(() => new Map(images.map((image) => [image.path, image])), [images]);
   const gapSeconds = STACK_GAP_SECONDS[gapIndex];
   const plan = useMemo(
     () => planCaptureTimeStacks(images, imageStacks || [], gapSeconds),
@@ -58,9 +68,13 @@ export default function CaptureTimeStackModal({ isOpen, onClose, targetPaths }: 
 
   const handleStack = useCallback(() => {
     if (plan.groups.length === 0) return;
-    saveImageStacks((stacks) => addCaptureTimeStacks(stacks, planCaptureTimeStacks(images, stacks, gapSeconds).groups));
+    saveImageStacks((stacks) =>
+      addCaptureTimeStacks(stacks, planCaptureTimeStacks(images, stacks, gapSeconds).groups, (paths) =>
+        selectStackTopPath(paths, imagesByPath, topRule),
+      ),
+    );
     onClose();
-  }, [gapSeconds, images, onClose, plan.groups.length]);
+  }, [gapSeconds, images, imagesByPath, onClose, plan.groups.length, topRule]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -118,6 +132,10 @@ export default function CaptureTimeStackModal({ isOpen, onClose, targetPaths }: 
             type="range"
             value={gapIndex}
           />
+        </div>
+        <div className="flex items-center justify-between gap-4 mb-5">
+          <Text>{t('modals.stackTop.label')}</Text>
+          <StackTopDropdown className="w-56" onChange={setTopRule} value={topRule} />
         </div>
         <Text>{t('modals.captureTimeStack.result', { count: plan.groups.length, photos: stackedPhotoCount })}</Text>
         <Text variant={TextVariants.small} color={TextColors.secondary} className="min-h-5 mt-1">

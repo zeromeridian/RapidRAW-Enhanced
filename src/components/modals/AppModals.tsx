@@ -24,6 +24,7 @@ import CollageModal from './CollageModal';
 import PresetBatchModal from './PresetBatchModal';
 import LightroomImportModal from './LightroomImportModal';
 import CaptureTimeStackModal from './CaptureTimeStackModal';
+import StackByNameModal from './StackByNameModal';
 import { AppSettings, Invokes, AlbumItem, Album, AlbumGroup } from '../ui/AppProperties';
 import { ImportSettings } from '../ui/ExportImportProperties';
 import { CopyPasteSettings } from '../../utils/adjustments';
@@ -85,6 +86,7 @@ export default function AppModals(props: AppModalsProps) {
     presetBatchModalState,
     lightroomImportModalState,
     captureTimeStackModalState,
+    stackByNameModalState,
     setUI,
   } = useUIStore(
     useShallow((state) => ({
@@ -111,6 +113,7 @@ export default function AppModals(props: AppModalsProps) {
       presetBatchModalState: state.presetBatchModalState,
       lightroomImportModalState: state.lightroomImportModalState,
       captureTimeStackModalState: state.captureTimeStackModalState,
+      stackByNameModalState: state.stackByNameModalState,
       setUI: state.setUI,
     })),
   );
@@ -168,6 +171,11 @@ export default function AppModals(props: AppModalsProps) {
             captureTimeStackModalState: { ...state.captureTimeStackModalState, isOpen: false },
           }))
         }
+      />
+      <StackByNameModal
+        isOpen={stackByNameModalState.isOpen}
+        targetPaths={stackByNameModalState.targetPaths}
+        onClose={() => setUI((state) => ({ stackByNameModalState: { ...state.stackByNameModalState, isOpen: false } }))}
       />
       <PresetBatchModal
         isOpen={presetBatchModalState.isOpen}

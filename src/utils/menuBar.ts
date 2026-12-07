@@ -189,6 +189,7 @@ export const MENU_BAR: MenuDefinition[] = [
         command('unstack', 'contextMenus.thumbnail.unstack'),
         SEPARATOR,
         command('autoStack', 'contextMenus.thumbnail.autoStackByCaptureTime'),
+        command('stackByName', 'contextMenus.thumbnail.stackByName'),
       ]),
       submenu('menuBar.items.albums', [
         options('addToAlbum'),

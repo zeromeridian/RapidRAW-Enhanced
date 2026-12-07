@@ -23,7 +23,7 @@ import { unstackImagePaths } from '../utils/imageStacks';
 import { getEnabledCopySuffix } from '../utils/outputNaming';
 import { showProgressToast } from '../utils/progressToast';
 import { applyBatchEditToPaths, debouncedSave, useEditorActions } from './useEditorActions';
-import { openCaptureTimeStackModal, saveImageStacks } from './useLibraryActions';
+import { openCaptureTimeStackModal, openStackByNameModal, saveImageStacks } from './useLibraryActions';
 
 /**
  * The photo commands shared by the right-click menus and the menu bar (Plan item 69): each tells whether it
@@ -47,6 +47,7 @@ export type PhotoCommand =
   | 'importLightroomEdits'
   | 'panorama'
   | 'removeFromAlbum'
+  | 'stackByName'
   | 'superResolutionOff'
   | 'superResolutionOn'
   | 'toggleTargetAlbum'
@@ -318,6 +319,7 @@ export function usePhotoCommands({ refreshImageList }: { refreshImageList(): Pro
         canRun: (paths) => hasPhotos(paths) && !!useLibraryStore.getState().activeAlbumId,
         run: (paths) => void removeFromAlbum(paths),
       },
+      stackByName: { canRun: () => true, run: (paths) => openStackByNameModal(paths) },
       // Runs without a target too, so the key can say how to set one.
       toggleTargetAlbum: { canRun: hasPhotos, run: (paths) => void toggleTargetAlbum(paths) },
       unstack: {

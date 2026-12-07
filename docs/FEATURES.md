@@ -104,6 +104,15 @@ details are in `RELEASE_NOTES.MD`.
 - Lightroom-style **Auto-Stack by Capture Time** for the selection or the
   current view, with a 5-second to 1-hour gap and a preview of the resulting
   stacks; photos already in a stack are left unchanged.
+- **Stack by Name** for the selection or the current view: photos of one
+  folder sharing a name root (up to the end of the first number, up to
+  the first `-`, `_` or space, or the first N characters) are stacked
+  after a preview; photos already in a stack join it. Menus, menu bar
+  and a bindable shortcut.
+- **Top of New Stacks** setting (current order, RAW, highest rating,
+  biggest file, biggest image) for the stacks of both dialogs, changeable
+  per run; ties keep the grid order. Group into Stack keeps the active
+  photo on top and created images keep their RAW on top.
 - Automatic stacking of physical copies, virtual copies, and exported images,
   with optional automatic expansion. An export's stack stays in ThisIsRAW
   (not in XMP), so nothing is written beside exported files.

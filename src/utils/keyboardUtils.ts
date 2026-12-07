@@ -153,6 +153,13 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     command: 'unstack',
   },
   {
+    action: 'stack_by_name',
+    description: 'settings.keybinds.actions.stack_by_name',
+    defaultCombo: [],
+    section: 'library',
+    command: 'stackByName',
+  },
+  {
     action: 'create_virtual_copy',
     description: 'settings.keybinds.actions.create_virtual_copy',
     defaultCombo: ['ctrl', 'Quote'],

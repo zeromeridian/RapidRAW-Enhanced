@@ -151,7 +151,8 @@ export interface LightroomImportModalState {
   targetPaths: string[];
 }
 
-export interface CaptureTimeStackModalState {
+/** A stacking dialog (Auto-Stack by Capture Time, Stack by Name) and its photos in grid order. */
+export interface StackModalState {
   isOpen: boolean;
   targetPaths: string[];
 }
@@ -216,7 +217,8 @@ interface UIState {
   collageModalState: CollageModalState;
   presetBatchModalState: PresetBatchModalState;
   lightroomImportModalState: LightroomImportModalState;
-  captureTimeStackModalState: CaptureTimeStackModalState;
+  captureTimeStackModalState: StackModalState;
+  stackByNameModalState: StackModalState;
 
   // Actions
   setUI: (updater: Partial<UIState> | ((state: UIState) => Partial<UIState>)) => void;
@@ -348,6 +350,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
   lightroomImportModalState: { isOpen: false, targetPaths: [] },
   captureTimeStackModalState: { isOpen: false, targetPaths: [] },
+  stackByNameModalState: { isOpen: false, targetPaths: [] },
 
   setUI: (updater) => set((state) => (typeof updater === 'function' ? updater(state) : updater)),
 

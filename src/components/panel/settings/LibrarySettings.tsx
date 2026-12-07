@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useTranslation } from 'react-i18next';
 import Input from '../../ui/Input';
+import StackTopDropdown from '../../ui/StackTopDropdown';
 import { Invokes } from '../../ui/AppProperties';
 import SettingsPage, { SettingsPageProps } from './SettingsPage';
 import { FolderLocation, SettingSwitch } from './SettingControls';
@@ -186,6 +187,18 @@ export default function LibrarySettings({ query }: SettingsPageProps) {
                   id="expand-auto-created-stacks-toggle"
                   label={t('settings.general.enableExpandAutoCreatedStacks')}
                   onChange={(checked) => updateSetting('expandAutoCreatedStacks', checked)}
+                />
+              ),
+            },
+            {
+              id: 'stack-top-rule',
+              label: t('settings.general.stackTopRule'),
+              description: t('settings.general.stackTopRuleDesc'),
+              control: (
+                <StackTopDropdown
+                  className="w-full"
+                  onChange={(rule) => updateSetting('stackTopRule', rule)}
+                  value={appSettings?.stackTopRule ?? 'order'}
                 />
               ),
             },

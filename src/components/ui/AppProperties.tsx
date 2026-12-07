@@ -317,6 +317,10 @@ export interface CustomAspectRatio {
 export type GroupPreference = 'jpeg' | 'raw';
 export type GroupingMode = 'off' | GroupPreference;
 
+/** Which photo tops a stack the stacking dialogs make (Plan item 103); `order` keeps the grid's order. */
+export const STACK_TOP_RULES = ['order', 'raw', 'rating', 'fileSize', 'imageSize'] as const;
+export type StackTopRule = (typeof STACK_TOP_RULES)[number];
+
 /** Develop's Compare layouts (Plan item 19a): Before beside After, or split by a movable line. */
 export const COMPARE_MODES = ['sideBySide', 'vertical', 'horizontal'] as const;
 export type CompareMode = (typeof COMPARE_MODES)[number];
@@ -467,6 +471,7 @@ export interface AppSettings {
   imageStacks?: ImageStack[];
   autoStackCreatedImages?: boolean;
   expandAutoCreatedStacks?: boolean;
+  stackTopRule?: StackTopRule;
   skipSplashScreen?: boolean;
   exportFileSuffixEnabled?: boolean;
   exportFileSuffix?: string;

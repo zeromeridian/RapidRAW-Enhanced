@@ -1004,6 +1004,9 @@ pub struct AppSettings {
     pub auto_stack_created_images: bool,
     #[serde(default = "default_true")]
     pub expand_auto_created_stacks: bool,
+    /// Which photo tops a stack the stacking dialogs make (`StackTopRule` in the frontend).
+    #[serde(default)]
+    pub stack_top_rule: Option<String>,
     #[serde(default)]
     pub skip_splash_screen: bool,
     #[serde(default)]
@@ -1226,6 +1229,7 @@ impl Default for AppSettings {
             image_stacks: None,
             auto_stack_created_images: true,
             expand_auto_created_stacks: true,
+            stack_top_rule: None,
             skip_splash_screen: false,
             export_file_suffix_enabled: false,
             export_file_suffix: String::new(),

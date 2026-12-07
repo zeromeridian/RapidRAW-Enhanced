@@ -1,5 +1,6 @@
-import { ImageFile, ImageStack } from '../components/ui/AppProperties';
+import { ImageFile, ImageStack, StackTopRule } from '../components/ui/AppProperties';
 import { GroupBadgeInfo, GroupId, StackMemberPosition } from './imageGrouping';
+import { getImageDimensions } from './imageDimensions';
 
 export interface AutoStackPair {
   sourcePath: string;
@@ -250,10 +251,111 @@ export function planCaptureTimeStacks(
   return { groups, undatedCount: candidates.length - dated.length };
 }
 
-export const addCaptureTimeStacks = (stacks: ImageStack[], groups: string[][]): ImageStack[] => [
+/** New collapsed stacks of `groups`, each topped by `getTopPath`'s pick. */
+export const addCaptureTimeStacks = (
+  stacks: ImageStack[],
+  groups: string[][],
+  getTopPath: (paths: string[]) => string,
+): ImageStack[] => [
   ...stacks,
-  ...groups.map((paths) => ({ id: createStackId(), paths, coverPath: paths[0], collapsed: true })),
+  ...groups.map((paths) => {
+    const coverPath = getTopPath(paths);
+    return {
+      id: createStackId(),
+      paths: [coverPath, ...paths.filter((path) => path !== coverPath)],
+      coverPath,
+      collapsed: true,
+    };
+  }),
 ];
+
+const STACK_TOP_SCORES: Record<Exclude<StackTopRule, 'order'>, (image: ImageFile) => number> = {
+  raw: (image) => (image.is_raw ? 1 : 0),
+  rating: (image) => image.rating,
+  fileSize: (image) => image.size ?? 0,
+  imageSize: (image) => {
+    const dimensions = getImageDimensions(image.exif);
+    return dimensions ? dimensions.width * dimensions.height : 0;
+  },
+};
+
+/**
+ * The photo of `paths` that `rule` puts on top (Plan item 103): the highest-scoring one, else the first, so
+ * ties and photos without the data (EXIF not loaded, size unknown) keep the order of `paths`.
+ */
+export const selectStackTopPath = (paths: string[], images: Map<string, ImageFile>, rule: StackTopRule): string => {
+  if (rule === 'order') return paths[0];
+  const score = STACK_TOP_SCORES[rule];
+  const scoreOf = (path: string) => {
+    const image = images.get(path);
+    return image ? score(image) : 0;
+  };
+  return paths.reduce((best, path) => (scoreOf(path) > scoreOf(best) ? path : best));
+};
+
+/** How Stack by Name finds a photo's name root (Plan item 103). */
+export const NAME_ROOT_RULES = ['firstNumber', 'firstSeparator', 'characters'] as const;
+export type NameRootRule = (typeof NAME_ROOT_RULES)[number];
+
+const NAME_ROOT_PATTERNS: Record<Exclude<NameRootRule, 'characters'>, RegExp> = {
+  // IMG_1234-Edit, IMG_1234_HDR and IMG_1234 v2 → IMG_1234.
+  firstNumber: /^\D*\d+/,
+  firstSeparator: /^[^-_ ]+/,
+};
+
+/** A photo's folder and its file name without extension; a virtual copy has its file's. */
+const splitPhotoPath = (path: string) => {
+  const physicalPath = path.split('?')[0];
+  const nameStart = Math.max(physicalPath.lastIndexOf('/'), physicalPath.lastIndexOf('\\')) + 1;
+  const fileName = physicalPath.slice(nameStart);
+  const extensionIndex = fileName.lastIndexOf('.');
+  return {
+    folder: physicalPath.slice(0, nameStart),
+    stem: extensionIndex > 0 ? fileName.slice(0, extensionIndex) : fileName,
+  };
+};
+
+/** The name root `rule` finds in `stem`; a name the rule does not fit is its own root. */
+export const getNameRoot = (stem: string, rule: NameRootRule, characters: number): string =>
+  rule === 'characters' ? stem.slice(0, characters) : (stem.match(NAME_ROOT_PATTERNS[rule])?.[0] ?? stem);
+
+export interface NameStackGroup {
+  root: string;
+  paths: string[];
+}
+
+/**
+ * Stack by Name (Plan item 103): `paths` sharing a name root in the same folder, in the order of
+ * `paths`. A group already wholly in one stack changes nothing and is left out; stacked photos
+ * otherwise join, as Group into Stack merges them.
+ */
+export function planNameStacks(
+  paths: string[],
+  stacks: ImageStack[],
+  rule: NameRootRule,
+  characters: number,
+): NameStackGroup[] {
+  const groups = new Map<string, NameStackGroup>();
+  for (const path of paths) {
+    const { folder, stem } = splitPhotoPath(path);
+    const root = getNameRoot(stem, rule, characters);
+    const key = `${folder}\u0000${root}`;
+    const group = groups.get(key);
+    if (group) group.paths.push(path);
+    else groups.set(key, { root, paths: [path] });
+  }
+  return Array.from(groups.values()).filter(
+    (group) =>
+      group.paths.length >= 2 && !stacks.some((stack) => group.paths.every((path) => stack.paths.includes(path))),
+  );
+}
+
+/** Stacks each group as Group into Stack does, a new stack topped by `getTopPath`'s pick. */
+export const addNameStacks = (
+  stacks: ImageStack[],
+  groups: string[][],
+  getTopPath: (paths: string[]) => string,
+): ImageStack[] => groups.reduce((current, paths) => createImageStack(current, paths, getTopPath(paths)), stacks);
 
 const isStackInPaths = (stack: ImageStack, paths: Set<string>) => stack.paths.some((path) => paths.has(path));
 

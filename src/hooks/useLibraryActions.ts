@@ -54,14 +54,29 @@ export const stackImages = (paths: string[], coverPath: string) =>
 export const toggleStacksOfPaths = (paths: string[]) =>
   saveImageStacks((stacks) => toggleImageStacks(stacks, paths, getStackTargetPath(paths)));
 
-// Auto-stacks the selection, or every photo in the current view when fewer than two are selected.
-export const openCaptureTimeStackModal = (selection: string[] = getActionPaths()) => {
-  const targetPaths =
-    selection.length >= 2
-      ? selection
-      : computeSortedLibrary(useLibraryStore.getState(), useSettingsStore.getState()).map((image) => image.path);
-  useUIStore.getState().setUI({ captureTimeStackModalState: { isOpen: true, targetPaths } });
+/**
+ * The photos a stacking dialog works on, in grid order: the selection, or every photo in the current view
+ * when fewer than two are selected.
+ */
+const getStackDialogPaths = (selection: string[]) => {
+  const viewPaths = computeSortedLibrary(useLibraryStore.getState(), useSettingsStore.getState()).map(
+    (image) => image.path,
+  );
+  if (selection.length < 2) return viewPaths;
+  const gridIndex = new Map(viewPaths.map((path, index) => [path, index]));
+  const indexOf = (path: string) => gridIndex.get(path) ?? Number.MAX_SAFE_INTEGER;
+  return [...selection].sort((left, right) => indexOf(left) - indexOf(right));
 };
+
+export const openCaptureTimeStackModal = (selection: string[] = getActionPaths()) =>
+  useUIStore.getState().setUI({
+    captureTimeStackModalState: { isOpen: true, targetPaths: getStackDialogPaths(selection) },
+  });
+
+export const openStackByNameModal = (selection: string[] = getActionPaths()) =>
+  useUIStore.getState().setUI({
+    stackByNameModalState: { isOpen: true, targetPaths: getStackDialogPaths(selection) },
+  });
 
 export const moveImageToStackTop = (path: string) =>
   saveImageStacks((stacks) => {

@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.147.0-dev-library-small — 2026-12-06
+
+### Library
+
+- New **Stack by Name…** in the Stacking menus: stacks photos of one
+  folder whose file names share a root, such as `IMG_1234.CR3`,
+  `IMG_1234.jpg` and `IMG_1234-Edit.tif`. It works on the selection, or
+  on every photo in view when nothing is selected. The root runs up to
+  the end of the first number, up to the first `-`, `_` or space, or
+  over the first characters you choose; a preview lists the stacks
+  before you apply. Photos already in a stack join it. A shortcut can
+  be set in Settings → Shortcuts.
+- New setting **Top of New Stacks** (Settings → Library): RAW file,
+  highest rating, biggest file, biggest image or the current order
+  decides which photo tops a stack made by Stack by Name or Auto-Stack
+  by Capture Time. Both dialogs can change it for one run.
+
 ## 1.146.0-dev-library-small — 2026-12-06
 
 ### Library

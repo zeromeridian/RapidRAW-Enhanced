@@ -478,6 +478,7 @@
       "unstack": "Unstack Photos",
       "virtualCopy": "Virtual Copy",
       "autoStackByCaptureTime": "Auto-Stack by Capture Time…",
+      "stackByName": "Stack by Name…",
       "originalFile": "Original File",
       "openAsLayers": "Open as Layers",
       "openAsLayersConfirm": "Open as Layers",
@@ -2280,6 +2281,31 @@
       "title": "Auto-Stack by Capture Time",
       "undated_one": "{{count}} photo has no capture time yet and is skipped.",
       "undated_other": "{{count}} photos have no capture time yet and are skipped."
+    },
+    "stackByName": {
+      "characters": "Characters",
+      "nameRoot": "Name root",
+      "noStacks": "No photos share a name root.",
+      "photos_one": "{{count}} photo",
+      "photos_other": "{{count}} photos",
+      "result_one": "Creates or adds to {{count}} stack from {{photos}} photos.",
+      "result_other": "Creates or adds to {{count}} stacks from {{photos}} photos.",
+      "rules": {
+        "characters": "First characters",
+        "firstNumber": "Up to the end of the first number",
+        "firstSeparator": "Up to the first -, _ or space"
+      },
+      "scope_one": "Checks {{count}} photo. Photos of one folder whose names share a root are stacked; photos already in a stack join it.",
+      "scope_other": "Checks {{count}} photos. Photos of one folder whose names share a root are stacked; photos already in a stack join it.",
+      "title": "Stack by Name"
+    },
+    "stackTop": {
+      "fileSize": "Biggest file",
+      "imageSize": "Biggest image (pixels)",
+      "label": "Top of stack",
+      "order": "Current order",
+      "rating": "Highest rating",
+      "raw": "RAW file"
     }
   },
   "presetBatch": {
@@ -2502,6 +2528,8 @@
       "enableXmpSync": "Enable XMP Sync",
       "expandAutoCreatedStacks": "Expand Automatically Created Stacks",
       "expandAutoCreatedStacksDesc": "Keep a newly created automatic stack expanded so its source and new copy or export are immediately visible. Existing stacks keep their current state.",
+      "stackTopRule": "Top of New Stacks",
+      "stackTopRuleDesc": "Which photo Stack by Name and Auto-Stack by Capture Time put on top. Ties keep the grid's order. Each dialog can change it for one run, and Move to Top of Stack changes it later.",
       "focusMode": "Focus Mode",
       "focusModeDesc": "Helps you focus by automatically closing other panels when you open a new one.",
       "exportFileSuffix": "Export File Suffix",
@@ -2657,6 +2685,7 @@
         "apply_keyword_9": "Toggle keyword 9 of the keyword set",
         "next_keyword_set": "Next keyword set",
         "stack_selected": "Stack selected photos",
+        "stack_by_name": "Stack by name",
         "toggle_stack": "Expand or collapse stack",
         "move_to_top_of_stack": "Move to top of stack"
       },

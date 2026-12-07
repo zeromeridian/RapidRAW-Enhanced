@@ -27,6 +27,7 @@ import {
   Palette,
   Tag,
   Trash2,
+  Type,
   Undo,
   X,
   Pin,
@@ -781,6 +782,10 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
             photoCommandOption('autoStack', finalSelection, {
               label: t('contextMenus.thumbnail.autoStackByCaptureTime'),
               icon: Clock,
+            }),
+            photoCommandOption('stackByName', finalSelection, {
+              label: t('contextMenus.thumbnail.stackByName'),
+              icon: Type,
             }),
           ],
         },
