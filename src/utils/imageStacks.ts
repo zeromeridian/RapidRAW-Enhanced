@@ -43,6 +43,15 @@ const normalizeExtensions = (extensions: string[]) =>
 
 const createStackId = () => `stack-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
+/** A new collapsed stack of `paths` with `coverPath` on top. */
+const createNewStack = (paths: string[], coverPath: string, origin?: ImageStack['origin']): ImageStack => ({
+  id: createStackId(),
+  paths: [coverPath, ...paths.filter((path) => path !== coverPath)],
+  coverPath,
+  collapsed: true,
+  ...(origin && { origin }),
+});
+
 /** `localPaths` limited to the stack's members, left out when none remain. */
 const withLocalPaths = (stack: ImageStack, localPaths: string[] | undefined): ImageStack => {
   const { localPaths: _previous, ...rest } = stack;
@@ -146,12 +155,14 @@ export function mergeXmpImageStacks(stacks: ImageStack[], images: ImageFile[]): 
     if (members.length < 2) continue;
     members.sort((left, right) => (left.xmpStack?.order ?? 0) - (right.xmpStack?.order ?? 0));
     const cover = members.find((member) => member.xmpStack?.isCover) || members[0];
-    // XMP leaves out the stack's local-only members (exports); keep the ones this install knows.
-    const localPaths = stacks.find((stack) => stack.id === id)?.localPaths || [];
+    // XMP leaves out the stack's local-only members (exports) and its origin; keep what this install knows.
+    const knownStack = stacks.find((stack) => stack.id === id);
+    const localPaths = knownStack?.localPaths || [];
     const memberPaths = members.map((member) => member.path);
     importedStacks.push(
       withLocalPaths(
         {
+          ...(knownStack?.origin && { origin: knownStack.origin }),
           id,
           paths: [
             cover.path,
@@ -256,18 +267,7 @@ export const addCaptureTimeStacks = (
   stacks: ImageStack[],
   groups: string[][],
   getTopPath: (paths: string[]) => string,
-): ImageStack[] => [
-  ...stacks,
-  ...groups.map((paths) => {
-    const coverPath = getTopPath(paths);
-    return {
-      id: createStackId(),
-      paths: [coverPath, ...paths.filter((path) => path !== coverPath)],
-      coverPath,
-      collapsed: true,
-    };
-  }),
-];
+): ImageStack[] => [...stacks, ...groups.map((paths) => createNewStack(paths, getTopPath(paths)))];
 
 const STACK_TOP_SCORES: Record<Exclude<StackTopRule, 'order'>, (image: ImageFile) => number> = {
   raw: (image) => (image.is_raw ? 1 : 0),
@@ -324,38 +324,60 @@ export interface NameStackGroup {
   paths: string[];
 }
 
+export interface NameStackPlan {
+  groups: NameStackGroup[];
+  /** Existing name and edit/export stacks the new stacks take photos from. */
+  replacedCount: number;
+}
+
+/**
+ * Stacks Stack by Name may replace (owner 2026-12-07): its own and the automatic edit/export stacks.
+ * Time stacks, manual ones and unmarked ones (older, or read from XMP) are left alone.
+ */
+const isReplaceableByName = (stack: ImageStack) => stack.origin === 'name' || stack.origin === 'created';
+
 /**
  * Stack by Name (Plan item 103): `paths` sharing a name root in the same folder, in the order of
- * `paths`. A group already wholly in one stack changes nothing and is left out; stacked photos
- * otherwise join, as Group into Stack merges them.
+ * `paths`. Photos in a stack it leaves alone are left out.
  */
 export function planNameStacks(
   paths: string[],
   stacks: ImageStack[],
   rule: NameRootRule,
   characters: number,
-): NameStackGroup[] {
-  const groups = new Map<string, NameStackGroup>();
+): NameStackPlan {
+  const keptPaths = new Set(stacks.filter((stack) => !isReplaceableByName(stack)).flatMap((stack) => stack.paths));
+  const groupsByKey = new Map<string, NameStackGroup>();
   for (const path of paths) {
+    if (keptPaths.has(path)) continue;
     const { folder, stem } = splitPhotoPath(path);
     const root = getNameRoot(stem, rule, characters);
     const key = `${folder}\u0000${root}`;
-    const group = groups.get(key);
+    const group = groupsByKey.get(key);
     if (group) group.paths.push(path);
-    else groups.set(key, { root, paths: [path] });
+    else groupsByKey.set(key, { root, paths: [path] });
   }
-  return Array.from(groups.values()).filter(
-    (group) =>
-      group.paths.length >= 2 && !stacks.some((stack) => group.paths.every((path) => stack.paths.includes(path))),
-  );
+  const groups = Array.from(groupsByKey.values()).filter((group) => group.paths.length >= 2);
+  const groupedPaths = new Set(groups.flatMap((group) => group.paths));
+  const replacedCount = stacks.filter((stack) => stack.paths.some((path) => groupedPaths.has(path))).length;
+  return { groups, replacedCount };
 }
 
-/** Stacks each group as Group into Stack does, a new stack topped by `getTopPath`'s pick. */
+/**
+ * The name stacks of `groups`, each topped by `getTopPath`'s pick: they replace the stacks they overlap,
+ * whose other photos stay stacked when two or more remain.
+ */
 export const addNameStacks = (
   stacks: ImageStack[],
   groups: string[][],
   getTopPath: (paths: string[]) => string,
-): ImageStack[] => groups.reduce((current, paths) => createImageStack(current, paths, getTopPath(paths)), stacks);
+): ImageStack[] => {
+  const localPaths = stacks.flatMap((stack) => stack.localPaths || []);
+  return [
+    ...removePathsFromStacks(stacks, new Set(groups.flat())),
+    ...groups.map((paths) => withLocalPaths(createNewStack(paths, getTopPath(paths), 'name'), localPaths)),
+  ];
+};
 
 const isStackInPaths = (stack: ImageStack, paths: Set<string>) => stack.paths.some((path) => paths.has(path));
 
@@ -445,6 +467,7 @@ export const autoStackImagePairs = (
       paths: orderedPaths,
       coverPath: topPath,
       collapsed: !expandNewStacks,
+      origin: 'created',
     };
     return [
       ...removePathsFromStacks(stacksWithoutOutput, new Set([sourcePath])),

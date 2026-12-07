@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Button from '../ui/Button';
 import Dropdown from '../ui/Dropdown';
@@ -33,6 +34,8 @@ export default function StackByNameModal({ isOpen, onClose, targetPaths }: Stack
   const [show, setShow] = useState(false);
   const [rootRule, setRootRule] = useState<NameRootRule>('firstNumber');
   const [rootCharacters, setRootCharacters] = useState(DEFAULT_ROOT_CHARACTERS);
+  const setClampedRootCharacters = (count: number) =>
+    setRootCharacters(Math.min(MAX_ROOT_CHARACTERS, Math.max(1, count)));
   const imageList = useLibraryStore((state) => state.imageList);
   const imageStacks = useSettingsStore((state) => state.appSettings?.imageStacks);
   const defaultTopRule = useSettingsStore((state) => state.appSettings?.stackTopRule ?? 'order');
@@ -61,7 +64,7 @@ export default function StackByNameModal({ isOpen, onClose, targetPaths }: Stack
   }, [imageList, targetPaths]);
   // Grid order, without photos that left the view since the dialog opened.
   const paths = useMemo(() => targetPaths.filter((path) => imagesByPath.has(path)), [imagesByPath, targetPaths]);
-  const groups = useMemo(
+  const { groups, replacedCount } = useMemo(
     () => planNameStacks(paths, imageStacks || [], rootRule, rootCharacters),
     [imageStacks, paths, rootCharacters, rootRule],
   );
@@ -72,7 +75,7 @@ export default function StackByNameModal({ isOpen, onClose, targetPaths }: Stack
     saveImageStacks((stacks) =>
       addNameStacks(
         stacks,
-        planNameStacks(paths, stacks, rootRule, rootCharacters).map((group) => group.paths),
+        planNameStacks(paths, stacks, rootRule, rootCharacters).groups.map((group) => group.paths),
         (groupPaths) => selectStackTopPath(groupPaths, imagesByPath, topRule),
       ),
     );
@@ -134,17 +137,34 @@ export default function StackByNameModal({ isOpen, onClose, targetPaths }: Stack
         {rootRule === 'characters' && (
           <div className="flex items-center justify-between gap-4 mb-3">
             <Text>{t('modals.stackByName.characters')}</Text>
-            <input
-              aria-label={t('modals.stackByName.characters')}
-              className="w-20 bg-bg-primary rounded-md px-2 py-1.5 text-sm text-text-primary text-right focus:outline-hidden focus:ring-1 focus:ring-accent"
-              max={MAX_ROOT_CHARACTERS}
-              min={1}
-              onChange={(event) =>
-                setRootCharacters(Math.min(MAX_ROOT_CHARACTERS, Math.max(1, Number(event.target.value) || 1)))
-              }
-              type="number"
-              value={rootCharacters}
-            />
+            <div className="flex items-stretch bg-bg-primary rounded-md focus-within:ring-1 focus-within:ring-accent">
+              <input
+                aria-label={t('modals.stackByName.characters')}
+                className="w-14 bg-transparent px-2 py-1.5 text-sm text-text-primary text-right focus:outline-hidden [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                max={MAX_ROOT_CHARACTERS}
+                min={1}
+                onChange={(event) => setClampedRootCharacters(Number(event.target.value) || 1)}
+                type="number"
+                value={rootCharacters}
+              />
+              <div className="flex flex-col justify-center pr-1">
+                {[
+                  { icon: ChevronUp, step: 1, label: t('modals.stackByName.moreCharacters') },
+                  { icon: ChevronDown, step: -1, label: t('modals.stackByName.fewerCharacters') },
+                ].map(({ icon: Icon, step, label }) => (
+                  <button
+                    aria-label={label}
+                    className="text-text-secondary hover:text-text-primary disabled:opacity-40 leading-none"
+                    disabled={rootCharacters + step < 1 || rootCharacters + step > MAX_ROOT_CHARACTERS}
+                    key={step}
+                    onClick={() => setClampedRootCharacters(rootCharacters + step)}
+                    type="button"
+                  >
+                    <Icon size={14} />
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
         <div className="flex items-center justify-between gap-4 mb-4">
@@ -168,6 +188,9 @@ export default function StackByNameModal({ isOpen, onClose, targetPaths }: Stack
           )}
         </div>
         <Text>{t('modals.stackByName.result', { count: groups.length, photos: stackedPhotoCount })}</Text>
+        <Text variant={TextVariants.small} color={TextColors.secondary} className="min-h-5 mt-1">
+          {replacedCount > 0 ? t('modals.stackByName.replaces', { count: replacedCount }) : ''}
+        </Text>
         <div className="flex justify-end gap-3 mt-4">
           <Button variant="ghost" onClick={onClose}>
             {t('modals.confirm.cancel')}

@@ -2284,19 +2284,23 @@
     },
     "stackByName": {
       "characters": "Characters",
+      "fewerCharacters": "One character fewer",
+      "moreCharacters": "One character more",
       "nameRoot": "Name root",
       "noStacks": "No photos share a name root.",
       "photos_one": "{{count}} photo",
       "photos_other": "{{count}} photos",
-      "result_one": "Creates or adds to {{count}} stack from {{photos}} photos.",
-      "result_other": "Creates or adds to {{count}} stacks from {{photos}} photos.",
+      "replaces_one": "Replaces {{count}} existing name or edit stack where they overlap.",
+      "replaces_other": "Replaces {{count}} existing name or edit stacks where they overlap.",
+      "result_one": "Creates {{count}} stack from {{photos}} photos.",
+      "result_other": "Creates {{count}} stacks from {{photos}} photos.",
       "rules": {
         "characters": "First characters",
         "firstNumber": "Up to the end of the first number",
         "firstSeparator": "Up to the first -, _ or space"
       },
-      "scope_one": "Checks {{count}} photo. Photos of one folder whose names share a root are stacked; photos already in a stack join it.",
-      "scope_other": "Checks {{count}} photos. Photos of one folder whose names share a root are stacked; photos already in a stack join it.",
+      "scope_one": "Checks {{count}} photo. Photos of one folder whose names share a root are stacked, replacing name and edit stacks; time and manual stacks stay as they are.",
+      "scope_other": "Checks {{count}} photos. Photos of one folder whose names share a root are stacked, replacing name and edit stacks; time and manual stacks stay as they are.",
       "title": "Stack by Name"
     },
     "stackTop": {

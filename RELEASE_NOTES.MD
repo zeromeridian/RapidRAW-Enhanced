@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.147.3-dev-library-small — 2026-12-07
+
+### Library
+
+- Stack by Name: the number of characters has up and down arrows.
+
+## 1.147.2-dev-library-small — 2026-12-07
+
+### Library
+
+- Stack by Name now replaces earlier Stack by Name stacks and the
+  automatic stacks of edits and exports where they overlap, so every
+  stack it makes is new and topped by the chosen rule. Stacks made by
+  Auto-Stack by Capture Time or Group into Stack are left as they are,
+  and their photos are skipped. The dialog says how many stacks it
+  replaces. Stacks made before this version count as left alone.
+
 ## 1.147.0-dev-library-small — 2026-12-06
 
 ### Library

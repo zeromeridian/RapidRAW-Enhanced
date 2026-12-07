@@ -107,7 +107,9 @@ details are in `RELEASE_NOTES.MD`.
 - **Stack by Name** for the selection or the current view: photos of one
   folder sharing a name root (up to the end of the first number, up to
   the first `-`, `_` or space, or the first N characters) are stacked
-  after a preview; photos already in a stack join it. Menus, menu bar
+  after a preview. New name stacks replace older name stacks and
+  automatic edit/export stacks where they overlap; time, manual and
+  older stacks are left alone and their photos skipped. Menus, menu bar
   and a bindable shortcut.
 - **Top of New Stacks** setting (current order, RAW, highest rating,
   biggest file, biggest image) for the stacks of both dialogs, changeable

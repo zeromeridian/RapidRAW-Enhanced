@@ -333,6 +333,11 @@ export interface ImageStack {
   collapsed: boolean;
   /** Members kept out of the XMP stack sync, so no sidecar is written beside them (exports). */
   localPaths?: string[];
+  /**
+   * How the stack was made, where Stack by Name may replace it: `name` by Stack by Name, `created` for an
+   * edit or export with its source. Unset for the others (time, manual, older or read from XMP). Not in XMP.
+   */
+  origin?: 'name' | 'created';
 }
 
 export interface XmpStackMetadata {
