@@ -1,5 +1,5 @@
 import type { AdjustmentLayout, AppSettings } from '../components/ui/AppProperties';
-import type { Adjustments } from './adjustments';
+import type { Adjustments, SliderPreview } from './adjustments';
 import type { CenterMarker } from './centerMarkers';
 import {
   ADJUSTMENT_SECTIONS,
@@ -38,6 +38,8 @@ export interface AdjustmentControl {
   resetsWith?: Array<keyof Adjustments>;
   /** Pressing the slider shows this tool's movable centre on the photo (photo's panel only). */
   centerMarker?: CenterMarker;
+  /** What the preview shows while the slider is dragged with Alt/Option held (also in masks). */
+  altPreview?: SliderPreview;
 }
 
 const signed = { min: -100, max: 100, step: 1 };
@@ -55,7 +57,15 @@ export const ADJUSTMENT_CONTROLS: Array<AdjustmentControl> = [
     fillOrigin: 'min',
     qualify: true,
   },
-  { id: BasicAdjustment.Exposure, label: 'adjustments.basic.exposure', parent: 'tone', min: -5, max: 5, step: 0.01 },
+  {
+    id: BasicAdjustment.Exposure,
+    label: 'adjustments.basic.exposure',
+    parent: 'tone',
+    min: -5,
+    max: 5,
+    step: 0.01,
+    altPreview: 'highlightClipping',
+  },
   {
     id: BasicAdjustment.Brightness,
     label: 'adjustments.basic.brightness',
@@ -65,10 +75,34 @@ export const ADJUSTMENT_CONTROLS: Array<AdjustmentControl> = [
     step: 0.01,
   },
   { id: BasicAdjustment.Contrast, label: 'adjustments.basic.contrast', parent: 'tone', ...signed },
-  { id: BasicAdjustment.Highlights, label: 'adjustments.basic.highlights', parent: 'tone', ...signed },
-  { id: BasicAdjustment.Shadows, label: 'adjustments.basic.shadows', parent: 'tone', ...signed },
-  { id: BasicAdjustment.Whites, label: 'adjustments.basic.whites', parent: 'tone', ...signed },
-  { id: BasicAdjustment.Blacks, label: 'adjustments.basic.blacks', parent: 'tone', ...signed },
+  {
+    id: BasicAdjustment.Highlights,
+    label: 'adjustments.basic.highlights',
+    parent: 'tone',
+    ...signed,
+    altPreview: 'highlightClipping',
+  },
+  {
+    id: BasicAdjustment.Shadows,
+    label: 'adjustments.basic.shadows',
+    parent: 'tone',
+    ...signed,
+    altPreview: 'shadowClipping',
+  },
+  {
+    id: BasicAdjustment.Whites,
+    label: 'adjustments.basic.whites',
+    parent: 'tone',
+    ...signed,
+    altPreview: 'highlightClipping',
+  },
+  {
+    id: BasicAdjustment.Blacks,
+    label: 'adjustments.basic.blacks',
+    parent: 'tone',
+    ...signed,
+    altPreview: 'shadowClipping',
+  },
   {
     id: ColorAdjustment.Temperature,
     label: 'adjustments.color.temperature',
@@ -94,7 +128,13 @@ export const ADJUSTMENT_CONTROLS: Array<AdjustmentControl> = [
     step: 1,
     trackClassName: 'hue-range-track',
   },
-  { id: DetailsAdjustment.Sharpness, label: 'adjustments.details.sharpness', parent: 'sharpening', ...signed },
+  {
+    id: DetailsAdjustment.Sharpness,
+    label: 'adjustments.details.sharpness',
+    parent: 'sharpening',
+    ...signed,
+    altPreview: 'grey',
+  },
   {
     id: DetailsAdjustment.SharpnessThreshold,
     label: 'adjustments.details.threshold',
@@ -103,6 +143,7 @@ export const ADJUSTMENT_CONTROLS: Array<AdjustmentControl> = [
     max: 80,
     defaultValue: 15,
     qualify: true,
+    altPreview: 'sharpeningMap',
   },
   { id: DetailsAdjustment.Clarity, label: 'adjustments.details.clarity', parent: 'presence', ...signed },
   { id: DetailsAdjustment.Dehaze, label: 'adjustments.details.dehaze', parent: 'presence', ...signed },

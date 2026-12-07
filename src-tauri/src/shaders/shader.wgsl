@@ -128,7 +128,7 @@ struct GlobalAdjustments {
     point_colors: array<PointColor, 8>,
     point_color_count: u32,
     point_color_visualize: u32,
-    _pad_point_color1: f32,
+    slider_preview: u32,
     _pad_point_color2: f32,
 
     zone_tint: ZoneTint,
@@ -1170,6 +1170,15 @@ fn sharpen_core(d: f32, t: f32) -> f32 {
     return d * d * d / (d * d + t * t);
 }
 
+fn sharpen_threshold(threshold: f32) -> f32 {
+    return max(threshold * 0.07, 1e-4);
+}
+
+// The fine detail's Threshold, raised with Luminance NR (`slider_preview.wgsl` maps it).
+fn sharpen_fine_threshold(threshold: f32, luma_nr: f32) -> f32 {
+    return max(sharpen_threshold(threshold), SH_NR_FINE * sharpen_nr_sigma(luma_nr));
+}
+
 fn apply_sharpen(
     color: vec3<f32>,
     b1_in: vec3<f32>,
@@ -1207,8 +1216,8 @@ fn apply_sharpen(
         }
     }
 
-    let t = max(threshold * 0.07, 1e-4);
-    let t_fine = max(t, SH_NR_FINE * sharpen_nr_sigma(luma_nr));
+    let t = sharpen_threshold(threshold);
+    let t_fine = sharpen_fine_threshold(threshold, luma_nr);
     let detail = sharpen_core(l - l1, t_fine) + 0.5 * sharpen_core(wide, t);
     let tapered = detail / (1.0 + abs(detail) * 12.0);
     let delta = tapered * amount * 5.2 / (1.0 + 0.4 * max(amount - 1.0, 0.0));
@@ -2177,6 +2186,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     locally_contrasted_rgb += sharpness_delta;
+    var sharpening_preview = 0.0;
+    if (adjustments.global.slider_preview == SLIDER_PREVIEW_SHARPENING_MAP) {
+        sharpening_preview = sharpening_map(initial_linear_rgb, sharpness_blurred, absolute_coord, t_luma_nr, is_raw);
+    }
 
     // Negative Sharpening also softens the detail the sliders below keep or boost, measured
     // before the softening so edges do not turn wormy (upstream `93d60247`).
@@ -2502,21 +2515,23 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         final_rgb = mix(vec3<f32>(get_luma(final_rgb)), final_rgb, point_color_visualized);
     }
 
-    if (adjustments.global.show_clipping == 1u) {
+    if (HIGH_PRECISION_OUTPUT == 0u) {
+        let dither_amount = 1.0 / 255.0;
+        final_rgb += dither(id.xy) * dither_amount;
+    }
+
+    // After the dither (fork): the clipping warning and slider previews test the pixel as it is
+    // stored, so they mark exactly the levels the histogram counts as clipped.
+    if (adjustments.global.slider_preview != 0u) {
+        final_rgb = slider_preview_rgb(adjustments.global.slider_preview, final_rgb, sharpening_preview);
+    } else if (adjustments.global.show_clipping == 1u) {
         let HIGHLIGHT_WARNING_COLOR = vec3<f32>(1.0, 0.0, 0.0);
         let SHADOW_WARNING_COLOR = vec3<f32>(0.0, 0.0, 1.0);
-        let HIGHLIGHT_CLIP_THRESHOLD = 0.998;
-        let SHADOW_CLIP_THRESHOLD = 0.002;
-        if (any(final_rgb > vec3<f32>(HIGHLIGHT_CLIP_THRESHOLD))) {
+        if (any(final_rgb >= vec3<f32>(HIGHLIGHT_CLIP_THRESHOLD))) {
             final_rgb = HIGHLIGHT_WARNING_COLOR;
         } else if (any(final_rgb < vec3<f32>(SHADOW_CLIP_THRESHOLD))) {
             final_rgb = SHADOW_WARNING_COLOR;
         }
-    }
-
-    if (HIGH_PRECISION_OUTPUT == 0u) {
-        let dither_amount = 1.0 / 255.0;
-        final_rgb += dither(id.xy) * dither_amount;
     }
 
     store_output(id.xy, vec4<f32>(clamp(final_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), original_alpha));

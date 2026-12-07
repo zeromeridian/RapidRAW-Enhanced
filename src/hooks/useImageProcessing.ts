@@ -59,14 +59,20 @@ export function useImageProcessing(
   const visualizedPointColorId = useEditorStore((state) =>
     state.isPointColorRangeVisualized ? state.activePointColorId : null,
   );
+  const sliderPreview = useEditorStore((state) => state.sliderPreview);
   // While guides are drawn, the preview shows the whole warped frame: uncropped and
-  // unstraightened. Visualize Range shows one Point Color's range (`pointColorVisualize`,
-  // read only by the preview). Saving always uses the stored adjustments.
+  // unstraightened. Visualize Range shows one Point Color's range (`pointColorVisualize`) and
+  // an Alt/Option slider drag what the slider affects (`sliderPreview`), both read only by the
+  // preview. Saving always uses the stored adjustments.
   const adjustments = useMemo(() => {
     const rendered = isGuidedPerspectiveActive ? { ...storedAdjustments, crop: null, rotation: 0 } : storedAdjustments;
     const visualized = (storedAdjustments.pointColors ?? []).findIndex((point) => point.id === visualizedPointColorId);
-    return visualized < 0 ? rendered : { ...rendered, pointColorVisualize: visualized };
-  }, [isGuidedPerspectiveActive, storedAdjustments, visualizedPointColorId]);
+    const views = {
+      ...(visualized >= 0 && { pointColorVisualize: visualized }),
+      ...(sliderPreview && { sliderPreview }),
+    };
+    return Object.keys(views).length === 0 ? rendered : { ...rendered, ...views };
+  }, [isGuidedPerspectiveActive, storedAdjustments, visualizedPointColorId, sliderPreview]);
   const previewOverride = useEditorStore((state) => state.previewOverride);
   const isWaveformVisible = useEditorStore((state) => state.isWaveformVisible);
   const activeWaveformChannel = useEditorStore((state) => state.activeWaveformChannel);

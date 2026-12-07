@@ -764,6 +764,18 @@ details are in `RELEASE_NOTES.MD`.
 - Lightroom-style **clipping indicators** in the histogram's top corners:
   grey when nothing clips, white when every channel clips, and the clipped
   channels' colour otherwise; clicking one toggles the clipping warning.
+  The triangles, the clipping warning and the Alt/Option clipping
+  previews share one definition: a channel stored at the first or last
+  8-bit level of the finished image is clipped.
+- Lightroom-style **Alt/Option slider previews**: dragging a slider with
+  Alt/Option held shows only what it affects, on the photo's and the
+  masks' sliders: Whites, Exposure and Highlights show the clipped
+  highlights on black (each clipped channel in its colour), Blacks and
+  Shadows the crushed shadows on white, Sharpening Amount the photo in
+  grey, and Sharpening Threshold a map (white where sharpening applies).
+  Never saved or exported; the histogram keeps showing the photo. Holding
+  Alt/Option lights up these sliders' labels in the accent colour. Shift
+  alone moves sliders finely.
 - Light & Atmosphere has separate **Glow**, **Halation**, and **Light Flares** tools.
   Glow has a colour (Hue and Saturation) and Halation a Hue. Masks have the
   same colour sliders; a mask follows the photo's colours until one is

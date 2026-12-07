@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef, useCallback, RefObject } from 'reac
 import { useTranslation } from 'react-i18next';
 import { GLOBAL_KEYS } from './AppProperties';
 import { useEditorStore } from '../../store/useEditorStore';
-import { SPEED_EDIT_ADJUSTMENTS } from '../../utils/adjustments';
+import { useIsAltHeld } from '../../hooks/useIsAltHeld';
+import { SPEED_EDIT_ADJUSTMENTS, SliderPreview } from '../../utils/adjustments';
 
 export type SliderChangeEvent =
   | React.ChangeEvent<HTMLInputElement>
@@ -37,6 +38,8 @@ export interface SliderProps {
    * track and the value in brackets.
    */
   ghostValue?: number;
+  /** What the preview shows while the slider is dragged with Alt/Option held, as in Lightroom Classic. */
+  altPreview?: SliderPreview;
 }
 
 /** The last-used slider, which Speed Edit drives from the canvas and keyboard. */
@@ -64,8 +67,15 @@ const speedEditTargets = new WeakMap<Element, RefObject<SpeedEditTarget | null>>
 
 export const getSpeedEditTarget = (element: Element) => speedEditTargets.get(element) ?? null;
 
+/** Shift moves a drag finely; Alt/Option is the slider preview (`altPreview`), as in Lightroom Classic. */
 export const hasFineAdjustmentModifier = (event: MouseEvent | TouchEvent | React.MouseEvent | React.TouchEvent) =>
-  'shiftKey' in event && (event.shiftKey || event.altKey);
+  'shiftKey' in event && event.shiftKey;
+
+/** Shows `preview` on the photo, or the photo itself for null. */
+const setSliderPreview = (preview: SliderPreview | null) => {
+  const { sliderPreview, setEditor } = useEditorStore.getState();
+  if (sliderPreview !== preview) setEditor({ sliderPreview: preview });
+};
 
 const Slider = ({
   defaultValue = 0,
@@ -85,8 +95,11 @@ const Slider = ({
   suffix = '',
   animateValueChanges = true,
   ghostValue,
+  altPreview,
 }: SliderProps) => {
   const { t } = useTranslation();
+  // Holding Alt/Option lights up the labels of sliders with a preview, so it shows where it works.
+  const isAltPreviewShown = useIsAltHeld(!!altPreview && !disabled);
   const [displayValue, setDisplayValue] = useState<number>(value);
   const [isDragging, setIsDragging] = useState(false);
   const animationFrameRef = useRef<number | undefined>(undefined);
@@ -143,7 +156,9 @@ const Slider = ({
   const onDragStateChangeRef = useRef(onDragStateChange);
   const snapToStepRef = useRef(snapToStep);
   const rangeRef = useRef({ min, max });
+  const altPreviewRef = useRef(altPreview);
 
+  altPreviewRef.current = altPreview;
   onChangeRef.current = onChange;
   onResetRef.current = onReset;
   onDragStateChangeRef.current = onDragStateChange;
@@ -303,6 +318,10 @@ const Slider = ({
     if (!inputEl) return;
     const sliderWidth = inputEl.getBoundingClientRect().width || 1;
 
+    // The preview follows Alt/Option during the drag: pressed or released, by key or as the pointer moves.
+    const followAltKey = (e: MouseEvent | KeyboardEvent) =>
+      setSliderPreview(e.altKey ? (altPreviewRef.current ?? null) : null);
+
     const handlePointerMove = (e: MouseEvent | TouchEvent) => {
       let clientX: number;
       let shiftKey: boolean;
@@ -315,6 +334,7 @@ const Slider = ({
       } else {
         clientX = (e as MouseEvent).clientX;
         shiftKey = hasFineAdjustmentModifier(e);
+        followAltKey(e as MouseEvent);
       }
 
       const deltaX = clientX - lastPointerXRef.current;
@@ -351,6 +371,8 @@ const Slider = ({
     window.addEventListener('touchmove', handlePointerMove, { passive: false });
     window.addEventListener('touchend', handlePointerUp);
     window.addEventListener('touchcancel', handlePointerUp);
+    window.addEventListener('keydown', followAltKey);
+    window.addEventListener('keyup', followAltKey);
 
     return () => {
       window.removeEventListener('mousemove', handlePointerMove);
@@ -358,6 +380,9 @@ const Slider = ({
       window.removeEventListener('touchmove', handlePointerMove);
       window.removeEventListener('touchend', handlePointerUp);
       window.removeEventListener('touchcancel', handlePointerUp);
+      window.removeEventListener('keydown', followAltKey);
+      window.removeEventListener('keyup', followAltKey);
+      setSliderPreview(null);
     };
   }, [disabled, isDragging, scheduleChange, endDragging]);
 
@@ -454,6 +479,7 @@ const Slider = ({
     accumulatedValueRef.current = rawValue;
     lastPointerXRef.current = e.clientX;
 
+    if (e.altKey && altPreview) setSliderPreview(altPreview);
     beginDragging();
     setDisplayValue(snappedValue);
     lastEmittedValueRef.current = snappedValue;
@@ -640,9 +666,9 @@ const Slider = ({
           >
             <span
               aria-hidden={isLabelHovered && typeof label === 'string'}
-              className={`col-start-1 row-start-1 text-sm compact:text-xs compact:truncate font-medium text-text-secondary select-none transition-opacity duration-200 ease-in-out ${
-                isLabelHovered && typeof label === 'string' ? 'opacity-0' : 'opacity-100'
-              }`}
+              className={`col-start-1 row-start-1 text-sm compact:text-xs compact:truncate font-medium select-none transition-[opacity,color] duration-200 ease-in-out ${
+                isAltPreviewShown ? 'text-accent' : 'text-text-secondary'
+              } ${isLabelHovered && typeof label === 'string' ? 'opacity-0' : 'opacity-100'}`}
             >
               {label}
             </span>

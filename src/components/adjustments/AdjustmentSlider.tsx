@@ -72,6 +72,7 @@ export default function AdjustmentSlider({
         trackClassName={definition.trackClassName}
         value={value}
         ghostValue={ghostValue}
+        altPreview={definition.altPreview}
         {...overrides}
       />
     </div>

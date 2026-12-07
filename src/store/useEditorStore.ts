@@ -9,6 +9,7 @@ import {
   CropGeometry,
   getUpscaleFactor,
   pickCropGeometry,
+  SliderPreview,
 } from '../utils/adjustments';
 import {
   SelectedImage,
@@ -83,6 +84,8 @@ export interface EditorState {
 
   // Interaction State
   isSliderDragging: boolean;
+  /** What the preview shows while a slider is dragged with Alt/Option held, or null (never saved). */
+  sliderPreview: SliderPreview | null;
   /** The drag in progress shapes the active mask (range bars, Tolerance, Grow, Feather), so its overlay stays visible. */
   isMaskShapeDragging: boolean;
   /** A mask shape is dragged on the photo, which hides the overlay, so none is generated. */
@@ -191,6 +194,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   waveformHeight: 220,
 
   isSliderDragging: false,
+  sliderPreview: null,
   isMaskShapeDragging: false,
   isMaskCanvasDragging: false,
   speedEditTarget: null,

@@ -899,8 +899,10 @@ fn process_preview_job(
     );
     let final_adjustments = editor_render.adjustments;
 
-    // The histogram and waveform always describe the edit.
-    let wants_analytics = layer == DisplayLayer::Edited && (!is_interactive || compute_analytics);
+    // The histogram and waveform always describe the edit, so not a slider preview's view.
+    let wants_analytics = layer == DisplayLayer::Edited
+        && final_adjustments.global.slider_preview == 0
+        && (!is_interactive || compute_analytics);
     let channel_filter = if is_interactive {
         active_waveform_channel.map(|s| s.to_string())
     } else {

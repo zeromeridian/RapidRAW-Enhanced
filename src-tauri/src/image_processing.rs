@@ -2120,7 +2120,8 @@ pub struct GlobalAdjustments {
     pub point_color_count: u32,
     /// 1 + the index of the Point Color whose range the preview shows (Visualize Range), 0 off.
     pub point_color_visualize: u32,
-    _pad_point_color1: f32,
+    /// The Alt/Option slider preview the Develop preview shows (`SliderPreview` + 1), 0 off.
+    pub slider_preview: u32,
     _pad_point_color2: f32,
 
     pub zone_tint: crate::zone_tint::ZoneTintSettings,
@@ -2211,6 +2212,40 @@ pub struct MaskAdjustments {
 }
 
 pub const MAX_MASKS: usize = 32;
+
+/// What the Develop preview shows while a slider is dragged with Alt/Option held, instead of
+/// the photo (`shaders/image/slider_preview.wgsl`, `SLIDER_PREVIEW_*`). Sent by the preview
+/// only (`sliderPreview`), never saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SliderPreview {
+    /// Black, with each channel clipped at the top lit (Whites, Exposure, Highlights).
+    HighlightClipping,
+    /// White, with each channel crushed at the bottom taken out (Blacks, Shadows).
+    ShadowClipping,
+    /// The photo in grey (Sharpening Amount).
+    Grey,
+    /// White where sharpening passes its Threshold, black where it is held back.
+    SharpeningMap,
+}
+
+impl GlobalAdjustments {
+    /// Turns off what only the Develop preview shows (the clipping warning, Visualize Range,
+    /// slider previews), so an export renders the photo itself.
+    pub fn clear_preview_views(&mut self) {
+        self.show_clipping = 0;
+        self.point_color_visualize = 0;
+        self.slider_preview = 0;
+    }
+}
+
+impl SliderPreview {
+    /// The shader's `slider_preview`: 0 for none or an unknown value.
+    fn from_json(value: &serde_json::Value) -> u32 {
+        serde_json::from_value::<SliderPreview>(value.clone())
+            .map_or(0, |preview| preview as u32 + 1)
+    }
+}
 
 #[derive(Debug, Clone, Copy, Pod, Zeroable, Default)]
 #[repr(C)]
@@ -3138,7 +3173,7 @@ fn get_global_adjustments_from_json(
             .as_u64()
             .filter(|&index| (index as u32) < point_color_count)
             .map_or(0, |index| index as u32 + 1),
-        _pad_point_color1: 0.0,
+        slider_preview: SliderPreview::from_json(&js_adjustments["sliderPreview"]),
         _pad_point_color2: 0.0,
 
         zone_tint: crate::zone_tint::ZoneTintSettings::from_json(
@@ -3754,7 +3789,9 @@ pub fn calculate_histogram_from_image(
             .par_chunks(30_000)
             .fold(HistogramCounts::new, |mut acc, chunk| {
                 for pixel in chunk.chunks_exact(3).step_by(2) {
-                    let rgb = [0, 1, 2].map(|c| (pixel[c].clamp(0.0, 1.0) * 255.0) as usize);
+                    // Rounded like the 8-bit output, so level 0 and 255 mean clipped there too.
+                    let rgb =
+                        [0, 1, 2].map(|c| (pixel[c].clamp(0.0, 1.0) * 255.0).round() as usize);
                     acc.add(rgb, clipping_overlay);
                 }
                 acc
@@ -4942,6 +4979,21 @@ mod tests {
     }
 
     #[test]
+    fn histogram_clipping_follows_the_8_bit_rounding() {
+        // Clipped means rounding to level 0 or 255, as the shader's clipping warning tests.
+        let mut image = Rgb32FImage::from_pixel(2, 1, Rgb([0.5, 0.5, 0.5]));
+        image.put_pixel(0, 0, Rgb([0.9 / 255.0, 0.4 / 255.0, 254.6 / 255.0]));
+        let histogram =
+            calculate_histogram_from_image(&DynamicImage::ImageRgb32F(image), false).unwrap();
+        assert_eq!(histogram.shadow_clipping, [false, true, false]);
+        assert_eq!(histogram.highlight_clipping, [false, false, true]);
+
+        let source = crate::gpu_processing::image_shader_source();
+        assert!(source.contains("const HIGHLIGHT_CLIP_THRESHOLD: f32 = 254.5 / 255.0;"));
+        assert!(source.contains("const SHADOW_CLIP_THRESHOLD: f32 = 0.5 / 255.0;"));
+    }
+
+    #[test]
     fn histogram_treats_clipping_warning_pixels_as_clipped() {
         let mut image = Rgb32FImage::from_pixel(4, 1, Rgb([0.5, 0.5, 0.5]));
         image.put_pixel(0, 0, Rgb([1.0, 0.0, 0.0]));
@@ -5040,6 +5092,27 @@ mod tests {
         );
         assert_eq!(many.point_color_count as usize, MAX_POINT_COLORS);
         assert_eq!(many.point_color_visualize, 0);
+    }
+
+    #[test]
+    fn slider_previews_match_the_shader_constants() {
+        let source = crate::gpu_processing::image_shader_source();
+        for (name, constant) in [
+            ("highlightClipping", "SLIDER_PREVIEW_HIGHLIGHT_CLIPPING"),
+            ("shadowClipping", "SLIDER_PREVIEW_SHADOW_CLIPPING"),
+            ("grey", "SLIDER_PREVIEW_GREY"),
+            ("sharpeningMap", "SLIDER_PREVIEW_SHARPENING_MAP"),
+        ] {
+            let global =
+                get_global_adjustments_from_json(&json!({ "sliderPreview": name }), true, None);
+            let declaration = format!("const {constant}: u32 = {}u;", global.slider_preview);
+            assert!(source.contains(&declaration), "missing `{declaration}`");
+        }
+        for value in [json!(null), json!("other"), json!(3)] {
+            let global =
+                get_global_adjustments_from_json(&json!({ "sliderPreview": value }), true, None);
+            assert_eq!(global.slider_preview, 0);
+        }
     }
 
     #[test]

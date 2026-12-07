@@ -5,6 +5,45 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.149.2-dev-slider-previews-albums — 2026-12-07
+
+### Develop
+
+- **The histogram's clipping triangles, the clipping warning (J) and the
+  Alt/Option clipping previews now always agree.** All three mark a
+  channel as clipped when it ends up at the first or last level of the
+  finished image, as Photoshop and Lightroom do. Before, the histogram
+  could report clipped blacks or whites that the warning did not show.
+  The photo itself and exports are unchanged.
+
+## 1.149.1-dev-slider-previews-albums — 2026-12-07
+
+### Develop
+
+- Holding Alt/Option now lights up the labels of the sliders that have
+  an Alt/Option preview, so you can see where it works before dragging.
+
+## 1.149.0-dev-slider-previews-albums — 2026-12-07
+
+### Develop
+
+- **Alt/Option slider previews, like Lightroom Classic.** Hold Alt/Option
+  while dragging a slider to see only what it affects:
+  - **Whites, Exposure, Highlights:** the photo turns black and shows
+    only the clipped highlights, in the colour of each clipped channel
+    (white where all three clip).
+  - **Blacks, Shadows:** the photo turns white and shows only the
+    crushed shadows (black where all three are crushed).
+  - **Sharpening Amount:** the photo in grey, so sharpening is easier to
+    judge.
+  - **Sharpening Threshold:** white where sharpening applies, black where
+    Threshold holds it back.
+- The previews also work on a mask's sliders. Releasing Alt/Option or
+  the slider shows the photo again; the histogram keeps showing the
+  photo meanwhile.
+- **Fine adjustment is now Shift only.** Alt/Option no longer slows a
+  slider drag, also on the photo (Speed Edit, Targeted Adjustment).
+
 ## 1.148.0-dev-blend-pad-cumulative — 2026-12-07
 
 ### Develop

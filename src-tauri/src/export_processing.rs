@@ -1180,7 +1180,7 @@ where
     let mut all_adjustments =
         get_all_adjustments_from_json(js_adjustments, is_raw, inputs.tonemapper_override);
     crate::baseline_exposure::apply_natural_exposure(&mut all_adjustments, path);
-    all_adjustments.global.show_clipping = 0;
+    all_adjustments.global.clear_preview_views();
 
     process_on_lane(
         context,
@@ -1656,8 +1656,7 @@ pub(crate) fn export_adjustments_as_lut(
     // Settings override) would tone-map it a second time.
     all_adjustments.global.tonemapper_mode = crate::tone_mapping::TONE_MAPPER_MODE_BASIC;
 
-    all_adjustments.global.show_clipping = 0;
-    all_adjustments.global.point_color_visualize = 0;
+    all_adjustments.global.clear_preview_views();
     all_adjustments.global.gaussian_blur_amount = 0.0;
     all_adjustments.global.zone_tint.smoothing = [0.0; 4];
     all_adjustments.global.profile_zone_tint.smoothing = [0.0; 4];
@@ -2588,7 +2587,7 @@ pub async fn estimate_export_sizes(
         let mut all_adjustments =
             get_all_adjustments_from_json(&adjustments_clone, is_raw, tm_override);
         crate::baseline_exposure::apply_natural_exposure(&mut all_adjustments, &source_path_str);
-        all_adjustments.global.show_clipping = 0;
+        all_adjustments.global.clear_preview_views();
 
         let lut = lut_for_adjustments(&state, &adjustments_clone);
 
@@ -2731,7 +2730,7 @@ pub async fn estimate_export_sizes(
         let mut all_adjustments =
             get_all_adjustments_from_json(&js_adjustments, is_raw, tm_override);
         crate::baseline_exposure::apply_natural_exposure(&mut all_adjustments, &source_path_str);
-        all_adjustments.global.show_clipping = 0;
+        all_adjustments.global.clear_preview_views();
 
         let lut = lut_for_adjustments(&state, &js_adjustments);
 

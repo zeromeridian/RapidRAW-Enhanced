@@ -924,7 +924,7 @@ enum RenderedPixels {
 /// The image-processing shader's files, joined in this order: upstream's `shader.wgsl`
 /// (bindings, adjustment layout, `main`), then one file per fork feature, so engine ports
 /// from upstream touch only `shader.wgsl`. WGSL declarations may come in any order.
-const IMAGE_SHADER_FILES: [&str; 9] = [
+const IMAGE_SHADER_FILES: [&str; 10] = [
     include_str!("shaders/shader.wgsl"),
     include_str!("shaders/image/output.wgsl"),
     include_str!("shaders/image/sample_probe.wgsl"),
@@ -934,6 +934,7 @@ const IMAGE_SHADER_FILES: [&str; 9] = [
     include_str!("shaders/image/glow_colour.wgsl"),
     include_str!("shaders/image/custom_profile.wgsl"),
     include_str!("shaders/image/zone_tint.wgsl"),
+    include_str!("shaders/image/slider_preview.wgsl"),
 ];
 
 /// The image-processing shader with the constants it shares with Rust.

@@ -356,6 +356,13 @@ export interface ParametricCurve {
   red: ParametricCurveSettings;
 }
 
+/**
+ * What the preview shows while a slider is dragged with Alt/Option held, like Lightroom Classic
+ * (`image_processing::SliderPreview`): clipped highlights on black, crushed shadows on white,
+ * the photo in grey, or where sharpening passes its Threshold.
+ */
+export type SliderPreview = 'highlightClipping' | 'shadowClipping' | 'grey' | 'sharpeningMap';
+
 export interface Adjustments {
   [index: string]: any;
   aiDenoiseAmount: number;
