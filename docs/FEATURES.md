@@ -102,7 +102,7 @@ details are in `RELEASE_NOTES.MD`.
   or search hide a collapsed stack's cover, its first matching member
   represents the stack.
 - Lightroom-style **Auto-Stack by Capture Time** for the selection or the
-  current view, with a 5-second to 1-hour gap and a preview of the resulting
+  current view, with a 1-second to 1-hour gap and a preview of the resulting
   stacks; photos already in a stack are left unchanged.
 - **Stack by Name** for the selection or the current view: photos of one
   folder sharing a name root (up to the end of the first number, up to

@@ -5,6 +5,13 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.147.4-dev-library-small — 2026-12-07
+
+### Library
+
+- Auto-Stack by Capture Time: the time between stacks now starts at
+  1 second, for bursts.
+
 ## 1.147.3-dev-library-small — 2026-12-07
 
 ### Library

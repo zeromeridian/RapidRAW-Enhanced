@@ -10,8 +10,9 @@ import { addCaptureTimeStacks, planCaptureTimeStacks, selectStackTopPath } from 
 import { StackTopRule } from '../ui/AppProperties';
 import StackTopDropdown from '../ui/StackTopDropdown';
 
-// Lightroom Classic offers 0 s to 1 h between stacks; the slider snaps to these gaps.
-const STACK_GAP_SECONDS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+// Lightroom Classic offers 0 s to 1 h between stacks; the slider snaps to these gaps. Capture times are
+// whole seconds, so 1 s is the finest gap that tells bursts apart.
+const STACK_GAP_SECONDS = [1, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
 const DEFAULT_GAP_INDEX = STACK_GAP_SECONDS.indexOf(60);
 
 interface CaptureTimeStackModalProps {
