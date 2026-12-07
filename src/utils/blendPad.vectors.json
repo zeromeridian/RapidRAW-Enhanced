@@ -1,27 +1,27 @@
 {
-  "description": "Orbit Blend Pad test vectors, checked by blend_pad.rs (cargo test) and utils/blendPad.ts (node scripts/check-blend-pad.mjs). `parameters` must equal blend_pad::PARAMETERS; `offsets` lists every non-zero offset.",
+  "description": "Orbit Blend Pad test vectors, checked by blend_pad.rs (cargo test) and utils/blendPad.ts (node scripts/check-blend-pad.mjs). `parameters` must equal blend_pad::PARAMETERS; `offsets` lists every non-zero offset; optional `totals` are slider plus pad for the slider values in `sliders`.",
   "parameters": [
-    { "id": "exposure", "min": -5, "max": 5, "step": 0.01, "wraps": false },
-    { "id": "brightness", "min": -5, "max": 5, "step": 0.01, "wraps": false },
-    { "id": "contrast", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "highlights", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "shadows", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "whites", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "blacks", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "temperature", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "tint", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "vibrance", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "saturation", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "hue", "min": -180, "max": 180, "step": 1, "wraps": true },
-    { "id": "clarity", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "dehaze", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "structure", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "centré", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "vignetteAmount", "min": -100, "max": 100, "step": 1, "wraps": false },
-    { "id": "gaussianBlurAmount", "min": 0, "max": 100, "step": 1, "wraps": false },
-    { "id": "glowAmount", "min": 0, "max": 100, "step": 1, "wraps": false },
-    { "id": "flareAmount", "min": 0, "max": 100, "step": 1, "wraps": false },
-    { "id": "grainAmount", "min": 0, "max": 100, "step": 1, "wraps": false }
+    { "id": "exposure", "min": -5, "max": 5, "step": 0.01, "wraps": false, "engineMin": -8, "engineMax": 8 },
+    { "id": "brightness", "min": -5, "max": 5, "step": 0.01, "wraps": false, "engineMin": -8, "engineMax": 8 },
+    { "id": "contrast", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -150, "engineMax": 150 },
+    { "id": "highlights", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -110, "engineMax": 110 },
+    { "id": "shadows", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -110, "engineMax": 110 },
+    { "id": "whites", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -110, "engineMax": 110 },
+    { "id": "blacks", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -110, "engineMax": 110 },
+    { "id": "temperature", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -110, "engineMax": 110 },
+    { "id": "tint", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -200, "engineMax": 200 },
+    { "id": "vibrance", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -100, "engineMax": 150 },
+    { "id": "saturation", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -100, "engineMax": 150 },
+    { "id": "hue", "min": -180, "max": 180, "step": 1, "wraps": true, "engineMin": -180, "engineMax": 180 },
+    { "id": "clarity", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -150, "engineMax": 150 },
+    { "id": "dehaze", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -200, "engineMax": 200 },
+    { "id": "structure", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -150, "engineMax": 150 },
+    { "id": "centré", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -150, "engineMax": 150 },
+    { "id": "vignetteAmount", "min": -100, "max": 100, "step": 1, "wraps": false, "engineMin": -150, "engineMax": 150 },
+    { "id": "gaussianBlurAmount", "min": 0, "max": 100, "step": 1, "wraps": false, "engineMin": 0, "engineMax": 100 },
+    { "id": "glowAmount", "min": 0, "max": 100, "step": 1, "wraps": false, "engineMin": 0, "engineMax": 200 },
+    { "id": "flareAmount", "min": 0, "max": 100, "step": 1, "wraps": false, "engineMin": 0, "engineMax": 200 },
+    { "id": "grainAmount", "min": 0, "max": 100, "step": 1, "wraps": false, "engineMin": 0, "engineMax": 200 }
   ],
   "cases": [
     {
@@ -109,7 +109,7 @@
       "offsets": {}
     },
     {
-      "name": "shared parameters add up to the slider's whole span",
+      "name": "shared parameters add up to the engine's whole span",
       "pad": {
         "version": 1,
         "enabled": true,
@@ -119,10 +119,32 @@
         "anchors": [
           { "id": "a", "param": "contrast", "t": 0.25, "target": 80, "curve": "linear", "muted": false },
           { "id": "b", "param": "contrast", "t": 0.25, "target": 80, "curve": "linear", "muted": false },
-          { "id": "c", "param": "contrast", "t": 0.25, "target": 80, "curve": "linear", "muted": false }
+          { "id": "c", "param": "contrast", "t": 0.25, "target": 80, "curve": "linear", "muted": false },
+          { "id": "d", "param": "contrast", "t": 0.25, "target": 80, "curve": "linear", "muted": false }
         ]
       },
-      "offsets": { "contrast": 200 }
+      "offsets": { "contrast": 300 },
+      "sliders": { "contrast": -100 },
+      "totals": { "contrast": 150 }
+    },
+    {
+      "name": "slider plus pad passes the slider's range up to the engine limit",
+      "pad": {
+        "version": 1,
+        "enabled": true,
+        "shape": "circle",
+        "amount": 1,
+        "puck": { "x": 0, "y": 1 },
+        "anchors": [
+          { "id": "a", "param": "exposure", "t": 0.25, "target": 3, "curve": "linear", "muted": false },
+          { "id": "b", "param": "glowAmount", "t": 0.25, "target": 60, "curve": "linear", "muted": false },
+          { "id": "c", "param": "saturation", "t": 0.25, "target": -60, "curve": "linear", "muted": false },
+          { "id": "d", "param": "whites", "t": 0.25, "target": 40, "curve": "linear", "muted": false }
+        ]
+      },
+      "offsets": { "exposure": 3, "glowAmount": 60, "saturation": -60, "whites": 40 },
+      "sliders": { "exposure": 4, "glowAmount": 90, "saturation": -80, "whites": 90 },
+      "totals": { "exposure": 7, "glowAmount": 150, "saturation": -100, "whites": 110 }
     },
     {
       "name": "a one-sided tool goes negative on its reverse side",

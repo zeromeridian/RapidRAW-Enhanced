@@ -468,7 +468,10 @@ details are in `RELEASE_NOTES.MD`.
   a card's tool back restores its earlier target; one line per tool,
   only the selected tool opens into its card); Amount,
   on/off, Shift for finer drags, arrow keys, double-click to centre.
-  Bake writes the values into the sliders; sliders show a mark and the
+  Slider plus pad may pass the slider's range up to each tool's limit,
+  where the picture still renders cleanly (e.g. Exposure ±8, Contrast
+  ±150). Bake writes the values into the sliders (greyed out while a
+  total is past its slider's range); sliders show a mark and the
   combined value in brackets where the pad moves them. Six shapes
   (circle, triangle, square, rectangle, pentagon, hexagon); tools keep
   their place along the edge when the shape changes, and each reaches its

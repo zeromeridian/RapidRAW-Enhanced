@@ -811,6 +811,7 @@
       "atTheDot": "At the dot",
       "bake": "Bake into sliders",
       "bakeTooltip": "Bake into sliders: write the pad's values into the sliders and center the puck",
+      "bakePastRange": "Bake into sliders is not available: the pad takes {{tools}} past the slider's range",
       "center": "Center the puck",
       "curve": "Curve",
       "curves": {

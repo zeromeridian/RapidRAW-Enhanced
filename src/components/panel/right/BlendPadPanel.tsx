@@ -31,15 +31,15 @@ import {
   MAX_BLEND_PAD_ANCHORS,
   anchorPoint,
   anchorValues,
-  bakeBlendPad,
+  blendPadTotals,
   clampToPad,
   createBlendPad,
   largestGapPosition,
   loadBlendPadPreset,
   oppositePoint,
   positionOf,
-  resolveBlendPad,
   shapeCorners,
+  slidersPastRange,
   switchAnchorTool,
   targetWithShare,
 } from '../../../utils/blendPad';
@@ -441,10 +441,13 @@ export default function BlendPadPanel() {
     const values = anchorValues(pad, parameters);
     return Object.fromEntries(pad.anchors.map((anchor, index) => [anchor.id, values[index]]));
   }, [pad, parameters]);
-  const canBake = useMemo(
-    () => Object.values(resolveBlendPad(pad, parameters)).some((offset) => offset !== 0),
-    [pad, parameters],
+  /** Slider plus pad for each slider the pad moves; changes only when one of them does. */
+  const totals = useEditorStore(
+    useShallow((state) => blendPadTotals(state.adjustments, state.adjustments.blendPad ?? defaultPad, parameters)),
   );
+  // Bake keeps the photo unchanged, so it waits while a total is past its slider's range.
+  const pastRange = useMemo(() => slidersPastRange(totals, parameters), [totals, parameters]);
+  const canBake = Object.keys(totals).length > 0 && pastRange.length === 0;
   const canAddTool = pad.anchors.length < MAX_BLEND_PAD_ANCHORS;
 
   const updatePad = useCallback(
@@ -518,7 +521,7 @@ export default function BlendPadPanel() {
     setAdjustments(
       (prev) => ({
         ...prev,
-        ...bakeBlendPad(prev, prev.blendPad, parameters),
+        ...blendPadTotals(prev, prev.blendPad, parameters),
         blendPad: prev.blendPad && { ...prev.blendPad, puck: { x: 0, y: 0 } },
       }),
       t('editor.blendPad.bake'),
@@ -542,7 +545,11 @@ export default function BlendPadPanel() {
             </button>
             <button
               className="p-2 rounded-full hover:bg-surface transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
-              data-tooltip={t('editor.blendPad.bakeTooltip')}
+              data-tooltip={
+                pastRange.length > 0
+                  ? t('editor.blendPad.bakePastRange', { tools: pastRange.map(controlLabel).join(', ') })
+                  : t('editor.blendPad.bakeTooltip')
+              }
               disabled={!canBake}
               onClick={handleBake}
             >

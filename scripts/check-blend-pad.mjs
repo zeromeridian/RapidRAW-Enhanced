@@ -2,22 +2,51 @@
 // tested with, so the live values match what the renderer applies. Needs Node 22.18+ (it runs
 // the TypeScript directly). Run: node scripts/check-blend-pad.mjs
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// The app's modules import each other without an extension, as Vite resolves them; Node needs
+// the `.ts` added.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    try {
+      return nextResolve(specifier, context);
+    } catch (error) {
+      if (!specifier.startsWith('.') || /\.[cm]?[jt]s$/.test(specifier)) throw error;
+      return nextResolve(`${specifier}.ts`, context);
+    }
+  },
+});
+
 const repositoryRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const { BLEND_PAD_SHAPES, anchorPoint, positionOf, resolveBlendPad } = await import(
+const { BLEND_PAD_SHAPES, anchorPoint, blendPadTotals, positionOf, resolveBlendPad, slidersPastRange } = await import(
   resolve(repositoryRoot, 'src', 'utils', 'blendPad.ts')
 );
 const vectors = JSON.parse(readFileSync(resolve(repositoryRoot, 'src', 'utils', 'blendPad.vectors.json'), 'utf8'));
 
 const failures = vectors.cases.flatMap((testCase) => {
   const offsets = resolveBlendPad(testCase.pad, vectors.parameters);
-  return vectors.parameters
+  const offsetFailures = vectors.parameters
     .map(({ id }) => ({ id, actual: offsets[id], expected: testCase.offsets[id] ?? 0 }))
     .filter(({ actual, expected }) => !(Math.abs(actual - expected) < 1e-9))
     .map(({ id, actual, expected }) => `${testCase.name}: ${id} is ${actual}, expected ${expected}`);
+  // Slider plus pad, as the renderer uses it (`Offsets::apply`).
+  const totals = blendPadTotals(testCase.sliders ?? {}, testCase.pad, vectors.parameters);
+  const totalFailures = Object.entries(testCase.totals ?? {})
+    .filter(([id, expected]) => !(Math.abs(totals[id] - expected) < 1e-9))
+    .map(([id, expected]) => `${testCase.name}: ${id} totals ${totals[id]}, expected ${expected}`);
+  return [...offsetFailures, ...totalFailures];
 });
+
+// Bake waits while a total is past its slider's range (Plan item 104).
+{
+  const passing = vectors.cases.find((candidate) => candidate.name.startsWith('slider plus pad passes'));
+  const past = slidersPastRange(blendPadTotals(passing.sliders, passing.pad, vectors.parameters), vectors.parameters);
+  if (past.join(',') !== 'exposure,whites,glowAmount') failures.push(`bake: past the slider range ${past.join(',')}`);
+  const within = slidersPastRange({ contrast: 100, glowAmount: 0 }, vectors.parameters);
+  if (within.length > 0) failures.push(`bake: the slider's ends count as past its range (${within.join(',')})`);
+}
 
 // Dragging an anchor maps the pointer back to a perimeter position: it must invert anchorPoint.
 for (const shape of BLEND_PAD_SHAPES) {

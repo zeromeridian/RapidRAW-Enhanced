@@ -14,6 +14,9 @@ export interface BlendPadParameter {
   step: number;
   /** A hue: values wrap around the range instead of clamping. */
   wraps: boolean;
+  /** How far slider plus pad may go: the range the engine renders cleanly. */
+  engineMin: number;
+  engineMax: number;
 }
 
 /** Anchors per pad; mirrors `blend_pad::MAX_ANCHORS`. */
@@ -263,21 +266,21 @@ export const anchorValues = (pad: BlendPad, parameters: Array<BlendPadParameter>
   return values;
 };
 
-/** Brings a value into the slider's range, wrapping a hue (`f64::rem_euclid`). */
+/** Brings slider plus pad into the engine's range, wrapping a hue (`f64::rem_euclid`). */
 const limit = (parameter: BlendPadParameter, value: number) => {
-  if (!parameter.wraps) return Math.min(parameter.max, Math.max(parameter.min, value));
+  if (!parameter.wraps) return Math.min(parameter.engineMax, Math.max(parameter.engineMin, value));
   const span = parameter.max - parameter.min;
   const rest = (value - parameter.min) % span;
   return (rest < 0 ? rest + span : rest) + parameter.min;
 };
 
 /**
- * Bounds the anchors' summed offset to the slider's whole span either way, so it can still
+ * Bounds the anchors' summed offset to the engine's whole span either way, so it can still
  * lower a one-sided slider (`Parameter::limit_offset`); a hue wraps.
  */
 const limitOffset = (parameter: BlendPadParameter, offset: number) => {
   if (parameter.wraps) return limit(parameter, offset);
-  const span = parameter.max - parameter.min;
+  const span = parameter.engineMax - parameter.engineMin;
   return Math.min(span, Math.max(-span, offset));
 };
 
@@ -321,8 +324,8 @@ export const blendPadValue = (
   return offset === 0 ? undefined : withBlendPadOffset(parameter, value, offset);
 };
 
-/** Bake: the slider values with the pad's offsets written into them (only those it moves). */
-export const bakeBlendPad = (
+/** Slider plus pad for each slider the pad moves, as the renderer uses them; Bake writes these. */
+export const blendPadTotals = (
   values: Record<string, unknown>,
   pad: BlendPad | null | undefined,
   parameters: Array<BlendPadParameter>,
@@ -337,6 +340,13 @@ export const bakeBlendPad = (
       }),
   );
 };
+
+/** The sliders whose total is past their own range, so Bake cannot write it into them. */
+export const slidersPastRange = (totals: Record<string, number>, parameters: Array<BlendPadParameter>): Array<string> =>
+  parameters
+    .filter((parameter) => parameter.id in totals)
+    .filter((parameter) => totals[parameter.id] < parameter.min || totals[parameter.id] > parameter.max)
+    .map((parameter) => parameter.id);
 
 /** The tools a new pad starts with (owner, 2026-11-13): Exposure at the top, Whites and Blacks below. */
 const DEFAULT_ANCHORS = [

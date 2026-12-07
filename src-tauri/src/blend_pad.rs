@@ -24,9 +24,11 @@ pub const MAX_ANCHORS: usize = 8;
 const EPSILON: f64 = 1e-9;
 
 /// A slider the pad can drive, with the range and step of its slider (`ADJUSTMENT_CONTROLS` in
-/// `utils/adjustmentControls.ts`). The pad panel reads this list through
-/// [`get_blend_pad_parameters`] (`BlendPadParameter` in `utils/blendPad.ts`).
+/// `utils/adjustmentControls.ts`) and the range the engine renders cleanly, which slider plus
+/// pad may use. The pad panel reads this list through [`get_blend_pad_parameters`]
+/// (`BlendPadParameter` in `utils/blendPad.ts`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Parameter {
     pub id: &'static str,
     pub min: f64,
@@ -34,19 +36,28 @@ pub struct Parameter {
     pub step: f64,
     /// A hue: values wrap around the range instead of clamping.
     pub wraps: bool,
+    /// How far slider plus pad may go (Plan item 104, owner 2026-12-07): as far as the
+    /// shader renders cleanly, in slider units; the slider's own range for a hue.
+    pub engine_min: f64,
+    pub engine_max: f64,
 }
 
 impl Parameter {
-    const fn signed(id: &'static str) -> Self {
+    /// A −100…100 slider that the pad may take to `engine_min`…`engine_max`.
+    const fn signed(id: &'static str, engine_min: f64, engine_max: f64) -> Self {
         Self {
             id,
             min: -100.0,
             max: 100.0,
             step: 1.0,
             wraps: false,
+            engine_min,
+            engine_max,
         }
     }
 
+    /// A −5…5 EV slider; the pad may take it to ±8, 10 EV in the shader (`SCALES.exposure`),
+    /// where noise reduction already clamps Exposure (`sharpen_nr_sigma`).
     const fn exposure(id: &'static str) -> Self {
         Self {
             id,
@@ -54,73 +65,88 @@ impl Parameter {
             max: 5.0,
             step: 0.01,
             wraps: false,
+            engine_min: -8.0,
+            engine_max: 8.0,
         }
     }
 
-    /// A 0–100 slider such as Glow Amount.
-    const fn positive(id: &'static str) -> Self {
+    /// A 0–100 slider such as Glow Amount that the pad may take to `engine_max`.
+    const fn positive(id: &'static str, engine_max: f64) -> Self {
         Self {
             id,
             min: 0.0,
             max: 100.0,
             step: 1.0,
             wraps: false,
+            engine_min: 0.0,
+            engine_max,
         }
     }
 
-    /// Brings a value into the slider's range.
+    /// Brings slider plus pad into the engine's range, wrapping a hue.
     fn limit(&self, value: f64) -> f64 {
         if self.wraps {
             let span = self.max - self.min;
             (value - self.min).rem_euclid(span) + self.min
         } else {
-            value.clamp(self.min, self.max)
+            value.clamp(self.engine_min, self.engine_max)
         }
     }
 
-    /// Bounds the anchors' summed offset: at most the slider's whole span either way, so a
+    /// Bounds the anchors' summed offset: at most the engine's whole span either way, so a
     /// negative offset can still lower a one-sided slider (Glow 50 with −30 gives 20); only
-    /// the slider plus the offset is kept in the slider's range.
+    /// the slider plus the offset is kept in the engine's range.
     fn limit_offset(&self, offset: f64) -> f64 {
         if self.wraps {
             self.limit(offset)
         } else {
-            let span = self.max - self.min;
+            let span = self.engine_max - self.engine_min;
             offset.clamp(-span, span)
         }
     }
 }
 
 /// The sliders the pad can drive: global sliders that change a uniform of the main shader (Light
-/// Flare also its generation pass, as its slider does), so a drag stays fast.
+/// Flare also its generation pass, as its slider does), so a drag stays fast. Each engine limit
+/// is where the shader (`shader.wgsl`, scaled by `image_processing::SCALES`) stops rendering
+/// cleanly or stops responding; checked by the owner with `blend_pad_engine_limits`.
 pub const PARAMETERS: [Parameter; 21] = [
     Parameter::exposure("exposure"),
     Parameter::exposure("brightness"),
-    Parameter::signed("contrast"),
-    Parameter::signed("highlights"),
-    Parameter::signed("shadows"),
-    Parameter::signed("whites"),
-    Parameter::signed("blacks"),
-    Parameter::signed("temperature"),
-    Parameter::signed("tint"),
-    Parameter::signed("vibrance"),
-    Parameter::signed("saturation"),
+    // The S-curve's steepness is capped near 3×, so past this little more happens.
+    Parameter::signed("contrast", -150.0, 150.0),
+    // `TONE_MAX`: the shader clamps the four tone sliders here.
+    Parameter::signed("highlights", -110.0, 110.0),
+    Parameter::signed("shadows", -110.0, 110.0),
+    Parameter::signed("whites", -110.0, 110.0),
+    Parameter::signed("blacks", -110.0, 110.0),
+    // At ±125 one channel's white balance gain reaches 0 (`apply_white_balance`).
+    Parameter::signed("temperature", -110.0, 110.0),
+    Parameter::signed("tint", -200.0, 200.0),
+    // Below −100 colours invert (`apply_creative_color`).
+    Parameter::signed("vibrance", -100.0, 150.0),
+    Parameter::signed("saturation", -100.0, 150.0),
     Parameter {
         id: "hue",
         min: -180.0,
         max: 180.0,
         step: 1.0,
         wraps: true,
+        engine_min: -180.0,
+        engine_max: 180.0,
     },
-    Parameter::signed("clarity"),
-    Parameter::signed("dehaze"),
-    Parameter::signed("structure"),
-    Parameter::signed("centré"),
-    Parameter::signed("vignetteAmount"),
-    Parameter::positive("gaussianBlurAmount"),
-    Parameter::positive("glowAmount"),
-    Parameter::positive("flareAmount"),
-    Parameter::positive("grainAmount"),
+    // Negative Clarity and Structure would invert detail past about −278.
+    Parameter::signed("clarity", -150.0, 150.0),
+    Parameter::signed("dehaze", -200.0, 200.0),
+    Parameter::signed("structure", -150.0, 150.0),
+    // Past about +310 the frame's edges turn grey, then invert.
+    Parameter::signed("centré", -150.0, 150.0),
+    Parameter::signed("vignetteAmount", -150.0, 150.0),
+    // The shader mixes at most fully toward the blur.
+    Parameter::positive("gaussianBlurAmount", 100.0),
+    Parameter::positive("glowAmount", 200.0),
+    Parameter::positive("flareAmount", 200.0),
+    Parameter::positive("grainAmount", 200.0),
 ];
 
 /// The sliders the pad can drive, so the pad panel offers and resolves exactly these.
@@ -575,8 +601,8 @@ impl Offsets {
         parameter_index(id).map_or(0.0, |index| self.0[index])
     }
 
-    /// The slider's value with the pad's offset added, kept in the slider's range. A slider the
-    /// pad does not move keeps its value exactly.
+    /// The slider's value with the pad's offset added, kept in the engine's range, which may
+    /// pass the slider's (Plan item 104). A slider the pad does not move keeps its value exactly.
     pub fn apply(&self, id: &str, value: f64) -> f64 {
         match parameter_index(id) {
             Some(index) if self.0[index] != 0.0 => PARAMETERS[index].limit(value + self.0[index]),
@@ -754,7 +780,7 @@ mod tests {
     }
 
     #[test]
-    fn shared_parameters_add_and_only_the_slider_total_clamps() {
+    fn shared_parameters_add_and_only_the_total_clamps() {
         let stacked = offsets(
             (0.0, 1.0),
             vec![anchor("contrast", TOP, 40.0), anchor("contrast", TOP, 30.0)],
@@ -765,22 +791,31 @@ mod tests {
             vec![anchor("contrast", TOP, 80.0), anchor("contrast", TOP, 80.0)],
         );
         assert_eq!(large.offset("contrast"), 160.0);
-        assert_eq!(large.apply("contrast", 0.0), 100.0);
+        assert_eq!(large.apply("contrast", 0.0), 150.0);
         // The whole offset still counts against a slider set the other way.
         assert_eq!(large.apply("contrast", -80.0), 80.0);
+        // The sum is bounded by the engine's whole span, −150…150.
         let beyond = offsets(
             (0.0, 1.0),
-            (0..3).map(|_| anchor("contrast", TOP, 100.0)).collect(),
+            (0..4).map(|_| anchor("contrast", TOP, 100.0)).collect(),
         );
-        assert_eq!(beyond.offset("contrast"), 200.0);
+        assert_eq!(beyond.offset("contrast"), 300.0);
+        assert_eq!(beyond.apply("contrast", -100.0), 150.0);
     }
 
     #[test]
-    fn offsets_add_to_the_slider_within_its_range() {
+    fn offsets_pass_the_slider_range_up_to_the_engine_limit() {
         let resolved = offsets((0.0, 1.0), vec![anchor("contrast", TOP, 60.0)]);
         assert_eq!(resolved.apply("contrast", 20.0), 80.0);
-        assert_eq!(resolved.apply("contrast", 70.0), 100.0);
+        assert_eq!(resolved.apply("contrast", 70.0), 130.0);
+        assert_eq!(resolved.apply("contrast", 100.0), 150.0);
         assert_eq!(resolved.apply("exposure", 1.234), 1.234);
+        let exposure = offsets((0.0, 1.0), vec![anchor("exposure", TOP, 3.0)]);
+        assert_eq!(exposure.apply("exposure", 4.0), 7.0);
+        assert_eq!(exposure.apply("exposure", 5.0), 8.0);
+        // Saturation stops at −100, where colours would invert.
+        let saturation = offsets((0.0, -1.0), vec![anchor("saturation", TOP, 60.0)]);
+        assert_eq!(saturation.apply("saturation", -80.0), -100.0);
     }
 
     #[test]
@@ -886,7 +921,8 @@ mod tests {
         assert_eq!(reverse.apply("glowAmount", 30.0), 0.0);
         assert_eq!(reverse.apply("glowAmount", 0.0), 0.0);
         let toward = offsets((0.0, 1.0), vec![anchor("glowAmount", TOP, 40.0)]);
-        assert_eq!(toward.apply("glowAmount", 80.0), 100.0);
+        assert_eq!(toward.apply("glowAmount", 80.0), 120.0);
+        assert_eq!(toward.apply("glowAmount", 180.0), 200.0);
     }
 
     #[test]
@@ -979,6 +1015,18 @@ mod tests {
                 parameter.id
             );
             assert_eq!(entry["wraps"], parameter.wraps, "{}", parameter.id);
+            assert_eq!(
+                entry["engineMin"].as_f64(),
+                Some(parameter.engine_min),
+                "{}",
+                parameter.id
+            );
+            assert_eq!(
+                entry["engineMax"].as_f64(),
+                Some(parameter.engine_max),
+                "{}",
+                parameter.id
+            );
         }
         for case in vectors["cases"].as_array().unwrap() {
             let resolved = Offsets::from_adjustments(&json!({ "blendPad": case["pad"] }));
@@ -990,6 +1038,19 @@ mod tests {
                     case["name"],
                     parameter.id,
                     resolved.offset(parameter.id)
+                );
+            }
+            // Optional: slider values and the totals the renderer uses with them.
+            let Some(totals) = case["totals"].as_object() else {
+                continue;
+            };
+            for (id, expected) in totals {
+                let slider = case["sliders"][id].as_f64().unwrap();
+                let total = resolved.apply(id, slider);
+                assert!(
+                    (total - expected.as_f64().unwrap()).abs() < 1e-9,
+                    "{}: {id} at {slider} totals {total}, expected {expected}",
+                    case["name"]
                 );
             }
         }

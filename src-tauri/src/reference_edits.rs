@@ -294,6 +294,43 @@ pub(crate) fn tone_sweep(file: &str) -> Vec<(String, Value)> {
         .collect()
 }
 
+/// The Orbit Blend Pad's engine limits on the photo `file` (Plan item 104): for each pad tool
+/// whose engine limit passes its slider's end, the slider alone at that end (`contrast+100`)
+/// and the same with a pad at its anchor taking it to the limit (`contrast+150`), so the owner
+/// can see the limit renders cleanly. Same tone mapper as [`tone_sweep`].
+pub(crate) fn pad_limit_sweep(file: &str) -> Vec<(String, Value)> {
+    let tone_mapper = if crate::formats::is_raw_file(file) {
+        "natural"
+    } else {
+        "basic"
+    };
+    let mut sweep = vec![("plain".to_string(), base(tone_mapper))];
+    for parameter in crate::blend_pad::PARAMETERS.iter().filter(|p| !p.wraps) {
+        for (end, limit) in [
+            (parameter.min, parameter.engine_min),
+            (parameter.max, parameter.engine_max),
+        ] {
+            if end == limit {
+                continue;
+            }
+            let id = parameter.id;
+            let at_end = with(base(tone_mapper), json!({ id: end }));
+            let pad = json!({
+                "version": 1,
+                "enabled": true,
+                "shape": "circle",
+                "amount": 1,
+                "puck": { "x": 0, "y": 1 },
+                "anchors": [{ "id": "a", "param": id, "t": 0.25, "target": limit - end }],
+            });
+            let at_limit = with(at_end.clone(), json!({ "blendPad": pad }));
+            sweep.push((format!("{id}{end:+}"), at_end));
+            sweep.push((format!("{id}{limit:+}"), at_limit));
+        }
+    }
+    sweep
+}
+
 /// `edit` with `changes` on top (top-level keys replaced).
 fn with(mut edit: Value, changes: Value) -> Value {
     if let (Some(edit), Value::Object(changes)) = (edit.as_object_mut(), changes) {
@@ -811,6 +848,39 @@ mod tests {
             assert_eq!(moved, usize::from(index > 0), "{label}");
         }
         assert_eq!(tone_sweep("TIFF.tif")[0].1["toneMapper"], "basic");
+    }
+
+    /// The pad sweep pairs each tool's slider end with the pad taking it to the engine limit,
+    /// and the renderer reads that limit from it.
+    #[test]
+    fn pad_limit_sweeps_reach_each_engine_limit() {
+        let sweep = pad_limit_sweep("photo.CR3");
+        assert_eq!(sweep[0], ("plain".to_string(), base("natural")));
+        let labels: Vec<&str> = sweep.iter().map(|(label, _)| label.as_str()).collect();
+        for pair in [
+            "contrast+100",
+            "contrast+150",
+            "saturation+150",
+            "exposure-8",
+        ] {
+            assert!(labels.contains(&pair), "{pair} missing from {labels:?}");
+        }
+        // Saturation's lower end equals its limit, and Blur and Hue have nothing past theirs.
+        for absent in ["saturation-100", "gaussianBlurAmount+100", "hue+180"] {
+            assert!(!labels.contains(&absent), "{absent}");
+        }
+        for (label, edit) in &sweep[1..] {
+            assert!(sweep.iter().filter(|(other, _)| other == label).count() == 1);
+            let id = crate::blend_pad::PARAMETERS
+                .iter()
+                .map(|parameter| parameter.id)
+                .find(|id| label.starts_with(id) && edit.get(*id).is_some())
+                .unwrap();
+            let expected: f64 = label[id.len()..].parse().unwrap();
+            let offsets = crate::blend_pad::Offsets::from_adjustments(edit);
+            let total = offsets.apply(id, edit[id].as_f64().unwrap());
+            assert!((total - expected).abs() < 1e-9, "{label} renders {total}");
+        }
     }
 
     /// The features an edit claims are really in it, as the renderer reads them.

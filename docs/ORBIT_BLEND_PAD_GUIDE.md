@@ -234,9 +234,12 @@ The pad **adds to the sliders**. It never moves a slider itself.
 
 - **They add up.** Contrast slider +20, pad +40: the photo uses +60.
 - **They can cancel.** Exposure slider +1.00, pad −1.00: the photo uses 0.
-- **The total stays inside the slider's range.** Contrast slider +50, pad
-  +70: the photo uses +100 (the slider's maximum), not +120. Past that
-  point, moving the puck further changes nothing for that tool.
+- **The total can go past the slider's range**, up to the tool's
+  **limit**: as far as the photo still renders cleanly. Contrast slider
+  +50, pad +70: the photo uses +120, although the slider itself stops at
+  +100. Contrast slider +100, pad +70: the photo uses +150, Contrast's
+  limit. Past the limit, moving the puck further changes nothing for that
+  tool. The limits are in the table below.
 - **Tools from 0 to 100 stop at 0.** Glow, Light Flare, Grain and Gaussian
   Blur cannot go below 0, but the pad can still lower them. See Example 7.
 - **Hue wraps around** instead of stopping: Hue slider +170 with pad +30
@@ -257,6 +260,29 @@ Glow slider at 50; a Glow tool with +40 at its dot.
 | Centre | 50 |
 | Opposite ring | 10 |
 | Opposite ring, Glow slider at 30 instead | 0 (cannot go below 0) |
+| On the dot, Glow slider at 90 instead | 130 (past the slider's 100; Glow's limit is 200) |
+
+### How far each tool can go
+
+The slider keeps its own range; slider plus pad together may go as far as
+the tool's limit. Each limit is where the picture would stop looking
+clean (colours inverting, a colour channel running out) or where the tool
+stops doing more.
+
+| Tool | Slider | Slider plus pad |
+|---|---|---|
+| Exposure, Brightness | −5.00 to +5.00 | −8.00 to +8.00 |
+| Contrast, Clarity, Structure, Centré, Vignette | −100 to +100 | −150 to +150 |
+| Highlights, Shadows, Whites, Blacks, Temperature | −100 to +100 | −110 to +110 |
+| Tint, Dehaze | −100 to +100 | −200 to +200 |
+| Vibrance, Saturation | −100 to +100 | −100 to +150 (below −100 colours would invert) |
+| Hue | −180 to +180 | wraps around, as before |
+| Gaussian Blur | 0 to 100 | 0 to 100 (100 is already fully blurred) |
+| Glow, Light Flare, Grain | 0 to 100 | 0 to 200 |
+
+**Edits made before this change:** a pad whose total was cut off at the
+slider's end now goes further, up to the limit, so such a photo looks
+stronger than before. Every other pad looks exactly as before.
 
 ### Seeing the combined value on the sliders
 
@@ -264,6 +290,8 @@ Glow slider at 50; a Glow tool with +40 at its dot.
   before its own value**, in the accent colour, e.g. "**[60]** 20". Hover
   the bracket: "With the Blend Pad".
 - The slider's track shows a small accent **tick** at the same place.
+  When the total is past the slider's end, the tick sits at the end and
+  the bracket shows the real value, e.g. "**[7.00]** 4.00".
 - With the puck at the centre (or the pad off), neither appears.
 
 ### Bake into sliders
@@ -273,6 +301,12 @@ sliders** and puts the puck back in the centre. The photo looks exactly
 the same afterwards, but the values now live in the normal sliders.
 Example: Contrast slider +20, pad +40. After Bake: Contrast slider +60,
 pad adds 0. Bake is one undo step.
+
+**Bake is greyed out while a total is past its slider's range**, because
+the slider could not hold it and the photo would change. Hover the stamp
+to see which tools: e.g. Exposure slider +4.00, pad +3.00 (total +7.00).
+Move the puck or lower the slider until every total fits its slider, and
+Bake is available again.
 
 ## Moving the puck and the tools
 
@@ -398,7 +432,7 @@ off for that tool.
 
 **A tool seems to do nothing.** The puck may be at the centre or on the
 line's middle, the tool may be muted, the pad may be off, Amount may be 0,
-the slider may already be at its limit, or the tool's section may be
+slider plus pad may already be at the tool's limit, or the tool's section may be
 hidden in Adjustments. In Polar mode, a tool far from the puck's direction
 gets nothing; in Normalized mode, a far tool gets only a small share.
 
@@ -407,6 +441,10 @@ Normalized mode, which is never neutral. Switch to Axis or Polar, or turn
 the pad off.
 
 **I want to keep the result and stop using the pad.** Use Bake.
+
+**Bake is greyed out.** Either the puck is at the centre (nothing to
+bake), or a tool's total is past its slider's range; the stamp's tooltip
+names the tool.
 
 **I want the same setup on other photos.** Save a pad preset, or copy and
 paste with "Blend Pad" ticked.

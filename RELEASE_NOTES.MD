@@ -5,6 +5,25 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.148.0-dev-blend-pad-cumulative — 2026-12-07
+
+### Develop
+
+- **Orbit Blend Pad: slider plus pad can go past the slider's range.**
+  The pad now adds its full amount on top of a slider even when the
+  slider is near its end, up to a limit per tool where the picture still
+  renders cleanly: Exposure and Brightness ±8.00; Contrast, Clarity,
+  Structure, Centré and Vignette ±150; Highlights, Shadows, Whites, Blacks
+  and Temperature ±110; Tint and Dehaze ±200; Vibrance and Saturation
+  −100 to +150; Glow, Light Flare and Grain up to 200. The sliders keep
+  their ranges; a slider the pad moves shows the real total in brackets.
+- **Bake into sliders** is greyed out while a tool's total is past its
+  slider's range, so Bake never changes the photo; its tooltip names the
+  tools.
+- Photos edited earlier whose pad was held back at a slider's end now
+  look stronger, up to the new limit. All other pads look exactly as
+  before.
+
 ## 1.147.4-dev-library-small — 2026-12-07
 
 ### Library

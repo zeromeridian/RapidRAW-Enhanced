@@ -118,7 +118,8 @@ pub(crate) fn scene(width: u32, height: u32) -> DynamicImage {
 mod tests {
     use super::*;
     use crate::reference_edits::{
-        EDIT_SET_VERSION, Feature, Photo, REFERENCE_EDITS, Size, TONE_SWEEP_PHOTOS, tone_sweep,
+        EDIT_SET_VERSION, Feature, Photo, REFERENCE_EDITS, Size, TONE_SWEEP_PHOTOS,
+        pad_limit_sweep, tone_sweep,
     };
     use image::codecs::jpeg::JpegEncoder;
     use image::imageops::FilterType;
@@ -292,16 +293,16 @@ mod tests {
     const SWEEP_LONG_EDGE: u32 = 2560;
     const SWEEP_JPEG_QUALITY: u8 = 95;
 
-    /// Item 19b's phase (c): the photos of `TONE_SWEEP_PHOTOS`, plain and with each swept tone
-    /// slider alone (`reference_edits::tone_sweep`), saved as sRGB JPEGs to
-    /// `images/tone-sweeps/` (replacing the previous run) to compare with Lightroom Classic
-    /// exports of the same settings (presets in `images/lrc-presets/`).
-    /// Run on the Mac: `cargo test tone_slider_sweeps -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "needs the owner's photos in images/ and a GPU (HANDOFF.md)"]
-    fn tone_slider_sweeps() {
-        let renderer = ReferenceRenderer::new().expect("the tone sweeps need a GPU");
-        let sweeps = photos_dir().join("tone-sweeps");
+    /// Renders `sweep` of each of `TONE_SWEEP_PHOTOS` and saves every render as an sRGB JPEG
+    /// to `images/<folder>/<stem>_<label>.jpg` (replacing the previous run); `inspect` also
+    /// gets each saved picture, in the sweep's order.
+    fn save_sweeps(
+        folder: &str,
+        sweep: fn(&str) -> Vec<(String, serde_json::Value)>,
+        mut inspect: impl FnMut(&str, &str, &RgbImage),
+    ) {
+        let renderer = ReferenceRenderer::new().expect("the sweeps need a GPU");
+        let sweeps = photos_dir().join(folder);
         std::fs::create_dir_all(&sweeps).unwrap();
         let mut failures = Vec::new();
 
@@ -315,7 +316,7 @@ mod tests {
                 }
             };
             let stem = Path::new(name).file_stem().unwrap().to_string_lossy();
-            for (label, adjustments) in tone_sweep(name) {
+            for (label, adjustments) in sweep(name) {
                 let render = match renderer.render(
                     &path,
                     &decoded,
@@ -337,10 +338,52 @@ mod tests {
                     .encode_image(&small)
                     .unwrap();
                 eprintln!("{}", file.display());
+                inspect(&stem, &label, &small);
             }
             renderer.forget_sources();
         }
         assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    }
+
+    /// Item 19b's phase (c): the photos of `TONE_SWEEP_PHOTOS`, plain and with each swept tone
+    /// slider alone (`reference_edits::tone_sweep`), saved to `images/tone-sweeps/` to compare
+    /// with Lightroom Classic exports of the same settings (presets in `images/lrc-presets/`).
+    /// Run on the Mac: `cargo test tone_slider_sweeps -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the owner's photos in images/ and a GPU (HANDOFF.md)"]
+    fn tone_slider_sweeps() {
+        save_sweeps("tone-sweeps", tone_sweep, |_, _, _| {});
+    }
+
+    /// Plan item 104: each Orbit Blend Pad tool at its slider's end and taken by the pad to its
+    /// engine limit (`reference_edits::pad_limit_sweep`), saved to `images/pad-limits/` for the
+    /// owner to check that every limit renders cleanly. Prints how far each limit moves the
+    /// picture from the slider's end (a mean near 0 means the limit adds nothing).
+    /// Run on the Mac: `cargo test blend_pad_engine_limits -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the owner's photos in images/ and a GPU (HANDOFF.md)"]
+    fn blend_pad_engine_limits() {
+        let mut at_end: Option<RgbImage> = None;
+        let mut report = Vec::new();
+        save_sweeps("pad-limits", pad_limit_sweep, |stem, label, picture| {
+            // The sweep pairs each slider end with its limit, the end first.
+            match at_end.take() {
+                Some(end) => {
+                    let change = difference(&end, picture);
+                    report.push(format!(
+                        "| {stem} | {label} | {:.2} | {} | {:.1} % |",
+                        change.mean,
+                        change.worst,
+                        change.changed * 100.0
+                    ));
+                }
+                None if label != "plain" => at_end = Some(picture.clone()),
+                None => {}
+            }
+        });
+        eprintln!("\nChange from the slider's end to the engine limit, in 8-bit levels");
+        eprintln!("| Photo | Limit | Mean | Worst | Values changed |\n|---|---|---|---|---|");
+        eprintln!("{}", report.join("\n"));
     }
 
     /// Tone bands by the luma of a pixel in its app's plain picture, in 8-bit sRGB levels
