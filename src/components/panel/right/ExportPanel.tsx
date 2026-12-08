@@ -38,7 +38,7 @@ import {
 import { textsForTemplate } from '../../../utils/filenameTemplates';
 import ExportConflictModal from '../../modals/ExportConflictModal';
 import { useExportSettings } from '../../../hooks/useExportSettings';
-import { useExportStore } from '../../../store/useExportStore';
+import { differsFromPreset, exportSettingsOfPreset, useExportStore } from '../../../store/useExportStore';
 import { useOsPlatform } from '../../../hooks/useOsPlatform';
 import Text from '../../ui/Text';
 import PanelHeader from '../../ui/PanelHeader';
@@ -352,12 +352,17 @@ export default function ExportPanel({
 
   // The settings are shared by every Export panel: the first one shown restores the last used.
   useEffect(() => {
-    const { hasRestoredLastUsed, markLastUsedRestored } = useExportStore.getState();
+    const { hasRestoredLastUsed, markLastUsedRestored, setSelectedPresetId } = useExportStore.getState();
     if (hasRestoredLastUsed || appSettings === null || !isVisible) return;
     markLastUsedRestored();
-    const lastUsed = appSettings.exportPresets?.find((p) => p.id === '__last_used__');
+    const presets = appSettings.exportPresets ?? [];
+    const lastUsed = presets.find((p) => p.id === '__last_used__');
     if (lastUsed) {
       handleApplyPreset(lastUsed);
+      // Names the saved preset the restored settings equal, so it shows as loaded.
+      const restored = exportSettingsOfPreset(lastUsed);
+      const matching = presets.find((p) => p.id !== '__last_used__' && !differsFromPreset(restored, p));
+      if (matching) setSelectedPresetId(matching.id);
     }
   }, [appSettings, handleApplyPreset, isVisible]);
 

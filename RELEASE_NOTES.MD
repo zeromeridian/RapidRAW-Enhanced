@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.150.6-dev-slider-previews-albums — 2026-12-08
+
+### Export
+
+- After a restart, the export panel names the preset its restored
+  settings come from, when they equal a saved preset, instead of
+  showing no preset.
+
 ## 1.150.5-dev-slider-previews-albums — 2026-12-07
 
 ### Export

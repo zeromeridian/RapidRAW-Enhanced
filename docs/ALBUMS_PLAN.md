@@ -24,12 +24,13 @@ is its own MINOR on its own `dev/…` branch from `develop`.
   skipped virtual copies are counted in the panel before copying (not in
   a final toast), and a copy keeps its original's modified time unless
   the capture-date timestamps option is on. Copy Originals is not
-  offered on Android. Refined `1.150.1`–`1.150.5` (owner 2026-12-07):
+  offered on Android. Refined `1.150.1`–`1.150.6` (owner 2026-12-07/08):
   export Destination saved in presets; red `*` for preset changes; one
   shared export state for Develop and Library; Copy Originals became
   the export format **Original** (any export, saved in presets), so the
   album-only mode switch is gone; Export Album opens the album, and
-  leaving the album ends the album export (`1.150.5`).
+  leaving the album ends the album export (`1.150.5`); after a restart
+  the panel names the preset equal to the restored settings (`1.150.6`).
 - Item 77: reshaped by the owner 2026-12-07 into Publish albums (LrC
   Publish Services): phase 1 folder, phase 2 SFTP; see its section. Not
   started. **Order (owner 2026-12-07):** phase 1 (folder) right after
