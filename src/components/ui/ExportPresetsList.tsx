@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2, Save, X, Check } from 'lucide-react';
 import { ExportPreset } from './ExportImportProperties';
+import { differsFromPreset, ExportPanelSettings, useExportStore } from '../../store/useExportStore';
 import { AppSettings } from './AppProperties';
 import Dropdown from './Dropdown';
 import Text from './Text';
@@ -10,7 +11,7 @@ import { TextVariants } from '../../types/typography';
 
 interface ExportPresetsListProps {
   appSettings: AppSettings | null;
-  currentSettings: Omit<ExportPreset, 'id' | 'name'>;
+  currentSettings: ExportPanelSettings;
   onApplyPreset: (preset: ExportPreset) => void;
   onSettingsChange: (settings: AppSettings) => void;
 }
@@ -24,7 +25,9 @@ export default function ExportPresetsList({
   const { t } = useTranslation();
   const [isCreating, setIsCreating] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
-  const [selectedPresetId, setSelectedPresetId] = useState<string>('');
+  // Shared by every Export panel, as the settings are.
+  const selectedPresetId = useExportStore((state) => state.selectedPresetId);
+  const setSelectedPresetId = useExportStore((state) => state.setSelectedPresetId);
   const [isSaved, setIsSaved] = useState(false);
   const presets = appSettings?.exportPresets || [];
 
@@ -56,6 +59,8 @@ export default function ExportPresetsList({
   };
 
   const isDefault = selectedPresetId.startsWith('default-');
+  const selectedPreset = presets.find((preset) => preset.id === selectedPresetId);
+  const isModified = !!selectedPreset && differsFromPreset(currentSettings, selectedPreset);
 
   const handleOverwritePreset = () => {
     if (!selectedPresetId || isDefault || !appSettings) return;
@@ -110,6 +115,17 @@ export default function ExportPresetsList({
             options={dropdownOptions}
             placeholder={t('ui.exportPresets.placeholder')}
             className="w-full"
+            selectedSuffix={
+              isModified ? (
+                <span
+                  aria-label={t('ui.exportPresets.modified')}
+                  className="font-bold text-red-500"
+                  data-tooltip={t('ui.exportPresets.modified')}
+                >
+                  *
+                </span>
+              ) : undefined
+            }
           />
 
           <button

@@ -65,6 +65,7 @@ import {
   Option,
   OPTION_SEPARATOR,
   Panel,
+  Album,
   AlbumItem,
   AlbumGroup,
   ExternalEditor,
@@ -97,6 +98,7 @@ import {
   addPhotosToAlbum,
   forgetMissingAlbums,
   getTargetAlbum,
+  openAlbumExport,
   setTargetAlbumId,
   toastAddedToAlbum,
 } from '../utils/albums';
@@ -107,6 +109,7 @@ const OPEN_AS_LAYERS_CONFIRM_ABOVE = 10;
 export interface UseAppContextMenusProps {
   handleImageSelect: (path: string) => void;
   handleBackToLibrary: () => void;
+  handleSelectAlbum: (albumId: string, albumName: string, imagePaths: string[]) => Promise<void>;
   handleRenameFiles: (paths: string[]) => void;
   handleImportClick: (path: string) => void;
   handleLibraryRefresh: () => Promise<void>;
@@ -683,7 +686,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
         } else {
           if (selectedImage) props.handleBackToLibrary();
           setLibrary({ multiSelectedPaths: finalSelection, libraryActivePath: path });
-          setUI({ isLibraryExportPanelVisible: true });
+          setUI({ isLibraryExportPanelVisible: true, exportAlbumId: null });
         }
       };
 
@@ -1378,6 +1381,20 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
                           icon: Plus,
                           onClick: () => setTargetAlbumId(item.id),
                         },
+                    {
+                      label: t('contextMenus.albums.exportAlbum'),
+                      icon: FileInput,
+                      disabled: (item as Album).images.length === 0,
+                      onClick: async () => {
+                        // The album is exported from its own Library view, so the grid shows what is exported.
+                        if (useEditorStore.getState().selectedImage) props.handleBackToLibrary();
+                        const album = item as Album;
+                        if (useLibraryStore.getState().activeAlbumId !== album.id) {
+                          await props.handleSelectAlbum(album.id, album.name, album.images);
+                        }
+                        openAlbumExport(album.id);
+                      },
+                    },
                   ]
                 : []),
               { type: OPTION_SEPARATOR },
@@ -1425,7 +1442,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
 
       showContextMenu(event.clientX, event.clientY, options);
     },
-    [showContextMenu, albumIcons, t],
+    [props.handleBackToLibrary, props.handleSelectAlbum, showContextMenu, albumIcons, t],
   );
 
   const handleMainLibraryContextMenu = useCallback(

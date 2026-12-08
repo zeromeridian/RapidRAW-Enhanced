@@ -87,6 +87,7 @@ export enum Invokes {
   DeleteFolder = 'delete_folder',
   DuplicateFile = 'duplicate_file',
   EstimateExportSizes = 'estimate_export_sizes',
+  CopyOriginals = 'copy_originals',
   ExportImages = 'export_images',
   FindExportConflicts = 'find_export_conflicts',
   StartEditorRoundTrip = 'start_editor_round_trip',

@@ -22,6 +22,7 @@ export type MenuCommand =
   | 'deleteRejected'
   | 'displayCull'
   | 'displayList'
+  | 'exportAlbum'
   | 'filmstrip'
   | 'keyboardShortcuts'
   | 'leftPanel'
@@ -197,6 +198,7 @@ export const MENU_BAR: MenuDefinition[] = [
         command('removeFromAlbum', 'menuBar.items.removeFromAlbum'),
         SEPARATOR,
         action('new_album', 'menuBar.items.newAlbum'),
+        command('exportAlbum', 'contextMenus.albums.exportAlbum'),
       ]),
       SEPARATOR,
       action('refine_photos', 'menuBar.items.refinePhotos'),

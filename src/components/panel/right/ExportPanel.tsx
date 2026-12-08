@@ -27,7 +27,7 @@ import {
   TiffBitDepth,
   WatermarkAnchor,
 } from '../../ui/ExportImportProperties';
-import { Invokes, SelectedImage, AppSettings } from '../../ui/AppProperties';
+import { Album, Invokes, SelectedImage, AppSettings } from '../../ui/AppProperties';
 import ExportPresetsList from '../../ui/ExportPresetsList';
 import FilenameTemplateEditor from '../../ui/FilenameTemplateEditor';
 import {
@@ -38,6 +38,7 @@ import {
 import { textsForTemplate } from '../../../utils/filenameTemplates';
 import ExportConflictModal from '../../modals/ExportConflictModal';
 import { useExportSettings } from '../../../hooks/useExportSettings';
+import { useExportStore } from '../../../store/useExportStore';
 import { useOsPlatform } from '../../../hooks/useOsPlatform';
 import Text from '../../ui/Text';
 import PanelHeader from '../../ui/PanelHeader';
@@ -51,6 +52,8 @@ const carriesSourceExif = (format: string) =>
   [FileFormats.Jpeg, FileFormats.Tiff, FileFormats.Jxl, FileFormats.Webp].includes(format as FileFormats);
 
 interface ExportPanelProps {
+  /** Export Album… (Plan item 76): the album's photos instead of the selection, with Copy Originals. */
+  album?: Album | null;
   exportState: ExportState;
   multiSelectedPaths: Array<string>;
   selectedImage: SelectedImage | null;
@@ -61,6 +64,9 @@ interface ExportPanelProps {
   isVisible?: boolean;
   onClose?: () => void;
 }
+
+/** The Destination choices: the folder picked at export, a saved folder, or beside each source. */
+type DestinationMode = 'ask' | 'folder' | 'source';
 
 interface ConflictAnswer {
   resolution: ExportConflictResolution;
@@ -231,6 +237,7 @@ function WatermarkPreview({
 }
 
 export default function ExportPanel({
+  album = null,
   exportState,
   multiSelectedPaths,
   selectedImage,
@@ -333,6 +340,8 @@ export default function ExportPanel({
     setExportToSourceFolder,
     subfolder,
     setSubfolder,
+    destinationFolder,
+    setDestinationFolder,
     handleApplyPreset,
     currentSettingsObject,
   } = useExportSettings();
@@ -340,11 +349,12 @@ export default function ExportPanel({
   const adjustmentsRef = useRef(useEditorStore.getState().adjustments);
 
   const [isAdvancedExpanded, setIsAdvancedExpanded] = useState(false);
-  const initDone = useRef(false);
 
+  // The settings are shared by every Export panel: the first one shown restores the last used.
   useEffect(() => {
-    if (initDone.current || appSettings === null || !isVisible) return;
-    initDone.current = true;
+    const { hasRestoredLastUsed, markLastUsedRestored } = useExportStore.getState();
+    if (hasRestoredLastUsed || appSettings === null || !isVisible) return;
+    markLastUsedRestored();
     const lastUsed = appSettings.exportPresets?.find((p) => p.id === '__last_used__');
     if (lastUsed) {
       handleApplyPreset(lastUsed);
@@ -406,22 +416,39 @@ export default function ExportPanel({
   const [imageAspectRatio, setImageAspectRatio] = useState(16 / 9);
   const { defaultCustomTexts, rememberCustomTexts } = useFilenameTemplates();
   // Null until typed or loaded: then the template's saved texts, else the last ones used.
-  const [customTexts, setCustomTexts] = useState<Array<string> | null>(null);
+  const customTexts = useExportStore((state) => state.customTexts);
+  const setCustomTexts = useExportStore((state) => state.setCustomTexts);
   const [conflictPrompt, setConflictPrompt] = useState<{ conflict: ExportConflict; remainingAfter: number } | null>(
     null,
   );
   const conflictAnswerRef = useRef<((answer: ConflictAnswer | null) => void) | null>(null);
   const osPlatform = useOsPlatform();
   const isAndroid = osPlatform === 'android';
+  // Android always exports to Downloads, so a saved folder applies elsewhere only.
+  const savedDestination = isAndroid ? '' : destinationFolder;
 
   const { status, progress, errorMessage } = exportState;
   const isExporting = [Status.Exporting, Status.Cancelling].includes(status);
   const isCancelling = status === Status.Cancelling;
   const isLibraryContext = !!onClose;
 
-  // Develop exports only the photo being edited; the Library exports its selection.
-  const pathsToExport = isLibraryContext ? multiSelectedPaths : selectedImage ? [selectedImage.path] : [];
+  // The Original format copies files instead of rendering them (not on Android, which saves renders
+  // to Downloads).
+  const isCopyingOriginals = fileFormat === FileFormats.Original && !isAndroid;
+
+  // Develop exports only the photo being edited; the Library exports its selection or an album.
+  const sourcePaths = useMemo(() => {
+    if (album) return album.images;
+    if (isLibraryContext) return multiSelectedPaths;
+    return selectedImage ? [selectedImage.path] : [];
+  }, [album, isLibraryContext, multiSelectedPaths, selectedImage]);
+  // Original copies each original once, so it skips virtual copies.
+  const pathsToExport = useMemo(
+    () => (isCopyingOriginals ? sourcePaths.filter((path) => !path.includes('?vc=')) : sourcePaths),
+    [isCopyingOriginals, sourcePaths],
+  );
   const numImages = pathsToExport.length;
+  const skippedVirtualCopies = sourcePaths.length - numImages;
   const shownCustomTexts = customTexts ?? defaultCustomTexts(filenameTemplate);
   const filenameTexts = textsForTemplate(filenameTemplate, shownCustomTexts);
   const filenamePreview = useFilenameTemplatePreview(
@@ -535,8 +562,10 @@ export default function ExportPanel({
       dpi,
     };
     const format = FILE_FORMATS.find((f: FileFormat) => f.id === fileFormat)?.extensions[0] || 'jpeg';
+    // Copies are not rendered, so there is nothing to estimate.
+    const pathsToEstimate = isCopyingOriginals ? [] : pathsToExport;
     const runEstimate = () =>
-      debouncedEstimateSize(pathsToExport, adjustmentsRef.current, selectedImage?.path, exportSettings, format);
+      debouncedEstimateSize(pathsToEstimate, adjustmentsRef.current, selectedImage?.path, exportSettings, format);
 
     runEstimate();
     const unsubscribe = useEditorStore.subscribe((state) => {
@@ -550,6 +579,7 @@ export default function ExportPanel({
     };
   }, [
     pathsToExport,
+    isCopyingOriginals,
     selectedImage?.path,
     fileFormat,
     jpegQuality,
@@ -614,6 +644,40 @@ export default function ExportPanel({
     }
   };
 
+  /** Copy Originals: each original file unchanged into a chosen folder, named and placed as an export. */
+  const copyOriginals = async (exportSettings: ExportSettings, lastExportPath: string | undefined) => {
+    const outputFolder =
+      savedDestination ||
+      ((await open({
+        title: t('export.original.selectFolderTitle', { count: numImages }),
+        directory: true,
+        defaultPath: lastExportPath ?? undefined,
+      })) as string | null);
+    if (!outputFolder) return;
+    saveLastUsedPreset(outputFolder);
+
+    const destination = {
+      paths: pathsToExport,
+      outputFolderOrFile: outputFolder,
+      isExplicitFilePath: false,
+      baseOriginFolders: rootPaths,
+      exportSettings,
+      outputFormat: null,
+    };
+    const conflicts = await invoke<ExportConflict[]>(Invokes.FindExportConflicts, destination);
+    const conflictResolutions = conflicts.length > 0 ? await resolveExportConflicts(conflicts) : {};
+    if (!conflictResolutions) return;
+
+    setExportState({ status: Status.Exporting, progress: { current: 0, total: numImages }, errorMessage: '' });
+    await invoke(Invokes.CopyOriginals, {
+      paths: pathsToExport,
+      outputFolder,
+      baseOriginFolders: rootPaths,
+      exportSettings,
+      conflictResolutions,
+    });
+  };
+
   const handleExport = async () => {
     if (numImages === 0 || isExporting) return;
 
@@ -658,12 +722,18 @@ export default function ExportPanel({
     const lastExportPath = appSettings?.exportPresets?.find((p) => p.id === '__last_used__')?.lastExportPath;
 
     try {
+      if (isCopyingOriginals) {
+        await copyOriginals({ ...exportSettings, exportToSourceFolder: false }, lastExportPath);
+        return;
+      }
       const selectedFormat: any = FILE_FORMATS.find((f) => f.id === fileFormat);
 
       let outputFolderOrFile = '';
-      const shouldChooseOutputFile = !exportToSourceFolder && numImages === 1 && !preserveFolders;
+      const shouldChooseOutputFile = !exportToSourceFolder && !savedDestination && numImages === 1 && !preserveFolders;
       if (exportToSourceFolder) {
         outputFolderOrFile = '';
+      } else if (savedDestination) {
+        outputFolderOrFile = savedDestination;
       } else if (shouldChooseOutputFile) {
         // The name the template gives the photo, as a batch export would (`naming.rs`).
         const { stem } = await invoke<FilenameTemplatePreview>(Invokes.PreviewFilenameTemplate, {
@@ -683,10 +753,9 @@ export default function ExportPanel({
               defaultPath: lastExportPath ? `${lastExportPath}/${outputFileName}` : outputFileName,
               filters: [
                 { name: selectedFormat.name, extensions: selectedFormat.extensions },
-                ...FILE_FORMATS.filter((f: FileFormat) => f.id !== fileFormat).map((f: FileFormat) => ({
-                  name: f.name,
-                  extensions: f.extensions,
-                })),
+                ...FILE_FORMATS.filter((f: FileFormat) => f.id !== fileFormat && f.extensions.length > 0).map(
+                  (f: FileFormat) => ({ name: f.name, extensions: f.extensions }),
+                ),
               ],
             })) as string);
       } else {
@@ -757,15 +826,123 @@ export default function ExportPanel({
     }
   };
 
-  const canExport = numImages > 0 && isPadValid && isBorderValid;
+  // Android offers no Original (a preset from another device may still set it).
+  const isFormatAvailable = fileFormat !== FileFormats.Original || !isAndroid;
+  const canExport = numImages > 0 && isFormatAvailable && (isCopyingOriginals || (isPadValid && isBorderValid));
   const isLut = fileFormat === FileFormats.Cube;
+  // A photo is rendered (sizing, watermark, metadata, masks apply); a LUT or an Original is not.
+  const rendersImage = !isLut && fileFormat !== FileFormats.Original;
+  const formatChoices = isAndroid ? FILE_FORMATS.filter((format) => format.id !== FileFormats.Original) : FILE_FORMATS;
   const itemLabel = isLut ? t('export.labels.lut') : t('export.labels.image');
   const itemLabelPlural = isLut ? t('export.labels.lut_plural') : t('export.labels.image_plural');
+  // A copy keeps its original's extension as written (Rust `planned_output_paths`).
+  const previewExtension = isCopyingOriginals
+    ? (pathsToExport[0]?.split('?')[0].split('.').pop() ?? '')
+    : (FILE_FORMATS.find((format) => format.id === fileFormat)?.extensions[0] ?? fileFormat);
+
+  // Where files go, like LrC's Export To. Copies are never written beside their originals.
+  const destinationMode: DestinationMode =
+    exportToSourceFolder && !isCopyingOriginals ? 'source' : savedDestination ? 'folder' : 'ask';
+  const destinationOptions: Array<{ label: string; value: DestinationMode }> = [
+    // Android writes to Downloads; there is no folder to choose.
+    ...(isAndroid
+      ? [{ label: t('export.destination.downloads'), value: 'ask' as DestinationMode }]
+      : [
+          { label: t('export.destination.chooseAtExport'), value: 'ask' as DestinationMode },
+          { label: t('export.destination.specificFolder'), value: 'folder' as DestinationMode },
+        ]),
+    ...(isCopyingOriginals
+      ? []
+      : [{ label: t('export.advanced.exportToSourceFolder'), value: 'source' as DestinationMode }]),
+  ];
+
+  const chooseDestinationFolder = async () => {
+    const lastExportPath = appSettings?.exportPresets?.find((p) => p.id === '__last_used__')?.lastExportPath;
+    const folder = (await open({
+      title: t('export.destination.chooseFolderTitle'),
+      directory: true,
+      defaultPath: destinationFolder || lastExportPath || undefined,
+    })) as string | null;
+    if (!folder) return;
+    setDestinationFolder(folder);
+    setExportToSourceFolder(false);
+  };
+
+  const handleDestinationModeChange = (mode: DestinationMode) => {
+    if (mode === 'folder') {
+      void chooseDestinationFolder();
+      return;
+    }
+    setDestinationFolder('');
+    setExportToSourceFolder(mode === 'source');
+    if (mode === 'source') setPreserveFolders(false);
+  };
+
+  const destinationSection = (
+    <Section title={t('export.sections.destination')}>
+      <Dropdown
+        options={destinationOptions}
+        value={destinationMode}
+        onChange={handleDestinationModeChange}
+        disabled={isExporting}
+        className="w-full"
+      />
+      {destinationMode === 'folder' && (
+        <div className="flex items-center gap-2">
+          <Text variant={TextVariants.small} className="flex-1 min-w-0 truncate font-mono" title={destinationFolder}>
+            {destinationFolder}
+          </Text>
+          <button
+            className="shrink-0 px-2 py-1 rounded-md bg-surface hover:bg-card-active disabled:opacity-50"
+            disabled={isExporting}
+            onClick={() => void chooseDestinationFolder()}
+          >
+            <Text variant={TextVariants.small}>{t('export.destination.choose')}</Text>
+          </button>
+        </div>
+      )}
+      {destinationMode === 'source' && (
+        <div className="flex items-center gap-3 compact:gap-2 pl-2 border-l-2 border-surface">
+          <Text variant={TextVariants.label} className="whitespace-nowrap min-w-[70px]">
+            {t('export.destination.subfolder')}
+          </Text>
+          <input
+            className="w-full bg-surface border border-transparent rounded-md px-3 py-2 text-sm text-text-primary focus:outline-hidden truncate"
+            disabled={isExporting}
+            onChange={(e) => setSubfolder(e.target.value)}
+            type="text"
+            value={subfolder}
+            placeholder={t('export.destination.subfolderPlaceholder')}
+          />
+        </div>
+      )}
+    </Section>
+  );
+
+  const fileNamingEditor = (
+    <>
+      <FilenameTemplateEditor
+        customTexts={shownCustomTexts}
+        disabled={isExporting}
+        errors={filenamePreview?.errors}
+        isNarrow
+        label={t('modals.renameFile.fileNamingTemplate')}
+        onCustomTextsChange={setCustomTexts}
+        onTemplateChange={setFilenameTemplate}
+        template={filenameTemplate}
+      />
+      {filenamePreview?.stem && (
+        <Text variant={TextVariants.small} className="mt-2 font-mono break-all">
+          {`${t('modals.renameFile.preview')}: ${filenamePreview.stem}${getEnabledExportSuffix(appSettings) ?? ''}.${previewExtension}`}
+        </Text>
+      )}
+    </>
+  );
 
   return (
     <div className={onClose ? 'h-full bg-bg-secondary rounded-lg flex flex-col' : 'flex flex-col h-full'}>
       <PanelHeader
-        title={t('export.title')}
+        title={album ? t('export.album.title', { album: album.name }) : t('export.title')}
         actions={
           onClose && (
             <button
@@ -778,7 +955,7 @@ export default function ExportPanel({
         }
       />
       <div className="grow overflow-y-auto p-4 compact:p-2.5 space-y-8 compact:space-y-4">
-        {numImages > 0 ? (
+        {sourcePaths.length > 0 ? (
           <>
             <div className={isExporting ? 'opacity-50 pointer-events-none' : ''}>
               <ExportPresetsList
@@ -789,9 +966,11 @@ export default function ExportPanel({
               />
             </div>
 
+            {destinationSection}
+
             <Section title={t('export.sections.fileSettings')}>
               <div className="grid grid-cols-3 gap-2">
-                {FILE_FORMATS.map((format: FileFormat) => (
+                {formatChoices.map((format: FileFormat) => (
                   <button
                     className={`px-2 py-1.5 rounded-md transition-colors ${fileFormat === format.id ? 'bg-accent' : 'bg-surface hover:bg-card-active'} disabled:opacity-50`}
                     disabled={isExporting}
@@ -836,29 +1015,16 @@ export default function ExportPanel({
                   />
                 </div>
               )}
-            </Section>
-
-            <Section title={t('export.sections.fileNaming')}>
-              <FilenameTemplateEditor
-                customTexts={shownCustomTexts}
-                disabled={isExporting}
-                errors={filenamePreview?.errors}
-                isNarrow
-                label={t('modals.renameFile.fileNamingTemplate')}
-                onCustomTextsChange={setCustomTexts}
-                onTemplateChange={setFilenameTemplate}
-                template={filenameTemplate}
-              />
-              {filenamePreview?.stem && (
-                <Text variant={TextVariants.small} className="mt-2 font-mono break-all">
-                  {`${t('modals.renameFile.preview')}: ${filenamePreview.stem}${getEnabledExportSuffix(appSettings) ?? ''}.${
-                    FILE_FORMATS.find((format) => format.id === fileFormat)?.extensions[0] ?? fileFormat
-                  }`}
+              {isCopyingOriginals && skippedVirtualCopies > 0 && (
+                <Text variant={TextVariants.small}>
+                  {t('export.original.skippedVirtualCopies', { count: skippedVirtualCopies })}
                 </Text>
               )}
             </Section>
 
-            {fileFormat !== FileFormats.Cube && (
+            <Section title={t('export.sections.fileNaming')}>{fileNamingEditor}</Section>
+
+            {rendersImage && (
               <>
                 <Section title={t('export.sections.imageSizing')}>
                   <Switch
@@ -1109,34 +1275,9 @@ export default function ExportPanel({
                           label={t('export.advanced.preserveFolders')}
                           checked={preserveFolders}
                           onChange={setPreserveFolders}
-                          disabled={isExporting || exportToSourceFolder}
+                          disabled={isExporting || destinationMode === 'source'}
                           trackClassName="bg-surface"
                         />
-                        <Switch
-                          label={t('export.advanced.exportToSourceFolder')}
-                          checked={exportToSourceFolder}
-                          onChange={(enabled) => {
-                            setExportToSourceFolder(enabled);
-                            if (enabled) setPreserveFolders(false);
-                          }}
-                          disabled={isExporting}
-                          trackClassName="bg-surface"
-                        />
-                        {exportToSourceFolder && (
-                          <div className="flex items-center gap-3 compact:gap-2 pl-2 border-l-2 border-surface">
-                            <Text variant={TextVariants.label} className="whitespace-nowrap min-w-[70px]">
-                              {t('export.destination.subfolder')}
-                            </Text>
-                            <input
-                              className="w-full bg-surface border border-transparent rounded-md px-3 py-2 text-sm text-text-primary focus:outline-hidden truncate"
-                              disabled={isExporting}
-                              onChange={(e) => setSubfolder(e.target.value)}
-                              type="text"
-                              value={subfolder}
-                              placeholder={t('export.destination.subfolderPlaceholder')}
-                            />
-                          </div>
-                        )}
                         {fileFormat !== FileFormats.Cube && (
                           <>
                             {carriesSourceExif(fileFormat) && (
@@ -1168,7 +1309,7 @@ export default function ExportPanel({
                               onChange={setPreserveTimestamps}
                               trackClassName="bg-surface"
                             />
-                            {!isLibraryContext && (
+                            {!isLibraryContext && rendersImage && (
                               <Switch
                                 label={t('export.advanced.exportMasks')}
                                 checked={exportMasks}
@@ -1248,9 +1389,11 @@ export default function ExportPanel({
             <>
               <span className="flex items-center group-hover:hidden">
                 <Loader size={18} className="animate-spin mr-2" />
-                {progress.total > 1
-                  ? t('export.status.exportingProgress', { current: progress.current, total: progress.total })
-                  : t('export.status.exporting')}
+                {isCopyingOriginals
+                  ? t('export.original.copyingProgress', { current: progress.current, total: progress.total })
+                  : progress.total > 1
+                    ? t('export.status.exportingProgress', { current: progress.current, total: progress.total })
+                    : t('export.status.exporting')}
               </span>
               <span className="hidden items-center group-hover:flex">
                 <Ban size={18} className="mr-2" />
@@ -1276,9 +1419,11 @@ export default function ExportPanel({
           ) : (
             <>
               <FileInput size={18} className="mr-2" />{' '}
-              {numImages > 1
-                ? t('export.status.exportMultiple', { count: numImages, label: itemLabelPlural })
-                : t('export.status.exportSingle', { label: itemLabel })}
+              {isCopyingOriginals
+                ? t('export.original.copyOriginals', { count: numImages })
+                : numImages > 1
+                  ? t('export.status.exportMultiple', { count: numImages, label: itemLabelPlural })
+                  : t('export.status.exportSingle', { label: itemLabel })}
             </>
           )}
         </Button>

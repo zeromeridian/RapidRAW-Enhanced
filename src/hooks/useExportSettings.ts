@@ -1,213 +1,53 @@
-import { useState, useMemo, useCallback } from 'react';
-import {
-  BorderBasis,
-  DEFAULT_EXPORT_DPI,
-  ExportPreset,
-  TiffBitDepth,
-  WatermarkAnchor,
-} from '../components/ui/ExportImportProperties';
-import { DEFAULT_EXPORT_TEMPLATE } from '../utils/filenameTemplates';
+import { useShallow } from 'zustand/react/shallow';
+import { EXPORT_SETTING_KEYS, ExportPanelSettings, useExportStore } from '../store/useExportStore';
 
+/** A stable setter for one export setting. */
+const setterFor =
+  <K extends keyof ExportPanelSettings>(key: K) =>
+  (value: ExportPanelSettings[K]) =>
+    useExportStore.getState().setExportSettings({ [key]: value } as Pick<ExportPanelSettings, K>);
+
+const SETTERS = {
+  setFileFormat: setterFor('fileFormat'),
+  setJpegQuality: setterFor('jpegQuality'),
+  setTiffBitDepth: setterFor('tiffBitDepth'),
+  setDpi: setterFor('dpi'),
+  setEnableResize: setterFor('enableResize'),
+  setResizeMode: setterFor('resizeMode'),
+  setResizeValue: setterFor('resizeValue'),
+  setDontEnlarge: setterFor('dontEnlarge'),
+  setEnablePad: setterFor('enablePad'),
+  setPadRatioWidth: setterFor('padRatioWidth'),
+  setPadRatioHeight: setterFor('padRatioHeight'),
+  setPadColor: setterFor('padColor'),
+  setEnableBorder: setterFor('enableBorder'),
+  setBorderBasis: setterFor('borderBasis'),
+  setBorderHorizontalPercent: setterFor('borderHorizontalPercent'),
+  setBorderVerticalPercent: setterFor('borderVerticalPercent'),
+  setBorderColor: setterFor('borderColor'),
+  setKeepMetadata: setterFor('keepMetadata'),
+  setPreserveTimestamps: setterFor('preserveTimestamps'),
+  setStripGps: setterFor('stripGps'),
+  setExportMasks: setterFor('exportMasks'),
+  setPreserveFolders: setterFor('preserveFolders'),
+  setExportToSourceFolder: setterFor('exportToSourceFolder'),
+  setSubfolder: setterFor('subfolder'),
+  setDestinationFolder: setterFor('destinationFolder'),
+  setFilenameTemplate: setterFor('filenameTemplate'),
+  setEnableWatermark: setterFor('enableWatermark'),
+  setWatermarkPath: setterFor('watermarkPath'),
+  setWatermarkAnchor: setterFor('watermarkAnchor'),
+  setWatermarkScale: setterFor('watermarkScale'),
+  setWatermarkSpacing: setterFor('watermarkSpacing'),
+  setWatermarkOpacity: setterFor('watermarkOpacity'),
+};
+
+const pickSettings = (state: ExportPanelSettings) =>
+  Object.fromEntries(EXPORT_SETTING_KEYS.map((key) => [key, state[key]])) as ExportPanelSettings;
+
+/** The shared export settings (`useExportStore`), each with its setter, as the Export panel uses them. */
 export function useExportSettings() {
-  const [fileFormat, setFileFormat] = useState('jpeg');
-  const [jpegQuality, setJpegQuality] = useState(90);
-  const [tiffBitDepth, setTiffBitDepth] = useState<TiffBitDepth>(16);
-  const [dpi, setDpi] = useState(DEFAULT_EXPORT_DPI);
-  const [enableResize, setEnableResize] = useState(false);
-  const [resizeMode, setResizeMode] = useState('longEdge');
-  const [resizeValue, setResizeValue] = useState(2048);
-  const [dontEnlarge, setDontEnlarge] = useState(true);
-  const [enablePad, setEnablePad] = useState(false);
-  const [padRatioWidth, setPadRatioWidth] = useState(1);
-  const [padRatioHeight, setPadRatioHeight] = useState(1);
-  const [padColor, setPadColor] = useState('#ffffff');
-  const [enableBorder, setEnableBorder] = useState(false);
-  const [borderBasis, setBorderBasis] = useState<BorderBasis>(BorderBasis.LongEdge);
-  const [borderHorizontalPercent, setBorderHorizontalPercent] = useState(2);
-  const [borderVerticalPercent, setBorderVerticalPercent] = useState(2);
-  const [borderColor, setBorderColor] = useState('#ffffff');
-  const [keepMetadata, setKeepMetadata] = useState(true);
-  const [preserveTimestamps, setPreserveTimestamps] = useState(false);
-  const [stripGps, setStripGps] = useState(true);
-  const [exportMasks, setExportMasks] = useState(false);
-  const [preserveFolders, setPreserveFolders] = useState(false);
-  const [exportToSourceFolder, setExportToSourceFolder] = useState(false);
-  const [subfolder, setSubfolder] = useState('');
-  const [filenameTemplate, setFilenameTemplate] = useState(DEFAULT_EXPORT_TEMPLATE);
-  const [enableWatermark, setEnableWatermark] = useState(false);
-  const [watermarkPath, setWatermarkPath] = useState<string | null>(null);
-  const [watermarkAnchor, setWatermarkAnchor] = useState<WatermarkAnchor>(WatermarkAnchor.BottomRight);
-  const [watermarkScale, setWatermarkScale] = useState(10);
-  const [watermarkSpacing, setWatermarkSpacing] = useState(5);
-  const [watermarkOpacity, setWatermarkOpacity] = useState(75);
-
-  const handleApplyPreset = useCallback((preset: ExportPreset) => {
-    setFileFormat(preset.fileFormat);
-    setJpegQuality(preset.jpegQuality);
-    setTiffBitDepth(preset.tiffBitDepth ?? 16);
-    setDpi(preset.dpi ?? DEFAULT_EXPORT_DPI);
-    setEnableResize(preset.enableResize);
-    setResizeMode(preset.resizeMode);
-    setResizeValue(preset.resizeValue);
-    setDontEnlarge(preset.dontEnlarge);
-    setEnablePad(preset.enablePad ?? false);
-    setPadRatioWidth(preset.padRatioWidth ?? 1);
-    setPadRatioHeight(preset.padRatioHeight ?? 1);
-    setPadColor(preset.padColor ?? '#ffffff');
-    setEnableBorder(preset.enableBorder ?? false);
-    setBorderBasis((preset.borderBasis as BorderBasis) ?? BorderBasis.LongEdge);
-    setBorderHorizontalPercent(preset.borderHorizontalPercent ?? 2);
-    setBorderVerticalPercent(preset.borderVerticalPercent ?? 2);
-    setBorderColor(preset.borderColor ?? '#ffffff');
-    setKeepMetadata(preset.keepMetadata);
-    setPreserveTimestamps(preset.preserveTimestamps ?? false);
-    setStripGps(preset.stripGps);
-    setExportMasks(preset.exportMasks ?? false);
-    setPreserveFolders(preset.preserveFolders ?? false);
-    setExportToSourceFolder(preset.exportToSourceFolder ?? false);
-    setSubfolder(preset.subfolder ?? '');
-    setFilenameTemplate(preset.filenameTemplate);
-    setEnableWatermark(preset.enableWatermark);
-    setWatermarkPath(preset.watermarkPath);
-    setWatermarkAnchor(preset.watermarkAnchor as WatermarkAnchor);
-    setWatermarkScale(preset.watermarkScale);
-    setWatermarkSpacing(preset.watermarkSpacing);
-    setWatermarkOpacity(preset.watermarkOpacity);
-  }, []);
-
-  const currentSettingsObject = useMemo(
-    () => ({
-      fileFormat,
-      jpegQuality,
-      tiffBitDepth,
-      dpi,
-      enableResize,
-      resizeMode,
-      resizeValue,
-      dontEnlarge,
-      enablePad,
-      padRatioWidth,
-      padRatioHeight,
-      padColor,
-      enableBorder,
-      borderBasis,
-      borderHorizontalPercent,
-      borderVerticalPercent,
-      borderColor,
-      keepMetadata,
-      preserveTimestamps,
-      stripGps,
-      exportMasks,
-      preserveFolders,
-      exportToSourceFolder,
-      subfolder,
-      filenameTemplate,
-      enableWatermark,
-      watermarkPath,
-      watermarkAnchor,
-      watermarkScale,
-      watermarkSpacing,
-      watermarkOpacity,
-    }),
-    [
-      fileFormat,
-      jpegQuality,
-      tiffBitDepth,
-      dpi,
-      enableResize,
-      resizeMode,
-      resizeValue,
-      dontEnlarge,
-      enablePad,
-      padRatioWidth,
-      padRatioHeight,
-      padColor,
-      enableBorder,
-      borderBasis,
-      borderHorizontalPercent,
-      borderVerticalPercent,
-      borderColor,
-      keepMetadata,
-      preserveTimestamps,
-      stripGps,
-      exportMasks,
-      preserveFolders,
-      exportToSourceFolder,
-      subfolder,
-      filenameTemplate,
-      enableWatermark,
-      watermarkPath,
-      watermarkAnchor,
-      watermarkScale,
-      watermarkSpacing,
-      watermarkOpacity,
-    ],
-  );
-
-  return {
-    fileFormat,
-    setFileFormat,
-    jpegQuality,
-    setJpegQuality,
-    tiffBitDepth,
-    setTiffBitDepth,
-    dpi,
-    setDpi,
-    enableResize,
-    setEnableResize,
-    resizeMode,
-    setResizeMode,
-    resizeValue,
-    setResizeValue,
-    dontEnlarge,
-    setDontEnlarge,
-    enablePad,
-    setEnablePad,
-    padRatioWidth,
-    setPadRatioWidth,
-    padRatioHeight,
-    setPadRatioHeight,
-    padColor,
-    setPadColor,
-    enableBorder,
-    setEnableBorder,
-    borderBasis,
-    setBorderBasis,
-    borderHorizontalPercent,
-    setBorderHorizontalPercent,
-    borderVerticalPercent,
-    setBorderVerticalPercent,
-    borderColor,
-    setBorderColor,
-    keepMetadata,
-    setKeepMetadata,
-    preserveTimestamps,
-    setPreserveTimestamps,
-    stripGps,
-    setStripGps,
-    exportMasks,
-    setExportMasks,
-    preserveFolders,
-    setPreserveFolders,
-    exportToSourceFolder,
-    setExportToSourceFolder,
-    subfolder,
-    setSubfolder,
-    filenameTemplate,
-    setFilenameTemplate,
-    enableWatermark,
-    setEnableWatermark,
-    watermarkPath,
-    setWatermarkPath,
-    watermarkAnchor,
-    setWatermarkAnchor,
-    watermarkScale,
-    setWatermarkScale,
-    watermarkSpacing,
-    setWatermarkSpacing,
-    watermarkOpacity,
-    setWatermarkOpacity,
-    handleApplyPreset,
-    currentSettingsObject,
-  };
+  const currentSettingsObject = useExportStore(useShallow(pickSettings));
+  const handleApplyPreset = useExportStore((state) => state.applyPreset);
+  return { ...currentSettingsObject, ...SETTERS, handleApplyPreset, currentSettingsObject };
 }

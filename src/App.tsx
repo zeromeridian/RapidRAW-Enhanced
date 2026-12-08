@@ -66,6 +66,7 @@ import {
   Orientation,
   ThumbnailAspectRatio,
 } from './components/ui/AppProperties';
+import { findAlbum } from './utils/albums';
 import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX } from './utils/libraryViews';
 import { clampUiState, readUiState, rememberUiState } from './utils/uiState';
 import { restoreBrushSettings } from './utils/brushSettings';
@@ -119,6 +120,7 @@ function App() {
     isLayoutReady,
     uiVisibility,
     isLibraryExportPanelVisible,
+    exportAlbumId,
     activeView,
     leftPanelWidth,
     rightPanelWidth,
@@ -137,6 +139,7 @@ function App() {
       isLayoutReady: state.isLayoutReady,
       uiVisibility: state.uiVisibility,
       isLibraryExportPanelVisible: state.isLibraryExportPanelVisible,
+      exportAlbumId: state.exportAlbumId,
       activeView: state.activeView,
       leftPanelWidth: state.leftPanelWidth,
       rightPanelWidth: state.rightPanelWidth,
@@ -159,6 +162,14 @@ function App() {
       setLibrary: state.setLibrary,
     })),
   );
+  const activeAlbumId = useLibraryStore((state) => state.activeAlbumId);
+  // Album export lasts while its album is open; leaving the album turns the panel back into the selection export.
+  const exportAlbum = useLibraryStore((state) =>
+    exportAlbumId && exportAlbumId === activeAlbumId ? findAlbum(state.albumTree, exportAlbumId) : null,
+  );
+  useEffect(() => {
+    if (exportAlbumId && exportAlbumId !== activeAlbumId) setUI({ exportAlbumId: null });
+  }, [activeAlbumId, exportAlbumId, setUI]);
 
   const {
     selectedImage,
@@ -372,7 +383,10 @@ function App() {
   useImagePreloader(sortedImageList);
 
   const isLibraryGridShown = activeView === 'library' && !selectedImage;
-  const libraryRightPanel = getLibraryPanel({ isLibraryExportPanelVisible, uiVisibility }, isLibraryGridShown);
+  // Develop has its own Export panel, so the Library's right panels never show beside it.
+  const libraryRightPanel = selectedImage
+    ? null
+    : getLibraryPanel({ isLibraryExportPanelVisible, uiVisibility }, isLibraryGridShown);
 
   const handleLibraryRefresh = useCallback(async () => {
     if (currentFolderPath) {
@@ -482,6 +496,7 @@ function App() {
   } = useAppContextMenus({
     handleImageSelect,
     handleBackToLibrary,
+    handleSelectAlbum,
     handleLibraryRefresh,
     handleRenameFiles,
     handleImportClick,
@@ -921,7 +936,7 @@ function App() {
                 </div>
               )}
             </div>
-            {!selectedImage && libraryRightPanel && (
+            {libraryRightPanel && (
               <Resizer
                 direction={Orientation.Vertical}
                 onMouseDown={createResizeHandler('right', rightPanelWidth)}
@@ -948,6 +963,7 @@ function App() {
               {/* Kept mounted so the export settings survive switching panels. */}
               <div className={clsx('h-full', libraryRightPanel !== 'export' && 'hidden')}>
                 <ExportPanel
+                  album={exportAlbum}
                   exportState={exportState}
                   multiSelectedPaths={multiSelectedPaths}
                   selectedImage={null}

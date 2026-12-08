@@ -11,6 +11,8 @@ export enum FileFormats {
   Jxl = 'jxl',
   Avif = 'avif',
   Cube = 'cube',
+  /** No render: each original file is copied unchanged (Lightroom Classic's "Original"). */
+  Original = 'original',
 }
 
 export const FILE_FORMATS: Array<FileFormat> = [
@@ -21,6 +23,8 @@ export const FILE_FORMATS: Array<FileFormat> = [
   { id: FileFormats.Jxl, name: 'JPEG XL', extensions: ['jxl'] },
   { id: FileFormats.Avif, name: 'AVIF', extensions: ['avif'] },
   { id: FileFormats.Cube, name: 'CUBE LUT', extensions: ['cube'] },
+  // Each copy keeps its original's extension.
+  { id: FileFormats.Original, name: 'Original', extensions: [] },
 ];
 
 // A token that differs per photo, with or without a format, filters or a
@@ -237,4 +241,6 @@ export interface ExportPreset {
   watermarkSpacing: number;
   watermarkOpacity: number;
   lastExportPath?: string;
+  /** The folder every export of this preset goes to; empty chooses it at export. */
+  destinationFolder?: string;
 }

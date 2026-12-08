@@ -1734,7 +1734,9 @@ struct ExportDestination<'a> {
     is_explicit_file_path: bool,
     base_origin_folders: &'a [String],
     export_settings: &'a ExportSettings,
-    output_format: &'a str,
+    /// The rendered format's extension; `None` copies originals, each
+    /// keeping its own extension.
+    output_format: Option<&'a str>,
 }
 
 impl ExportDestination<'_> {
@@ -1802,7 +1804,16 @@ fn planned_output_paths(paths: &[String], destination: &ExportDestination) -> Ve
             if let Some(suffix) = &suffix {
                 stem.push_str(suffix);
             }
-            let file_name = format!("{stem}.{}", destination.output_format);
+            let extension = destination.output_format.map_or_else(
+                || {
+                    source_path
+                        .extension()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                },
+                Cow::Borrowed,
+            );
+            let file_name = format!("{stem}.{extension}");
             let dir = if settings.export_to_source_folder {
                 source_export_dir(&source_path, settings.subfolder.as_deref())
             } else if settings.preserve_folders {
@@ -1918,7 +1929,7 @@ pub async fn find_export_conflicts(
     is_explicit_file_path: bool,
     base_origin_folders: Vec<String>,
     export_settings: ExportSettings,
-    output_format: String,
+    output_format: Option<String>,
 ) -> Result<Vec<ExportConflict>, String> {
     tokio::task::spawn_blocking(move || {
         find_conflicts(
@@ -1928,12 +1939,75 @@ pub async fn find_export_conflicts(
                 is_explicit_file_path,
                 base_origin_folders: &base_origin_folders,
                 export_settings: &export_settings,
-                output_format: &output_format,
+                output_format: output_format.as_deref(),
             },
         )
     })
     .await
     .map_err(|error| format!("Could not check the export files: {error}"))
+}
+
+/// Ends the export task once: reports it cancelled, its failures, or its
+/// completion with the files it wrote. Returns how many photos failed.
+fn report_export_results(
+    app_handle: &tauri::AppHandle,
+    cancellation_token: &Arc<AtomicBool>,
+    results: Vec<Result<CompletedExport, String>>,
+    total_paths: usize,
+    track_created_images: bool,
+) -> usize {
+    let mut completed_exports = Vec::new();
+    let mut errors = Vec::new();
+    for result in results {
+        match result {
+            Ok(completed_export) => completed_exports.push(completed_export),
+            Err(error) => errors.push(error),
+        }
+    }
+    let error_count = errors.len();
+    let export_state = app_handle.state::<AppState>();
+    let finalized = finish_export_task(
+        &export_state.export_task_token,
+        cancellation_token,
+        |cancelled| {
+            if cancelled {
+                log::info!("Batch export cancelled and worker cleanup completed");
+                let _ = app_handle.emit("export-cancelled", ());
+                return;
+            }
+
+            for error in &errors {
+                log::error!("Export error: {}", error);
+                if total_paths == 1 {
+                    let _ = app_handle.emit("export-error", error.clone());
+                }
+            }
+
+            if error_count > 0 && total_paths > 1 {
+                let _ = app_handle.emit(
+                    "export-error",
+                    format!("{error_count} of {total_paths} exports failed"),
+                );
+            } else if error_count == 0 {
+                let _ = app_handle.emit(
+                    "batch-export-progress",
+                    serde_json::json!({ "current": total_paths, "total": total_paths, "path": "" }),
+                );
+                let exports = if track_created_images {
+                    completed_exports
+                } else {
+                    Vec::new()
+                };
+                let _ =
+                    app_handle.emit("export-complete", serde_json::json!({ "exports": exports }));
+            }
+        },
+    );
+
+    if !finalized {
+        log::warn!("Ignoring terminal events from a stale export task");
+    }
+    error_count
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2011,7 +2085,7 @@ pub(crate) async fn export_images_impl(
                 is_explicit_file_path,
                 base_origin_folders: &base_origin_folders,
                 export_settings: &export_settings,
-                output_format: &output_format,
+                output_format: Some(&output_format),
             };
             let planned = planned_output_paths(&paths, &destination);
             resolve_output_paths(&paths, planned, &destination, &conflict_resolutions)
@@ -2262,57 +2336,13 @@ pub(crate) async fn export_images_impl(
             }
         }
 
-        let mut completed_exports = Vec::new();
-        let mut errors = Vec::new();
-        for result in results {
-            match result {
-                Ok(completed_export) => completed_exports.push(completed_export),
-                Err(error) => errors.push(error),
-            }
-        }
-        let error_count = errors.len();
-        let export_state = app_handle.state::<AppState>();
-        let finalized = finish_export_task(
-            &export_state.export_task_token,
+        let error_count = report_export_results(
+            &app_handle,
             &cancellation_token,
-            |cancelled| {
-                if cancelled {
-                    log::info!("Batch export cancelled and worker cleanup completed");
-                    let _ = app_handle.emit("export-cancelled", ());
-                    return;
-                }
-
-                for error in &errors {
-                    log::error!("Export error: {}", error);
-                    if total_paths == 1 {
-                        let _ = app_handle.emit("export-error", error.clone());
-                    }
-                }
-
-                if error_count > 0 && total_paths > 1 {
-                    let _ = app_handle.emit(
-                        "export-error",
-                        format!("{error_count} of {total_paths} exports failed"),
-                    );
-                } else if error_count == 0 {
-                    let _ = app_handle.emit(
-                        "batch-export-progress",
-                        serde_json::json!({ "current": total_paths, "total": total_paths, "path": "" }),
-                    );
-                    let exports = if track_created_images {
-                        completed_exports
-                    } else {
-                        Vec::new()
-                    };
-                    let _ = app_handle
-                        .emit("export-complete", serde_json::json!({ "exports": exports }));
-                }
-            },
+            results,
+            total_paths,
+            track_created_images,
         );
-
-        if !finalized {
-            log::warn!("Ignoring terminal events from a stale export task");
-        }
 
         if let Some(tx) = completion_tx {
             if error_count > 0 {
@@ -2324,6 +2354,26 @@ pub(crate) async fn export_images_impl(
     });
 
     Ok(())
+}
+
+/// A destination folder saved in an export preset may be gone (an unplugged
+/// drive): report it rather than create it. Files chosen in a dialog, exports
+/// beside the source and Android's Downloads (empty folder) are not checked.
+fn ensure_destination_folder(
+    output_folder_or_file: &str,
+    is_explicit_file_path: bool,
+    export_settings: &ExportSettings,
+) -> Result<(), String> {
+    if is_explicit_file_path
+        || export_settings.export_to_source_folder
+        || output_folder_or_file.is_empty()
+        || Path::new(output_folder_or_file).is_dir()
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "The destination folder is not available: {output_folder_or_file}"
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2342,6 +2392,11 @@ pub async fn export_images(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
+    ensure_destination_folder(
+        &output_folder_or_file,
+        is_explicit_file_path,
+        &export_settings,
+    )?;
     export_images_impl(
         paths,
         output_folder_or_file,
@@ -2360,6 +2415,109 @@ pub async fn export_images(
         None,
     )
     .await
+}
+
+/// Copies one photo's original file unchanged. The copy keeps the original's
+/// modified time on every platform, or takes the capture time when the
+/// export asks to preserve timestamps.
+fn copy_original(
+    path: &str,
+    output_path: &Path,
+    export_settings: &ExportSettings,
+) -> Result<CompletedExport, String> {
+    let (source_path, _) = parse_virtual_path(path);
+    if crate::file_management::is_cloud_placeholder(&source_path) {
+        return Err(format!(
+            "Not copied: the original is not downloaded: {}",
+            source_path.display()
+        ));
+    }
+    if output_path == source_path {
+        return Err(format!(
+            "Copy would overwrite its original: {}",
+            source_path.display()
+        ));
+    }
+    if let Some(dir) = output_path.parent() {
+        fs::create_dir_all(dir)
+            .map_err(|e| format!("Failed to create folder '{}': {}", dir.display(), e))?;
+    }
+    fs::copy(&source_path, output_path)
+        .map_err(|e| format!("Could not copy '{}': {}", source_path.display(), e))?;
+    if export_settings.preserve_timestamps {
+        set_timestamps_from_exif(&source_path, output_path);
+    } else if let Err(e) = fs::metadata(&source_path).and_then(|metadata| {
+        filetime::set_file_mtime(
+            output_path,
+            filetime::FileTime::from_last_modification_time(&metadata),
+        )
+    }) {
+        log::warn!(
+            "Could not keep the modified time on '{}': {}",
+            output_path.display(),
+            e
+        );
+    }
+    Ok(CompletedExport {
+        source_path: path.to_string(),
+        output_path: output_path.to_string_lossy().into_owned(),
+    })
+}
+
+/// Copies each photo's original file unchanged (an album's Copy originals):
+/// no render, no sidecars. Names, folders and clashes follow the export's
+/// destination, each copy keeping its original's extension; progress,
+/// cancel and completion use the export's events.
+#[tauri::command]
+pub async fn copy_originals(
+    paths: Vec<String>,
+    output_folder: String,
+    base_origin_folders: Vec<String>,
+    export_settings: ExportSettings,
+    conflict_resolutions: Option<HashMap<String, ExportConflictResolution>>,
+    state: tauri::State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+) -> Result<(), String> {
+    ensure_destination_folder(&output_folder, false, &export_settings)?;
+    let cancellation_token = register_export_task(&state.export_task_token)?;
+    let task_guard = ExportTaskGuard::with_app_handle(
+        Arc::clone(&state.export_task_token),
+        Arc::clone(&cancellation_token),
+        app_handle.clone(),
+    );
+
+    tokio::task::spawn_blocking(move || {
+        let _task_guard = task_guard;
+        let destination = ExportDestination {
+            output_folder_or_file: Path::new(&output_folder),
+            is_explicit_file_path: false,
+            base_origin_folders: &base_origin_folders,
+            export_settings: &export_settings,
+            output_format: None,
+        };
+        let planned = planned_output_paths(&paths, &destination);
+        let output_paths = resolve_output_paths(
+            &paths,
+            planned,
+            &destination,
+            &conflict_resolutions.unwrap_or_default(),
+        );
+        let total_paths = paths.len();
+        let progress_counter = AtomicUsize::new(0);
+        let mut results = Vec::new();
+        for (path, output_path) in paths.iter().zip(output_paths) {
+            if cancellation_token.load(Ordering::SeqCst) {
+                break;
+            }
+            if let Some(output_path) = output_path {
+                results.push(copy_original(path, &output_path, &export_settings));
+            }
+            emit_export_progress(&app_handle, &progress_counter, total_paths, path);
+        }
+        report_export_results(&app_handle, &cancellation_token, results, total_paths, true);
+    });
+
+    Ok(())
 }
 
 pub async fn run_headless_export(
@@ -2929,7 +3087,7 @@ mod tests {
             is_explicit_file_path: false,
             base_origin_folders: &[],
             export_settings: &settings,
-            output_format: "jpg",
+            output_format: Some("jpg"),
         };
         let existing = output.join("a_edited.jpg").to_string_lossy().into_owned();
 
@@ -2992,7 +3150,7 @@ mod tests {
             is_explicit_file_path: false,
             base_origin_folders: &[],
             export_settings: &settings,
-            output_format: "jpg",
+            output_format: Some("jpg"),
         };
         assert!(find_conflicts(&paths, &destination).is_empty());
         let resolutions = HashMap::from([(
@@ -3018,13 +3176,53 @@ mod tests {
             is_explicit_file_path: true,
             base_origin_folders: &[],
             export_settings: &settings,
-            output_format: "tif",
+            output_format: Some("tif"),
         };
         assert!(find_conflicts(&paths, &destination).is_empty());
         let planned = planned_output_paths(&paths, &destination);
         assert_eq!(
             resolve_output_paths(&paths, planned, &destination, &HashMap::new()),
             vec![Some(chosen)]
+        );
+    }
+
+    #[test]
+    fn copied_originals_keep_their_own_extension_and_never_overwrite_unasked() {
+        let folder = tempfile::tempdir().expect("temp dir");
+        let output = folder.path().join("out");
+        fs::create_dir_all(&output).unwrap();
+        fs::write(output.join("a_edited.CR3"), b"earlier copy").unwrap();
+        let source = |name: &str| folder.path().join(name).to_string_lossy().into_owned();
+        let paths = vec![source("a.CR3"), source("a.jpg")];
+        let settings = export_settings(serde_json::json!({}));
+        let destination = ExportDestination {
+            output_folder_or_file: &output,
+            is_explicit_file_path: false,
+            base_origin_folders: &[],
+            export_settings: &settings,
+            output_format: None,
+        };
+
+        let conflicts = find_conflicts(&paths, &destination);
+        assert_eq!(
+            conflicts,
+            vec![ExportConflict {
+                source_path: paths[0].clone(),
+                output_path: output.join("a_edited.CR3").to_string_lossy().into_owned(),
+            }]
+        );
+        let planned = planned_output_paths(&paths, &destination);
+        assert_eq!(
+            file_names(&resolve_output_paths(
+                &paths,
+                planned,
+                &destination,
+                &HashMap::new()
+            )),
+            vec![
+                Some("a_edited_1.CR3".to_string()),
+                Some("a_edited.jpg".to_string())
+            ]
         );
     }
 

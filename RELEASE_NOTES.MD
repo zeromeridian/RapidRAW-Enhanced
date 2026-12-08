@@ -5,6 +5,80 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.150.5-dev-slider-previews-albums — 2026-12-07
+
+### Export
+
+- **Export Album now opens the album**, so the grid shows the photos
+  being exported. Opening another folder, album or keyword ends the
+  album export: the panel then exports the selection as usual.
+
+## 1.150.4-dev-slider-previews-albums — 2026-12-07
+
+### Export
+
+- **Original is now a File Settings format**, next to JPEG, PNG and
+  the others, like Lightroom Classic. It replaces the album-only Copy
+  Originals switch and works for every export: the selection, an album
+  or the photo open in Develop. Each original file is copied unchanged
+  with its own extension; virtual copies are skipped (the panel says
+  how many). Being a format, it is saved in export presets.
+
+## 1.150.3-dev-slider-previews-albums — 2026-12-07
+
+### Export
+
+- **One set of export settings everywhere.** Develop's Export tab and
+  the Library's export panel now show the same settings, destination,
+  file naming and selected preset; a change in one is there in the
+  other. What is exported still follows where you are: the open photo
+  in Develop, the selection or album in the Library.
+- Export Album chosen while a photo is open in Develop now returns to
+  the Library and opens the album's export there, instead of opening a
+  second export panel beside Develop's.
+
+## 1.150.2-dev-slider-previews-albums — 2026-12-07
+
+### Export
+
+- A selected export preset now shows a red * after its name when the
+  panel's settings differ from it (any setting, the destination
+  included), as the other preset lists already do. Saving over the
+  preset clears it.
+
+## 1.150.1-dev-slider-previews-albums — 2026-12-07
+
+### Export
+
+- **Destination in the export panel, like Lightroom Classic's Export
+  To.** Choose where files go before exporting: **Choose folder at
+  export** (the folder picker opens when you export, as before), a
+  **Specific folder** (picked once with Choose..., then every export
+  goes straight there), or **Same folder as source** (moved here from
+  the advanced settings, with its subfolder). Copy Originals uses the
+  same destination.
+- The destination is saved in export presets and remembered between
+  sessions. If a saved folder is not available (for example an
+  unplugged drive), the export stops with a message instead of creating
+  the folder.
+
+## 1.150.0-dev-slider-previews-albums — 2026-12-07
+
+### Library
+
+- **Export Album.** Right-click an album and choose Export Album..., or
+  use Library > Albums > Export Album... while the album is open. The
+  export panel opens with the album's photos (virtual copies included),
+  so your selection stays as it is.
+- **Copy Originals.** When exporting an album, switch to Copy Originals
+  to copy each original file unchanged into a folder of your choice: no
+  rendering, no sidecar or XMP files. File Naming, Preserve Folder
+  Structure and the capture-date timestamps option still apply, and
+  each copy keeps its own file extension. Virtual copies are skipped,
+  and the panel says how many. Existing files are never replaced
+  without asking. Without the timestamps option, a copy keeps its
+  original's modified date.
+
 ## 1.149.2-dev-slider-previews-albums — 2026-12-07
 
 ### Develop

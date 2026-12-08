@@ -215,6 +215,16 @@ details are in `RELEASE_NOTES.MD`.
   Shift+B, the photo right-click menu or Library → Albums, New Album
   (Cmd/Ctrl+N or the Albums header "+") that can include the selected
   photos and become the target, and a toast with the number added.
+- Export Album (album right-click or Library → Albums while it is open):
+  opens the album and the Library export panel with all its photos, the
+  selection untouched (from Develop it returns to the Library first);
+  leaving the album turns the panel back into the selection export.
+- Export format Original (like LrC): copies each original unchanged (no
+  render, no sidecars) with the File Naming template, each keeping its
+  extension; virtual copies are skipped and counted; clashes ask as for
+  an export; saved in presets. Not on Android.
+- One set of export settings (and selected preset) shared by Develop's
+  Export tab and the Library's export panel.
 - Add Folder is a button below the folder search, always visible.
 - The selection advances when a rating, flag, label, or tag change hides the
   active image under the current filter.
@@ -903,6 +913,10 @@ details are in `RELEASE_NOTES.MD`.
   unasked clashes (command line, two photos with one name, the source
   itself) get a free `name_N`. Virtual copies export as `_VC01`, `_VC02`
   per photo.
+- Export Destination like LrC's Export To: choose the folder at export, a
+  saved specific folder (no dialog), or the source folder with a subfolder;
+  saved in export presets and the last-used settings. A saved folder that
+  is not available stops the export with a message (never created).
 - True 8-bit or 16-bit TIFF export, a DPI setting for JPEG, PNG, and TIFF, an
   embedded sRGB profile in JPEG and PNG, colored borders, and padding to an
   aspect ratio, all saved in export presets.

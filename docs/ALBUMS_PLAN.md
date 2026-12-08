@@ -15,13 +15,37 @@ is its own MINOR on its own `dev/…` branch from `develop`.
   album can refuse folder drags while still over it; the "+" on the Albums
   header opens the album root right-click menu (New Album, New Group).
   Adding through the right-click menu now also toasts the count.
-- Items 76–78: not started.
+- Item 76: built `1.150.0` (wave 8, not yet committed; owner check
+  pending). Backend: `copy_originals` beside `export_images`;
+  `ExportDestination.output_format` is `None` for copies (each keeps its
+  extension); `report_export_results` is shared by both. UI:
+  `useUIStore.exportAlbumId`, `openAlbumExport` and the panel's `album`
+  prop. Two deviations from the section, stated to the owner: the
+  skipped virtual copies are counted in the panel before copying (not in
+  a final toast), and a copy keeps its original's modified time unless
+  the capture-date timestamps option is on. Copy Originals is not
+  offered on Android. Refined `1.150.1`–`1.150.5` (owner 2026-12-07):
+  export Destination saved in presets; red `*` for preset changes; one
+  shared export state for Develop and Library; Copy Originals became
+  the export format **Original** (any export, saved in presets), so the
+  album-only mode switch is gone; Export Album opens the album, and
+  leaving the album ends the album export (`1.150.5`).
+- Item 77: reshaped by the owner 2026-12-07 into Publish albums (LrC
+  Publish Services): phase 1 folder, phase 2 SFTP; see its section. Not
+  started. **Order (owner 2026-12-07):** phase 1 (folder) right after
+  item 76 in wave 8; phase 2 (SFTP) in wave 9, after item 106 or 112.
+  Phase 1 keeps the destination behind one small interface (list, write,
+  delete) so SFTP adds a second destination without touching the
+  tracking.
+- Item 78: not started.
 
 ## Owner decisions (2026-11-26)
 
 1. **Order:** item 75 (New Album, drag and drop, target album) → item 76
    (album export) → item 77 (SFTP upload) → item 78 (smart albums, with
-   item 70's saved filter presets).
+   item 70's saved filter presets). **Revised (owner 2026-12-07):** item
+   77 became Publish albums; its folder phase follows 76, its SFTP phase
+   moves to wave 9 (after 106 or 112).
 2. **New Album** is reachable without a right-click: a "+" on the Albums
    section header and a keybind.
 3. **Drag and drop:** photos dropped on an album are added to it. Album
@@ -176,8 +200,49 @@ strings in `en.json` only (porting rule on translations).
   flag inside the render path.
 - Destination and preset are not remembered per album (decision 7); the
   panel keeps its usual last-used settings.
+- **Started 2026-12-07** (wave 8, `dev/slider-previews-albums`, `1.150.0`).
+  **Copy names (owner 2026-12-07):** like LrC's Original export, the
+  panel's File Naming (template, suffix) applies to copies, each keeping
+  its own extension. **Defaults (Claude, stated to the owner at start):**
+  Export to source folder is hidden in Copy originals mode; the menu
+  bar's Export Album… acts on the album open in the Library, greyed out
+  otherwise. Code check: `Album.images` holds the paths (virtual copies
+  as `?vc=`); the panel's export set is one line (`ExportPanel.tsx`
+  `pathsToExport`); the copy reuses export's destination and clash
+  handling (`ExportDestination`, `find_conflicts`,
+  `resolve_output_paths`) with the original's extension instead of a
+  render format.
 
-## Item 77: SFTP upload
+## Item 77: Publish albums (folder, then SFTP)
+
+**Owner 2026-12-07:** item 77 follows LrC Publish Services: the app
+tracks what is at an album's destination and in which state, so Publish
+writes only what differs. Decisions (asked one at a time):
+
+- **P1 Destinations:** phase 1 a local or mounted folder (like LrC's
+  Hard Drive service), which builds the tracking with no network risk;
+  phase 2 SFTP on the same tracking (the SFTP design below still holds).
+- **P2 What needs writing:** the app's own record (a fingerprint of the
+  photo's edit, the album's export preset and the original file) **and**
+  a check of the destination: a published file that is missing or whose
+  size differs is written again. One listing of the destination per
+  Publish.
+- **P3 Removed photos:** the next Publish lists the files it would delete
+  and asks once; only files the app itself published are ever deleted.
+
+**Defaults (Claude, to confirm when the item starts):** Publish is
+manual (a button and the album's right-click), never automatic; the
+album shows its counts (new, changed, to delete) and a publish icon;
+virtual copies are published (rendered, `_VC01` names as in export);
+the record is local app data beside `albums.json` (library state, not
+an image edit, so not XMP); names follow the album's File Naming, and a
+renamed published file is replaced (old name deleted with P3's
+confirmation). Decision 7 applies: a published album remembers its
+destination and export preset. Item 76's rendered export path and
+`ExportDestination` naming are reused; Copy Originals stays a one-off
+export.
+
+**Phase 2: SFTP** (original item 77 design):
 
 - An album can have an **upload target**: host, port, user, remote folder,
   sign-in method (SSH key through ssh-agent, or password), export preset,
@@ -208,8 +273,10 @@ strings in `en.json` only (porting rule on translations).
 - **Windows:** ssh-agent on Windows is a named pipe (OpenSSH agent) or
   Pageant; it must compile and fail clearly if it can't connect. macOS and
   Linux are the tested platforms.
-- **Not in this item:** marking changed photos for republishing (LrC's
-  "Modified Photos to Re-Publish"); a later item if wanted.
+- Changed photos are found by phase 1's tracking (P2), so SFTP
+  publishes only what differs; "upload into a temporary folder" above
+  then covers only those photos. The owner's earlier "not in this item"
+  for republishing is superseded (2026-12-07).
 
 ## Item 78: Smart albums
 

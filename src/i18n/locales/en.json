@@ -332,6 +332,7 @@
       "confirmDeleteGroupNested": "Confirm Delete Group & All Nested Albums",
       "deleteAlbum": "Delete Album",
       "deleteGroup": "Delete Group",
+      "exportAlbum": "Export Album...",
       "moveHere": "Move Here",
       "moveTo": "Move To...",
       "newAlbum": "New Album",
@@ -1258,6 +1259,18 @@
     }
   },
   "export": {
+    "album": {
+      "title": "Export {{album}}"
+    },
+    "original": {
+      "copyOriginals_one": "Copy {{count}} Original",
+      "copyOriginals_other": "Copy {{count}} Originals",
+      "copyingProgress": "Copying… ({{current}}/{{total}})",
+      "selectFolderTitle_one": "Select Folder to Copy {{count}} Original",
+      "selectFolderTitle_other": "Select Folder to Copy {{count}} Originals",
+      "skippedVirtualCopies_one": "{{count}} virtual copy is skipped: each original is copied once.",
+      "skippedVirtualCopies_other": "{{count}} virtual copies are skipped: each original is copied once."
+    },
     "advanced": {
       "exportMasks": "Export masks as separate files",
       "exportToSourceFolder": "Export to same folder as source",
@@ -1322,6 +1335,7 @@
     },
     "sections": {
       "advanced": "Advanced",
+      "destination": "Destination",
       "fileNaming": "File Naming",
       "fileSettings": "File Settings",
       "imageSizing": "Image Sizing",
@@ -1391,6 +1405,11 @@
       "ratioWidth": "Aspect ratio width"
     },
     "destination": {
+      "choose": "Choose...",
+      "chooseAtExport": "Choose folder at export",
+      "chooseFolderTitle": "Choose Export Destination",
+      "downloads": "Downloads folder",
+      "specificFolder": "Specific folder",
       "subfolder": "Subfolder",
       "subfolderPlaceholder": "e.g. final, WebP"
     }
@@ -2967,6 +2986,7 @@
     "exportPresets": {
       "deleteTooltip": "Delete preset",
       "heading": "Export Presets",
+      "modified": "Preset has unsaved changes",
       "overwriteTooltip": "Overwrite selected preset",
       "placeholder": "Select a preset...",
       "presetNamePlaceholder": "Preset Name",

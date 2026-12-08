@@ -65,13 +65,21 @@ export const setTargetAlbumId = (targetAlbumId: string | null) => {
   }
 };
 
+/** Export Album… (Plan item 76): the Library export panel with the album's photos, the selection untouched. */
+export const openAlbumExport = (albumId: string) =>
+  useUIStore.getState().setUI({ isLibraryExportPanelVisible: true, exportAlbumId: albumId });
+
 /**
- * For albums no longer in `albumTree` (deleted, or with their group): forgets the target album and leaves
- * the open album's view for the folder shown before it.
+ * For albums no longer in `albumTree` (deleted, or with their group): forgets the target album, closes the
+ * album's export panel and leaves the open album's view for the folder shown before it.
  */
 export const forgetMissingAlbums = (albumTree: AlbumItem[]) => {
   const targetAlbumId = useSettingsStore.getState().appSettings?.targetAlbumId;
   if (targetAlbumId && !findAlbum(albumTree, targetAlbumId)) setTargetAlbumId(null);
+  const { exportAlbumId, setUI } = useUIStore.getState();
+  if (exportAlbumId && !findAlbum(albumTree, exportAlbumId)) {
+    setUI({ isLibraryExportPanelVisible: false, exportAlbumId: null });
+  }
   const { activeAlbumId } = useLibraryStore.getState();
   if (activeAlbumId && !findAlbum(albumTree, activeAlbumId)) useUIStore.getState().collectionLeaveHandler?.();
 };

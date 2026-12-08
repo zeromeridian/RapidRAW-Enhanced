@@ -19,6 +19,7 @@ import { useLibraryStore } from '../store/useLibraryStore';
 import { useProcessStore } from '../store/useProcessStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { SettingsPageId, useUIStore } from '../store/useUIStore';
+import { findAlbum, openAlbumExport } from '../utils/albums';
 import { getRejectedPathsForLoadedFolder } from '../utils/imageFlags';
 import { findCommandKeybind, formatActionCombo } from '../utils/keyboardUtils';
 import { isCollectionView } from '../utils/libraryViews';
@@ -102,6 +103,12 @@ const getOpenFolder = () => {
   return currentFolderPath && !isCollectionView(currentFolderPath) ? currentFolderPath : null;
 };
 
+/** The album shown in the Library. */
+const getOpenAlbum = () => {
+  const { activeAlbumId, albumTree } = useLibraryStore.getState();
+  return activeAlbumId ? findAlbum(albumTree, activeAlbumId) : null;
+};
+
 const visibilityToggle = (key: 'filmstrip' | 'folderTree'): MenuCommandHandler => ({
   canRun: () => true,
   isChecked: () => Boolean(useUIStore.getState().uiVisibility[key]),
@@ -161,6 +168,13 @@ export function useMenuBar({
     },
     displayCull: { canRun: () => true, run: () => setLibraryDisplayMode(LibraryDisplayMode.Cull) },
     displayList: { canRun: () => true, run: () => setLibraryDisplayMode(LibraryDisplayMode.List) },
+    exportAlbum: {
+      canRun: () => !!getOpenAlbum()?.images.length,
+      run: () => {
+        const album = getOpenAlbum();
+        if (album) openAlbumExport(album.id);
+      },
+    },
     filmstrip: visibilityToggle('filmstrip'),
     keyboardShortcuts: openSettingsPage('shortcuts'),
     leftPanel: visibilityToggle('folderTree'),

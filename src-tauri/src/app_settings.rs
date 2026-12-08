@@ -572,6 +572,10 @@ pub struct ExportPreset {
     pub border_color: Option<String>,
     #[serde(default)]
     pub last_export_path: Option<String>,
+    /// The folder every export of this preset goes to; `None` or empty
+    /// chooses the folder at export.
+    #[serde(default)]
+    pub destination_folder: Option<String>,
 }
 
 /// The Custom Texts as saved: a list, or one text from before there were three (or null).
@@ -628,6 +632,7 @@ pub fn default_export_presets() -> Vec<ExportPreset> {
             border_vertical_percent: Some(2.0),
             border_color: Some("#ffffff".to_string()),
             last_export_path: None,
+            destination_folder: None,
         },
         ExportPreset {
             id: "default-fast".to_string(),
@@ -664,6 +669,7 @@ pub fn default_export_presets() -> Vec<ExportPreset> {
             border_vertical_percent: Some(2.0),
             border_color: Some("#ffffff".to_string()),
             last_export_path: None,
+            destination_folder: None,
         },
     ]
 }

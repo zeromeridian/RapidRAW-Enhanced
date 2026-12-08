@@ -169,6 +169,8 @@ interface UIState {
   mainPaneBounds: { left: number; right: number } | null;
   uiVisibility: UiVisibility;
   isLibraryExportPanelVisible: boolean;
+  /** The album the Library export panel exports (Export Album…); `null` exports the selection. */
+  exportAlbumId: string | null;
   isSettingsOpen: boolean;
   /** The page Settings opens on next (About, Keyboard Shortcuts from the menu bar); cleared when read. */
   settingsPage: SettingsPageId | null;
@@ -275,6 +277,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   mainPaneBounds: null,
   uiVisibility: { folderTree: true, filmstrip: true, quickFilter: false, editorExif: true },
   isLibraryExportPanelVisible: false,
+  exportAlbumId: null,
   isSettingsOpen: false,
   settingsPage: null,
   lightsOutMode: 'off',
@@ -357,7 +360,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   toggleLibraryPanel: (panel) =>
     set((state) => {
       const isShown = getLibraryPanel(state, true) === panel;
-      if (panel === 'export') return { isLibraryExportPanelVisible: !isShown };
+      if (panel === 'export') return { isLibraryExportPanelVisible: !isShown, exportAlbumId: null };
       return {
         isLibraryExportPanelVisible: false,
         uiVisibility: {
