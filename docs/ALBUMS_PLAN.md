@@ -71,6 +71,23 @@ item 77.
   Publish entries, the album-list publish icon and counts, the Publish
   layout, and the Library filter preset menu ("a bit hidden" inside the
   Quick Filter row).
+- **Export panel content must be consistent (owner 2026-12-09, for the
+  GUI work or sooner):** which panel shows (the album's export/Publish
+  or the selection export) is still ambiguous. Example: in a published
+  (SFTP) album, double-click a photo, edit it, click the back arrow:
+  back in the album, the panel no longer shows the album's publishing
+  setup. Cause: opening a photo closes the Library export panel
+  (`useAppNavigation.ts`, `isLibraryExportPanelVisible: false`), the
+  edited photo stays selected, and the rule "a selection exports the
+  selection" (`getAlbumToExport` in `utils/albums.ts`) then wins when
+  the panel is reopened. Options shown to the owner: a published album
+  always shows its Publish whatever is selected (LrC-like, selection
+  export through right-click); or keep the rule and restore the panel
+  as it was after the editor. Owner 2026-12-09: **leave it for the GUI
+  work**; "there are multiple layers to the export now which makes
+  things a bit complex" (selection export, album export, smart album
+  export, Publish to folder or SFTP), so the GUI work should design
+  them together, not patch this one path.
 - **Known limits (stated to the owner):** "Reading library…" has no
   "N left"; smart albums export but are not published (Publish needs an
   album's stored photos); a build that edits a smart album drops rule
