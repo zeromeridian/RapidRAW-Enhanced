@@ -83,11 +83,24 @@ zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2
 trash = "5.2.6"
 tauri-plugin-single-instance = "2.4.2"
 reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "rustls"] }
+# Publish albums over SFTP (`sftp.rs`): pure Rust SSH on the aws-lc-rs already in the tree;
+# modern algorithms only (owner 2026-12-09): no CBC, SHA-1 or finite-field DH.
+russh = { version = "0.66", default-features = false, features = ["aws-lc-rs", "cipher-aes-ctr", "cipher-aes-gcm", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption"] }
+russh-sftp = "4.0"
+zeroize = "1.9"
+# Hashed `known_hosts` names (`|1|salt|hash`, HMAC-SHA1 by OpenSSH's definition; a lookup, not
+# a signature), so a hashed entry's recorded key is honoured.
+hmac = "0.13"
+sha1 = "0.11"
+# Remembered SFTP passwords in the OS credential store (opt-in, owner 2026-12-09).
+keyring-core = "1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = "1"
 windows = { version = "0.62", features = ["Win32_System_Threading", "Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
 objc = "0.2"
 # HEIF decoding through ImageIO (src/heif/image_io.rs).
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData"] }
@@ -109,6 +122,8 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "mul
 include_dir = "0.7.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Its own async-io executor (no runtime of its own inside Tokio's), pure Rust crypto.
+zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-crypto-rust"] }
 gtk = "0.18.2"
 webkit2gtk = "=2.0.2"
 tauri-plugin-wayland-nvidia-quirk = "0.1.0"

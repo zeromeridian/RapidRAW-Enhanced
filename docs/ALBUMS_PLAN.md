@@ -25,6 +25,45 @@ item 77.
   cannot start inside the agent sandbox); 2 the setup UI (Folder or
   SFTP server, server dialog, password and host key prompts); build
   `1.153.0`; the owner tests against a real server.
+  - Step 1 done (2026-12-09): `sftp.rs`, `album_publish.rs` over SFTP;
+    4 end-to-end tests against an in-process server (host key unknown,
+    changed, revoked with zero sign-in attempts; password; encrypted key
+    file; `.part` upload, replace, delete tidy-up).
+  - Step 2 done (2026-12-09): "Set Up Publishing…" shows Folder… / SFTP
+    Server… in the section (the "asks" of the decision, no extra
+    modal); `SftpDestinationModal`, `SftpSecretModal`, `useSftpAccess`;
+    upload progress on the main button. A typed secret with Remember
+    unticked deletes a remembered one (decision: "removed when the box
+    is unticked").
+  - Built in `1.153.0`; **owner check pending** against a real server
+    (macOS). Linux Secret Service, Windows Credential Manager and the
+    Windows agent pipe are compiled only on macOS so far.
+  - `1.153.1` (2026-12-09): owner found ssh-agent sign-in failing while
+    Terminal `ssh` worked (Terminal reads `~/.ssh` key files; the agent
+    held none) and the dialog then asked for a password. Owner decision
+    (2026-12-09, "simple without compromising security"): one
+    **SSH Key** method that does what `ssh` does, agent keys then
+    `id_ed25519`, `id_ecdsa`, `id_rsa`; a key offered by the agent is
+    not offered again from its file; locked keys ask the passphrase
+    once the others were refused; failures say why, never a password
+    prompt. Replaces the ssh-agent method (`agent` reads as `sshKeys`);
+    Key File stays. End-to-end test added.
+  - `1.153.2` (2026-12-09, owner "yes" to the three follow-ups): the
+    SFTP start waits for the server's answer, so "not allowed for this
+    account" (refused, or accepted and closed at once; the owner's
+    second user) is told apart from a login script breaking SFTP and
+    from no answer; Forget Host Key in the server editor (app's own
+    known_hosts only; the user's file is never edited, the toast names
+    `ssh-keygen -R`); the panel refreshes when the dialog closes.
+    Tests: shell-only user end to end, `without_host` unit test.
+  - `1.153.3` (2026-12-09, owner: an edit did not always show as
+    changed, Publish still sent the right photo): the summary followed
+    only `album.images` and Publish; `keyword_index.rs` now sends
+    `edits-saved` (photo paths) for every batch of sidecar writes and
+    `useAlbumPublishing` re-plans when one is in the album. Applies to
+    folder albums too.
+  - Open: the plain `rename` fallback (servers without
+    `posix-rename@openssh.com`) is not covered by the test server.
 
 ## Kept from the finished items
 

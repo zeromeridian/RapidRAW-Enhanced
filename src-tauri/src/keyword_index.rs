@@ -29,6 +29,10 @@ use crate::library_catalog::{self, KeywordIndexEntry};
 use crate::tagging::{KEYWORD_PATH_SEPARATOR, USER_TAG_PREFIX, is_ai_tag};
 
 const KEYWORD_INDEX_UPDATED_EVENT: &str = "keyword-index-updated";
+/// Every batch of edits ThisIsRAW saved: the photos (virtual copies as
+/// `path?vc=id`), for views that follow edits, such as a published album's
+/// summary. Sent whether or not the photo's index row changed.
+const EDITS_SAVED_EVENT: &str = "edits-saved";
 const WRITE_BATCH_SIZE: usize = 500;
 /// Scan reads are blocking file I/O, often on network volumes. They run on their own small pool
 /// so they cannot occupy the global Rayon pool that rendering and other commands share.
@@ -430,11 +434,27 @@ pub fn follow_sidecar_writes(app_handle: &AppHandle) {
                 {
                     sidecars.insert(sidecar);
                 }
+                let _ = app_handle.emit(EDITS_SAVED_EVENT, edited_photos(&sidecars));
                 index_written_sidecars(&app_handle, &sidecars);
             }
         });
         sender
     });
+}
+
+/// The photos the sidecars belong to, as the Library names them.
+fn edited_photos(sidecars: &HashSet<PathBuf>) -> Vec<String> {
+    sidecars
+        .iter()
+        .filter_map(|sidecar| {
+            let (source_name, copy_id) =
+                parse_sidecar_filename(&sidecar.file_name()?.to_string_lossy())?;
+            Some(source_key(
+                &sidecar.parent()?.join(source_name),
+                copy_id.as_deref(),
+            ))
+        })
+        .collect()
 }
 
 /// Queues a `.tirdata` sidecar ThisIsRAW just wrote for `follow_sidecar_writes`.
@@ -576,9 +596,7 @@ pub fn get_keyword_index(app_handle: AppHandle) -> Result<KeywordIndex, String> 
 /// again after every edit, so it runs off the main thread to keep the window responsive.
 #[tauri::command]
 pub async fn get_library_index_photos(app_handle: AppHandle) -> Result<LibraryIndexPhotos, String> {
-    tauri::async_runtime::spawn_blocking(move || library_index_photos(&app_handle))
-        .await
-        .map_err(|error| format!("Library index task failed: {error}"))?
+    crate::blocking_command::run_blocking(move || library_index_photos(&app_handle)).await
 }
 
 fn library_index_photos(app_handle: &AppHandle) -> Result<LibraryIndexPhotos, String> {

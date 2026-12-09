@@ -80,6 +80,7 @@ mod relight;
 mod rename;
 mod render_source;
 mod settings_backup;
+mod sftp;
 mod smart_albums;
 mod tagging;
 mod tagging_utils;
@@ -2962,6 +2963,14 @@ pub fn run() {
             album_publish::set_album_publishing,
             album_publish::plan_album_publish,
             album_publish::publish_album,
+            album_publish::remove_sftp_server,
+            sftp::get_sftp_servers,
+            sftp::save_sftp_server,
+            sftp::forget_sftp_secret,
+            sftp::can_remember_sftp_secrets,
+            sftp::trust_sftp_host,
+            sftp::forget_sftp_host,
+            sftp::test_sftp_server,
             editor_round_trip::start_editor_round_trip,
             editor_round_trip::start_layered_round_trip,
             editor_round_trip::start_editing_original,

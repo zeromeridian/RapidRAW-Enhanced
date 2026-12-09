@@ -5,6 +5,73 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.153.3-dev-slider-previews-albums — 2026-12-09
+
+### Fixes
+
+- A published album's Publish section now updates its "changed" count
+  and the Publish button as soon as you edit one of its photos, instead
+  of only after reopening the album.
+
+## 1.153.2-dev-slider-previews-albums — 2026-12-09
+
+### Albums
+
+- Clearer SFTP messages: when a server does not allow SFTP for the
+  account you sign in with, ThisIsRAW now says so plainly, instead of
+  a vague "no SFTP". A login script on the server that interferes with
+  SFTP and a server that does not answer get their own messages.
+- **Forget Host Key** in a server's settings: after the server's owner
+  confirms that its key changed (for example after a reinstall), this
+  clears the key ThisIsRAW recorded, and the next connection shows the
+  new fingerprint to compare. Your own `~/.ssh/known_hosts` is never
+  changed; if the server is listed there, ThisIsRAW tells you how to
+  remove it.
+- A server renamed in the SFTP dialog now shows its new name in the
+  Publish section right away.
+
+## 1.153.1-dev-slider-previews-albums — 2026-12-09
+
+### Albums
+
+- SFTP servers now sign in with **SSH Key** the way Terminal's `ssh`
+  does: ThisIsRAW uses the keys in ssh-agent, then your standard key
+  files in `~/.ssh` (`id_ed25519`, `id_ecdsa`, `id_rsa`), asking for a
+  key's passphrase when it has one. If `ssh` works in Terminal, it
+  works here, with nothing to choose. Keys are read only while
+  connecting and never copied. Servers set up with ssh-agent switch
+  over by themselves; Key File remains for a key kept elsewhere.
+- When signing in with SSH keys fails, ThisIsRAW says why (no key
+  found, or none accepted) instead of asking for a password.
+
+## 1.153.0-dev-slider-previews-albums — 2026-12-09
+
+### Albums
+
+- **Publish albums to an SFTP server.** Set Up Publishing… now asks
+  where to publish: a folder on this computer, or an SFTP server. Pick
+  a saved server or add one (name, host, port, user and how to sign
+  in), name the remote folder, and use Test Connection to check it.
+  Publish then works as with a folder: only new and changed photos are
+  uploaded, and files of photos that left the album are deleted once
+  you confirm. Change Server… moves a published album to another server
+  or folder.
+- Sign in with ssh-agent, a key file (only its location is saved) or a
+  password. Passwords and key passphrases are asked when needed and
+  used for that connection only, unless you tick "Remember", which
+  keeps them in the system's credential store (macOS Keychain, Windows
+  Credential Manager or the Linux Secret Service). Forget, removing the
+  server or unticking Remember deletes them.
+- Security first: the first time ThisIsRAW connects to a server it
+  shows the server's fingerprint and connects only after you trust it.
+  A server whose identity changed since then, or whose key is revoked
+  in known_hosts, is refused. Keys already in `~/.ssh/known_hosts` are
+  recognised. Only modern encryption is used (no SHA-1 signatures, DSA,
+  3DES or CBC).
+- Each photo is uploaded under a temporary name and renamed when it is
+  complete, so the remote folder never holds a half-written file. The
+  Publish button shows the upload progress and can cancel it.
+
 ## 1.152.4-dev-slider-previews-albums — 2026-12-09
 
 ### Fixes

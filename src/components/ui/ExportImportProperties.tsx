@@ -101,6 +101,8 @@ export interface WatermarkSettings {
 
 export interface ExportState {
   errorMessage: string;
+  /** An SFTP Publish uploading what it rendered (Status stays Exporting until it is done). */
+  isUploading?: boolean;
   progress: Progress;
   status: Status;
 }
@@ -120,9 +122,56 @@ export interface ExportConflict {
 
 /** Rust `PublishSettings`: where and how a published album writes (Plan item 77). */
 export interface PublishSettings {
+  /** A folder path, or for SFTP `sftp://<server id>/<folder>` (set by the backend). */
   destination: string;
   exportSettings: ExportSettings;
   outputFormat: string;
+  sftp?: SftpDestination;
+}
+
+/** Rust `SftpDestination`: an album publishing over SFTP. `folder` empty is the account's home. */
+export interface SftpDestination {
+  serverId: string;
+  folder: string;
+}
+
+/** Rust `SignIn`: how an SFTP server signs in. Passwords and passphrases are never saved here. */
+export type SftpSignIn =
+  /** As `ssh` does: the keys in ssh-agent, then `~/.ssh/id_ed25519`, `id_ecdsa`, `id_rsa`. */
+  { method: 'sshKeys' } | { method: 'keyFile'; path: string } | { method: 'password' };
+
+/** Rust `SftpServer`: set up once, picked by published albums. */
+export interface SftpServer {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  user: string;
+  signIn: SftpSignIn;
+  /** Whether a password or passphrase is kept in the OS credential store. */
+  remembersSecret: boolean;
+}
+
+/** Rust `SftpProblem`: why a connection stopped short, so the UI can ask the user. */
+export type SftpProblem =
+  | { sftp: 'unknownHost'; serverId: string; host: string; fingerprint: string; key: string }
+  | { sftp: 'hostKeyChanged'; host: string }
+  | { sftp: 'hostKeyRevoked'; host: string }
+  | { sftp: 'needsSecret'; serverId: string }
+  | { sftp: 'signInFailed'; serverId: string; remembered: boolean }
+  | { sftp: 'failed'; message: string };
+
+/** Rust `ForgottenHost`: what Forget Host Key did (the user's own known_hosts is never edited). */
+export interface ForgottenHost {
+  removed: number;
+  inUserKnownHosts: boolean;
+}
+
+/** Rust `AlbumUploadProgress`: an SFTP Publish uploading its rendered photos. */
+export interface AlbumUploadProgress {
+  albumId: string;
+  current: number;
+  total: number;
 }
 
 /** Rust `PublishPlan`: photos are album paths, files are relative to the destination. */

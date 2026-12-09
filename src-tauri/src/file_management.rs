@@ -2968,9 +2968,7 @@ pub async fn get_album_images(
     paths: Vec<String>,
     app_handle: AppHandle,
 ) -> Result<Vec<ImageFile>, String> {
-    tauri::async_runtime::spawn_blocking(move || get_album_images_sync(paths, app_handle))
-        .await
-        .map_err(|error| format!("Album image task failed: {error}"))?
+    crate::blocking_command::run_blocking(move || get_album_images_sync(paths, app_handle)).await
 }
 
 fn get_album_images_sync(

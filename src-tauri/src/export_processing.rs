@@ -953,13 +953,25 @@ enum ExportCancellationRequest {
     NoActiveTask,
 }
 
-struct ExportTaskGuard {
+/// The one export slot, held while an export (or work that belongs to it) runs: Cancel
+/// reaches the holder, and no other export starts meanwhile. Released when dropped.
+pub(crate) struct ExportTaskGuard {
     task_token: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     cancellation_token: Arc<AtomicBool>,
     app_handle: Option<tauri::AppHandle>,
 }
 
 impl ExportTaskGuard {
+    /// Takes the slot for work that follows an export, such as a published album's upload.
+    pub(crate) fn claim(task_token: &Arc<Mutex<Option<Arc<AtomicBool>>>>) -> Result<Self, String> {
+        let cancellation_token = register_export_task(task_token)?;
+        Ok(Self::new(Arc::clone(task_token), cancellation_token))
+    }
+
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.cancellation_token.load(Ordering::SeqCst)
+    }
+
     fn new(
         task_token: Arc<Mutex<Option<Arc<AtomicBool>>>>,
         cancellation_token: Arc<AtomicBool>,

@@ -5,6 +5,10 @@
 //! only new and changed photos and removes the files of photos that left the
 //! album. The destination is never listed: the record is the only source of
 //! truth (owner 2026-12-08), and Republish All writes every photo again.
+//!
+//! A destination is a folder (phase 1) or an SFTP server's folder (phase 2,
+//! `sftp.rs`): an SFTP album renders into a temporary folder and uploads
+//! from there; the record works the same for both.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -13,20 +17,30 @@ use std::sync::Mutex;
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
+use zeroize::Zeroizing;
 
 use crate::AppState;
+use crate::blocking_command::run_blocking;
 use crate::exif_processing::load_sidecar;
 use crate::export_processing::{
     ExportAdjustmentsMode, ExportDestination, ExportOutcome, ExportSettings, ExportTargets,
-    ensure_destination_folder, export_images_impl, planned_output_paths,
+    ExportTaskGuard, ensure_destination_folder, export_images_impl, planned_output_paths,
 };
 use crate::file_management::{
     album_images, albums_dir, metadata_modified_nanos, parse_virtual_path, write_file_atomically,
 };
+use crate::sftp::{self, SftpConnection, SftpProblem};
 use crate::tone_mapping::edit_only;
 
-const RECORD_VERSION: u32 = 1;
+/// Version 2 marks a record with an SFTP destination, so an older build
+/// refuses it instead of writing to its `destination` as a folder. Folder
+/// records keep version 1.
+const RECORD_VERSION: u32 = 2;
+const FOLDER_RECORD_VERSION: u32 = 1;
+/// The root an SFTP album's file names are planned against (nothing is
+/// written there: planning reads no disk).
+const SFTP_PLANNING_ROOT: &str = "sftp";
 /// Changes when what a fingerprint covers changes, so every photo is written
 /// once more rather than kept from a fingerprint of another meaning.
 const FINGERPRINT_VERSION: u8 = 1;
@@ -37,9 +51,53 @@ const PUBLISH_FOLDER: &str = "publish";
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct PublishSettings {
+    /// The destination folder; for SFTP `sftp://<server id>/<folder>`,
+    /// which names the destination (a new one starts with nothing published).
     pub destination: String,
     pub export_settings: ExportSettings,
     pub output_format: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sftp: Option<SftpDestination>,
+}
+
+/// A folder on a saved SFTP server (`sftp.rs`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SftpDestination {
+    pub server_id: String,
+    pub folder: String,
+}
+
+impl PublishSettings {
+    /// Where the album's file names are planned: the folder itself, or a
+    /// stand-in for an SFTP folder.
+    fn planning_root(&self) -> &Path {
+        match self.sftp {
+            Some(_) => Path::new(SFTP_PLANNING_ROOT),
+            None => Path::new(&self.destination),
+        }
+    }
+}
+
+/// Why a publish command failed: a message, or an SFTP connection problem
+/// the UI resolves with the user (an unknown host, a password).
+#[derive(Serialize, Debug)]
+#[serde(untagged)]
+pub enum PublishError {
+    Message(String),
+    Sftp(SftpProblem),
+}
+
+impl From<String> for PublishError {
+    fn from(message: String) -> Self {
+        Self::Message(message)
+    }
+}
+
+impl From<SftpProblem> for PublishError {
+    fn from(problem: SftpProblem) -> Self {
+        Self::Sftp(problem)
+    }
 }
 
 /// One photo as last published.
@@ -221,7 +279,7 @@ fn planned_files(
     settings: &PublishSettings,
     base_origin_folders: &[String],
 ) -> Result<Vec<String>, String> {
-    let destination = Path::new(&settings.destination);
+    let destination = settings.planning_root();
     let planned = planned_output_paths(
         photos,
         &ExportDestination {
@@ -405,12 +463,19 @@ fn delete_published_file(destination: &Path, file: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn prepare(
+/// An album with its record and each photo's file and fingerprint, not yet
+/// compared with the destination.
+struct Loaded {
+    record_path: PathBuf,
+    record: PublishRecord,
+    photos: Vec<PhotoState>,
+}
+
+fn load(
     app_handle: &AppHandle,
     album_id: &str,
     base_origin_folders: &[String],
-    republish_all: bool,
-) -> Result<Prepared, String> {
+) -> Result<Loaded, String> {
     let record_path = record_path(app_handle, album_id)?;
     let record = {
         let _guard = lock_records();
@@ -429,32 +494,113 @@ fn prepare(
             file,
         })
         .collect();
-    let destination = Path::new(&record.settings.destination);
-    let plan = plan(&photos, &record, republish_all, |file| {
-        destination.join(file).exists()
-    });
-    Ok(Prepared {
+    Ok(Loaded {
         record_path,
-        settings: record.settings,
+        record,
         photos,
-        plan,
     })
 }
 
-/// Records what a Publish wrote and deletes the confirmed files (not after a
-/// cancel). Returns how many files were deleted.
+impl Loaded {
+    /// The files of photos that can be written and that the app did not
+    /// publish: the only ones that can be in the way.
+    fn unowned_files(&self) -> Vec<String> {
+        let ours = self.record.published_files();
+        self.photos
+            .iter()
+            .filter(|photo| photo.fingerprint.is_some() && !ours.contains(photo.file.as_str()))
+            .map(|photo| photo.file.clone())
+            .collect()
+    }
+
+    fn compare(self, republish_all: bool, in_way: &HashSet<String>) -> Prepared {
+        let plan = plan(&self.photos, &self.record, republish_all, |file| {
+            in_way.contains(file)
+        });
+        Prepared {
+            record_path: self.record_path,
+            settings: self.record.settings,
+            photos: self.photos,
+            plan,
+        }
+    }
+}
+
+/// How to reach an SFTP album's server: a password or passphrase the user
+/// just typed (remembered with `remember`), or none to use a remembered one.
+struct SftpAccess {
+    secret: Option<sftp::Secret>,
+    remember: bool,
+}
+
+/// Loads an album and compares it with its destination. A folder is checked
+/// on disk; an SFTP folder only when `sftp_access` is given, over the
+/// connection that is returned for the publish itself (without it, nothing
+/// counts as in the way: enough for the panel's summary).
+async fn prepare(
+    app_handle: &AppHandle,
+    album_id: &str,
+    base_origin_folders: &[String],
+    republish_all: bool,
+    sftp_access: Option<SftpAccess>,
+) -> Result<(Prepared, Option<SftpConnection>), PublishError> {
+    let (loaded, mut in_way) = {
+        let (app_handle, album_id) = (app_handle.clone(), album_id.to_string());
+        let base_origin_folders = base_origin_folders.to_vec();
+        run_blocking(move || {
+            let loaded = load(&app_handle, &album_id, &base_origin_folders)?;
+            let in_way: HashSet<String> = match loaded.record.settings.sftp {
+                Some(_) => HashSet::new(),
+                None => {
+                    let destination = Path::new(&loaded.record.settings.destination);
+                    loaded
+                        .unowned_files()
+                        .into_iter()
+                        .filter(|file| destination.join(file).exists())
+                        .collect()
+                }
+            };
+            Ok((loaded, in_way))
+        })
+        .await?
+    };
+    let connection = match (&loaded.record.settings.sftp, sftp_access) {
+        (Some(destination), Some(access)) => {
+            let server = {
+                let (app_handle, server_id) = (app_handle.clone(), destination.server_id.clone());
+                run_blocking(move || sftp::find_server(&app_handle, &server_id)).await?
+            };
+            let connection = sftp::connect(
+                app_handle,
+                &server,
+                &destination.folder,
+                access.secret,
+                access.remember,
+            )
+            .await?;
+            for file in loaded.unowned_files() {
+                if connection.exists(&file).await? {
+                    in_way.insert(file);
+                }
+            }
+            Some(connection)
+        }
+        _ => None,
+    };
+    Ok((loaded.compare(republish_all, &in_way), connection))
+}
+
+/// Records what a Publish wrote (album photo paths) and deleted (files).
 fn finish_publish(
     prepared: &Prepared,
     completed: &HashSet<String>,
-    delete_files: &HashSet<String>,
-    cancelled: bool,
-) -> Result<usize, String> {
+    deleted: &HashSet<String>,
+) -> Result<(), String> {
     let _guard = lock_records();
     let mut record = read_existing_record(&prepared.record_path)?;
     if record.settings.destination != prepared.settings.destination {
         return Err("The album's destination changed while it was publishing".to_string());
     }
-    let destination = Path::new(&prepared.settings.destination);
     let written = prepared
         .photos
         .iter()
@@ -469,31 +615,114 @@ fn finish_publish(
             ))
         })
         .collect();
-    let mut deleted = HashSet::new();
-    let mut delete_error = None;
-    if !cancelled {
-        for file in prepared
-            .plan
-            .to_delete
-            .iter()
-            .filter(|file| delete_files.contains(*file))
-        {
-            match delete_published_file(destination, file) {
-                Ok(()) => {
-                    deleted.insert(file.clone());
-                }
-                Err(error) => delete_error = Some(error),
-            }
-        }
-    }
     let album: HashSet<&str> = prepared
         .photos
         .iter()
         .map(|photo| photo.path.as_str())
         .collect();
-    update_record(&mut record, &album, written, &deleted);
-    write_record(&prepared.record_path, &record)?;
-    delete_error.map_or(Ok(deleted.len()), Err)
+    update_record(&mut record, &album, written, deleted);
+    write_record(&prepared.record_path, &record)
+}
+
+/// What a Publish wrote and deleted, and the first error it met.
+#[derive(Default)]
+struct Published {
+    written: HashSet<String>,
+    deleted: HashSet<String>,
+    error: Option<String>,
+}
+
+/// Deletes the confirmed files from a folder destination: the files deleted
+/// and the last error.
+fn delete_from_folder(destination: &Path, files: &[String]) -> (HashSet<String>, Option<String>) {
+    let mut deleted = HashSet::new();
+    let mut error = None;
+    for file in files {
+        match delete_published_file(destination, file) {
+            Ok(()) => {
+                deleted.insert(file.clone());
+            }
+            Err(failure) => error = Some(failure),
+        }
+    }
+    (deleted, error)
+}
+
+/// Upload progress of an SFTP Publish, after its photos rendered.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct AlbumUploadProgress {
+    album_id: String,
+    current: usize,
+    total: usize,
+}
+
+/// Uploads the rendered photos (`rendered`: album photo path → temporary
+/// file) and deletes the confirmed files over SFTP. Cancel stops it between
+/// files; what was uploaded by then is recorded.
+async fn send_over_sftp(
+    app_handle: &AppHandle,
+    album_id: &str,
+    prepared: &Prepared,
+    mut connection: SftpConnection,
+    rendered: HashMap<String, String>,
+    delete_files: &[String],
+    published: &mut Published,
+) -> bool {
+    let state = app_handle.state::<AppState>();
+    let task = match ExportTaskGuard::claim(&state.export_task_token) {
+        Ok(task) => task,
+        Err(error) => {
+            published.error = Some(error);
+            connection.close().await;
+            return false;
+        }
+    };
+    let files: HashMap<&str, &str> = prepared
+        .photos
+        .iter()
+        .map(|photo| (photo.path.as_str(), photo.file.as_str()))
+        .collect();
+    let total = rendered.len();
+    let mut cancelled = false;
+    for (index, (path, local)) in rendered.iter().enumerate() {
+        if task.is_cancelled() {
+            cancelled = true;
+            break;
+        }
+        let _ = app_handle.emit(
+            "album-upload-progress",
+            AlbumUploadProgress {
+                album_id: album_id.to_string(),
+                current: index,
+                total,
+            },
+        );
+        let Some(file) = files.get(path.as_str()) else {
+            continue;
+        };
+        match connection.upload(Path::new(local), file).await {
+            Ok(()) => {
+                published.written.insert(path.clone());
+            }
+            Err(error) => {
+                published.error = Some(error);
+                break;
+            }
+        }
+    }
+    if !cancelled && published.error.is_none() {
+        for file in delete_files {
+            match connection.delete(file).await {
+                Ok(()) => {
+                    published.deleted.insert(file.clone());
+                }
+                Err(error) => published.error = Some(error),
+            }
+        }
+    }
+    connection.close().await;
+    cancelled || task.is_cancelled()
 }
 
 /// An album's publish settings (`None`: the album does not publish).
@@ -524,8 +753,17 @@ pub fn set_album_publishing(
             _ => Ok(()),
         };
     };
-    if settings.destination.is_empty() {
-        return Err("Choose a destination folder to publish to".to_string());
+    match settings.sftp.take() {
+        Some(SftpDestination { server_id, folder }) => {
+            sftp::find_server(&app_handle, &server_id)?;
+            let folder = sftp::remote_folder(&folder)?;
+            settings.destination = format!("sftp://{server_id}/{folder}");
+            settings.sftp = Some(SftpDestination { server_id, folder });
+        }
+        None if settings.destination.is_empty() => {
+            return Err("Choose a destination folder to publish to".to_string());
+        }
+        None => {}
     }
     // A published album writes only its photos' files, into its destination:
     // mask files would not be tracked.
@@ -538,7 +776,10 @@ pub fn set_album_publishing(
     write_record(
         &path,
         &PublishRecord {
-            version: RECORD_VERSION,
+            version: match settings.sftp {
+                Some(_) => RECORD_VERSION,
+                None => FOLDER_RECORD_VERSION,
+            },
             settings,
             photos,
             stale_files,
@@ -546,50 +787,129 @@ pub fn set_album_publishing(
     )
 }
 
+/// Removes a saved SFTP server and its remembered secret; refused while an
+/// album publishes to it.
+#[tauri::command]
+pub async fn remove_sftp_server(server_id: String, app_handle: AppHandle) -> Result<(), String> {
+    let users = {
+        let (app_handle, server_id) = (app_handle.clone(), server_id.clone());
+        run_blocking(move || albums_publishing_to(&app_handle, &server_id)).await?
+    };
+    if users > 0 {
+        return Err(format!(
+            "{users} album(s) publish to this server; stop their publishing first"
+        ));
+    }
+    sftp::remove_server(&app_handle, &server_id).await
+}
+
+/// How many albums publish to the server.
+fn albums_publishing_to(app_handle: &AppHandle, server_id: &str) -> Result<usize, String> {
+    let folder = albums_dir(app_handle)?.join(PUBLISH_FOLDER);
+    let Ok(entries) = fs::read_dir(&folder) else {
+        return Ok(0);
+    };
+    let _guard = lock_records();
+    Ok(entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .filter_map(|path| read_record(&path).ok().flatten())
+        .filter(|record| {
+            record
+                .settings
+                .sftp
+                .as_ref()
+                .is_some_and(|destination| destination.server_id == server_id)
+        })
+        .count())
+}
+
 /// What Publish (or, with `republish_all`, Republish All) would write and
 /// delete. Reads each photo's edit and the original's size, never the
-/// destination's listing.
+/// destination's listing. An SFTP album is checked for files in the way
+/// only with `check_destination` (it connects, with `secret` or a
+/// remembered one); without it the plan serves the panel's summary.
 #[tauri::command]
 pub async fn plan_album_publish(
     album_id: String,
     base_origin_folders: Vec<String>,
     republish_all: bool,
+    check_destination: bool,
+    secret: Option<String>,
+    remember_secret: bool,
     app_handle: AppHandle,
-) -> Result<PublishPlan, String> {
-    tokio::task::spawn_blocking(move || {
-        prepare(&app_handle, &album_id, &base_origin_folders, republish_all)
-            .map(|prepared| prepared.plan)
-    })
-    .await
-    .map_err(|e| format!("Could not plan the publish: {e}"))?
+) -> Result<PublishPlan, PublishError> {
+    let access = check_destination.then(|| SftpAccess {
+        secret: secret.map(Zeroizing::new),
+        remember: remember_secret,
+    });
+    let (prepared, connection) = prepare(
+        &app_handle,
+        &album_id,
+        &base_origin_folders,
+        republish_all,
+        access,
+    )
+    .await?;
+    if let Some(connection) = connection {
+        connection.close().await;
+    }
+    Ok(prepared.plan)
 }
 
 /// Publishes an album: renders its new and changed photos through export
-/// (its progress, cancel and completion events), then records them and
-/// deletes `delete_files`, the files the user confirmed from the plan.
-/// Files in the way are replaced only with `replace_conflicts`. Ends with
-/// `album-published`.
+/// (its progress, cancel and completion events), writes them to the folder
+/// or uploads them over SFTP (`album-upload-progress`), deletes
+/// `delete_files`, the files the user confirmed from the plan, and records
+/// it all. Files in the way are replaced only with `replace_conflicts`.
+/// Ends with `album-published`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn publish_album(
     album_id: String,
     base_origin_folders: Vec<String>,
     republish_all: bool,
     replace_conflicts: bool,
     delete_files: Vec<String>,
+    secret: Option<String>,
+    remember_secret: bool,
     state: tauri::State<'_, AppState>,
     app_handle: AppHandle,
-) -> Result<(), String> {
-    let prepared = {
-        let app_handle = app_handle.clone();
-        let album_id = album_id.clone();
-        tokio::task::spawn_blocking(move || {
-            prepare(&app_handle, &album_id, &base_origin_folders, republish_all)
-        })
-        .await
-        .map_err(|e| format!("Could not plan the publish: {e}"))??
+) -> Result<(), PublishError> {
+    let access = SftpAccess {
+        secret: secret.map(Zeroizing::new),
+        remember: remember_secret,
     };
+    let (prepared, connection) = prepare(
+        &app_handle,
+        &album_id,
+        &base_origin_folders,
+        republish_all,
+        Some(access),
+    )
+    .await?;
     let settings = &prepared.settings;
-    ensure_destination_folder(&settings.destination, false, &settings.export_settings)?;
+    // An SFTP album renders into a temporary folder, removed when dropped.
+    let rendering = match connection {
+        Some(_) => Some(
+            tempfile::Builder::new()
+                .prefix("thisisraw-publish-")
+                .tempdir()
+                .map_err(|e| format!("Could not make a temporary folder: {e}"))?,
+        ),
+        None => {
+            ensure_destination_folder(&settings.destination, false, &settings.export_settings)?;
+            None
+        }
+    };
+    let root = rendering.as_ref().map_or_else(
+        || PathBuf::from(&settings.destination),
+        |dir| dir.path().to_path_buf(),
+    );
 
     let to_write: HashSet<&str> = prepared
         .plan
@@ -603,78 +923,118 @@ pub async fn publish_album(
     } else {
         prepared.plan.conflicts.iter().map(String::as_str).collect()
     };
-    let destination = Path::new(&settings.destination);
     let (paths, targets): (Vec<String>, Vec<PathBuf>) = prepared
         .photos
         .iter()
         .filter(|photo| to_write.contains(photo.path.as_str()))
         .filter(|photo| !in_way.contains(photo.file.as_str()))
-        .map(|photo| (photo.path.clone(), destination.join(&photo.file)))
+        .map(|photo| (photo.path.clone(), root.join(&photo.file)))
         .unzip();
     let export_settings = settings.export_settings.clone();
     let output_format = settings.output_format.clone();
+    let delete_files: Vec<String> = prepared
+        .plan
+        .to_delete
+        .iter()
+        .filter(|file| delete_files.contains(*file))
+        .cloned()
+        .collect();
 
-    let delete_files: HashSet<String> = delete_files.into_iter().collect();
-    let events = app_handle.clone();
-    let finish = move |outcome: ExportOutcome| {
-        let completed: HashMap<String, String> = outcome
+    let completion_rx = if paths.is_empty() {
+        None
+    } else {
+        let (completion_tx, completion_rx) = tokio::sync::oneshot::channel();
+        export_images_impl(
+            paths,
+            ExportTargets::Fixed(targets),
+            export_settings,
+            output_format,
+            // The saved edits, which the fingerprints describe.
+            ExportAdjustmentsMode::UseSidecars {
+                active_path: None,
+                active_adjustments: None,
+            },
+            state,
+            app_handle.clone(),
+            false,
+            Some(completion_tx),
+        )
+        .await?;
+        Some(completion_rx)
+    };
+    tokio::spawn(async move {
+        let outcome = match completion_rx {
+            // A task stopped before it rendered anything sends no outcome.
+            Some(completion_rx) => completion_rx.await.unwrap_or(ExportOutcome {
+                completed: Vec::new(),
+                failed: 0,
+                cancelled: true,
+            }),
+            None => ExportOutcome {
+                completed: Vec::new(),
+                failed: 0,
+                cancelled: false,
+            },
+        };
+        let rendered: HashMap<String, String> = outcome
             .completed
             .into_iter()
             .map(|export| (export.source_path, export.output_path))
             .collect();
-        let written = completed.len();
-        let completed = completed.into_keys().collect();
-        let result = finish_publish(&prepared, &completed, &delete_files, outcome.cancelled);
-        if let Err(error) = &result {
+        let mut published = Published::default();
+        match connection {
+            Some(connection) if !outcome.cancelled => {
+                let cancelled = send_over_sftp(
+                    &app_handle,
+                    &album_id,
+                    &prepared,
+                    connection,
+                    rendered,
+                    &delete_files,
+                    &mut published,
+                )
+                .await;
+                if cancelled {
+                    let _ = app_handle.emit("export-cancelled", ());
+                }
+            }
+            Some(connection) => connection.close().await,
+            None => {
+                published.written = rendered.into_keys().collect();
+                if !outcome.cancelled {
+                    let destination = PathBuf::from(&prepared.settings.destination);
+                    let deleted =
+                        run_blocking(move || Ok(delete_from_folder(&destination, &delete_files)))
+                            .await;
+                    match deleted {
+                        Ok((deleted, error)) => {
+                            published.deleted = deleted;
+                            published.error = error;
+                        }
+                        Err(error) => published.error = Some(error),
+                    }
+                }
+            }
+        }
+        drop(rendering);
+        let (written, deleted) = (published.written.len(), published.deleted.len());
+        let recorded = run_blocking(move || {
+            finish_publish(&prepared, &published.written, &published.deleted)?;
+            published.error.map_or(Ok(()), Err)
+        })
+        .await;
+        if let Err(error) = &recorded {
             log::error!("Publishing album {album_id}: {error}");
         }
-        let _ = events.emit(
+        let _ = app_handle.emit(
             "album-published",
             AlbumPublished {
                 album_id,
                 written,
-                deleted: *result.as_ref().unwrap_or(&0),
-                error: result.err(),
+                deleted,
+                error: recorded.err(),
             },
         );
-    };
-
-    if paths.is_empty() {
-        tokio::task::spawn_blocking(move || {
-            finish(ExportOutcome {
-                completed: Vec::new(),
-                failed: 0,
-                cancelled: false,
-            })
-        });
-        return Ok(());
-    }
-
-    let (completion_tx, completion_rx) = tokio::sync::oneshot::channel();
-    export_images_impl(
-        paths,
-        ExportTargets::Fixed(targets),
-        export_settings,
-        output_format,
-        // The saved edits, which the fingerprints describe.
-        ExportAdjustmentsMode::UseSidecars {
-            active_path: None,
-            active_adjustments: None,
-        },
-        state,
-        app_handle,
-        false,
-        Some(completion_tx),
-    )
-    .await?;
-    tokio::spawn(async move {
-        // A task stopped before it rendered anything sends no outcome.
-        let outcome = completion_rx.await.unwrap_or(ExportOutcome {
-            completed: Vec::new(),
-            failed: 0,
-            cancelled: true,
-        });
-        let _ = tokio::task::spawn_blocking(move || finish(outcome)).await;
     });
     Ok(())
 }
@@ -723,6 +1083,7 @@ mod tests {
             }))
             .unwrap(),
             output_format: "jpeg".to_string(),
+            sftp: None,
         }
     }
 

@@ -448,7 +448,7 @@ export default function ExportPanel({
   // Android always exports to Downloads, so a saved folder applies elsewhere only.
   const savedDestination = isAndroid ? '' : destinationFolder;
 
-  const { status, progress, errorMessage } = exportState;
+  const { status, progress, errorMessage, isUploading } = exportState;
   const isExporting = [Status.Exporting, Status.Cancelling].includes(status);
   const isCancelling = status === Status.Cancelling;
   const isLibraryContext = !!onClose;
@@ -1447,13 +1447,15 @@ export default function ExportPanel({
             <>
               <span className="flex items-center group-hover:hidden">
                 <Loader size={18} className="animate-spin mr-2" />
-                {isPublishedAlbum
-                  ? t('export.publish.publishingProgress', { current: progress.current, total: progress.total })
-                  : isCopyingOriginals
-                    ? t('export.original.copyingProgress', { current: progress.current, total: progress.total })
-                    : progress.total > 1
-                      ? t('export.status.exportingProgress', { current: progress.current, total: progress.total })
-                      : t('export.status.exporting')}
+                {isUploading
+                  ? t('export.publish.uploadingProgress', { current: progress.current, total: progress.total })
+                  : isPublishedAlbum
+                    ? t('export.publish.publishingProgress', { current: progress.current, total: progress.total })
+                    : isCopyingOriginals
+                      ? t('export.original.copyingProgress', { current: progress.current, total: progress.total })
+                      : progress.total > 1
+                        ? t('export.status.exportingProgress', { current: progress.current, total: progress.total })
+                        : t('export.status.exporting')}
               </span>
               <span className="hidden items-center group-hover:flex">
                 <Ban size={18} className="mr-2" />

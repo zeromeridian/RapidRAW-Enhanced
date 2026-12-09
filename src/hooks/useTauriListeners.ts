@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { invoke } from '@tauri-apps/api/core';
-import { AlbumPublished, ImportReport, Status } from '../components/ui/ExportImportProperties';
+import { AlbumPublished, AlbumUploadProgress, ImportReport, Status } from '../components/ui/ExportImportProperties';
 import { Invokes, LibraryViewMode } from '../components/ui/AppProperties';
 import type { ImageEditState, ImageFile, XmpStackMetadata } from '../components/ui/AppProperties';
 import { useProcessStore } from '../store/useProcessStore';
@@ -366,9 +366,25 @@ export function useTauriListeners({
       listen<EditorRoundTripFailed>('editor-round-trip-failed', (event) => {
         if (isEffectActive) toast.error(event.payload.message);
       }),
+      listen<AlbumUploadProgress>('album-upload-progress', (event) => {
+        if (!isEffectActive) return;
+        const { current, total } = event.payload;
+        useProcessStore
+          .getState()
+          .setExportState({ status: Status.Exporting, isUploading: true, progress: { current, total } });
+      }),
       listen<AlbumPublished>('album-published', (event) => {
         if (!isEffectActive) return;
         const { written, deleted, error } = event.payload;
+        // An SFTP Publish ends here, after its upload; a folder Publish ended with its export.
+        const process = useProcessStore.getState();
+        if (process.exportState.isUploading) {
+          process.setExportState({
+            status: error ? Status.Error : Status.Success,
+            errorMessage: error ?? '',
+            isUploading: false,
+          });
+        }
         if (error) toast.error(i18n.t('export.publish.failed', { error }));
         else toast.success(i18n.t('export.publish.done', { written, deleted }));
       }),
@@ -385,7 +401,7 @@ export function useTauriListeners({
         if (isEffectActive) useProcessStore.getState().setExportState({ status: Status.Cancelling });
       }),
       listen('export-cancelled', () => {
-        if (isEffectActive) useProcessStore.getState().setExportState({ status: Status.Cancelled });
+        if (isEffectActive) useProcessStore.getState().setExportState({ status: Status.Cancelled, isUploading: false });
       }),
       listen('import-start', (event: any) => {
         if (isEffectActive)

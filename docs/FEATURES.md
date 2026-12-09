@@ -238,6 +238,17 @@ details are in `RELEASE_NOTES.MD`.
   confirmation, files ThisIsRAW did not publish are replaced only when
   chosen. The destination is never listed; records follow renamed and
   moved photos and go with settings backups. Not on Android.
+- Publish albums to an SFTP server: Set Up Publishing… asks Folder or
+  SFTP server; reusable servers (name, host, port, user; SSH Key as
+  `ssh` finds them (ssh-agent, then `~/.ssh/id_ed25519`, `id_ecdsa`,
+  `id_rsa`), one key file, or password) are added, edited, removed and tested in the setup
+  dialog, and an album picks a server and remote folder. Passwords and
+  passphrases are asked per connection, or kept in the OS credential
+  store only with Remember. New hosts are trusted only after the user
+  compares the fingerprint (`~/.ssh/known_hosts` is honoured); changed
+  or revoked host keys are refused (Forget Host Key clears the app's own
+  record after a confirmed change); modern algorithms only. Uploads go
+  through `.part` files renamed when complete, with progress and cancel.
 - **Smart albums** (LrC's smart collections): albums whose photos are
   found by rules across the library index, live as photos change. A rule
   editor (Match all / any / none, rows of field, condition and value,

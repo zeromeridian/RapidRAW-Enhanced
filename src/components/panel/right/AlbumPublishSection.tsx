@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ConfirmModal from '../../modals/ConfirmModal';
+import SftpDestinationModal from '../../modals/SftpDestinationModal';
+import SftpSecretModal from '../../modals/SftpSecretModal';
 import Text from '../../ui/Text';
 import { TextColors, TextVariants } from '../../../types/typography';
 import type { AlbumPublishing } from '../../../hooks/useAlbumPublishing';
@@ -12,13 +15,16 @@ interface AlbumPublishSectionProps {
 }
 
 /**
- * The export panel's Publish section for an album: Set Up Publishing…, or the published album's
- * folder, what a Publish would do, and Republish All and its settings. Publish itself is the
- * panel's main button.
+ * The export panel's Publish section for an album: Set Up Publishing… (to a folder or an SFTP
+ * server), or the published album's destination, what a Publish would do, and Republish All and
+ * its settings. Publish itself is the panel's main button.
  */
 export default function AlbumPublishSection({ publishing, isExporting, settingsProblem }: AlbumPublishSectionProps) {
   const { t } = useTranslation();
-  const { settings, plan, question, isAsking } = publishing;
+  const { settings, plan, question, isAsking, sftp } = publishing;
+  // Set Up Publishing… asks where to: a folder or an SFTP server.
+  const [isChoosingKind, setIsChoosingKind] = useState(false);
+  const [isSftpDialogOpen, setIsSftpDialogOpen] = useState(false);
 
   const sectionButton = (label: string, onClick: () => void, disabled = isExporting) => (
     <button
@@ -44,8 +50,8 @@ export default function AlbumPublishSection({ publishing, isExporting, settingsP
     <>
       {settings ? (
         <div className="space-y-2">
-          <Text variant={TextVariants.small} className="truncate font-mono" title={settings.destination}>
-            {settings.destination}
+          <Text variant={TextVariants.small} className="truncate font-mono" title={publishing.destinationLabel}>
+            {publishing.destinationLabel}
           </Text>
           <Text variant={TextVariants.small} color={TextColors.secondary}>
             {summary}
@@ -58,22 +64,55 @@ export default function AlbumPublishSection({ publishing, isExporting, settingsP
               () => void publishing.adoptCurrentSettings(),
               isExporting || settingsProblem !== null,
             )}
-            {sectionButton(t('export.publish.changeFolder'), () => void publishing.chooseDestination())}
+            {settings.sftp
+              ? sectionButton(t('export.publish.sftp.changeServer'), () => setIsSftpDialogOpen(true))
+              : sectionButton(t('export.publish.changeFolder'), () => void publishing.chooseDestination())}
             {sectionButton(t('export.publish.stop'), () => void publishing.stopPublishing())}
           </div>
         </div>
       ) : (
         <div className="space-y-2">
           <Text variant={TextVariants.small} color={TextColors.secondary}>
-            {settingsProblem ?? t('export.publish.setUpHint')}
+            {settingsProblem ?? (isChoosingKind ? t('export.publish.chooseKind') : t('export.publish.setUpHint'))}
           </Text>
-          {sectionButton(
-            t('export.publish.setUp'),
-            () => void publishing.chooseDestination(),
-            isExporting || settingsProblem !== null,
+          {isChoosingKind ? (
+            <div className="flex flex-wrap gap-2">
+              {sectionButton(t('export.publish.toFolder'), () => {
+                setIsChoosingKind(false);
+                void publishing.chooseDestination();
+              })}
+              {sectionButton(t('export.publish.toSftp'), () => {
+                setIsChoosingKind(false);
+                setIsSftpDialogOpen(true);
+              })}
+              {sectionButton(t('modals.confirm.cancel'), () => setIsChoosingKind(false))}
+            </div>
+          ) : (
+            sectionButton(
+              t('export.publish.setUp'),
+              () => setIsChoosingKind(true),
+              isExporting || settingsProblem !== null,
+            )
           )}
         </div>
       )}
+      <SftpDestinationModal
+        isOpen={isSftpDialogOpen}
+        initial={settings?.sftp ?? null}
+        ask={publishing.ask}
+        withAccess={sftp.withAccess}
+        onChoose={(destination) => {
+          setIsSftpDialogOpen(false);
+          void publishing.chooseSftpDestination(destination);
+        }}
+        onClose={() => {
+          setIsSftpDialogOpen(false);
+          // A server renamed or changed in the dialog shows at once.
+          void publishing.refresh();
+        }}
+      />
+      <SftpSecretModal isOpen={sftp.isSecretPromptOpen} prompt={sftp.secretPrompt} canRemember={sftp.canRemember} />
+      {/* Last, so its questions (trust a host, remove a server) show above the dialogs. */}
       <ConfirmModal
         isOpen={isAsking}
         title={question?.title}
