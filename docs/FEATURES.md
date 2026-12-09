@@ -170,6 +170,14 @@ details are in `RELEASE_NOTES.MD`.
   again, showing it brings the picks back; columns, picks and the bar's
   state are remembered; photos still being read wait until their EXIF
   is known.
+- **Library filter presets** (Lightroom Classic's Library Filter
+  presets): a preset menu inside the Quick Filter saves the Quick
+  Filter and the metadata bar (picks, columns, shown or hidden; not the
+  search) by name; picking one restores them. Defaults Filters Off,
+  Flagged, Rated, Unrated, Edited and Unedited are added once and are
+  editable like any preset; a red `*` marks changes, which update the
+  preset in one click; rename, delete, export and import as JSON. The
+  Library filter is checked through the same rules smart albums use.
 - Unified **Quick Filter** controls for unrated and rating thresholds,
   file types (RAW, JPEG, HEIF incl. `.hif` and TIFF buttons that combine; none on shows
   every type, including PNG, WebP and other formats without a button), edited/original status, color labels, and flags, with an

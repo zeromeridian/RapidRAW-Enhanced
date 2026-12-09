@@ -5,6 +5,22 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.152.1-dev-slider-previews-albums — 2026-12-09
+
+### Library
+
+- **Library filter presets**, like Lightroom Classic's: a preset menu
+  inside the Quick Filter saves the current filter by name, the Quick
+  Filter together with the metadata filter bar (its picks, its columns,
+  and whether it is shown). Picking a preset brings all of that back.
+  The search is not part of a preset.
+- Six presets to start with: Filters Off, Flagged, Rated, Unrated,
+  Edited and Unedited. They can be changed, renamed or deleted like any
+  preset.
+- A red `*` shows when the filter differs from the chosen preset; the
+  save button then updates the preset. Presets can be exported to and
+  imported from a file.
+
 ## 1.152.0-dev-slider-previews-albums — 2026-12-09
 
 ### Library

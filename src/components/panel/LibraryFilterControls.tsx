@@ -24,6 +24,7 @@ import { IMAGE_FLAG_FILTER_OPTIONS } from '../../utils/imageFlags';
 import { ImageFlagIcon } from '../ui/ImageFlagBadge';
 import { createLibraryFilter, getActiveFilterCriteria } from '../../utils/libraryFilters';
 import { hasMetadataPicks } from '../../utils/metadataFilter';
+import LibraryFilterPresetBar from './library/LibraryFilterPresetBar';
 
 const ALL_COLOR_OPTIONS = [...COLOR_LABELS, { name: 'none', color: '#9ca3af' }];
 
@@ -201,6 +202,8 @@ export function QuickFilterControl({ forceExpanded = false, onExpandedWidthChang
           >
             <X size={15} />
           </button>
+
+          <LibraryFilterPresetBar />
 
           <div className="h-4 w-px bg-border-color"></div>
 

@@ -6,6 +6,11 @@ copy), SFTP upload, and smart albums. Owner request and decisions
 2026-11-26. Plan entries: `UPSTREAM_FEATURE_GAP.md` items 75–78. Each item
 is its own MINOR on its own `dev/…` branch from `develop`.
 
+**When the album work is finished (owner 2026-12-09):** this file can
+probably be removed; keep its owner decisions and deferred items
+somewhere first (ask the owner where when items 77 phase 2 and 78 are
+done).
+
 ## Progress
 
 - Item 75: done `1.144.0`–`1.144.1`, `169b1ddf` on `dev/library-small`
@@ -48,7 +53,9 @@ is its own MINOR on its own `dev/…` branch from `develop`.
   with the next task):** the top bar's Export switch, enabled in an open
   album, opens the album export like Export Album….
   **Deferred to the GUI work (owner 2026-12-08):** right-click Publish
-  entries, the album-list icon and counts, the Publish layout.
+  entries, the album-list icon and counts, the Publish layout; also
+  (owner 2026-12-09) the Library filter preset menu, which is "a bit
+  hidden" inside the Quick Filter row.
   **Order (owner 2026-12-07):** phase 1 (folder) right after
   item 76 in wave 8; phase 2 (SFTP) in wave 9, after item 106 or 112.
   Phase 1 keeps the destination behind one small interface (exists,
@@ -69,8 +76,17 @@ is its own MINOR on its own `dev/…` branch from `develop`.
   `library_exif` (shared with `read_exif_for_paths`); stamp also follows
   the image file and the tone-mapper override; `write_metadata_file`
   feeds `follow_sidecar_writes` (300 ms batches), replacing
-  `record_tags`; command `get_library_index_photos`. Next steps: filter
-  presets → smart album storage → tree, view and rule editor.
+  `record_tags`; command `get_library_index_photos`. Owner-checked "all
+  looks ok" and committed as `dd8cec79` (2026-12-09, with the rule
+  module). **Filter presets (item 70) built as `1.152.1` (2026-12-09,
+  owner check pending):** `utils/libraryFilterPresets.ts`
+  (`LibraryFilterSetup`, canonical `cleanFilterCriteria`, seeded
+  defaults as in Zone Editor presets), `LibraryFilterPresetBar.tsx` on
+  `NamedPresetBar` inside the Quick Filter row, `filterPresetId` in the
+  Library store, `libraryFilterPresets` setting (`None` = never set),
+  `export/import_library_filter_presets` in `preset_file.rs`,
+  `shownMetadataColumns` shared with the metadata bar. Next steps:
+  smart album storage → tree, view and rule editor.
   Owner 2026-12-09: S8 and S9 (see item 78's decisions); the AI tag
   field is in (`isAiTag` in `keywords.ts`, shared with the Tagging
   panel).

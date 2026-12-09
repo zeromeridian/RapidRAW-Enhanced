@@ -29,6 +29,10 @@ export const DEFAULT_METADATA_COLUMNS = [
 ];
 export const MAX_METADATA_COLUMNS = 8;
 
+/** The metadata bar's columns: those set (`libraryFilterColumns`), else the default ones. */
+export const shownMetadataColumns = (columns: MetadataField[] | undefined) =>
+  columns?.length ? columns : DEFAULT_METADATA_COLUMNS;
+
 /** The values picked in each column; a photo must match one value of every column with picks. */
 export type MetadataPicks = Partial<Record<MetadataField, string[]>>;
 

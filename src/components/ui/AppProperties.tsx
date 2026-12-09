@@ -127,6 +127,8 @@ export enum Invokes {
   ImportBlendPadPresets = 'import_blend_pad_presets',
   ExportZoneTintPresets = 'export_zone_tint_presets',
   ImportZoneTintPresets = 'import_zone_tint_presets',
+  ExportLibraryFilterPresets = 'export_library_filter_presets',
+  ImportLibraryFilterPresets = 'import_library_filter_presets',
   ExportFilenameTemplates = 'export_filename_templates',
   ImportFilenameTemplates = 'import_filename_templates',
   ExportImportPresets = 'export_import_presets',
@@ -492,6 +494,8 @@ export interface AppSettings {
   blendPadPresets?: Array<unknown>;
   /** Zone Color Grading presets; absent until first changed, which offers the starter presets. */
   zoneTintPresets?: Array<unknown> | null;
+  /** Library filter presets; absent until first changed, which offers the default presets. */
+  libraryFilterPresets?: Array<unknown> | null;
   /** Whether Zone Color Grading shows its Advanced controls; a view switch, not part of an edit. */
   zoneTintAdvanced?: boolean;
   /** File-name templates shared by rename, export and import; absent until first changed, which offers the starters. */

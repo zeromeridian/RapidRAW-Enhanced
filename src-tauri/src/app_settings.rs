@@ -1033,6 +1033,11 @@ pub struct AppSettings {
     /// list means every preset was deleted.
     #[serde(default)]
     pub zone_tint_presets: Option<Vec<Value>>,
+    /// Named Library filters (`LibraryFilterPreset` in `utils/libraryFilterPresets.ts`), cleaned
+    /// there. `None` until first changed, so the Library offers its default presets; an empty
+    /// list means every preset was deleted.
+    #[serde(default)]
+    pub library_filter_presets: Option<Vec<Value>>,
     /// Whether Zone Color Grading shows its Advanced controls (a view switch for every photo).
     #[serde(default)]
     pub zone_tint_advanced: bool,
@@ -1244,6 +1249,7 @@ impl Default for AppSettings {
             tone_curve_presets: Vec::new(),
             blend_pad_presets: Vec::new(),
             zone_tint_presets: None,
+            library_filter_presets: None,
             zone_tint_advanced: false,
             filename_templates: None,
             filename_custom_texts: Vec::new(),

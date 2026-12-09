@@ -47,6 +47,8 @@ interface LibraryState {
   // Sorting & Filtering
   sortCriteria: SortCriteria;
   filterCriteria: FilterCriteria;
+  /** The Library filter preset the filter came from (`LibraryFilterPresetBar`), or null. */
+  filterPresetId: string | null;
   searchCriteria: SearchCriteria;
 
   // UI State specific to the Library View
@@ -93,6 +95,7 @@ export const useLibraryStore = create<LibraryState>((set) => ({
 
   sortCriteria: { key: 'name', order: SortDirection.Ascending },
   filterCriteria: { colors: [], flags: [], rating: 0, ratingComparison: 'atLeast', fileTypes: [] },
+  filterPresetId: null,
   searchCriteria: { tags: [], text: '', mode: 'OR' },
 
   isTreeLoading: false,

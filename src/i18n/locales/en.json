@@ -1503,6 +1503,26 @@
       "toggleFit": "Toggle 1:1 / Fit",
       "vc": "VC"
     },
+    "filterPresets": {
+      "defaults": {
+        "edited": "Edited",
+        "filtersOff": "Filters Off",
+        "flagged": "Flagged",
+        "rated": "Rated",
+        "unedited": "Unedited",
+        "unrated": "Unrated"
+      },
+      "deleteMessage": "Delete filter preset \"{{name}}\"? This cannot be undone.",
+      "deleteTitle": "Delete Filter Preset",
+      "fileName": "Library filter presets",
+      "importNone": "No usable filter presets in this file.",
+      "imported": "Filter presets imported: {{count}}",
+      "nameConflict": "A filter preset with this name already exists.",
+      "placeholder": "Filter preset",
+      "renameTitle": "Rename Filter Preset",
+      "save": "Save filter preset",
+      "saveTitle": "Save Filter Preset"
+    },
     "filters": {
       "edited": {
         "all": "All Images",

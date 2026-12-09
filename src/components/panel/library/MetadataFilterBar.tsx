@@ -14,7 +14,6 @@ import { createSearchMatcher } from '../../../hooks/useSortedLibrary';
 import { createLibraryFilter } from '../../../utils/libraryFilters';
 import { formatKeyword } from '../../../utils/keywords';
 import {
-  DEFAULT_METADATA_COLUMNS,
   DateNode,
   MAX_METADATA_COLUMNS,
   METADATA_FIELDS,
@@ -25,6 +24,7 @@ import {
   countPendingMetadata,
   isSameMetadataValue,
   listMetadataValues,
+  shownMetadataColumns,
 } from '../../../utils/metadataFilter';
 
 const UNKNOWN_LABELS: Partial<Record<MetadataField, ParseKeys>> = {
@@ -265,9 +265,7 @@ export default function MetadataFilterBar() {
   );
   const [expandedDates, setExpandedDates] = useState<Set<string>>(new Set());
 
-  const columns = appSettings?.libraryFilterColumns?.length
-    ? appSettings.libraryFilterColumns
-    : DEFAULT_METADATA_COLUMNS;
+  const columns = shownMetadataColumns(appSettings?.libraryFilterColumns);
   const picks = filterCriteria.metadata;
 
   // Counts are over the photos the other filters and the search show, not narrowed by other columns.
