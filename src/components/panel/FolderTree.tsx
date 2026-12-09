@@ -8,6 +8,7 @@ import {
   Search,
   X,
   Album as AlbumIcon,
+  ListFilter as SmartAlbumIcon,
   Plus,
   Plane,
   Mountain,
@@ -35,9 +36,10 @@ import { TEXT_COLOR_KEYS, TextColors, TextVariants, TextWeights } from '../../ty
 import { useShallow } from 'zustand/react/shallow';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
-import { AlbumItem, AlbumGroup, Album, Invokes, FolderTreeSort, SortDirection } from '../ui/AppProperties';
+import { AlbumItem, Invokes, FolderTreeSort, SortDirection } from '../ui/AppProperties';
 import { toast } from 'react-toastify';
 import { addPhotosToAlbum, forgetMissingAlbums, toastAddedToAlbum } from '../../utils/albums';
+import { AlbumTreeItem, countSmartAlbums, mergeSmartAlbums } from '../../utils/smartAlbums';
 import {
   isLibraryFilesDrag,
   mayContainLibraryDragPayload,
@@ -61,9 +63,10 @@ interface FolderTreeProps {
   isResizing: boolean;
   isVisible: boolean;
   onContextMenu(event: any, path: string | null, isPinned?: boolean): void;
-  onAlbumContextMenu(event: any, item: AlbumItem | null): void;
+  onAlbumContextMenu(event: any, item: AlbumTreeItem | null): void;
   onFolderSelect(folder: string): void;
   onSelectAlbum(albumId: string, albumName: string, images: string[]): void;
+  onSelectSmartAlbum(smartAlbumId: string): void;
   onToggleFolder(folder: string): void;
   onOpenFolder(): void;
   onNavBack(): void;
@@ -150,30 +153,17 @@ const getAutoExpandedPaths = (node: FolderTree, paths: Set<string>) => {
   }
 };
 
-const filterAlbumTree = (node: AlbumItem | null, query: string): AlbumItem | null => {
-  if (!node) return null;
+const filterAlbumTree = (node: AlbumTreeItem, query: string): AlbumTreeItem | null => {
+  const isMatch = node.name.toLowerCase().includes(query.toLowerCase());
+  if (node.type !== 'group') return isMatch ? node : null;
 
-  const lowerCaseQuery = query.toLowerCase();
-  const isMatch = node.name.toLowerCase().includes(lowerCaseQuery);
-
-  if (node.type === 'album') {
-    return isMatch ? node : null;
-  }
-
-  if (node.type === 'group') {
-    const filteredChildren = node.children
-      .map((child: AlbumItem) => filterAlbumTree(child, query))
-      .filter((child): child is AlbumItem => child !== null);
-
-    if (isMatch || filteredChildren.length > 0) {
-      return { ...node, children: filteredChildren };
-    }
-  }
-
-  return null;
+  const filteredChildren = node.children
+    .map((child) => filterAlbumTree(child, query))
+    .filter((child): child is AlbumTreeItem => child !== null);
+  return isMatch || filteredChildren.length > 0 ? { ...node, children: filteredChildren } : null;
 };
 
-const getAutoExpandedAlbumGroups = (node: AlbumItem, groups: Set<string>) => {
+const getAutoExpandedAlbumGroups = (node: AlbumTreeItem, groups: Set<string>) => {
   if (node.type === 'group' && node.children.length > 0) {
     groups.add(node.id);
     node.children.forEach((child) => getAutoExpandedAlbumGroups(child, groups));
@@ -353,13 +343,10 @@ function SectionHeader({
   );
 }
 
-const getAlbumImageCount = (item: any): number => {
-  if (item.type === 'album' && item.images) {
-    return item.images.length;
-  }
-  if (item.type === 'group' && item.children) {
-    return item.children.reduce((sum: number, child: any) => sum + getAlbumImageCount(child), 0);
-  }
+/** A plain album's photos, or those of a group's plain albums; smart albums are counted on their own row only. */
+const getAlbumImageCount = (item: AlbumTreeItem): number => {
+  if (item.type === 'album') return item.images.length;
+  if (item.type === 'group') return item.children.reduce((sum, child) => sum + getAlbumImageCount(child), 0);
   return 0;
 };
 
@@ -368,34 +355,45 @@ function AlbumTreeNode({
   expandedGroups,
   onToggle,
   onSelectAlbum,
+  onSelectSmartAlbum,
   onContextMenu,
   selectedAlbumId,
   targetAlbumId,
+  smartAlbumCounts,
   showImageCounts,
 }: {
-  item: AlbumItem;
+  item: AlbumTreeItem;
   expandedGroups: Set<string>;
   onToggle: (id: string) => void;
   onSelectAlbum: (id: string, name: string, images: string[]) => void;
-  onContextMenu: (e: any, item: AlbumItem) => void;
+  onSelectSmartAlbum: (id: string) => void;
+  onContextMenu: (e: any, item: AlbumTreeItem) => void;
   selectedAlbumId: string | null;
   targetAlbumId: string | null;
+  /** Each smart album's photo count; null until the library index is read. */
+  smartAlbumCounts: ReadonlyMap<string, number> | null;
   showImageCounts: boolean;
 }) {
   const { t } = useTranslation();
   const isGroup = item.type === 'group';
+  const isSmart = item.type === 'smart';
   const isExpanded = expandedGroups.has(item.id);
   const isSelected = item.id === selectedAlbumId;
-  const imageCount = getAlbumImageCount(item);
+  const imageCount = isSmart ? (smartAlbumCounts?.get(item.id) ?? 0) : getAlbumImageCount(item);
   const [isDropTarget, setIsDropTarget] = useState(false);
-  // Photos dropped on an album join it; groups and folder drags are refused, so no drop mark shows.
-  const acceptsDrag = (dataTransfer: DataTransfer) => !isGroup && isLibraryFilesDrag(dataTransfer);
+  // Photos dropped on an album join it; groups, smart albums and folder drags are refused, so no drop mark shows.
+  const acceptsDrag = (dataTransfer: DataTransfer) => item.type === 'album' && isLibraryFilesDrag(dataTransfer);
 
-  let ItemIcon = isGroup ? (isExpanded ? FolderOpen : Folder) : AlbumIcon;
+  let ItemIcon: React.ElementType = isGroup ? (isExpanded ? FolderOpen : Folder) : isSmart ? SmartAlbumIcon : AlbumIcon;
   if (item.icon && ALBUM_ICONS[item.icon]) {
     ItemIcon = ALBUM_ICONS[item.icon];
   }
-  const iconKey = item.icon || (isGroup ? (isExpanded ? 'group-open' : 'group-closed') : 'album');
+  const iconKey = item.icon || (isGroup ? (isExpanded ? 'group-open' : 'group-closed') : item.type);
+  const handleClick = () => {
+    if (item.type === 'group') onToggle(item.id);
+    else if (item.type === 'smart') onSelectSmartAlbum(item.id);
+    else onSelectAlbum(item.id, item.name, item.images);
+  };
 
   return (
     <Text as="div" color={TextColors.primary} weight={TextWeights.medium}>
@@ -408,7 +406,7 @@ function AlbumTreeNode({
             'ring-1 ring-inset ring-accent bg-accent/10': isDropTarget,
           },
         )}
-        onClick={() => (isGroup ? onToggle(item.id) : onSelectAlbum(item.id, item.name, (item as Album).images))}
+        onClick={handleClick}
         onContextMenu={(e) => onContextMenu(e, item)}
         onDragEnter={(event) => {
           if (acceptsDrag(event.dataTransfer)) event.preventDefault();
@@ -427,7 +425,7 @@ function AlbumTreeNode({
           event.stopPropagation();
           setIsDropTarget(false);
           const payload = readLibraryDragPayload(event.dataTransfer);
-          if (isGroup || payload?.kind !== 'files') return;
+          if (item.type !== 'album' || payload?.kind !== 'files') return;
           void addPhotosToAlbum(item.id, payload.paths)
             .then((added) => toastAddedToAlbum(t, added, item.name))
             .catch((err) => toast.error(t('contextMenus.toasts.failedAddToAlbum', { err })));
@@ -485,7 +483,7 @@ function AlbumTreeNode({
       </div>
 
       <AnimatePresence>
-        {isGroup && isExpanded && (item as AlbumGroup).children.length > 0 && (
+        {item.type === 'group' && isExpanded && item.children.length > 0 && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
@@ -494,7 +492,7 @@ function AlbumTreeNode({
           >
             <div className="py-1">
               <AnimatePresence>
-                {(item as AlbumGroup).children.map((child) => (
+                {item.children.map((child) => (
                   <motion.div
                     key={child.id}
                     initial={{ opacity: 0, height: 0, x: -10 }}
@@ -507,9 +505,11 @@ function AlbumTreeNode({
                       expandedGroups={expandedGroups}
                       onToggle={onToggle}
                       onSelectAlbum={onSelectAlbum}
+                      onSelectSmartAlbum={onSelectSmartAlbum}
                       onContextMenu={onContextMenu}
                       selectedAlbumId={selectedAlbumId}
                       targetAlbumId={targetAlbumId}
+                      smartAlbumCounts={smartAlbumCounts}
                       showImageCounts={showImageCounts}
                     />
                   </motion.div>
@@ -746,6 +746,7 @@ export default function FolderTree({
   onAlbumContextMenu,
   onFolderSelect,
   onSelectAlbum,
+  onSelectSmartAlbum,
   onToggleFolder,
   onOpenFolder,
   onNavBack,
@@ -770,7 +771,9 @@ export default function FolderTree({
     expandedFolders,
     isTreeLoading: isLoading,
     albumTree,
-    activeAlbumId,
+    smartAlbums,
+    libraryIndex,
+    openAlbumId,
     expandedAlbumGroups,
     selectedFolderPaths,
     navHistory,
@@ -784,7 +787,10 @@ export default function FolderTree({
       expandedFolders: state.expandedFolders,
       isTreeLoading: state.isTreeLoading,
       albumTree: state.albumTree,
-      activeAlbumId: state.activeAlbumId,
+      smartAlbums: state.smartAlbums,
+      libraryIndex: state.libraryIndex,
+      // Album and smart album ids are unique across both.
+      openAlbumId: state.activeAlbumId ?? state.activeSmartAlbumId,
       expandedAlbumGroups: state.expandedAlbumGroups,
       selectedFolderPaths: state.selectedFolderPaths,
       navHistory: state.navHistory,
@@ -871,13 +877,18 @@ export default function FolderTree({
     return new Set([...expandedFolders, ...searchAutoExpandedFolders]);
   }, [expandedFolders, searchAutoExpandedFolders]);
 
+  const shownAlbumTree = useMemo(() => mergeSmartAlbums(albumTree, smartAlbums), [albumTree, smartAlbums]);
+  const smartAlbumCounts = useMemo(
+    () => (libraryIndex ? countSmartAlbums(smartAlbums, libraryIndex, albumTree) : null),
+    [albumTree, libraryIndex, smartAlbums],
+  );
+
   const filteredAlbumTree = useMemo(() => {
-    let base = albumTree;
-    if (isSearching) {
-      base = base.map((item: any) => filterAlbumTree(item, trimmedQuery)).filter((t: any) => t !== null);
-    }
-    return base;
-  }, [albumTree, trimmedQuery, isSearching]);
+    if (!isSearching) return shownAlbumTree;
+    return shownAlbumTree
+      .map((item) => filterAlbumTree(item, trimmedQuery))
+      .filter((item): item is AlbumTreeItem => item !== null);
+  }, [shownAlbumTree, trimmedQuery, isSearching]);
 
   const searchAutoExpandedAlbumGroups = useMemo(() => {
     if (!isSearching) return new Set<string>();
@@ -932,7 +943,7 @@ export default function FolderTree({
 
   const hasVisiblePinnedTrees = filteredPinnedTrees && filteredPinnedTrees.length > 0;
   const hasVisibleAlbums = filteredAlbumTree && filteredAlbumTree.length > 0;
-  const showAlbumsSection = hasVisibleAlbums || (!isSearching && albumTree.length === 0);
+  const showAlbumsSection = hasVisibleAlbums || (!isSearching && shownAlbumTree.length === 0);
 
   return (
     <div
@@ -1143,7 +1154,7 @@ export default function FolderTree({
                       >
                         <div className="pt-1 pb-2">
                           <AnimatePresence>
-                            {filteredAlbumTree.map((item: any) => (
+                            {filteredAlbumTree.map((item) => (
                               <motion.div
                                 key={item.id}
                                 initial={{ opacity: 0, height: 0, x: -15 }}
@@ -1157,15 +1168,17 @@ export default function FolderTree({
                                   expandedGroups={effectiveExpandedAlbumGroups}
                                   onToggle={toggleAlbumGroup}
                                   onSelectAlbum={onSelectAlbum}
+                                  onSelectSmartAlbum={onSelectSmartAlbum}
                                   onContextMenu={onAlbumContextMenu}
-                                  selectedAlbumId={activeAlbumId}
+                                  selectedAlbumId={openAlbumId}
                                   targetAlbumId={appSettings?.targetAlbumId ?? null}
+                                  smartAlbumCounts={smartAlbumCounts}
                                   showImageCounts={showImageCounts && isHovering}
                                 />
                               </motion.div>
                             ))}
                           </AnimatePresence>
-                          {albumTree.length === 0 && !isSearching && (
+                          {shownAlbumTree.length === 0 && !isSearching && (
                             <motion.div layout="position">
                               <Text variant={TextVariants.small} className="p-2 text-center">
                                 {t('library.folders.albumsEmpty')}

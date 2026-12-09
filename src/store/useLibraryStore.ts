@@ -1,10 +1,19 @@
 import { create } from 'zustand';
-import { FilterCriteria, ImageFile, SortCriteria, SortDirection, AlbumItem } from '../components/ui/AppProperties';
+import {
+  FilterCriteria,
+  ImageFile,
+  SortCriteria,
+  SortDirection,
+  AlbumItem,
+  SmartAlbum,
+} from '../components/ui/AppProperties';
 import { Adjustments, INITIAL_ADJUSTMENTS } from '../utils/adjustments';
+import type { LibraryIndex } from '../utils/smartAlbums';
 import { ColumnWidths } from '../components/panel/MainLibrary';
 
 export interface NavHistoryItem {
-  type: 'folder' | 'album' | 'keyword';
+  /** A smart album's `path` is its id. */
+  type: 'folder' | 'album' | 'smartAlbum' | 'keyword';
   path: string;
   albumName?: string;
   images?: string[];
@@ -31,6 +40,10 @@ interface LibraryState {
   albumTree: AlbumItem[];
   activeAlbumId: string | null;
   expandedAlbumGroups: Set<string>;
+  smartAlbums: SmartAlbum[];
+  activeSmartAlbumId: string | null;
+  /** Every indexed photo, read while there are smart albums (`useLibraryIndex`); null until read. */
+  libraryIndex: LibraryIndex | null;
 
   // Keyword view: the stored tags whose images are listed (all or any, by the search's AND/OR); empty outside it
   activeKeywords: string[];
@@ -82,6 +95,9 @@ export const useLibraryStore = create<LibraryState>((set) => ({
   albumTree: [],
   activeAlbumId: null,
   expandedAlbumGroups: new Set<string>(),
+  smartAlbums: [],
+  activeSmartAlbumId: null,
+  libraryIndex: null,
 
   activeKeywords: [],
 

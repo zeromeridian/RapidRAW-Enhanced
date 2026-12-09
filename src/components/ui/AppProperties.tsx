@@ -3,6 +3,7 @@ import { Adjustments, CopyPasteSettings } from '../../utils/adjustments';
 import { ToneCurvePreset } from '../../utils/toneCurvePresets';
 import { KeywordSet } from '../../utils/keywords';
 import type { MetadataField, MetadataPicks } from '../../utils/metadataFilter';
+import type { LibraryRuleSet } from '../../utils/libraryRules';
 import { ToolType } from '../panel/right/Masks';
 
 export const GLOBAL_KEYS = [
@@ -206,6 +207,9 @@ export enum Invokes {
   SaveTempFile = 'save_temp_file',
   GetAlbums = 'get_albums',
   SaveAlbums = 'save_albums',
+  GetSmartAlbums = 'get_smart_albums',
+  SaveSmartAlbums = 'save_smart_albums',
+  GetLibraryIndexPhotos = 'get_library_index_photos',
   AddToAlbum = 'add_to_album',
   GetAlbumImages = 'get_album_images',
 }
@@ -809,4 +813,16 @@ export interface AlbumGroup {
   name: string;
   icon?: string;
   children: AlbumItem[];
+}
+
+/**
+ * A smart album (Plan item 78): its photos are found by `rules` across the library. Saved apart from the album tree
+ * (`smart_albums.json`); `parentId` names its group, and one whose group is gone shows at the top level.
+ */
+export interface SmartAlbum {
+  id: string;
+  name: string;
+  icon?: string;
+  parentId?: string;
+  rules: LibraryRuleSet;
 }

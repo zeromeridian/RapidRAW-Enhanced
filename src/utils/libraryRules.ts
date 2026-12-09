@@ -116,10 +116,11 @@ export interface RuleContext {
 
 export const isRuleGroup = (node: LibraryRuleNode): node is LibraryRuleGroup => 'rules' in node;
 
-const isMetadataField = (field: RuleField): field is MetadataField =>
+export const isMetadataField = (field: RuleField): field is MetadataField =>
   (Object.values(MetadataField) as string[]).includes(field);
 
-const toDay = (date: Date) =>
+/** A local day as rules write it, `YYYY-MM-DD`. */
+export const toDay = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 /** The first day "in the last `count` `unit`" includes, counted back from `today` (today is day one). */
@@ -266,7 +267,7 @@ export function filterCriteriaToRules(criteria: FilterCriteria): LibraryRuleSet 
 export const createRuleMatcher = (group: LibraryRuleGroup, context: RuleContext) => (image: ImageFile) =>
   matchesRuleGroup(image, group, context);
 
-const RULE_MATCHES: RuleMatch[] = ['all', 'any', 'none'];
+export const RULE_MATCHES: RuleMatch[] = ['all', 'any', 'none'];
 
 function sanitizeNode(value: unknown): LibraryRuleNode | null {
   if (!value || typeof value !== 'object') return null;

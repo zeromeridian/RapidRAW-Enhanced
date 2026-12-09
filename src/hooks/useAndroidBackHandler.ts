@@ -50,6 +50,10 @@ export function useAndroidBackHandler() {
         ui.setUI({ isRenameAlbumModalOpen: false });
         return;
       }
+      if (ui.smartAlbumEditor) {
+        ui.setUI({ smartAlbumEditor: null });
+        return;
+      }
       if (ui.panoramaModalState.isOpen) {
         ui.setUI({
           panoramaModalState: {

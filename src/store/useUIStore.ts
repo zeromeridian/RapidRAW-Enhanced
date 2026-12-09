@@ -8,9 +8,20 @@ import {
   CullingSuggestions,
 } from '../components/ui/AppProperties';
 import { pickCropGeometry } from '../utils/adjustments';
+import type { LibraryRuleSet } from '../utils/libraryRules';
 import { lightsOutCycle, normalizeLightsOutBorderWidth } from '../utils/lightsOut';
 import { useEditorStore } from './useEditorStore';
 import { useSettingsStore } from './useSettingsStore';
+
+/**
+ * The smart album editor (Plan item 78): `smartAlbumId` edits that smart album; without it a new one is made in the
+ * group `parentId`, starting from `rules` when given (Create Smart Album from the Library filter).
+ */
+export interface SmartAlbumEditorState {
+  smartAlbumId: string | null;
+  parentId: string | null;
+  rules?: LibraryRuleSet;
+}
 
 /** Opening Crop records its values for Escape to restore; leaving Crop forgets them. */
 const updateCropSession = (current: Panel | null, next: Panel | null) => {
@@ -211,6 +222,8 @@ interface UIState {
   isCreateAlbumGroupModalOpen: boolean;
   isRenameAlbumModalOpen: boolean;
   albumActionTarget: string | null;
+  /** The open smart album editor, or null. */
+  smartAlbumEditor: SmartAlbumEditorState | null;
 
   // Complex Modal States
   confirmModalState: ConfirmModalState;
@@ -321,6 +334,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   isCreateAlbumGroupModalOpen: false,
   isRenameAlbumModalOpen: false,
   albumActionTarget: null,
+  smartAlbumEditor: null,
 
   confirmModalState: { isOpen: false },
   panoramaModalState: {

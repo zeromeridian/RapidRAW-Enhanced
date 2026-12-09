@@ -5,6 +5,45 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.152.3-dev-slider-previews-albums — 2026-12-09
+
+### Fixes
+
+- ThisIsRAW no longer freezes for a few seconds when an edit adds a
+  photo to an open smart album or removes one from it.
+
+## 1.152.2-dev-slider-previews-albums — 2026-12-09
+
+### Albums
+
+- **Smart albums**, like Lightroom Classic's smart collections: an
+  album whose photos are found by rules instead of being added. New
+  Smart Album… in the Albums "+" or right-click menu opens the rule
+  editor: "Match all / any / none of the following rules", then rows of
+  field, condition and value. "+" adds a row; Alt/Option-click "+" adds
+  a group of rules with its own all / any / none. The editor counts the
+  matching photos as you type.
+- Rules can use rating, flag, colour label, keywords, AI tags, file
+  name, file type, edit state, album, folder, capture date (a day,
+  month or year; before; after; in a range; in the last days, weeks,
+  months or years), camera, lens, focal length, ISO, shutter speed
+  and aperture. "Is empty" finds photos without a value.
+- Smart albums search the whole library and stay up to date: a photo
+  joins or leaves as soon as its rating, keywords or other details
+  change. The album list shows each smart album with its own icon and
+  photo count.
+- New Smart Album from Filter… turns the Library filter in use into a
+  smart album.
+- Right-click a smart album to edit, rename, duplicate, move or delete
+  it, or to export its photos (Export Album…). The top bar's Export
+  switch exports an open smart album as it does an album.
+- While the library is still being read, an open smart album shows the
+  photos found so far with "Reading library…".
+
+### Fixes
+
+- Renaming a folder or an album now closes the rename dialog.
+
 ## 1.152.1-dev-slider-previews-albums — 2026-12-09
 
 ### Library

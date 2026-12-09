@@ -46,9 +46,8 @@ export default function RenameFolderModal({
   const handleSave = useCallback(() => {
     if (name.trim() && name.trim() !== currentName) {
       onSave(name.trim());
-    } else {
-      onClose();
     }
+    onClose();
   }, [name, currentName, onSave, onClose]);
 
   const handleKeyDown = useCallback(

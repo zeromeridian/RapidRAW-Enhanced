@@ -3,7 +3,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { dirname, homeDir } from '@tauri-apps/api/path';
 import { toast } from 'react-toastify';
-import { useLibraryStore } from '../store/useLibraryStore';
+import { NavHistoryItem, useLibraryStore } from '../store/useLibraryStore';
 import { canvasToolState, useEditorStore } from '../store/useEditorStore';
 import { useUIStore } from '../store/useUIStore';
 import { useProcessStore } from '../store/useProcessStore';
@@ -19,7 +19,9 @@ import { mergeXmpImageStacks } from '../utils/imageStacks';
 import { createProvisionalFolderTrees, mergeRefreshedFolderTrees } from '../utils/folderTreeCache';
 import { displayTag } from '../utils/keywords';
 import { findAlbum } from '../utils/albums';
-import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX, isPathWithin } from '../utils/libraryViews';
+import { ratingsOf } from '../utils/libraryFilters';
+import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX, SMART_ALBUM_VIEW_PREFIX, isPathWithin } from '../utils/libraryViews';
+import { findSmartAlbum, getSmartAlbumPaths, refreshSmartAlbums } from '../utils/smartAlbums';
 
 interface CatalogFolderSnapshot {
   images: ImageFile[];
@@ -65,13 +67,14 @@ const takeFolderListing = (cache: FolderListingCache, key: string) => {
   return images;
 };
 
-const ratingsOf = (images: ImageFile[]) => {
-  const ratings: Record<string, number> = {};
-  images.forEach((image) => {
-    if (image.rating !== undefined) ratings[image.path] = image.rating;
-  });
-  return ratings;
-};
+/** Which album, smart album or keywords a view lists; a folder view lists none. */
+interface ViewCollection {
+  activeAlbumId: string | null;
+  activeSmartAlbumId: string | null;
+  activeKeywords: string[];
+}
+
+const NO_COLLECTION: ViewCollection = { activeAlbumId: null, activeSmartAlbumId: null, activeKeywords: [] };
 
 /** The images with ratings changed since listing (kept in `imageRatings`) written back. */
 const withRatings = (images: ImageFile[], ratings: Record<string, number>) =>
@@ -134,6 +137,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
   const folderLoadGenerationRef = useRef(0);
   const folderListingCacheRef = useRef<FolderListingCache>(new Map());
   const committedListingRef = useRef<CommittedListing | null>(null);
+  const smartAlbumRefreshRef = useRef(0);
   const {
     transformWrapperRef,
     preloadedDataRef,
@@ -162,8 +166,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       rootPaths: [],
       currentFolderPath: null,
       pendingFolderPath: null,
-      activeAlbumId: null,
-      activeKeywords: [],
+      ...NO_COLLECTION,
       imageList: [],
       imageRatings: {},
       folderTrees: [],
@@ -482,8 +485,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
             pendingFolderPath: stillLoading ? path : null,
             imageList,
             imageRatings: ratings,
-            activeAlbumId: null,
-            activeKeywords: [],
+            ...NO_COLLECTION,
             isViewLoading: stillLoading,
             ...(destinationCommitted
               ? {}
@@ -655,12 +657,12 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     [refs, rememberCommittedListing],
   );
 
-  // Lists images from anywhere in the library, for album and keyword views.
+  // Lists images from anywhere in the library, for album, smart album and keyword views.
   const loadImageCollection = useCallback(
     async (
       viewPath: string,
       getImagePaths: () => Promise<string[]>,
-      collection: { activeAlbumId: string | null; activeKeywords: string[] },
+      collection: ViewCollection,
       preserveEditor: boolean,
       keepSearch = false,
     ) => {
@@ -719,12 +721,61 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       await loadImageCollection(
         `${ALBUM_VIEW_PREFIX}${albumName}`,
         async () => imagePaths,
-        { activeAlbumId: albumId, activeKeywords: [] },
+        { ...NO_COLLECTION, activeAlbumId: albumId },
         preserveEditor,
       );
     },
     [loadImageCollection],
   );
+
+  /** Shows a smart album's photos, found by its rules in the library index (Plan item 78). */
+  const handleSelectSmartAlbum = useCallback(
+    async (smartAlbumId: string, preserveEditor = false, skipHistory = false) => {
+      const { smartAlbums, pushNavHistory } = useLibraryStore.getState();
+      const smartAlbum = findSmartAlbum(smartAlbums, smartAlbumId);
+      if (!smartAlbum) return;
+      if (!skipHistory) pushNavHistory({ type: 'smartAlbum', path: smartAlbumId });
+      await loadImageCollection(
+        `${SMART_ALBUM_VIEW_PREFIX}${smartAlbum.name}`,
+        async () => getSmartAlbumPaths(smartAlbum) ?? [],
+        { ...NO_COLLECTION, activeSmartAlbumId: smartAlbumId },
+        preserveEditor,
+      );
+    },
+    [loadImageCollection],
+  );
+
+  /**
+   * Keeps an open smart album current as the library index, its rules or the albums change: photos that joined or
+   * left it are listed or dropped in place, keeping the scroll position and the rest of the selection.
+   */
+  const refreshSmartAlbumView = useCallback(async () => {
+    const { activeSmartAlbumId, smartAlbums, imageList, currentFolderPath, setLibrary } = useLibraryStore.getState();
+    const smartAlbum = activeSmartAlbumId ? findSmartAlbum(smartAlbums, activeSmartAlbumId) : null;
+    const paths = smartAlbum ? getSmartAlbumPaths(smartAlbum) : null;
+    if (!smartAlbum || !paths || !currentFolderPath?.startsWith(SMART_ALBUM_VIEW_PREFIX)) return;
+
+    const viewPath = `${SMART_ALBUM_VIEW_PREFIX}${smartAlbum.name}`;
+    const shownPaths = new Set(imageList.map((image) => image.path));
+    if (paths.length === shownPaths.size && paths.every((path) => shownPaths.has(path))) {
+      if (currentFolderPath !== viewPath) setLibrary({ currentFolderPath: viewPath });
+      return;
+    }
+    const folderLoadGeneration = folderLoadGenerationRef.current;
+    // Only the newest refresh applies: an earlier, slower read must not replace a later one.
+    const refresh = ++smartAlbumRefreshRef.current;
+    const files = await invoke<ImageFile[]>(Invokes.GetAlbumImages, { paths });
+    if (folderLoadGenerationRef.current !== folderLoadGeneration || smartAlbumRefreshRef.current !== refresh) return;
+    mergeImportedXmpStacks(files);
+    const kept = new Set(paths);
+    setLibrary((state) => ({
+      imageList: files,
+      imageRatings: ratingsOf(files),
+      currentFolderPath: viewPath,
+      multiSelectedPaths: state.multiSelectedPaths.filter((path) => kept.has(path)),
+      libraryActivePath: state.libraryActivePath && kept.has(state.libraryActivePath) ? state.libraryActivePath : null,
+    }));
+  }, []);
 
   /**
    * Shows every library image carrying the stored tags: all of them with the search's AND, any with OR. A
@@ -748,7 +799,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
           const restSets = rest.map((paths) => new Set(paths));
           return first.filter((path) => restSets.every((paths) => paths.has(path)));
         },
-        { activeAlbumId: null, activeKeywords: tags },
+        { ...NO_COLLECTION, activeKeywords: tags },
         preserveEditor,
         keep,
       );
@@ -758,10 +809,13 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
 
   const handleNavStep = useCallback(
     (step: 1 | -1) => {
-      const { navHistory, navIndex, albumTree, setLibrary } = useLibraryStore.getState();
+      const { navHistory, navIndex, albumTree, smartAlbums, setLibrary } = useLibraryStore.getState();
       let targetIndex = navIndex + step;
-      // Deleted albums are passed over.
-      while (navHistory[targetIndex]?.type === 'album' && !findAlbum(albumTree, navHistory[targetIndex].path)) {
+      // Deleted albums and smart albums are passed over.
+      const isDeleted = (item: NavHistoryItem | undefined) =>
+        (item?.type === 'album' && !findAlbum(albumTree, item.path)) ||
+        (item?.type === 'smartAlbum' && !findSmartAlbum(smartAlbums, item.path));
+      while (isDeleted(navHistory[targetIndex])) {
         targetIndex += step;
       }
       const target = navHistory[targetIndex];
@@ -772,11 +826,13 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
         handleSelectSubfolder(target.path, false, undefined, true, false, true);
       } else if (target.type === 'keyword') {
         handleSelectKeyword(target.keywords!, false, true);
+      } else if (target.type === 'smartAlbum') {
+        handleSelectSmartAlbum(target.path, false, true);
       } else {
         handleSelectAlbum(target.path, target.albumName!, target.images!, false, true);
       }
     },
-    [handleSelectSubfolder, handleSelectAlbum, handleSelectKeyword],
+    [handleSelectSubfolder, handleSelectAlbum, handleSelectSmartAlbum, handleSelectKeyword],
   );
 
   /** Leaves an album or keyword view for the folder shown before it, or the first library folder. */
@@ -982,6 +1038,15 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
         } else {
           await handleSelectSubfolder(rootFolders[0], false, undefined, false);
         }
+      } else if (pathToSelect && pathToSelect.startsWith(SMART_ALBUM_VIEW_PREFIX)) {
+        // The photos follow once the library index is read (`refreshSmartAlbumView`).
+        const smartAlbumId = folderState?.activeSmartAlbumId;
+        const smartAlbums = await refreshSmartAlbums().catch(() => []);
+        if (smartAlbumId && findSmartAlbum(smartAlbums, smartAlbumId)) {
+          await handleSelectSmartAlbum(smartAlbumId);
+        } else {
+          await handleSelectSubfolder(rootFolders[0], false, undefined, false);
+        }
       } else if (pathToSelect && pathToSelect.startsWith(KEYWORD_VIEW_PREFIX)) {
         // Settings saved before several keywords hold one `activeKeyword`.
         const keywords: string[] = folderState?.activeKeywords?.length
@@ -1015,6 +1080,8 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     handleImageSelect,
     handleSelectSubfolder,
     handleSelectAlbum,
+    handleSelectSmartAlbum,
+    refreshSmartAlbumView,
     handleSelectKeyword,
     handleLeaveCollectionView,
     handleOpenFolder,

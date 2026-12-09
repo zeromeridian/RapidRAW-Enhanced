@@ -78,15 +78,32 @@ done).
   feeds `follow_sidecar_writes` (300 ms batches), replacing
   `record_tags`; command `get_library_index_photos`. Owner-checked "all
   looks ok" and committed as `dd8cec79` (2026-12-09, with the rule
-  module). **Filter presets (item 70) built as `1.152.1` (2026-12-09,
-  owner check pending):** `utils/libraryFilterPresets.ts`
+  module). **Filter presets (item 70) `1.152.1`, owner-checked "all
+  looks ok", committed as `336e9213` (2026-12-09):** `utils/libraryFilterPresets.ts`
   (`LibraryFilterSetup`, canonical `cleanFilterCriteria`, seeded
   defaults as in Zone Editor presets), `LibraryFilterPresetBar.tsx` on
   `NamedPresetBar` inside the Quick Filter row, `filterPresetId` in the
   Library store, `libraryFilterPresets` setting (`None` = never set),
   `export/import_library_filter_presets` in `preset_file.rs`,
-  `shownMetadataColumns` shared with the metadata bar. Next steps:
-  smart album storage → tree, view and rule editor.
+  `shownMetadataColumns` shared with the metadata bar. **Smart albums
+  `1.152.2` (2026-12-09, owner-checked with `1.152.3`):** storage
+  `smart_albums.rs` (`get/save_smart_albums`, rules kept as written) and
+  `utils/smartAlbums.ts` (`mergeSmartAlbums` draws them in the tree,
+  `countSmartAlbums`, `listLibraryFolders`); `useLibraryIndex` keeps
+  `libraryIndex` loaded only while smart albums exist (roots indexed
+  through `useIndexedLibraryRoots`, shared with the Keyword List);
+  `activeSmartAlbumId`, `SMART_ALBUM_VIEW_PREFIX` (a collection view),
+  nav history and session restore; `refreshSmartAlbumView` updates an
+  open smart album in place; `SmartAlbumModal` (rule editor, live
+  count); right-click New Smart Album (also "from Filter"), Edit,
+  Rename, Duplicate, Move To, Export Album, Delete. Deviations stated
+  to the owner: "Reading library…" has no "N left" (the scan has no
+  count of what is left); smart albums export but are not published
+  (the Publish section needs an album's stored photos). Also fixed: the
+  rename dialog now closes after a rename (as upstream). `1.152.3`:
+  `get_album_images` and `get_library_index_photos` run off the main
+  thread (an edit that moved a photo in or out of an open smart album
+  froze the window for seconds).
   Owner 2026-12-09: S8 and S9 (see item 78's decisions); the AI tag
   field is in (`isAiTag` in `keywords.ts`, shared with the Tagging
   panel).

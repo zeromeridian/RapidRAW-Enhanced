@@ -67,6 +67,8 @@ const carriesSourceExif = (format: string) =>
 interface ExportPanelProps {
   /** Export Album… (Plan item 76): the album's photos instead of the selection, with Copy Originals. */
   album?: Album | null;
+  /** False for a smart album, which is exported but not published (Plan item 78). */
+  canPublishAlbum?: boolean;
   exportState: ExportState;
   multiSelectedPaths: Array<string>;
   selectedImage: SelectedImage | null;
@@ -251,6 +253,7 @@ function WatermarkPreview({
 
 export default function ExportPanel({
   album = null,
+  canPublishAlbum = true,
   exportState,
   multiSelectedPaths,
   selectedImage,
@@ -727,8 +730,9 @@ export default function ExportPanel({
     dpi,
   });
 
+  const publishedAlbum = album && canPublishAlbum && !isAndroid ? album : null;
   const publishing = useAlbumPublishing({
-    album: album && !isAndroid ? album : null,
+    album: publishedAlbum,
     rootPaths,
     currentSettings: () => ({
       exportSettings: buildExportSettings(filenameTemplate.trim()),
@@ -1000,7 +1004,7 @@ export default function ExportPanel({
 
             {destinationSection}
 
-            {album && !isAndroid && (
+            {publishedAlbum && (
               <Section title={t('export.publish.title')}>
                 <AlbumPublishSection
                   publishing={publishing}

@@ -25,7 +25,9 @@ import PresetBatchModal from './PresetBatchModal';
 import LightroomImportModal from './LightroomImportModal';
 import CaptureTimeStackModal from './CaptureTimeStackModal';
 import StackByNameModal from './StackByNameModal';
+import SmartAlbumModal from './SmartAlbumModal';
 import { AppSettings, Invokes, AlbumItem, Album, AlbumGroup } from '../ui/AppProperties';
+import { findSmartAlbum } from '../../utils/smartAlbums';
 import { ImportSettings } from '../ui/ExportImportProperties';
 import { CopyPasteSettings } from '../../utils/adjustments';
 
@@ -76,6 +78,7 @@ export default function AppModals(props: AppModalsProps) {
     isCreateAlbumGroupModalOpen,
     isRenameAlbumModalOpen,
     albumActionTarget,
+    smartAlbumEditor,
     confirmModalState,
     panoramaModalState,
     hdrModalState,
@@ -103,6 +106,7 @@ export default function AppModals(props: AppModalsProps) {
       isCreateAlbumGroupModalOpen: state.isCreateAlbumGroupModalOpen,
       isRenameAlbumModalOpen: state.isRenameAlbumModalOpen,
       albumActionTarget: state.albumActionTarget,
+      smartAlbumEditor: state.smartAlbumEditor,
       confirmModalState: state.confirmModalState,
       panoramaModalState: state.panoramaModalState,
       hdrModalState: state.hdrModalState,
@@ -139,7 +143,9 @@ export default function AppModals(props: AppModalsProps) {
 
   const currentAlbumData = (() => {
     if (!albumActionTarget) return null;
-    const { albumTree } = useLibraryStore.getState();
+    const { albumTree, smartAlbums } = useLibraryStore.getState();
+    const smartAlbum = findSmartAlbum(smartAlbums, albumActionTarget);
+    if (smartAlbum) return { type: 'smart' as const, name: smartAlbum.name };
     const findNode = (nodes: AlbumItem[]): AlbumItem | null => {
       for (const n of nodes) {
         if (n.id === albumActionTarget) return n;
@@ -304,6 +310,7 @@ export default function AppModals(props: AppModalsProps) {
         onClose={() => setUI({ isCreateAlbumModalOpen: false })}
         onCreate={(name) => props.handleCreateAlbumItem(name, 'album')}
       />
+      <SmartAlbumModal editor={smartAlbumEditor} onClose={() => setUI({ smartAlbumEditor: null })} />
       <CreateFolderModal
         isOpen={isCreateAlbumGroupModalOpen}
         onClose={() => setUI({ isCreateAlbumGroupModalOpen: false })}
@@ -317,7 +324,13 @@ export default function AppModals(props: AppModalsProps) {
         isOpen={isRenameAlbumModalOpen}
         onClose={() => setUI({ isRenameAlbumModalOpen: false })}
         onSave={props.handleRenameAlbumItem}
-        title={isAlbumGroup ? t('contextMenus.albums.renameGroup') : t('contextMenus.albums.renameAlbum')}
+        title={
+          isAlbumGroup
+            ? t('contextMenus.albums.renameGroup')
+            : currentAlbumData?.type === 'smart'
+              ? t('contextMenus.albums.renameSmartAlbum')
+              : t('contextMenus.albums.renameAlbum')
+        }
         placeholder={isAlbumGroup ? t('modals.renameGroup.placeholder') : t('modals.renameAlbum.placeholder')}
       />
       <RenameFileModal

@@ -47,6 +47,7 @@ import {
   Briefcase,
   User,
   Album as AlbumIcon,
+  ListFilter,
   SwatchBook,
   FileSearch,
   ExternalLink,
@@ -73,8 +74,12 @@ import {
   EXTERNAL_EDIT_FORMATS,
   EXTERNAL_EDIT_FORMAT_LABELS,
   LibraryViewMode,
+  SmartAlbum,
   type Progress,
 } from '../components/ui/AppProperties';
+import { getActiveFilterCriteria } from '../utils/libraryFilters';
+import { filterCriteriaToRules } from '../utils/libraryRules';
+import { AlbumTreeItem, getSmartAlbumPaths, saveSmartAlbums, smartAlbumParentId } from '../utils/smartAlbums';
 import { Status } from '../components/ui/ExportImportProperties';
 import { Color, COLOR_LABELS } from '../utils/adjustments';
 import TaggingSubMenu from '../context/TaggingSubMenu';
@@ -110,6 +115,7 @@ export interface UseAppContextMenusProps {
   handleImageSelect: (path: string) => void;
   handleBackToLibrary: () => void;
   handleSelectAlbum: (albumId: string, albumName: string, imagePaths: string[]) => Promise<void>;
+  handleSelectSmartAlbum: (smartAlbumId: string) => Promise<void>;
   handleRenameFiles: (paths: string[]) => void;
   handleImportClick: (path: string) => void;
   handleLibraryRefresh: () => Promise<void>;
@@ -1187,12 +1193,12 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
   );
 
   const handleAlbumTreeContextMenu = useCallback(
-    (event: any, item: AlbumItem | null) => {
+    (event: any, item: AlbumTreeItem | null) => {
       event.preventDefault();
       event.stopPropagation();
 
       const { setUI } = useUIStore.getState();
-      const { albumTree, setLibrary } = useLibraryStore.getState();
+      const { albumTree, smartAlbums, setLibrary } = useLibraryStore.getState();
 
       const findParentId = (
         nodes: AlbumItem[],
@@ -1209,10 +1215,23 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
         return undefined;
       };
 
-      const currentParentId = item ? findParentId(albumTree, item.id) : undefined;
+      const currentParentId = item
+        ? item.type === 'smart'
+          ? smartAlbumParentId(item, albumTree)
+          : findParentId(albumTree, item.id)
+        : undefined;
 
       const handleMove = (targetId: string | null) => {
         if (!item) return;
+        // A smart album names its group itself (Plan item 78).
+        if (item.type === 'smart') {
+          saveSmartAlbums(
+            smartAlbums.map((smartAlbum) =>
+              smartAlbum.id === item.id ? { ...smartAlbum, parentId: targetId ?? undefined } : smartAlbum,
+            ),
+          ).catch((err) => toast.error(t('contextMenus.toasts.failedMoveError', { err })));
+          return;
+        }
         const newTree = structuredClone(albumTree);
         let extractedItem: AlbumItem | null = null;
 
@@ -1304,17 +1323,131 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       const isAtRoot = currentParentId === null;
       const isMoveDisabled = moveOptions.length === 0 && isAtRoot;
 
-      const options: Option[] = [
+      // New items go into the clicked group, or beside the clicked album or smart album.
+      const createTarget = item?.type === 'smart' ? (currentParentId ?? null) : item?.id || null;
+      const newSmartAlbumParentId = item?.type === 'group' ? item.id : (currentParentId ?? null);
+      // The Library filter in use, as smart album rules (Plan item 78).
+      const filterRules = filterCriteriaToRules(
+        getActiveFilterCriteria(
+          useLibraryStore.getState().filterCriteria,
+          Boolean(useUIStore.getState().uiVisibility.metadataFilterBar),
+        ),
+      );
+      const createOptions: Option[] = [
         {
           label: t('contextMenus.albums.newAlbum'),
           icon: Images,
-          onClick: () => setUI({ albumActionTarget: item?.id || null, isCreateAlbumModalOpen: true }),
+          onClick: () => setUI({ albumActionTarget: createTarget, isCreateAlbumModalOpen: true }),
         },
+        {
+          label: t('contextMenus.albums.newSmartAlbum'),
+          icon: ListFilter,
+          onClick: () => setUI({ smartAlbumEditor: { smartAlbumId: null, parentId: newSmartAlbumParentId } }),
+        },
+        ...(filterRules.rules.length > 0
+          ? [
+              {
+                label: t('contextMenus.albums.newSmartAlbumFromFilter'),
+                icon: ListFilter,
+                onClick: () =>
+                  setUI({
+                    smartAlbumEditor: { smartAlbumId: null, parentId: newSmartAlbumParentId, rules: filterRules },
+                  }),
+              },
+            ]
+          : []),
         {
           label: t('contextMenus.albums.newGroup'),
           icon: FolderPlus,
-          onClick: () => setUI({ albumActionTarget: item?.id || null, isCreateAlbumGroupModalOpen: true }),
+          onClick: () => setUI({ albumActionTarget: createTarget, isCreateAlbumGroupModalOpen: true }),
         },
+      ];
+      const moveToOption: Option = {
+        label: t('contextMenus.albums.moveTo'),
+        icon: FolderInput,
+        disabled: isMoveDisabled,
+        submenu: isMoveDisabled
+          ? []
+          : [
+              {
+                label: isAtRoot ? t('contextMenus.albums.alreadyAtRoot') : t('contextMenus.albums.rootDir'),
+                icon: Home,
+                disabled: isAtRoot,
+                onClick: isAtRoot ? undefined : () => handleMove(null),
+              },
+              ...(moveOptions.length > 0 ? [{ type: OPTION_SEPARATOR }, ...moveOptions] : []),
+            ],
+      };
+
+      if (item?.type === 'smart') {
+        const photoCount = getSmartAlbumPaths(item)?.length ?? 0;
+        const saveOrToast = (next: SmartAlbum[], failure: 'failedDelete' | 'failedDuplicateSmartAlbum') =>
+          saveSmartAlbums(next).catch((err) => toast.error(t(`contextMenus.toasts.${failure}`, { err })));
+        showContextMenu(event.clientX, event.clientY, [
+          ...createOptions,
+          { type: OPTION_SEPARATOR },
+          {
+            label: t('contextMenus.albums.editSmartAlbum'),
+            icon: ListFilter,
+            onClick: () => setUI({ smartAlbumEditor: { smartAlbumId: item.id, parentId: null } }),
+          },
+          {
+            label: t('contextMenus.albums.renameSmartAlbum'),
+            icon: FileEdit,
+            onClick: () => setUI({ albumActionTarget: item.id, isRenameAlbumModalOpen: true }),
+          },
+          {
+            label: t('contextMenus.albums.duplicateSmartAlbum'),
+            icon: Copy,
+            onClick: () => {
+              const { type: _type, ...smartAlbum } = item;
+              const copy = {
+                ...smartAlbum,
+                id: crypto.randomUUID(),
+                name: t('contextMenus.albums.copyName', { name: item.name }),
+              };
+              void saveOrToast([...smartAlbums, copy], 'failedDuplicateSmartAlbum');
+            },
+          },
+          moveToOption,
+          {
+            label: t('contextMenus.albums.exportAlbum'),
+            icon: FileInput,
+            disabled: photoCount === 0,
+            onClick: async () => {
+              // As for an album: exported from its own Library view.
+              if (useEditorStore.getState().selectedImage) props.handleBackToLibrary();
+              if (useLibraryStore.getState().activeSmartAlbumId !== item.id) {
+                await props.handleSelectSmartAlbum(item.id);
+              }
+              openAlbumExport(item.id);
+            },
+          },
+          { type: OPTION_SEPARATOR },
+          {
+            label: t('contextMenus.albums.deleteSmartAlbum'),
+            icon: Trash2,
+            isDestructive: true,
+            submenu: [
+              { label: t('contextMenus.editor.cancel'), icon: X, onClick: () => {} },
+              {
+                label: t('contextMenus.albums.confirmDeleteSmartAlbum'),
+                icon: Check,
+                isDestructive: true,
+                onClick: () =>
+                  void saveOrToast(
+                    smartAlbums.filter((smartAlbum) => smartAlbum.id !== item.id),
+                    'failedDelete',
+                  ),
+              },
+            ],
+          },
+        ]);
+        return;
+      }
+
+      const options: Option[] = [
+        ...createOptions,
         ...(item
           ? [
               { type: OPTION_SEPARATOR },
@@ -1352,22 +1485,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
                   },
                 })),
               },
-              {
-                label: t('contextMenus.albums.moveTo'),
-                icon: FolderInput,
-                disabled: isMoveDisabled,
-                submenu: isMoveDisabled
-                  ? []
-                  : [
-                      {
-                        label: isAtRoot ? t('contextMenus.albums.alreadyAtRoot') : t('contextMenus.albums.rootDir'),
-                        icon: Home,
-                        disabled: isAtRoot,
-                        onClick: isAtRoot ? undefined : () => handleMove(null),
-                      },
-                      ...(moveOptions.length > 0 ? [{ type: OPTION_SEPARATOR }, ...moveOptions] : []),
-                    ],
-              },
+              moveToOption,
               ...(item.type === 'album'
                 ? [
                     item.id === getTargetAlbum()?.id
@@ -1442,7 +1560,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
 
       showContextMenu(event.clientX, event.clientY, options);
     },
-    [props.handleBackToLibrary, props.handleSelectAlbum, showContextMenu, albumIcons, t],
+    [props.handleBackToLibrary, props.handleSelectAlbum, props.handleSelectSmartAlbum, showContextMenu, albumIcons, t],
   );
 
   const handleMainLibraryContextMenu = useCallback(

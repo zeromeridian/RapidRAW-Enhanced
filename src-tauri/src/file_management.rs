@@ -2961,8 +2961,19 @@ mod moved_album_path_tests {
     }
 }
 
+// Runs off the main thread, like `list_images_in_dir`: reading every photo's metadata would
+// otherwise freeze the window, as it did whenever an open smart album gained or lost a photo.
 #[tauri::command]
-pub fn get_album_images(
+pub async fn get_album_images(
+    paths: Vec<String>,
+    app_handle: AppHandle,
+) -> Result<Vec<ImageFile>, String> {
+    tauri::async_runtime::spawn_blocking(move || get_album_images_sync(paths, app_handle))
+        .await
+        .map_err(|error| format!("Album image task failed: {error}"))?
+}
+
+fn get_album_images_sync(
     paths: Vec<String>,
     app_handle: AppHandle,
 ) -> Result<Vec<ImageFile>, String> {

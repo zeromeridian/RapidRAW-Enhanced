@@ -33,6 +33,9 @@ export const parseShutter = (val: string | undefined): number => {
   return isNaN(numVal) ? 0 : numVal;
 };
 
+/** An exposure time in seconds as photographers write it: `1/250` below a second, else `2.5`. */
+export const formatShutter = (seconds: number) => (seconds >= 1 ? `${seconds}` : `1/${Math.round(1 / seconds)}`);
+
 /** The first number in an EXIF text such as "f/2.8" or "50.0 mm"; 0 when there is none. */
 const parseExifNumber = (val: string | undefined): number => {
   const match = val?.match(/(\d+(\.\d+)?)/);

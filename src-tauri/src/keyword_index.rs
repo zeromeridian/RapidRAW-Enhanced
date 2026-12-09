@@ -572,10 +572,17 @@ pub fn get_keyword_index(app_handle: AppHandle) -> Result<KeywordIndex, String> 
 }
 
 /// Every indexed photo of the library, for smart albums (Plan item 78), as JSON objects in the
-/// shape of the Library's `ImageFile`; `is_scanning` says the list may still grow.
+/// shape of the Library's `ImageFile`; `is_scanning` says the list may still grow. It is read
+/// again after every edit, so it runs off the main thread to keep the window responsive.
 #[tauri::command]
-pub fn get_library_index_photos(app_handle: AppHandle) -> Result<LibraryIndexPhotos, String> {
-    let photos = library_catalog::library_index_photos(&app_handle)?
+pub async fn get_library_index_photos(app_handle: AppHandle) -> Result<LibraryIndexPhotos, String> {
+    tauri::async_runtime::spawn_blocking(move || library_index_photos(&app_handle))
+        .await
+        .map_err(|error| format!("Library index task failed: {error}"))?
+}
+
+fn library_index_photos(app_handle: &AppHandle) -> Result<LibraryIndexPhotos, String> {
+    let photos = library_catalog::library_index_photos(app_handle)?
         .iter()
         .filter_map(|photo| serde_json::from_str(photo).ok())
         .collect();

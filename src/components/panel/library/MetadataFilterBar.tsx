@@ -12,6 +12,7 @@ import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 import { createSearchMatcher } from '../../../hooks/useSortedLibrary';
 import { createLibraryFilter } from '../../../utils/libraryFilters';
+import { formatShutter } from '../../../utils/exifValues';
 import { formatKeyword } from '../../../utils/keywords';
 import {
   DateNode,
@@ -74,10 +75,8 @@ export function useMetadataFilterLabels() {
           return `${value} mm`;
         case MetadataField.Iso:
           return `ISO ${value}`;
-        case MetadataField.Shutter: {
-          const seconds = Number(value);
-          return seconds >= 1 ? `${seconds} s` : `1/${Math.round(1 / seconds)} s`;
-        }
+        case MetadataField.Shutter:
+          return `${formatShutter(Number(value))} s`;
         case MetadataField.Aperture:
           return `f/${value}`;
         case MetadataField.Keyword:

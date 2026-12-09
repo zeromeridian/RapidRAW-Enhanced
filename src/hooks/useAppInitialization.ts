@@ -115,6 +115,7 @@ export const useAppInitialization = ({
     currentFolderPath,
     expandedFolders,
     activeAlbumId,
+    activeSmartAlbumId,
     activeKeywords,
     keywordMatchAll,
     expandedAlbumGroups,
@@ -128,6 +129,7 @@ export const useAppInitialization = ({
       currentFolderPath: state.currentFolderPath,
       expandedFolders: state.expandedFolders,
       activeAlbumId: state.activeAlbumId,
+      activeSmartAlbumId: state.activeSmartAlbumId,
       activeKeywords: state.activeKeywords,
       // How a keyword view of several keywords combines them, kept with it.
       keywordMatchAll: state.activeKeywords.length > 1 && state.searchCriteria.mode === 'AND',
@@ -404,7 +406,9 @@ export const useAppInitialization = ({
 
     const pathChanged = prevFolderState.currentFolderPath !== currentFolderPath;
     const expandedChanged = JSON.stringify(prevFolderState.expandedFolders || []) !== JSON.stringify(currentExpanded);
-    const albumChanged = prevFolderState.activeAlbumId !== activeAlbumId;
+    const albumChanged =
+      prevFolderState.activeAlbumId !== activeAlbumId ||
+      (prevFolderState.activeSmartAlbumId ?? null) !== activeSmartAlbumId;
     const keywordChanged =
       JSON.stringify(prevFolderState.activeKeywords ?? []) !== JSON.stringify(activeKeywords) ||
       !!prevFolderState.keywordMatchAll !== keywordMatchAll;
@@ -418,6 +422,7 @@ export const useAppInitialization = ({
           currentFolderPath,
           expandedFolders: currentExpanded,
           activeAlbumId,
+          activeSmartAlbumId,
           activeKeywords,
           keywordMatchAll,
           expandedAlbumGroups: currentExpandedAlbums,
@@ -428,6 +433,7 @@ export const useAppInitialization = ({
     currentFolderPath,
     expandedFolders,
     activeAlbumId,
+    activeSmartAlbumId,
     activeKeywords,
     keywordMatchAll,
     expandedAlbumGroups,

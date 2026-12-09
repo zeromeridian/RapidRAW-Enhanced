@@ -216,6 +216,10 @@ export default function MainLibrary(props: MainLibraryProps) {
   const toggleMetadataFilterBar = useUIStore((state) => state.toggleMetadataFilterBar);
   const collectionLeaveHandler = useUIStore((state) => state.collectionLeaveHandler);
   const isKeywordView = !!props.currentFolderPath?.startsWith(KEYWORD_VIEW_PREFIX);
+  // An open smart album shows what is indexed so far while the library is read.
+  const isReadingSmartAlbum = useLibraryStore(
+    (state) => !!state.activeSmartAlbumId && (!state.libraryIndex || state.libraryIndex.isScanning),
+  );
   const { fieldLabel, valueLabel } = useMetadataFilterLabels();
 
   useEffect(() => {
@@ -635,6 +639,12 @@ export default function MainLibrary(props: MainLibraryProps) {
                 >
                   <X size={14} />
                 </button>
+              )}
+              {isReadingSmartAlbum && (
+                <Text className="flex shrink-0 items-center gap-1.5 text-text-secondary">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {t('modals.smartAlbum.readingLibrary')}
+                </Text>
               )}
               {props.isLoading && props.pendingFolderPath && (
                 <Text className="flex shrink-0 items-center gap-1.5 text-text-secondary">

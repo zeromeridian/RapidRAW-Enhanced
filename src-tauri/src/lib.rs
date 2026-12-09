@@ -80,6 +80,7 @@ mod relight;
 mod rename;
 mod render_source;
 mod settings_backup;
+mod smart_albums;
 mod tagging;
 mod tagging_utils;
 mod tiff_metadata;
@@ -3060,6 +3061,8 @@ pub fn run() {
             keyword_index::get_keyword_index,
             keyword_index::get_keyword_image_paths,
             keyword_index::get_library_index_photos,
+            smart_albums::get_smart_albums,
+            smart_albums::save_smart_albums,
             tagging::start_keyword_job,
             tagging::cancel_keyword_job,
             tagging::set_flag_for_paths,

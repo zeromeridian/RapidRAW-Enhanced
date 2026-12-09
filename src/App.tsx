@@ -45,6 +45,7 @@ import { useAppContextMenus } from './hooks/useAppContextMenus';
 import { useSortedLibrary } from './hooks/useSortedLibrary';
 import { useImagePreloader } from './hooks/useImagePreloader';
 import { useAppNavigation } from './hooks/useAppNavigation';
+import { useLibraryIndex } from './hooks/useLibraryIndex';
 import { useExternalEditSession } from './hooks/useExternalEditSession';
 import ExternalEditBar from './components/ui/ExternalEditBar';
 import { Status } from './components/ui/ExportImportProperties';
@@ -58,6 +59,7 @@ import { useAndroidBackHandler } from './hooks/useAndroidBackHandler';
 import './i18n';
 
 import {
+  Album,
   Invokes,
   ImageFile,
   LibraryViewMode,
@@ -67,7 +69,8 @@ import {
   ThumbnailAspectRatio,
 } from './components/ui/AppProperties';
 import { findAlbum } from './utils/albums';
-import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX } from './utils/libraryViews';
+import { findSmartAlbum } from './utils/smartAlbums';
+import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX, SMART_ALBUM_VIEW_PREFIX } from './utils/libraryViews';
 import { clampUiState, readUiState, rememberUiState } from './utils/uiState';
 import { restoreBrushSettings } from './utils/brushSettings';
 
@@ -162,14 +165,32 @@ function App() {
       setLibrary: state.setLibrary,
     })),
   );
-  const activeAlbumId = useLibraryStore((state) => state.activeAlbumId);
+  const openAlbumId = useLibraryStore((state) => state.activeAlbumId ?? state.activeSmartAlbumId);
   // Album export lasts while its album is open; leaving the album turns the panel back into the selection export.
-  const exportAlbum = useLibraryStore((state) =>
-    exportAlbumId && exportAlbumId === activeAlbumId ? findAlbum(state.albumTree, exportAlbumId) : null,
+  const exportPlainAlbum = useLibraryStore((state) =>
+    exportAlbumId && exportAlbumId === state.activeAlbumId ? findAlbum(state.albumTree, exportAlbumId) : null,
+  );
+  const exportSmartAlbum = useLibraryStore((state) =>
+    exportAlbumId && exportAlbumId === state.activeSmartAlbumId
+      ? findSmartAlbum(state.smartAlbums, exportAlbumId)
+      : null,
+  );
+  const openImageList = useLibraryStore((state) => state.imageList);
+  // A smart album exports the photos its view lists.
+  const exportAlbum = useMemo<Album | null>(
+    () =>
+      exportPlainAlbum ??
+      (exportSmartAlbum && {
+        type: 'album',
+        id: exportSmartAlbum.id,
+        name: exportSmartAlbum.name,
+        images: openImageList.map((image) => image.path),
+      }),
+    [exportPlainAlbum, exportSmartAlbum, openImageList],
   );
   useEffect(() => {
-    if (exportAlbumId && exportAlbumId !== activeAlbumId) setUI({ exportAlbumId: null });
-  }, [activeAlbumId, exportAlbumId, setUI]);
+    if (exportAlbumId && exportAlbumId !== openAlbumId) setUI({ exportAlbumId: null });
+  }, [openAlbumId, exportAlbumId, setUI]);
 
   const {
     selectedImage,
@@ -331,6 +352,8 @@ function App() {
     handleImageSelect,
     handleSelectSubfolder,
     handleSelectAlbum,
+    handleSelectSmartAlbum,
+    refreshSmartAlbumView,
     handleSelectKeyword,
     handleLeaveCollectionView,
     handleOpenFolder,
@@ -341,6 +364,15 @@ function App() {
   } = useAppNavigation({
     refs: navigationRefs,
   });
+
+  useLibraryIndex();
+  const libraryIndex = useLibraryStore((state) => state.libraryIndex);
+  const smartAlbums = useLibraryStore((state) => state.smartAlbums);
+  const albumTree = useLibraryStore((state) => state.albumTree);
+  // An open smart album follows the index, its rules and the albums its In Album rules name.
+  useEffect(() => {
+    void refreshSmartAlbumView();
+  }, [libraryIndex, smartAlbums, albumTree, refreshSmartAlbumView]);
 
   const {
     externalEditSession,
@@ -393,6 +425,9 @@ function App() {
       if (currentFolderPath.startsWith(KEYWORD_VIEW_PREFIX)) {
         const { activeKeywords } = useLibraryStore.getState();
         if (activeKeywords.length > 0) await handleSelectKeyword(activeKeywords, true, true);
+      } else if (currentFolderPath.startsWith(SMART_ALBUM_VIEW_PREFIX)) {
+        const { activeSmartAlbumId } = useLibraryStore.getState();
+        if (activeSmartAlbumId) await handleSelectSmartAlbum(activeSmartAlbumId, true, true);
       } else if (currentFolderPath.startsWith(ALBUM_VIEW_PREFIX)) {
         const { activeAlbumId, albumTree } = useLibraryStore.getState();
         if (activeAlbumId) {
@@ -413,7 +448,7 @@ function App() {
         await handleSelectSubfolder(currentFolderPath, false, undefined, false, true);
       }
     }
-  }, [currentFolderPath, handleSelectSubfolder, handleSelectAlbum, handleSelectKeyword]);
+  }, [currentFolderPath, handleSelectSubfolder, handleSelectAlbum, handleSelectSmartAlbum, handleSelectKeyword]);
 
   const {
     executeDelete,
@@ -497,6 +532,7 @@ function App() {
     handleImageSelect,
     handleBackToLibrary,
     handleSelectAlbum,
+    handleSelectSmartAlbum,
     handleLibraryRefresh,
     handleRenameFiles,
     handleImportClick,
@@ -787,6 +823,7 @@ function App() {
           onContextMenu={handleFolderTreeContextMenu}
           onAlbumContextMenu={handleAlbumTreeContextMenu}
           onSelectAlbum={handleSelectAlbum}
+          onSelectSmartAlbum={(smartAlbumId) => void handleSelectSmartAlbum(smartAlbumId)}
           onFolderSelect={(path) => handleSelectSubfolder(path, false)}
           onToggleFolder={handleToggleFolder}
           onOpenFolder={handleOpenFolder}
@@ -964,6 +1001,7 @@ function App() {
               <div className={clsx('h-full', libraryRightPanel !== 'export' && 'hidden')}>
                 <ExportPanel
                   album={exportAlbum}
+                  canPublishAlbum={!exportSmartAlbum}
                   exportState={exportState}
                   multiSelectedPaths={multiSelectedPaths}
                   selectedImage={null}

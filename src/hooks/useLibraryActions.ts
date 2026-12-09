@@ -14,6 +14,7 @@ import { computeFilteredLibrary, computeSortedLibrary } from './useSortedLibrary
 import { getRefineChanges, ImageFlag, IMAGE_FLAG_PREFIX } from '../utils/imageFlags';
 import { USER_TAG_PREFIX, isSameKeyword } from '../utils/keywords';
 import { refreshAlbumTree } from '../utils/albums';
+import { findSmartAlbum, saveSmartAlbums } from '../utils/smartAlbums';
 
 export const clearLibrarySelection = () => {
   useLibraryStore.getState().setLibrary({
@@ -644,9 +645,18 @@ export function useLibraryActions(handleImageSelect?: (path: string) => void) {
   }, []);
 
   const handleRenameAlbumItem = useCallback(async (newName: string) => {
-    const { albumTree, setLibrary } = useLibraryStore.getState();
+    const { albumTree, smartAlbums, setLibrary } = useLibraryStore.getState();
     const { albumActionTarget } = useUIStore.getState();
     if (!albumActionTarget) return;
+
+    if (findSmartAlbum(smartAlbums, albumActionTarget)) {
+      await saveSmartAlbums(
+        smartAlbums.map((smartAlbum) =>
+          smartAlbum.id === albumActionTarget ? { ...smartAlbum, name: newName } : smartAlbum,
+        ),
+      ).catch((err) => toast.error(`Failed to rename: ${err}`));
+      return;
+    }
 
     const newTree = structuredClone(albumTree);
 

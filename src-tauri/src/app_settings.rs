@@ -87,6 +87,9 @@ pub struct LastFolderState {
     pub expanded_folders: Vec<String>,
     #[serde(default)]
     pub active_album_id: Option<String>,
+    /// The open smart album (Plan item 78).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_smart_album_id: Option<String>,
     /// Settings saved before several keywords: the keyword view's one tag.
     /// Read for them, never written again.
     #[serde(default, skip_serializing_if = "Option::is_none")]

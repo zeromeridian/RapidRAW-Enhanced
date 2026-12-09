@@ -73,13 +73,17 @@ export const getOpenAlbum = (
 ) => (activeAlbumId ? findAlbum(albumTree, activeAlbumId) : null);
 
 /**
- * The album the Library's Export switch and key export (owner 2026-12-08): the open album, while it has photos and
- * none is selected, as Export Album… does; a selection exports the selection.
+ * The album the Library's Export switch and key export (owner 2026-12-08): the open album or smart album, while it
+ * has photos and none is selected, as Export Album… does; a selection exports the selection.
  */
 export const getAlbumToExport = (
-  state: Pick<LibraryStoreState, 'activeAlbumId' | 'albumTree' | 'multiSelectedPaths'> = useLibraryStore.getState(),
+  state: Pick<
+    LibraryStoreState,
+    'activeAlbumId' | 'activeSmartAlbumId' | 'albumTree' | 'imageList' | 'multiSelectedPaths'
+  > = useLibraryStore.getState(),
 ): string | null => {
   if (state.multiSelectedPaths.length > 0) return null;
+  if (state.activeSmartAlbumId) return state.imageList.length > 0 ? state.activeSmartAlbumId : null;
   const album = getOpenAlbum(state);
   return album?.images.length ? album.id : null;
 };
