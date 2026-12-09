@@ -5,6 +5,50 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.151.2-dev-slider-previews-albums — 2026-12-08
+
+### Albums
+
+- A published photo that is moved to another folder or renamed is no
+  longer published again just because it moved: the album remembers
+  it, as it already kept the photo in the album. A rename still
+  rewrites the file when the album's File Naming uses the file name,
+  and the old file is offered for deletion.
+
+## 1.151.1-dev-slider-previews-albums — 2026-12-08
+
+### Albums
+
+- **A published album's main button now publishes it**: in its export
+  panel the big button at the bottom reads "Publish N Photos" (the new
+  and changed ones) and shows the publishing progress, instead of a
+  second Publish button beside an Export button. The Publish section
+  keeps Republish All and the publishing settings. To export a
+  published album's photos once, select them and export the selection.
+
+## 1.151.0-dev-slider-previews-albums — 2026-12-08
+
+### Albums
+
+- **Publish albums to a folder**, like Lightroom Classic's publish
+  services. In an album's export panel (Export Album…), Set Up
+  Publishing binds the album to a folder and the panel's current
+  settings. The panel then shows what a Publish would do: new, changed
+  and to-delete photos.
+- **Publish writes only what changed**: new photos and photos whose
+  edit, original file or publish settings changed since they were last
+  published. Ratings, flags, colour labels and keywords do not count as
+  changes. **Republish All** writes every photo again, for example
+  after files were changed or deleted in the folder by hand.
+- Files of photos removed from the album, or published under an old
+  name, are listed and deleted only after you confirm; a file you keep
+  is offered again on the next Publish. Only files ThisIsRAW published
+  are ever deleted, and a file in the folder that it did not publish is
+  replaced only if you choose to.
+- Use Current Settings, Change Folder… and Stop Publishing change or end
+  an album's publishing; files already published stay in the folder.
+  The publishing records are included in settings backups.
+
 ## 1.150.6-dev-slider-previews-albums — 2026-12-08
 
 ### Export

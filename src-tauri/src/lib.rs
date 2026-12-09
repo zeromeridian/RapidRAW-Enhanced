@@ -12,6 +12,7 @@ mod ai_connector;
 mod ai_denoise;
 mod ai_processing;
 mod ai_upscale;
+mod album_publish;
 mod android_integration;
 mod app_settings;
 mod app_state;
@@ -2955,6 +2956,10 @@ pub fn run() {
             export_processing::find_export_conflicts,
             export_processing::cancel_export,
             export_processing::estimate_export_sizes,
+            album_publish::get_album_publishing,
+            album_publish::set_album_publishing,
+            album_publish::plan_album_publish,
+            album_publish::publish_album,
             editor_round_trip::start_editor_round_trip,
             editor_round_trip::start_layered_round_trip,
             editor_round_trip::start_editing_original,

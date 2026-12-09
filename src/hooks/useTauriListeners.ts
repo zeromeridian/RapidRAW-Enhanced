@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { invoke } from '@tauri-apps/api/core';
-import { ImportReport, Status } from '../components/ui/ExportImportProperties';
+import { AlbumPublished, ImportReport, Status } from '../components/ui/ExportImportProperties';
 import { Invokes, LibraryViewMode } from '../components/ui/AppProperties';
 import type { ImageEditState, ImageFile, XmpStackMetadata } from '../components/ui/AppProperties';
 import { useProcessStore } from '../store/useProcessStore';
@@ -365,6 +365,12 @@ export function useTauriListeners({
       }),
       listen<EditorRoundTripFailed>('editor-round-trip-failed', (event) => {
         if (isEffectActive) toast.error(event.payload.message);
+      }),
+      listen<AlbumPublished>('album-published', (event) => {
+        if (!isEffectActive) return;
+        const { written, deleted, error } = event.payload;
+        if (error) toast.error(i18n.t('export.publish.failed', { error }));
+        else toast.success(i18n.t('export.publish.done', { written, deleted }));
       }),
       listen('export-error', (event: any) => {
         if (isEffectActive) {

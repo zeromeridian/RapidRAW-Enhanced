@@ -40,7 +40,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::AppState;
 use crate::app_settings::ExternalEditFormat;
 use crate::export_processing::{
-    ExportAdjustmentsMode, ExportSettings, SRGB_ICC_PROFILE, TiffBitDepth, export_images_impl,
+    ExportAdjustmentsMode, ExportSettings, ExportTargets, SRGB_ICC_PROFILE, TiffBitDepth,
+    export_images_impl,
 };
 use crate::file_management::{
     copy_file_atomically, modified_nanos, open_external_editor, parse_virtual_path,
@@ -128,13 +129,10 @@ async fn render_copy(
     let (completion_tx, completion_rx) = tokio::sync::oneshot::channel();
     export_images_impl(
         vec![source_path.to_owned()],
-        output.to_string_lossy().into_owned(),
-        true,
-        Vec::new(),
+        ExportTargets::Fixed(vec![output.to_path_buf()]),
         round_trip_export_settings(),
         output_format.to_owned(),
         adjustments_mode,
-        Default::default(),
         state,
         app_handle.clone(),
         false,
@@ -142,7 +140,7 @@ async fn render_copy(
     )
     .await?;
     match completion_rx.await {
-        Ok(Ok(())) if output.is_file() => Ok(()),
+        Ok(outcome) if !outcome.cancelled && outcome.failed == 0 && output.is_file() => Ok(()),
         Ok(_) => Err("Could not render the copy for the external editor".into()),
         Err(_) => Err("The external edit was cancelled".into()),
     }

@@ -219,6 +219,17 @@ details are in `RELEASE_NOTES.MD`.
   opens the album and the Library export panel with all its photos, the
   selection untouched (from Develop it returns to the Library first);
   leaving the album turns the panel back into the selection export.
+- Publish albums to a folder (like LrC's publish services), from the
+  album's export panel: an album bound to a folder and the panel's
+  settings (rendered formats only) shows its new, changed and to-delete
+  counts, and the panel's main button becomes Publish N Photos (one-off
+  exports go through a selection, as in LrC); Publish writes only new
+  and changed photos (edit, original or
+  settings; not ratings, labels, flags or keywords), Republish All writes
+  every photo, removed or renamed photos' files are deleted after a
+  confirmation, files ThisIsRAW did not publish are replaced only when
+  chosen. The destination is never listed; records follow renamed and
+  moved photos and go with settings backups. Not on Android.
 - Export format Original (like LrC): copies each original unchanged (no
   render, no sidecars) with the File Naming template, each keeping its
   extension; virtual copies are skipped and counted; clashes ask as for

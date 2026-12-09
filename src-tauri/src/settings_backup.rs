@@ -361,6 +361,8 @@ mod tests {
         assert!(is_restorable(Path::new("library-catalog.sqlite3")));
         assert!(is_restorable(Path::new("presets/presets.json")));
         assert!(is_restorable(Path::new("luts/Film/warm.cube")));
+        // Albums' publish records (item 77) go with the albums.
+        assert!(is_restorable(Path::new("albums/publish/album-id.json")));
         assert!(!is_restorable(Path::new("presets")));
         assert!(!is_restorable(Path::new("settings.json/x")));
         assert!(!is_restorable(Path::new("manifest.json")));

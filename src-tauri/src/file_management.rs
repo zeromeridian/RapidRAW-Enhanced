@@ -2671,7 +2671,9 @@ pub enum AlbumItem {
     },
 }
 
-fn get_albums_path(app_handle: &AppHandle) -> Result<PathBuf, String> {
+/// The app data folder holding `albums.json` and the albums' publish records;
+/// the settings backup saves all of it.
+pub(crate) fn albums_dir(app_handle: &AppHandle) -> Result<PathBuf, String> {
     let data_dir = app_handle
         .path()
         .app_data_dir()
@@ -2680,7 +2682,11 @@ fn get_albums_path(app_handle: &AppHandle) -> Result<PathBuf, String> {
     if !albums_dir.exists() {
         fs::create_dir_all(&albums_dir).map_err(|e| e.to_string())?;
     }
-    Ok(albums_dir.join("albums.json"))
+    Ok(albums_dir)
+}
+
+fn get_albums_path(app_handle: &AppHandle) -> Result<PathBuf, String> {
+    Ok(albums_dir(app_handle)?.join("albums.json"))
 }
 
 pub fn sort_album_tree(items: &mut [AlbumItem]) {
@@ -2734,6 +2740,23 @@ pub fn get_albums(app_handle: AppHandle) -> Result<Vec<AlbumItem>, String> {
     let path = get_albums_path(&app_handle)?;
     let _guard = lock_albums();
     read_albums(&path)
+}
+
+/// The photos of one album, in album order (`None`: no album has the id).
+pub(crate) fn album_images(
+    app_handle: &AppHandle,
+    album_id: &str,
+) -> Result<Option<Vec<String>>, String> {
+    fn find(items: Vec<AlbumItem>, album_id: &str) -> Option<Vec<String>> {
+        items.into_iter().find_map(|item| match item {
+            AlbumItem::Album { id, images, .. } if id == album_id => Some(images),
+            AlbumItem::Album { .. } => None,
+            AlbumItem::Group { children, .. } => find(children, album_id),
+        })
+    }
+    let path = get_albums_path(app_handle)?;
+    let _guard = lock_albums();
+    Ok(find(read_albums(&path)?, album_id))
 }
 
 #[tauri::command]
@@ -2791,7 +2814,7 @@ pub(crate) fn sync_album_path_changes(
     let Ok(albums_path) = get_albums_path(app_handle) else {
         return;
     };
-    let _guard = lock_albums();
+    let guard = lock_albums();
     if let Ok(mut tree) = read_albums(&albums_path) {
         let mut changed = false;
 
@@ -2808,30 +2831,13 @@ pub(crate) fn sync_album_path_changes(
                         let mut new_images = Vec::new();
 
                         for img in images.drain(..) {
-                            let mut current_img = img;
-
-                            if let Some((old_folder, new_folder)) = folder_rename {
-                                let img_path = Path::new(&current_img);
-                                let old_path = Path::new(old_folder);
-                                if let Ok(stripped) = img_path.strip_prefix(old_path) {
-                                    let new_img_path = Path::new(new_folder).join(stripped);
-                                    current_img = new_img_path.to_string_lossy().into_owned();
+                            let current_img = match moved_album_path(&img, renames, folder_rename) {
+                                Some(moved) => {
                                     *changed = true;
+                                    moved
                                 }
-                            }
-
-                            if let Some(r) = renames {
-                                if let Some(new_path) = r.get(&current_img) {
-                                    current_img = new_path.clone();
-                                    *changed = true;
-                                } else if let Some((base_path, vc_id)) =
-                                    current_img.rsplit_once("?vc=")
-                                    && let Some(new_base) = r.get(base_path)
-                                {
-                                    current_img = format!("{}?vc={}", new_base, vc_id);
-                                    *changed = true;
-                                }
-                            }
+                                None => img,
+                            };
 
                             let mut is_deleted = false;
                             if let Some(d) = deletions {
@@ -2877,6 +2883,79 @@ pub(crate) fn sync_album_path_changes(
         if changed {
             let _ = write_albums(&albums_path, tree);
         }
+    }
+    drop(guard);
+    // The publish records follow the same moves, after the album file is free.
+    if renames.is_some() || folder_rename.is_some() {
+        crate::album_publish::follow_moved_photos(app_handle, |path| {
+            moved_album_path(path, renames, folder_rename)
+        });
+    }
+}
+
+/// Where an album photo is after a folder rename and file renames (a virtual
+/// copy follows its original); `None` when it did not move.
+fn moved_album_path(
+    path: &str,
+    renames: Option<&HashMap<String, String>>,
+    folder_rename: Option<(&str, &str)>,
+) -> Option<String> {
+    let mut current = Cow::Borrowed(path);
+    if let Some((old_folder, new_folder)) = folder_rename
+        && let Ok(stripped) = Path::new(path).strip_prefix(old_folder)
+    {
+        current = Cow::Owned(
+            Path::new(new_folder)
+                .join(stripped)
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+    if let Some(renames) = renames {
+        if let Some(new_path) = renames.get(current.as_ref()) {
+            current = Cow::Owned(new_path.clone());
+        } else if let Some((base_path, vc_id)) = current.rsplit_once("?vc=")
+            && let Some(new_base) = renames.get(base_path)
+        {
+            current = Cow::Owned(format!("{new_base}?vc={vc_id}"));
+        }
+    }
+    match current {
+        Cow::Owned(moved) => Some(moved),
+        Cow::Borrowed(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod moved_album_path_tests {
+    use super::*;
+
+    /// `folder` joined with `name` as the platform writes it.
+    fn joined(folder: &str, name: &str) -> String {
+        Path::new(folder).join(name).to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn album_photos_follow_folder_and_file_renames_with_their_virtual_copies() {
+        let renamed = joined("/new", "b.arw");
+        let renames = HashMap::from([(joined("/new", "a.arw"), renamed.clone())]);
+        let folder = Some(("/old", "/new"));
+        assert_eq!(
+            moved_album_path("/old/a.arw", Some(&renames), folder),
+            Some(renamed.clone())
+        );
+        assert_eq!(
+            moved_album_path("/old/a.arw?vc=7f", Some(&renames), folder),
+            Some(format!("{renamed}?vc=7f"))
+        );
+        assert_eq!(
+            moved_album_path("/old/c.arw", None, folder),
+            Some(joined("/new", "c.arw"))
+        );
+        assert_eq!(
+            moved_album_path("/other/a.arw", Some(&renames), folder),
+            None
+        );
     }
 }
 
@@ -7962,8 +8041,12 @@ fn apply_xmp_adjustments(
 
 /// Last modification time in nanoseconds since the epoch, or 0 when unavailable.
 pub(crate) fn modified_nanos(path: &Path) -> u64 {
-    fs::metadata(path)
-        .and_then(|metadata| metadata.modified())
+    fs::metadata(path).map_or(0, |metadata| metadata_modified_nanos(&metadata))
+}
+
+pub(crate) fn metadata_modified_nanos(metadata: &fs::Metadata) -> u64 {
+    metadata
+        .modified()
         .ok()
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |duration| duration.as_nanos() as u64)

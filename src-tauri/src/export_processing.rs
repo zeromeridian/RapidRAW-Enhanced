@@ -175,9 +175,31 @@ pub struct ExportSettings {
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
-struct CompletedExport {
-    source_path: String,
-    output_path: String,
+pub(crate) struct CompletedExport {
+    pub(crate) source_path: String,
+    pub(crate) output_path: String,
+}
+
+/// How an export task ended, for callers that wait for it.
+pub(crate) struct ExportOutcome {
+    /// Every file written, also those finished before a cancel.
+    pub(crate) completed: Vec<CompletedExport>,
+    pub(crate) failed: usize,
+    pub(crate) cancelled: bool,
+}
+
+/// The files an export writes.
+pub(crate) enum ExportTargets {
+    /// Named by the export settings; a clash with an existing file follows
+    /// the user's choice for it (`ExportDestination`).
+    Planned {
+        output_folder_or_file: String,
+        is_explicit_file_path: bool,
+        base_origin_folders: Vec<String>,
+        conflict_resolutions: HashMap<String, ExportConflictResolution>,
+    },
+    /// One file per photo, chosen by the caller (album publishing).
+    Fixed(Vec<PathBuf>),
 }
 
 #[derive(Clone)]
@@ -1728,15 +1750,15 @@ pub struct ExportConflict {
 }
 
 /// Where a batch goes, shared by the clash check and the export so both plan
-/// the same files.
-struct ExportDestination<'a> {
-    output_folder_or_file: &'a Path,
-    is_explicit_file_path: bool,
-    base_origin_folders: &'a [String],
-    export_settings: &'a ExportSettings,
+/// the same files (and album publishing, to name its files like export).
+pub(crate) struct ExportDestination<'a> {
+    pub(crate) output_folder_or_file: &'a Path,
+    pub(crate) is_explicit_file_path: bool,
+    pub(crate) base_origin_folders: &'a [String],
+    pub(crate) export_settings: &'a ExportSettings,
     /// The rendered format's extension; `None` copies originals, each
     /// keeping its own extension.
-    output_format: Option<&'a str>,
+    pub(crate) output_format: Option<&'a str>,
 }
 
 impl ExportDestination<'_> {
@@ -1765,7 +1787,10 @@ fn virtual_copy_numbers(paths: &[String]) -> Vec<Option<usize>> {
 }
 
 /// The file each photo would be written to, before clashes are resolved.
-fn planned_output_paths(paths: &[String], destination: &ExportDestination) -> Vec<PathBuf> {
+pub(crate) fn planned_output_paths(
+    paths: &[String],
+    destination: &ExportDestination,
+) -> Vec<PathBuf> {
     let total_paths = paths.len();
     let output = destination.output_folder_or_file;
     if destination.is_single_file(total_paths) {
@@ -1948,14 +1973,14 @@ pub async fn find_export_conflicts(
 }
 
 /// Ends the export task once: reports it cancelled, its failures, or its
-/// completion with the files it wrote. Returns how many photos failed.
+/// completion with the files it wrote.
 fn report_export_results(
     app_handle: &tauri::AppHandle,
     cancellation_token: &Arc<AtomicBool>,
     results: Vec<Result<CompletedExport, String>>,
     total_paths: usize,
     track_created_images: bool,
-) -> usize {
+) -> ExportOutcome {
     let mut completed_exports = Vec::new();
     let mut errors = Vec::new();
     for result in results {
@@ -1993,10 +2018,10 @@ fn report_export_results(
                     "batch-export-progress",
                     serde_json::json!({ "current": total_paths, "total": total_paths, "path": "" }),
                 );
-                let exports = if track_created_images {
-                    completed_exports
+                let exports: &[CompletedExport] = if track_created_images {
+                    &completed_exports
                 } else {
-                    Vec::new()
+                    &[]
                 };
                 let _ =
                     app_handle.emit("export-complete", serde_json::json!({ "exports": exports }));
@@ -2007,23 +2032,24 @@ fn report_export_results(
     if !finalized {
         log::warn!("Ignoring terminal events from a stale export task");
     }
-    error_count
+    ExportOutcome {
+        completed: completed_exports,
+        failed: error_count,
+        cancelled: cancellation_token.load(Ordering::SeqCst),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn export_images_impl(
     paths: Vec<String>,
-    output_folder_or_file: String,
-    is_explicit_file_path: bool,
-    base_origin_folders: Vec<String>,
+    targets: ExportTargets,
     export_settings: ExportSettings,
     output_format: String,
     adjustments_mode: ExportAdjustmentsMode,
-    conflict_resolutions: HashMap<String, ExportConflictResolution>,
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
     track_created_images: bool,
-    completion_tx: Option<tokio::sync::oneshot::Sender<Result<(), usize>>>,
+    completion_tx: Option<tokio::sync::oneshot::Sender<ExportOutcome>>,
 ) -> Result<(), String> {
     let cancellation_token = register_export_task(&state.export_task_token)?;
     let task_guard = ExportTaskGuard::with_app_handle(
@@ -2075,20 +2101,27 @@ pub(crate) async fn export_images_impl(
 
     let _export_task = tokio::spawn(async move {
         let _task_guard = task_guard;
-        let output_folder_path = std::path::Path::new(&output_folder_or_file);
         let total_paths = paths.len();
         let settings = load_settings(app_handle.clone()).unwrap_or_default();
 
-        let output_paths = {
-            let destination = ExportDestination {
-                output_folder_or_file: output_folder_path,
+        let output_paths = match targets {
+            ExportTargets::Planned {
+                output_folder_or_file,
                 is_explicit_file_path,
-                base_origin_folders: &base_origin_folders,
-                export_settings: &export_settings,
-                output_format: Some(&output_format),
-            };
-            let planned = planned_output_paths(&paths, &destination);
-            resolve_output_paths(&paths, planned, &destination, &conflict_resolutions)
+                base_origin_folders,
+                conflict_resolutions,
+            } => {
+                let destination = ExportDestination {
+                    output_folder_or_file: Path::new(&output_folder_or_file),
+                    is_explicit_file_path,
+                    base_origin_folders: &base_origin_folders,
+                    export_settings: &export_settings,
+                    output_format: Some(&output_format),
+                };
+                let planned = planned_output_paths(&paths, &destination);
+                resolve_output_paths(&paths, planned, &destination, &conflict_resolutions)
+            }
+            ExportTargets::Fixed(output_paths) => output_paths.into_iter().map(Some).collect(),
         };
 
         let semaphore = Arc::new(tokio::sync::Semaphore::new(num_threads));
@@ -2315,13 +2348,16 @@ pub(crate) async fn export_images_impl(
                 }
 
                 drop(permit);
-                if cancellation_token_clone.load(Ordering::SeqCst) {
-                    Err("Export cancelled".to_string())
-                } else {
-                    result.map(|_| CompletedExport {
+                match result {
+                    // A file written before a cancel stays written: report it.
+                    Ok(()) => Ok(CompletedExport {
                         source_path: image_path_str,
                         output_path: output_path.to_string_lossy().into_owned(),
-                    })
+                    }),
+                    Err(_) if cancellation_token_clone.load(Ordering::SeqCst) => {
+                        Err("Export cancelled".to_string())
+                    }
+                    Err(error) => Err(error),
                 }
             });
 
@@ -2336,7 +2372,7 @@ pub(crate) async fn export_images_impl(
             }
         }
 
-        let error_count = report_export_results(
+        let outcome = report_export_results(
             &app_handle,
             &cancellation_token,
             results,
@@ -2345,11 +2381,7 @@ pub(crate) async fn export_images_impl(
         );
 
         if let Some(tx) = completion_tx {
-            if error_count > 0 {
-                let _ = tx.send(Err(error_count));
-            } else {
-                let _ = tx.send(Ok(()));
-            }
+            let _ = tx.send(outcome);
         }
     });
 
@@ -2359,7 +2391,7 @@ pub(crate) async fn export_images_impl(
 /// A destination folder saved in an export preset may be gone (an unplugged
 /// drive): report it rather than create it. Files chosen in a dialog, exports
 /// beside the source and Android's Downloads (empty folder) are not checked.
-fn ensure_destination_folder(
+pub(crate) fn ensure_destination_folder(
     output_folder_or_file: &str,
     is_explicit_file_path: bool,
     export_settings: &ExportSettings,
@@ -2399,16 +2431,18 @@ pub async fn export_images(
     )?;
     export_images_impl(
         paths,
-        output_folder_or_file,
-        is_explicit_file_path,
-        base_origin_folders,
+        ExportTargets::Planned {
+            output_folder_or_file,
+            is_explicit_file_path,
+            base_origin_folders,
+            conflict_resolutions: conflict_resolutions.unwrap_or_default(),
+        },
         export_settings,
         output_format,
         ExportAdjustmentsMode::UseSidecars {
             active_path: current_edit_path,
             active_adjustments: current_edit_adjustments,
         },
-        conflict_resolutions.unwrap_or_default(),
         state,
         app_handle,
         track_created_images.unwrap_or(false),
@@ -2611,13 +2645,15 @@ pub async fn run_headless_export(
 
     export_images_impl(
         paths,
-        session.output,
-        is_explicit_file_path,
-        vec![session.source],
+        ExportTargets::Planned {
+            output_folder_or_file: session.output,
+            is_explicit_file_path,
+            base_origin_folders: vec![session.source],
+            conflict_resolutions: HashMap::new(),
+        },
         export_settings,
         session.format,
         mode,
-        HashMap::new(),
         state.clone(),
         app_handle.clone(),
         false,
@@ -2626,8 +2662,11 @@ pub async fn run_headless_export(
     .await?;
 
     match rx.await {
-        Ok(Ok(())) => Ok(()),
-        Ok(Err(errors)) => Err(format!("Export completed with {} errors.", errors)),
+        Ok(outcome) if outcome.cancelled => Err("Export was cancelled.".to_string()),
+        Ok(outcome) if outcome.failed > 0 => {
+            Err(format!("Export completed with {} errors.", outcome.failed))
+        }
+        Ok(_) => Ok(()),
         Err(_) => Err("Export task panicked or was cancelled.".to_string()),
     }
 }

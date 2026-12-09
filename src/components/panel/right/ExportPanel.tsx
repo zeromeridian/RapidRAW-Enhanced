@@ -1,7 +1,18 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { save, open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
-import { FileInput, CheckCircle, XCircle, Loader, Ban, ChevronDown, ChevronRight, Settings, X } from 'lucide-react';
+import {
+  FileInput,
+  CheckCircle,
+  XCircle,
+  Loader,
+  Ban,
+  ChevronDown,
+  ChevronRight,
+  Settings,
+  Upload,
+  X,
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import debounce from 'lodash.debounce';
@@ -37,6 +48,8 @@ import {
 } from '../../../hooks/useFilenameTemplates';
 import { textsForTemplate } from '../../../utils/filenameTemplates';
 import ExportConflictModal from '../../modals/ExportConflictModal';
+import AlbumPublishSection from './AlbumPublishSection';
+import { useAlbumPublishing } from '../../../hooks/useAlbumPublishing';
 import { useExportSettings } from '../../../hooks/useExportSettings';
 import { differsFromPreset, exportSettingsOfPreset, useExportStore } from '../../../store/useExportStore';
 import { useOsPlatform } from '../../../hooks/useOsPlatform';
@@ -683,47 +696,61 @@ export default function ExportPanel({
     });
   };
 
+  /** The settings an export (or a published album) writes with, named by `template`. */
+  const buildExportSettings = (template: string): ExportSettings => ({
+    filenameTemplate: template,
+    filenameTexts: filenameTexts ?? [],
+    filenameSuffix: getEnabledExportSuffix(appSettings),
+    jpegQuality,
+    tiffBitDepth,
+    keepMetadata,
+    inheritAllExif: keepMetadata && carriesSourceExif(fileFormat),
+    preserveTimestamps,
+    preserveFolders,
+    exportToSourceFolder,
+    subfolder,
+    resize: enableResize ? { mode: resizeMode, value: resizeValue, dontEnlarge } : null,
+    border: borderSettings,
+    pad: padSettings,
+    stripGps,
+    exportMasks: !isLibraryContext ? exportMasks : undefined,
+    watermark:
+      enableWatermark && watermarkPath
+        ? {
+            path: watermarkPath,
+            anchor: watermarkAnchor,
+            scale: watermarkScale,
+            spacing: watermarkSpacing,
+            opacity: watermarkOpacity,
+          }
+        : null,
+    dpi,
+  });
+
+  const publishing = useAlbumPublishing({
+    album: album && !isAndroid ? album : null,
+    rootPaths,
+    currentSettings: () => ({
+      exportSettings: buildExportSettings(filenameTemplate.trim()),
+      outputFormat: FILE_FORMATS.find((format) => format.id === fileFormat)?.extensions[0] ?? 'jpeg',
+    }),
+    setExportState,
+  });
+  // A published album's main button publishes it (one-off exports go through a selection, as in LrC).
+  const isPublishedAlbum = publishing.settings !== null;
+  const photosToPublish = publishing.plan ? publishing.plan.new.length + publishing.plan.changed.length : 0;
+
   const handleExport = async () => {
     if (numImages === 0 || isExporting) return;
 
-    const filenameSuffix = getEnabledExportSuffix(appSettings);
     let finalFilenameTemplate = filenameTemplate.trim();
     if (numImages > 1 && !isUniqueFilenameTemplate(finalFilenameTemplate)) {
       finalFilenameTemplate = `${finalFilenameTemplate}_{sequence}`;
       setFilenameTemplate(finalFilenameTemplate);
     }
     rememberCustomTexts(filenameTexts);
-
-    const exportSettings: ExportSettings = {
-      filenameTemplate: finalFilenameTemplate,
-      filenameTexts: filenameTexts ?? [],
-      filenameSuffix,
-      jpegQuality,
-      tiffBitDepth,
-      keepMetadata,
-      inheritAllExif: keepMetadata && carriesSourceExif(fileFormat),
-      preserveTimestamps,
-      preserveFolders,
-      exportToSourceFolder,
-      subfolder,
-      resize: enableResize ? { mode: resizeMode, value: resizeValue, dontEnlarge } : null,
-      border: borderSettings,
-      pad: padSettings,
-      stripGps,
-      exportMasks: !isLibraryContext ? exportMasks : undefined,
-      watermark:
-        enableWatermark && watermarkPath
-          ? {
-              path: watermarkPath,
-              anchor: watermarkAnchor,
-              scale: watermarkScale,
-              spacing: watermarkSpacing,
-              opacity: watermarkOpacity,
-            }
-          : null,
-      dpi,
-    };
-
+    const filenameSuffix = getEnabledExportSuffix(appSettings);
+    const exportSettings = buildExportSettings(finalFilenameTemplate);
     const lastExportPath = appSettings?.exportPresets?.find((p) => p.id === '__last_used__')?.lastExportPath;
 
     try {
@@ -972,6 +999,22 @@ export default function ExportPanel({
             </div>
 
             {destinationSection}
+
+            {album && !isAndroid && (
+              <Section title={t('export.publish.title')}>
+                <AlbumPublishSection
+                  publishing={publishing}
+                  isExporting={isExporting}
+                  settingsProblem={
+                    !rendersImage
+                      ? t('export.publish.needsRenderedFormat')
+                      : !isPadValid || !isBorderValid
+                        ? t('export.publish.invalidSettings')
+                        : null
+                  }
+                />
+              </Section>
+            )}
 
             <Section title={t('export.sections.fileSettings')}>
               <div className="grid grid-cols-3 gap-2">
@@ -1360,7 +1403,7 @@ export default function ExportPanel({
 
       <div className="p-4 compact:p-2.5 border-t border-surface shrink-0 space-y-2">
         <Text as="div" variant={TextVariants.small} color={TextColors.primary} className="text-center">
-          {isEstimating ? (
+          {isPublishedAlbum ? null : isEstimating ? (
             <span className="italic">{t('export.status.estimatingSize')}</span>
           ) : estimatedSize !== null ? (
             <span>
@@ -1386,19 +1429,27 @@ export default function ExportPanel({
                       ? 'bg-yellow-500/20 text-yellow-400 shadow-none'
                       : ''
           }`}
-          disabled={isCancelling || (status !== Status.Exporting && !canExport)}
-          onClick={status === Status.Exporting ? handleCancel : handleExport}
+          disabled={isCancelling || (status !== Status.Exporting && !(isPublishedAlbum || canExport))}
+          onClick={
+            status === Status.Exporting
+              ? handleCancel
+              : isPublishedAlbum
+                ? () => void publishing.publish(false)
+                : handleExport
+          }
           size="lg"
         >
           {status === Status.Exporting ? (
             <>
               <span className="flex items-center group-hover:hidden">
                 <Loader size={18} className="animate-spin mr-2" />
-                {isCopyingOriginals
-                  ? t('export.original.copyingProgress', { current: progress.current, total: progress.total })
-                  : progress.total > 1
-                    ? t('export.status.exportingProgress', { current: progress.current, total: progress.total })
-                    : t('export.status.exporting')}
+                {isPublishedAlbum
+                  ? t('export.publish.publishingProgress', { current: progress.current, total: progress.total })
+                  : isCopyingOriginals
+                    ? t('export.original.copyingProgress', { current: progress.current, total: progress.total })
+                    : progress.total > 1
+                      ? t('export.status.exportingProgress', { current: progress.current, total: progress.total })
+                      : t('export.status.exporting')}
               </span>
               <span className="hidden items-center group-hover:flex">
                 <Ban size={18} className="mr-2" />
@@ -1411,7 +1462,8 @@ export default function ExportPanel({
             </>
           ) : status === Status.Success ? (
             <>
-              <CheckCircle size={18} className="mr-2" /> {t('export.status.success')}
+              <CheckCircle size={18} className="mr-2" />{' '}
+              {isPublishedAlbum ? t('export.publish.published') : t('export.status.success')}
             </>
           ) : status === Status.Error ? (
             <>
@@ -1420,6 +1472,13 @@ export default function ExportPanel({
           ) : status === Status.Cancelled ? (
             <>
               <Ban size={18} className="mr-2" /> {t('export.status.cancelled')}
+            </>
+          ) : isPublishedAlbum ? (
+            <>
+              <Upload size={18} className="mr-2" />{' '}
+              {photosToPublish > 0
+                ? t('export.publish.publishCount', { count: photosToPublish })
+                : t('export.publish.publish')}
             </>
           ) : (
             <>

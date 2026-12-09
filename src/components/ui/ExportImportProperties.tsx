@@ -118,6 +118,31 @@ export interface ExportConflict {
   outputPath: string;
 }
 
+/** Rust `PublishSettings`: where and how a published album writes (Plan item 77). */
+export interface PublishSettings {
+  destination: string;
+  exportSettings: ExportSettings;
+  outputFormat: string;
+}
+
+/** Rust `PublishPlan`: photos are album paths, files are relative to the destination. */
+export interface PublishPlan {
+  new: Array<string>;
+  changed: Array<string>;
+  unchanged: number;
+  toDelete: Array<string>;
+  conflicts: Array<string>;
+  missing: Array<string>;
+}
+
+/** Rust `AlbumPublished`, sent once a Publish has updated its record. */
+export interface AlbumPublished {
+  albumId: string;
+  written: number;
+  deleted: number;
+  error: string | null;
+}
+
 export interface FileFormat {
   extensions: Array<string>;
   id: string;

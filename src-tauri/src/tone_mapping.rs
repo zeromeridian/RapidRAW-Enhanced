@@ -65,6 +65,18 @@ pub fn is_unedited(adjustments: &serde_json::Value) -> bool {
     }
 }
 
+/// The edit alone: the adjustments without library metadata, `null` when
+/// they hold no edit, so a rating never reads as a changed edit.
+pub fn edit_only(mut adjustments: serde_json::Value) -> serde_json::Value {
+    if is_unedited(&adjustments) {
+        return serde_json::Value::Null;
+    }
+    if let Some(map) = adjustments.as_object_mut() {
+        map.retain(|key, _| !METADATA_ADJUSTMENT_KEYS.contains(&key.as_str()));
+    }
+    adjustments
+}
+
 /// Tone mapper the adjustments render with: their `toneMapper`, else the
 /// default for an unedited image, else Basic (edits saved before the key).
 pub fn resolved_tone_mapper(adjustments: &serde_json::Value, is_raw: bool) -> &str {
@@ -299,6 +311,17 @@ mod tests {
         let mut rated_jpeg = serde_json::json!({ "rating": 3 });
         apply_default_tone_mapper(&mut rated_jpeg, false);
         assert_eq!(rated_jpeg, serde_json::json!({ "rating": 3 }));
+    }
+
+    #[test]
+    fn edit_only_drops_library_metadata() {
+        use serde_json::json;
+        assert!(edit_only(json!({ "rating": 3 })).is_null());
+        assert!(edit_only(serde_json::Value::Null).is_null());
+        assert_eq!(
+            edit_only(json!({ "rating": 3, "exposure": 0.5 })),
+            json!({ "exposure": 0.5 })
+        );
     }
 
     #[test]

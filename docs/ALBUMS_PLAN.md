@@ -15,8 +15,9 @@ is its own MINOR on its own `dev/…` branch from `develop`.
   album can refuse folder drags while still over it; the "+" on the Albums
   header opens the album root right-click menu (New Album, New Group).
   Adding through the right-click menu now also toasts the count.
-- Item 76: built `1.150.0` (wave 8, not yet committed; owner check
-  pending). Backend: `copy_originals` beside `export_images`;
+- Item 76: done `1.150.0`–`1.150.6`, `83067404` and `ec265f97` on
+  `dev/slider-previews-albums` (wave 8; owner-checked "all looks ok"
+  2026-12-08). Backend: `copy_originals` beside `export_images`;
   `ExportDestination.output_format` is `None` for copies (each keeps its
   extension); `report_export_results` is shared by both. UI:
   `useUIStore.exportAlbumId`, `openAlbumExport` and the panel's `album`
@@ -32,12 +33,26 @@ is its own MINOR on its own `dev/…` branch from `develop`.
   leaving the album ends the album export (`1.150.5`); after a restart
   the panel names the preset equal to the restored settings (`1.150.6`).
 - Item 77: reshaped by the owner 2026-12-07 into Publish albums (LrC
-  Publish Services): phase 1 folder, phase 2 SFTP; see its section. Not
-  started. **Order (owner 2026-12-07):** phase 1 (folder) right after
+  Publish Services): phase 1 folder, phase 2 SFTP; see its section.
+  **Phase 1 started 2026-12-08:** `1.151.0` built (owner check
+  pending): record, fingerprint, plan, Publish / Republish All through
+  export, confirmed deletes (declined ones kept as `stale_files`),
+  Replace/Skip for files in the way, Publish section in the album
+  export panel (setup from the panel's settings, rendered formats only).
+  `1.151.1`: the panel's main button publishes a published album.
+  Owner 2026-12-08: works fine; layout to be redone in the GUI work.
+  `1.151.2`: records follow renamed and moved photos
+  (`moved_album_path`, shared with the albums); virtual copy test.
+  Owner-checked "looks ok" 2026-12-08. **Owner request (2026-12-08,
+  with the next task):** the top bar's Export switch, enabled in an open
+  album, opens the album export like Export Album….
+  **Deferred to the GUI work (owner 2026-12-08):** right-click Publish
+  entries, the album-list icon and counts, the Publish layout.
+  **Order (owner 2026-12-07):** phase 1 (folder) right after
   item 76 in wave 8; phase 2 (SFTP) in wave 9, after item 106 or 112.
-  Phase 1 keeps the destination behind one small interface (list, write,
-  delete) so SFTP adds a second destination without touching the
-  tracking.
+  Phase 1 keeps the destination behind one small interface (exists,
+  write, delete; no listing since P2's revision of 2026-12-08) so SFTP
+  adds a second destination without touching the tracking.
 - Item 78: not started.
 
 ## Owner decisions (2026-11-26)
@@ -223,25 +238,38 @@ writes only what differs. Decisions (asked one at a time):
 - **P1 Destinations:** phase 1 a local or mounted folder (like LrC's
   Hard Drive service), which builds the tracking with no network risk;
   phase 2 SFTP on the same tracking (the SFTP design below still holds).
-- **P2 What needs writing:** the app's own record (a fingerprint of the
-  photo's edit, the album's export preset and the original file) **and**
-  a check of the destination: a published file that is missing or whose
-  size differs is written again. One listing of the destination per
-  Publish.
+- **P2 What needs writing (revised by the owner 2026-12-08):** the app's
+  own record only (a fingerprint of the photo's edit, the album's export
+  preset and the original file); the destination is **not** listed or
+  checked. Publish writes new and changed photos; **Republish All**
+  writes every photo again (the fix for files changed or deleted by hand
+  at the destination). A new file's name is still checked before writing,
+  as export does, so a file the app did not publish is never silently
+  overwritten. P3 deletes from the record; an already missing file is
+  skipped.
 - **P3 Removed photos:** the next Publish lists the files it would delete
   and asks once; only files the app itself published are ever deleted.
 
 **Defaults (Claude, to confirm when the item starts):** Publish is
-manual (a button and the album's right-click), never automatic; the
-album shows its counts (new, changed, to delete) and a publish icon;
-virtual copies are published (rendered, `_VC01` names as in export);
+manual (a button and the album's right-click), never automatic
+(**confirmed by the owner 2026-12-08**, as in LrC); the
+album shows its counts (new, changed, to delete) and a publish icon
+(**confirmed 2026-12-08**);
+virtual copies are published (rendered, `_VC01` names as in export;
+**confirmed 2026-12-08**);
 the record is local app data beside `albums.json` (library state, not
-an image edit, so not XMP); names follow the album's File Naming, and a
+an image edit, so not XMP; **confirmed 2026-12-08**, and it must be in
+the settings backup: kept under `albums/publish/`, which
+`settings_backup.rs` already backs up and restores with the `albums`
+folder); names follow the album's File Naming, and a
 renamed published file is replaced (old name deleted with P3's
-confirmation). Decision 7 applies: a published album remembers its
+confirmation; **confirmed 2026-12-08**). Decision 7 applies: a published album remembers its
 destination and export preset. Item 76's rendered export path and
-`ExportDestination` naming are reused; Copy Originals stays a one-off
-export.
+`ExportDestination` naming are reused. **Render only (owner
+2026-12-08):** Publish always renders; the format Original (item 76) is
+not offered in a published album's settings and stays a one-off export.
+The owner first asked for Original in Publish, then left it out as it
+complicates things (virtual copies, a second fingerprint rule).
 
 **Phase 2: SFTP** (original item 77 design):
 
@@ -341,7 +369,9 @@ export.
   2026-12-06): on when photos are selected** (hidden when none).
 - Item 77: one upload target per album, or reusable targets (servers)
   picked per album? (Proposal: reusable servers, album picks one plus a
-  remote folder.)
+  remote folder.) **Answered for phase 1 (owner 2026-12-08):** each
+  album stores its own destination folder; reusable servers are decided
+  when phase 2 (SFTP) starts.
 - Item 78: should a smart album's "In folder" rule list only library
   roots and their subfolders? (Proposal: yes.)
 - Item 78: EXIF and date rules: when? (Owner 2026-11-26: not in the first
