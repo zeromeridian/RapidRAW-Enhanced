@@ -65,6 +65,25 @@ export const setTargetAlbumId = (targetAlbumId: string | null) => {
   }
 };
 
+type LibraryStoreState = ReturnType<typeof useLibraryStore.getState>;
+
+/** The album shown in the Library. */
+export const getOpenAlbum = (
+  { activeAlbumId, albumTree }: Pick<LibraryStoreState, 'activeAlbumId' | 'albumTree'> = useLibraryStore.getState(),
+) => (activeAlbumId ? findAlbum(albumTree, activeAlbumId) : null);
+
+/**
+ * The album the Library's Export switch and key export (owner 2026-12-08): the open album, while it has photos and
+ * none is selected, as Export Album… does; a selection exports the selection.
+ */
+export const getAlbumToExport = (
+  state: Pick<LibraryStoreState, 'activeAlbumId' | 'albumTree' | 'multiSelectedPaths'> = useLibraryStore.getState(),
+): string | null => {
+  if (state.multiSelectedPaths.length > 0) return null;
+  const album = getOpenAlbum(state);
+  return album?.images.length ? album.id : null;
+};
+
 /** Export Album… (Plan item 76): the Library export panel with the album's photos, the selection untouched. */
 export const openAlbumExport = (albumId: string) =>
   useUIStore.getState().setUI({ isLibraryExportPanelVisible: true, exportAlbumId: albumId });

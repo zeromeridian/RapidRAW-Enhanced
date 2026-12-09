@@ -11,6 +11,7 @@ import {
   LibraryPanel,
   useUIStore,
 } from '../../store/useUIStore';
+import { getAlbumToExport } from '../../utils/albums';
 
 type SidePanelToggle = LibraryPanel | 'develop';
 
@@ -29,10 +30,10 @@ const SIDE_PANEL_TOGGLES = [
 export function SidePanelToggles({ isItemVisible }: { isItemVisible(id: string): boolean }) {
   const { t } = useTranslation();
   const isEditing = useEditorStore((state) => Boolean(state.selectedImage));
-  const { libraryActivePath, hasSelection } = useLibraryStore(
+  const { libraryActivePath, hasPhotosToExport } = useLibraryStore(
     useShallow((state) => ({
       libraryActivePath: state.libraryActivePath,
-      hasSelection: state.multiSelectedPaths.length > 0,
+      hasPhotosToExport: state.multiSelectedPaths.length > 0 || getAlbumToExport(state) !== null,
     })),
   );
   const { libraryPanel, activeRightPanel, lastEditingPanel, arePanelsHidden } = useUIStore(
@@ -64,7 +65,7 @@ export function SidePanelToggles({ isItemVisible }: { isItemVisible(id: string):
     } else if (isEditing) {
       ui.setRightPanel(DEVELOP_PANEL_BY_LIBRARY_PANEL[toggle]);
     } else {
-      ui.toggleLibraryPanel(toggle);
+      ui.toggleLibraryPanel(toggle, getAlbumToExport());
     }
   };
 
@@ -72,7 +73,7 @@ export function SidePanelToggles({ isItemVisible }: { isItemVisible(id: string):
     if (isEditing || toggle === shownToggle) return false;
     // In the Library, Develop needs a photo to open; the panels follow `canToggleLibraryPanel`.
     if (toggle === 'develop') return !libraryActivePath;
-    return !canToggleLibraryPanel(useUIStore.getState(), toggle, hasSelection);
+    return !canToggleLibraryPanel(useUIStore.getState(), toggle, hasPhotosToExport);
   };
 
   const toggles = SIDE_PANEL_TOGGLES.filter(({ id }) => isItemVisible(id));

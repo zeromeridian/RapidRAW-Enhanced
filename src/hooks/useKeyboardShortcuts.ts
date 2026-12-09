@@ -22,6 +22,7 @@ import {
 import type { PathCommand, PhotoCommand } from './usePhotoCommands';
 import type { MenuCommand } from '../utils/menuBar';
 import { findToggleTargetStack } from '../utils/imageStacks';
+import { getAlbumToExport } from '../utils/albums';
 import { cycleCompareKey, toggleCompareMode, toggleShowOriginal } from '../utils/compare';
 import { ImageFlag } from '../utils/imageFlags';
 import { KEYWORD_SET_SIZE, getActiveKeywordSet, getKeywordSets } from '../utils/keywords';
@@ -619,11 +620,16 @@ export const useKeyboardShortcuts = ({
       },
       toggle_export: {
         shouldFire: (s: ReturnType<typeof getStoreState>) =>
-          !!s.editor.selectedImage || canToggleLibraryPanel(s.ui, 'export', s.library.multiSelectedPaths.length > 0),
+          !!s.editor.selectedImage ||
+          canToggleLibraryPanel(
+            s.ui,
+            'export',
+            s.library.multiSelectedPaths.length > 0 || getAlbumToExport(s.library) !== null,
+          ),
         execute: (e: KeyboardEvent, s: ReturnType<typeof getStoreState>) => {
           e.preventDefault();
           if (s.editor.selectedImage) s.ui.setRightPanel(Panel.Export);
-          else s.ui.toggleLibraryPanel('export');
+          else s.ui.toggleLibraryPanel('export', getAlbumToExport(s.library));
         },
       },
       toggle_library_exif: {

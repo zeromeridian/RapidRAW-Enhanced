@@ -19,7 +19,7 @@ import { useLibraryStore } from '../store/useLibraryStore';
 import { useProcessStore } from '../store/useProcessStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { SettingsPageId, useUIStore } from '../store/useUIStore';
-import { findAlbum, openAlbumExport } from '../utils/albums';
+import { getOpenAlbum, openAlbumExport } from '../utils/albums';
 import { getRejectedPathsForLoadedFolder } from '../utils/imageFlags';
 import { findCommandKeybind, formatActionCombo } from '../utils/keyboardUtils';
 import { isCollectionView } from '../utils/libraryViews';
@@ -101,12 +101,6 @@ const setLibraryDisplayMode = (mode: LibraryDisplayMode) => {
 const getOpenFolder = () => {
   const { currentFolderPath } = useLibraryStore.getState();
   return currentFolderPath && !isCollectionView(currentFolderPath) ? currentFolderPath : null;
-};
-
-/** The album shown in the Library. */
-const getOpenAlbum = () => {
-  const { activeAlbumId, albumTree } = useLibraryStore.getState();
-  return activeAlbumId ? findAlbum(albumTree, activeAlbumId) : null;
 };
 
 const visibilityToggle = (key: 'filmstrip' | 'folderTree'): MenuCommandHandler => ({

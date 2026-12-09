@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.151.3-dev-slider-previews-albums — 2026-12-08
+
+### Albums
+
+- **Export in an open album**: with no photos selected, the top bar's
+  Export switch and the Export key open the album's export, as Export
+  Album… does. With photos selected, they still export the selection.
+
 ## 1.151.2-dev-slider-previews-albums — 2026-12-08
 
 ### Albums

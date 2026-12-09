@@ -72,12 +72,15 @@ export const getLibraryPanel = (
 export type SettingsPageId =
   'interface' | 'library' | 'editor' | 'tagging' | 'processing' | 'ai' | 'export' | 'storage' | 'shortcuts' | 'about';
 
-/** Whether `toggleLibraryPanel` may run: Export opens only with photos to export, and a shown panel can always close. */
+/**
+ * Whether `toggleLibraryPanel` may run: Export opens only with photos to export (a selection, or the open album's
+ * photos: `getAlbumToExport`), and a shown panel can always close.
+ */
 export const canToggleLibraryPanel = (
   ui: Pick<UIState, 'isLibraryExportPanelVisible' | 'uiVisibility'>,
   panel: LibraryPanel,
-  hasSelection: boolean,
-) => panel !== 'export' || hasSelection || getLibraryPanel(ui, true) === 'export';
+  hasPhotosToExport: boolean,
+) => panel !== 'export' || hasPhotosToExport || getLibraryPanel(ui, true) === 'export';
 
 export interface ConfirmModalState {
   confirmText?: string;
@@ -225,8 +228,9 @@ interface UIState {
   // Actions
   setUI: (updater: Partial<UIState> | ((state: UIState) => Partial<UIState>)) => void;
   setRightPanel: (panel: Panel | null) => void;
-  // Shows a Library right panel in place of the one shown, or hides it when it is the one shown.
-  toggleLibraryPanel: (panel: LibraryPanel) => void;
+  // Shows a Library right panel in place of the one shown, or hides it when it is the one shown. Export shows the
+  // album `exportAlbumId` (`getAlbumToExport`), or the selection when it is null.
+  toggleLibraryPanel: (panel: LibraryPanel, exportAlbumId?: string | null) => void;
   // Shows or hides the metadata filter bar above the Library grid.
   toggleMetadataFilterBar: () => void;
   customEscapeHandler: (() => void) | null;
@@ -357,10 +361,12 @@ export const useUIStore = create<UIState>((set, get) => ({
 
   setUI: (updater) => set((state) => (typeof updater === 'function' ? updater(state) : updater)),
 
-  toggleLibraryPanel: (panel) =>
+  toggleLibraryPanel: (panel, exportAlbumId = null) =>
     set((state) => {
       const isShown = getLibraryPanel(state, true) === panel;
-      if (panel === 'export') return { isLibraryExportPanelVisible: !isShown, exportAlbumId: null };
+      if (panel === 'export') {
+        return { isLibraryExportPanelVisible: !isShown, exportAlbumId: isShown ? null : exportAlbumId };
+      }
       return {
         isLibraryExportPanelVisible: false,
         uiVisibility: {
