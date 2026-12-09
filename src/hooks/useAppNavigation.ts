@@ -119,6 +119,53 @@ const mergeImportedXmpStacks = (images: ImageFile[]) => {
   }
 };
 
+/** Paths read per call and photos updated per store write while EXIF is read in the background. */
+const EXIF_READ_BATCH = 200;
+const EXIF_STATE_BATCH = 1_000;
+
+/**
+ * Reads the EXIF of the listed photos that have none, in batches while the app is idle, and adds it
+ * to the shown list (the metadata bar, EXIF sorting and the Info panel read it). Stops when
+ * `isCurrent` says the view changed.
+ */
+const readMissingExifInBackground = async (paths: string[], isCurrent: () => boolean) => {
+  let pendingExifData: Record<string, Record<string, string>> = {};
+  for (let offset = 0; offset < paths.length; offset += EXIF_READ_BATCH) {
+    if (!isCurrent()) return;
+    try {
+      await new Promise<void>((resolve) => {
+        if ('requestIdleCallback' in window) {
+          window.requestIdleCallback(() => resolve(), { timeout: 250 });
+        } else {
+          setTimeout(resolve, 32);
+        }
+      });
+      const exifDataMap: Record<string, Record<string, string>> = await invoke(Invokes.ReadExifForPaths, {
+        paths: paths.slice(offset, offset + EXIF_READ_BATCH),
+      });
+      if (!isCurrent()) return;
+      Object.assign(pendingExifData, exifDataMap);
+
+      const isLastBatch = offset + EXIF_READ_BATCH >= paths.length;
+      if (Object.keys(pendingExifData).length >= EXIF_STATE_BATCH || isLastBatch) {
+        const exifUpdates = pendingExifData;
+        pendingExifData = {};
+        useLibraryStore.getState().setLibrary((state) => ({
+          imageList: state.imageList.map((image) =>
+            exifUpdates[image.path] ? { ...image, exif: exifUpdates[image.path] } : image,
+          ),
+        }));
+      }
+    } catch (err) {
+      console.error('Failed to read EXIF data in background:', err);
+      return;
+    }
+  }
+};
+
+/** The paths of listed photos whose EXIF is not known yet. */
+const pathsWithoutExif = (images: ImageFile[]) => images.filter((image) => !image.exif).map((image) => image.path);
+
 export interface AppNavigationProps {
   refs: {
     transformWrapperRef: React.RefObject<any>;
@@ -571,13 +618,13 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
         const exifSortKeys = ['date_taken', 'iso', 'shutter_speed', 'aperture', 'focal_length'];
         const isExifSortActive = exifSortKeys.includes(sortCriteria.key);
         // EXIF already known (from this session or the catalog) is not read again.
-        const pathsWithoutExif = files.filter((image) => !image.exif).map((image) => image.path);
+        const missingExif = pathsWithoutExif(files);
 
-        if (pathsWithoutExif.length > 0) {
+        if (missingExif.length > 0) {
           if (isExifSortActive) {
             commitImages(files, initialRatings, { stillLoading: true });
             const exifDataMap: Record<string, any> = await invoke(Invokes.ReadExifForPaths, {
-              paths: pathsWithoutExif,
+              paths: missingExif,
             });
             if (!isCurrentLoad() || useLibraryStore.getState().currentFolderPath !== path) {
               return;
@@ -589,48 +636,14 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
             commitImages(finalImageList, initialRatings);
           } else {
             commitImages(files, initialRatings);
-            window.setTimeout(async () => {
-              const batchSize = 200;
-              const stateUpdateBatchSize = 1_000;
-              let pendingExifData: Record<string, Record<string, string>> = {};
-              for (let offset = 0; offset < pathsWithoutExif.length; offset += batchSize) {
-                if (!isCurrentLoad() || useLibraryStore.getState().currentFolderPath !== path) {
-                  return;
-                }
-
-                const batchPaths = pathsWithoutExif.slice(offset, offset + batchSize);
-                try {
-                  await new Promise<void>((resolve) => {
-                    if ('requestIdleCallback' in window) {
-                      window.requestIdleCallback(() => resolve(), { timeout: 250 });
-                    } else {
-                      setTimeout(resolve, 32);
-                    }
-                  });
-                  const exifDataMap: Record<string, Record<string, string>> = await invoke(Invokes.ReadExifForPaths, {
-                    paths: batchPaths,
-                  });
-                  if (!isCurrentLoad() || useLibraryStore.getState().currentFolderPath !== path) {
-                    return;
-                  }
-                  Object.assign(pendingExifData, exifDataMap);
-
-                  const isLastBatch = offset + batchSize >= pathsWithoutExif.length;
-                  if (Object.keys(pendingExifData).length >= stateUpdateBatchSize || isLastBatch) {
-                    const exifUpdates = pendingExifData;
-                    pendingExifData = {};
-                    setLibrary((state) => ({
-                      imageList: state.imageList.map((image) =>
-                        exifUpdates[image.path] ? { ...image, exif: exifUpdates[image.path] } : image,
-                      ),
-                    }));
-                  }
-                } catch (err) {
-                  console.error('Failed to read EXIF data in background:', err);
-                  return;
-                }
-              }
-            }, 1200);
+            window.setTimeout(
+              () =>
+                void readMissingExifInBackground(
+                  missingExif,
+                  () => isCurrentLoad() && useLibraryStore.getState().currentFolderPath === path,
+                ),
+              1200,
+            );
           }
         } else {
           commitImages(files, initialRatings);
@@ -700,6 +713,12 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
         if (!preserveEditor && !keepSearch) {
           useLibraryStore.getState().setSearchCriteria({ tags: [], text: '', mode: 'OR' });
         }
+        void readMissingExifInBackground(
+          pathsWithoutExif(files),
+          () =>
+            folderLoadGenerationRef.current === folderLoadGeneration &&
+            useLibraryStore.getState().currentFolderPath === viewPath,
+        );
       } catch (err) {
         if (folderLoadGenerationRef.current !== folderLoadGeneration) return;
         console.error(`Failed to load ${viewPath}:`, err);
@@ -767,14 +786,22 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     const files = await invoke<ImageFile[]>(Invokes.GetAlbumImages, { paths });
     if (folderLoadGenerationRef.current !== folderLoadGeneration || smartAlbumRefreshRef.current !== refresh) return;
     mergeImportedXmpStacks(files);
+    // Photos still in the album keep the EXIF already read; only joining photos are read.
+    const listed = mergeKnownImageState(files, useLibraryStore.getState().imageList);
     const kept = new Set(paths);
     setLibrary((state) => ({
-      imageList: files,
-      imageRatings: ratingsOf(files),
+      imageList: listed,
+      imageRatings: ratingsOf(listed),
       currentFolderPath: viewPath,
       multiSelectedPaths: state.multiSelectedPaths.filter((path) => kept.has(path)),
       libraryActivePath: state.libraryActivePath && kept.has(state.libraryActivePath) ? state.libraryActivePath : null,
     }));
+    void readMissingExifInBackground(
+      pathsWithoutExif(listed),
+      () =>
+        folderLoadGenerationRef.current === folderLoadGeneration &&
+        useLibraryStore.getState().currentFolderPath === viewPath,
+    );
   }, []);
 
   /**

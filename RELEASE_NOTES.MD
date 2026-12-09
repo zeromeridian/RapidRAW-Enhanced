@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.152.4-dev-slider-previews-albums — 2026-12-09
+
+### Fixes
+
+- Inside an album, a smart album or a keyword view, the metadata filter
+  bar and EXIF sorting now see each photo's date, camera, lens and other
+  camera data instead of showing everything as "Unknown".
+
 ## 1.152.3-dev-slider-previews-albums — 2026-12-09
 
 ### Fixes
