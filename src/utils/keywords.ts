@@ -1,4 +1,10 @@
+import { isImageFlagTag } from './imageFlags';
+
 export const USER_TAG_PREFIX = 'user:';
+
+/** An AI tag: a stored tag that is not a user keyword, colour label or flag (`is_ai_tag` in Rust). */
+export const isAiTag = (tag: string) =>
+  !tag.startsWith(USER_TAG_PREFIX) && !tag.startsWith('color:') && !isImageFlagTag(tag);
 
 // Separates the levels of a stored keyword path, as in Lightroom Classic's `lr:hierarchicalSubject`.
 export const KEYWORD_PATH_SEPARATOR = '|';

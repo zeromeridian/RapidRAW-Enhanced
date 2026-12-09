@@ -25,9 +25,6 @@ export const getImageFlag = (tags: string[] | null | undefined): ImageFlag => {
     : ImageFlag.Unflagged;
 };
 
-export const matchesImageFlagFilter = (tags: string[] | null | undefined, selectedFlags: ImageFlag[] | undefined) =>
-  !selectedFlags?.length || selectedFlags.includes(getImageFlag(tags));
-
 export const isImageFlagTag = (tag: string) => tag.startsWith(IMAGE_FLAG_PREFIX);
 
 /**

@@ -6,7 +6,7 @@ import { SortDirection, ImageFile, GroupingMode } from '../components/ui/AppProp
 import { buildImageGroups, GroupBadgeInfo, GroupId } from '../utils/imageGrouping';
 import { applyImageStacks, getCaptureTime } from '../utils/imageStacks';
 import { getImageFlag } from '../utils/imageFlags';
-import { getActiveFilterCriteria, matchesLibraryFilter } from '../utils/libraryFilters';
+import { createLibraryFilter, getActiveFilterCriteria } from '../utils/libraryFilters';
 import { hasKeywordOrChild } from '../utils/keywords';
 import { getIso, parseAperture, parseFocalLength, parseShutter } from '../utils/exifValues';
 
@@ -154,7 +154,7 @@ export function computeGroupedLibrary(
 
   const { isActive: isSearchActive, matches: matchesSearch } = createSearchMatcher(searchCriteria, imageRatings);
 
-  let processedList = imageList.filter((image: ImageFile) => matchesLibraryFilter(image, imageRatings, filterCriteria));
+  let processedList = imageList.filter(createLibraryFilter(filterCriteria, imageRatings));
   let searchMatchingGroupIds: Set<string> | null = null;
 
   if (isGroupingActive) {
@@ -251,7 +251,8 @@ export function computeFilteredLibrary(
   const { imageList, imageRatings, searchCriteria } = libraryState;
   const filterCriteria = getActiveFilterCriteria(libraryState.filterCriteria, isMetadataFilterBarOpen);
   const { matches } = createSearchMatcher(searchCriteria, imageRatings);
-  return imageList.filter((image) => matchesLibraryFilter(image, imageRatings, filterCriteria) && matches(image));
+  const matchesFilter = createLibraryFilter(filterCriteria, imageRatings);
+  return imageList.filter((image) => matchesFilter(image) && matches(image));
 }
 
 export function computeSortedLibrary(libraryState: any, settingsState: any): ImageFile[] {

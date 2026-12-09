@@ -36,7 +36,7 @@ export type MetadataPicks = Partial<Record<MetadataField, string[]>>;
 export const UNKNOWN_VALUE = '';
 
 /** Fields read from EXIF, which a photo still being scanned does not have yet. */
-const EXIF_FIELDS = new Set([
+const EXIF_FIELDS = new Set<MetadataField>([
   MetadataField.Date,
   MetadataField.Camera,
   MetadataField.Lens,
@@ -45,6 +45,8 @@ const EXIF_FIELDS = new Set([
   MetadataField.Shutter,
   MetadataField.Aperture,
 ]);
+
+export const isExifField = (field: MetadataField) => EXIF_FIELDS.has(field);
 
 /** Fields whose values sort as numbers. */
 const NUMERIC_FIELDS = new Set([
@@ -111,28 +113,16 @@ const valueKey = (field: MetadataField, value: string) =>
 export const isSameMetadataValue = (field: MetadataField, left: string, right: string) =>
   valueKey(field, left) === valueKey(field, right);
 
-/** Whether a photo's value matches a pick; a Date pick may be a year (`2026`) or month (`2026-11`). */
-const matchesPick = (field: MetadataField, value: string, pick: string) =>
+/**
+ * Whether a photo's value matches a pick (a metadata bar pick, a rule's value); a Date pick may be a year (`2026`)
+ * or month (`2026-11`). Photos are matched against picks by `libraryRules.ts`.
+ */
+export const matchesPick = (field: MetadataField, value: string, pick: string) =>
   isSameMetadataValue(field, value, pick) ||
   (field === MetadataField.Date && pick !== UNKNOWN_VALUE && value.startsWith(`${pick}-`));
 
 export const hasMetadataPicks = (picks: MetadataPicks | undefined) =>
   Object.values(picks ?? {}).some((values) => values && values.length > 0);
-
-/** Whether a photo matches every column that has picks; a photo still being scanned matches no EXIF column. */
-export function matchesMetadataPicks(
-  image: ImageFile,
-  picks: MetadataPicks | undefined,
-  imageRatings: Record<string, number>,
-): boolean {
-  for (const [field, values] of Object.entries(picks ?? {}) as Array<[MetadataField, string[] | undefined]>) {
-    if (!values || values.length === 0) continue;
-    if (image.metadataPending && EXIF_FIELDS.has(field)) return false;
-    const photoValues = getMetadataValues(image, field, imageRatings);
-    if (!photoValues.some((value) => values.some((pick) => matchesPick(field, value, pick)))) return false;
-  }
-  return true;
-}
 
 export interface MetadataValueCount {
   value: string;

@@ -787,7 +787,6 @@ fn modify_tags_for_paths(
             eprintln!("{error}");
             error
         })?;
-    crate::keyword_index::record_tags(&app_handle, &updated_tags);
     Ok(updated_tags)
 }
 

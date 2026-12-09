@@ -22,7 +22,7 @@ import { useLibraryActions } from '../../hooks/useLibraryActions';
 import { COLOR_LABELS } from '../../utils/adjustments';
 import { IMAGE_FLAG_FILTER_OPTIONS } from '../../utils/imageFlags';
 import { ImageFlagIcon } from '../ui/ImageFlagBadge';
-import { getActiveFilterCriteria, matchesLibraryFilter } from '../../utils/libraryFilters';
+import { createLibraryFilter, getActiveFilterCriteria } from '../../utils/libraryFilters';
 import { hasMetadataPicks } from '../../utils/metadataFilter';
 
 const ALL_COLOR_OPTIONS = [...COLOR_LABELS, { name: 'none', color: '#9ca3af' }];
@@ -39,24 +39,27 @@ type SelectByCriteria = Partial<FilterCriteria> & {
 
 const isDngImage = (image: ImageFile) => image.is_raw && image.path.split('?')[0].toLocaleLowerCase().endsWith('.dng');
 
-const matchesSelectByCriteria = (
-  image: ImageFile,
-  imageRatings: Record<string, number>,
-  criteria: SelectByCriteria,
-) => {
+/** A test of photos against a Select By choice, made once for many photos. */
+const createSelectByMatcher = (criteria: SelectByCriteria, imageRatings: Record<string, number>) => {
   const { rawKind, ...libraryCriteria } = criteria;
-  const matchesSharedCriteria = matchesLibraryFilter(image, imageRatings, {
-    colors: [],
-    flags: [],
-    rating: 0,
-    ratingComparison: 'atLeast',
-    fileTypes: [],
-    editedStatus: EditedStatus.All,
-    ...libraryCriteria,
-  });
-  if (!matchesSharedCriteria || !rawKind) return matchesSharedCriteria;
-  const isDng = isDngImage(image);
-  return rawKind === 'dng' ? isDng : image.is_raw && !isDng;
+  const matchesSharedCriteria = createLibraryFilter(
+    {
+      colors: [],
+      flags: [],
+      rating: 0,
+      ratingComparison: 'atLeast',
+      fileTypes: [],
+      editedStatus: EditedStatus.All,
+      ...libraryCriteria,
+    },
+    imageRatings,
+  );
+  return (image: ImageFile) => {
+    if (!matchesSharedCriteria(image)) return false;
+    if (!rawKind) return true;
+    const isDng = isDngImage(image);
+    return rawKind === 'dng' ? isDng : image.is_raw && !isDng;
+  };
 };
 
 // The toggle button (`w-8`) plus the open row's `ml-1` and `pr-2`, and a separator with its `gap-2`.
@@ -508,14 +511,8 @@ export function SelectByControl({ forceExpanded = false, onExpandedWidthChange }
     const counts = new Map<string, number>();
     for (const group of selectByGroups) {
       for (const option of group.options) {
-        counts.set(
-          option.id,
-          allLibraryImages.reduce(
-            (count, image) =>
-              count + (matchesSelectByCriteria(image, imageRatings || {}, option.criteria as SelectByCriteria) ? 1 : 0),
-            0,
-          ),
-        );
+        const matches = createSelectByMatcher(option.criteria as SelectByCriteria, imageRatings || {});
+        counts.set(option.id, allLibraryImages.filter(matches).length);
       }
     }
     return counts;
@@ -552,7 +549,7 @@ export function SelectByControl({ forceExpanded = false, onExpandedWidthChange }
       ...criteriaOverrides,
     };
     const paths = allLibraryImages
-      .filter((image) => matchesSelectByCriteria(image, imageRatings || {}, criteria))
+      .filter(createSelectByMatcher(criteria, imageRatings || {}))
       .map((image) => image.path);
     const activePath = libraryActivePath && paths.includes(libraryActivePath) ? libraryActivePath : paths[0] || null;
     setLibrary({
@@ -568,7 +565,7 @@ export function SelectByControl({ forceExpanded = false, onExpandedWidthChange }
     if (!activeSelectBy) return;
     const expectedPaths = new Set(
       allLibraryImages
-        .filter((image) => matchesSelectByCriteria(image, imageRatings || {}, activeSelectBy.criteria))
+        .filter(createSelectByMatcher(activeSelectBy.criteria, imageRatings || {}))
         .map((image) => image.path),
     );
     if (

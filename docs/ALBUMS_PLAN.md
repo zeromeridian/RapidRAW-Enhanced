@@ -43,7 +43,8 @@ is its own MINOR on its own `dev/…` branch from `develop`.
   Owner 2026-12-08: works fine; layout to be redone in the GUI work.
   `1.151.2`: records follow renamed and moved photos
   (`moved_album_path`, shared with the albums); virtual copy test.
-  Owner-checked "looks ok" 2026-12-08. **Owner request (2026-12-08,
+  Owner-checked "looks ok" 2026-12-08; **phase 1 done, committed as
+  `d7b38ad2`.** **Owner request (2026-12-08,
   with the next task):** the top bar's Export switch, enabled in an open
   album, opens the album export like Export Album….
   **Deferred to the GUI work (owner 2026-12-08):** right-click Publish
@@ -53,7 +54,26 @@ is its own MINOR on its own `dev/…` branch from `develop`.
   Phase 1 keeps the destination behind one small interface (exists,
   write, delete; no listing since P2's revision of 2026-12-08) so SFTP
   adds a second destination without touching the tracking.
-- Item 78: not started.
+- Item 78 with 70: started 2026-12-08 (`1.152.0`); decisions S1–S7 in
+  its section. Export switch in an open album: `1.151.3`, committed by
+  the owner as `dfa3f714`. **Rule module done (2026-12-09, not built
+  yet, no visible change):** `src/utils/libraryRules.ts` (format,
+  operators per field, evaluator, `filterCriteriaToRules`,
+  `sanitizeRuleSet`); the Library filter and Select By now run through
+  it (`createLibraryFilter`), proven identical to the old filter on 12
+  million generated checks. **Metadata index done (2026-12-09,
+  `1.152.0`):** `library_index_photos` table (a row per photo in
+  `ImageFile` shape: rating, all tags, edited, RAW, the 11 EXIF fields
+  rules read), `LIBRARY_INDEX_VERSION` empties the index once
+  (`reset_on_version_change`, shared with the thumbnail version);
+  `library_exif` (shared with `read_exif_for_paths`); stamp also follows
+  the image file and the tone-mapper override; `write_metadata_file`
+  feeds `follow_sidecar_writes` (300 ms batches), replacing
+  `record_tags`; command `get_library_index_photos`. Next steps: filter
+  presets → smart album storage → tree, view and rule editor.
+  Owner 2026-12-09: S8 and S9 (see item 78's decisions); the AI tag
+  field is in (`isAiTag` in `keywords.ts`, shared with the Tagging
+  panel).
 
 ## Owner decisions (2026-11-26)
 
@@ -85,7 +105,8 @@ is its own MINOR on its own `dev/…` branch from `develop`.
     filter presets).
 12. **First-version rule fields:** rating, flag, colour label, keywords,
     file name, file type, has edits, is in album, is in folder. No EXIF or
-    date rules yet (can come later on the same index).
+    date rules yet (can come later on the same index). **Revised (owner
+    2026-12-08):** EXIF and date rules come in the first version (S4).
 
 ## How Lightroom Classic does it (reference)
 
@@ -309,6 +330,34 @@ complicates things (virtual copies, a second fingerprint rule).
 
 ## Item 78: Smart albums
 
+**Decisions when the item started (owner 2026-12-08, asked one at a
+time):**
+- S1 "In folder" lists only library roots and their subfolders.
+- S2 Rules are checked in TypeScript with the Library filter helpers;
+  Rust only supplies the indexed rows (one definition).
+- S3 Item 70's presets hold the Quick Filter and the metadata bar (picks,
+  columns, open or not), not the search text.
+- S4 One rule format for presets and smart albums (decision 11 kept), so
+  **EXIF and date rules come now** (decision 12 revised): Capture date
+  (is a day, before, after, in range, in the last N days/weeks/months/
+  years), Camera and Lens (is, is not, contains), ISO, Focal length,
+  Aperture, Shutter (is, ≥, ≤, in range), and "is empty" on every EXIF
+  field. A preset is always made from the filter bar, so it is flat and
+  the bar can show it; smart albums use the full nested form.
+- S5 The index takes EXIF from the sidecar cache, else reads the image
+  header once (complete results; a one-time slower first scan; cloud
+  placeholders skipped). Its stamp also follows the image file.
+- S6 The preset picker sits in the bottom bar beside the Quick Filter.
+- S7 Default presets (Filters Off, Flagged, Rated, Unrated, Edited,
+  Unedited) are seeded once as ordinary, editable presets.
+- S8 (owner 2026-12-09) A preset stores the filter bar's own settings and
+  becomes rules through `filterCriteriaToRules` (the Library filter
+  itself runs through it), so S4's "one rule format" holds without a
+  reverse conversion.
+- S9 (owner 2026-12-09) Keyword rules read user keywords, as the metadata
+  bar does; AI tags are a separate field (contains, contains all, does
+  not contain, is empty).
+
 **Rules**
 - LrC-style editor: "Match all / any / none of the following rules", rule
   rows (field, operator, value), "+" adds a row, Alt/Option-click "+" adds
@@ -373,9 +422,10 @@ complicates things (virtual copies, a second fingerprint rule).
   album stores its own destination folder; reusable servers are decided
   when phase 2 (SFTP) starts.
 - Item 78: should a smart album's "In folder" rule list only library
-  roots and their subfolders? (Proposal: yes.)
+  roots and their subfolders? (Proposal: yes.) **Answered (owner
+  2026-12-08): yes** ("proceed" on the proposal).
 - Item 78: EXIF and date rules: when? (Owner 2026-11-26: not in the first
-  version.)
+  version.) **Revised (owner 2026-12-08): now**, see S4.
 
 ## Validation (beyond `AGENTS.md`)
 

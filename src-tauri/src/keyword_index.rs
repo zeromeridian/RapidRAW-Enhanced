@@ -1,36 +1,72 @@
-//! A library-wide index of user keywords and AI tags, kept in the library catalog.
+//! A library-wide index of user keywords and AI tags, and of what smart albums read of each
+//! photo (rating, tags, edit state, EXIF), kept in the library catalog.
 //!
-//! `.tirdata` sidecars and XMP remain authoritative; the index is rebuilt incrementally from
-//! their modification times and only speeds up the Keyword List and keyword views.
+//! `.tirdata` sidecars, XMP and the image files remain authoritative; the index is rebuilt
+//! incrementally from their modification times and only speeds up the Keyword List, keyword
+//! views and smart albums.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use rayon::prelude::*;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use walkdir::WalkDir;
 
+use crate::AppSettings;
 use crate::embedded_xmp::can_embed_xmp;
 use crate::file_management::{
-    is_cloud_placeholder, modified_nanos, parse_sidecar_filename, parse_virtual_path,
+    is_cloud_placeholder, library_exif, modified_nanos, parse_sidecar_filename, parse_virtual_path,
     resolve_xmp_path, sync_metadata_from_xmp,
 };
-use crate::formats::is_supported_image_file;
+use crate::formats::{is_raw_file, is_supported_image_file};
+use crate::image_processing::{is_image_edited, resolve_tonemapper_override};
 use crate::library_catalog::{self, KeywordIndexEntry};
-use crate::tagging::{KEYWORD_PATH_SEPARATOR, PathTags, USER_TAG_PREFIX, is_ai_tag};
+use crate::tagging::{KEYWORD_PATH_SEPARATOR, USER_TAG_PREFIX, is_ai_tag};
 
 const KEYWORD_INDEX_UPDATED_EVENT: &str = "keyword-index-updated";
 const WRITE_BATCH_SIZE: usize = 500;
 /// Scan reads are blocking file I/O, often on network volumes. They run on their own small pool
 /// so they cannot occupy the global Rayon pool that rendering and other commands share.
 const SCAN_THREADS: usize = 4;
+/// Sidecars written within this time of each other are indexed together.
+const WRITTEN_SIDECAR_DELAY: Duration = Duration::from_millis(300);
+
+/// The EXIF fields smart album rules read (`getMetadataValues` in `src/utils/metadataFilter.ts`).
+const RULE_EXIF_KEYS: [&str; 11] = [
+    "DateTimeOriginal",
+    "Make",
+    "Model",
+    "LensModel",
+    "Lens",
+    "FocalLength",
+    "PhotographicSensitivity",
+    "ISOSpeedRatings",
+    "ISO",
+    "ExposureTime",
+    "FNumber",
+];
 
 static IS_SCANNING: AtomicBool = AtomicBool::new(false);
 static PENDING_SCOPES: Mutex<Vec<ScanScope>> = Mutex::new(Vec::new());
+static WRITTEN_SIDECARS: OnceLock<mpsc::Sender<PathBuf>> = OnceLock::new();
+
+/// What smart albums read of a photo, in the shape of the Library's `ImageFile`.
+#[derive(Serialize)]
+struct IndexedPhoto {
+    path: String,
+    rating: u8,
+    /// Every stored tag: colour label, flag, user keywords and AI tags.
+    tags: Vec<String>,
+    is_edited: bool,
+    is_raw: bool,
+    is_virtual_copy: bool,
+    exif: HashMap<String, String>,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,16 +97,14 @@ fn source_key(source_path: &Path, copy_id: Option<&str>) -> String {
     }
 }
 
-/// The index key of a library path: the image or virtual copy, without the copy's display name.
-fn entry_key(virtual_path: &str) -> String {
-    match virtual_path.rsplit_once("?vc=") {
-        Some((source, copy)) => format!("{source}?vc={}", copy.split('&').next().unwrap_or(copy)),
-        None => virtual_path.to_string(),
-    }
+fn is_xmp_sync_enabled(settings: &AppSettings) -> bool {
+    settings.enable_xmp_sync.unwrap_or(false)
 }
 
-/// Changes whenever the sidecar, the XMP file or embedded XMP, or the XMP sync setting changes.
-fn index_stamp(source_path: &Path, sidecar_path: &Path, enable_xmp_sync: bool) -> String {
+/// Changes whenever the sidecar, the XMP file or embedded XMP, the image file (its EXIF), or a
+/// setting the entry depends on (XMP sync, the tone mapper the edited mark compares with) changes.
+fn index_stamp(source_path: &Path, sidecar_path: &Path, settings: &AppSettings) -> String {
+    let enable_xmp_sync = is_xmp_sync_enabled(settings);
     // Embedded XMP changes with the image itself.
     let xmp_modified = if enable_xmp_sync {
         let sidecar_xmp = resolve_xmp_path(source_path).map_or(0, |path| modified_nanos(&path));
@@ -84,10 +118,12 @@ fn index_stamp(source_path: &Path, sidecar_path: &Path, enable_xmp_sync: bool) -
         0
     };
     format!(
-        "{}:{}:{}",
+        "{}:{}:{}:{}:{:?}",
         u8::from(enable_xmp_sync),
         modified_nanos(sidecar_path),
-        xmp_modified
+        xmp_modified,
+        modified_nanos(source_path),
+        resolve_tonemapper_override(settings, is_raw_file(source_path)),
     )
 }
 
@@ -98,17 +134,18 @@ fn keyword_tags(tags: Option<Vec<String>>) -> Vec<String> {
         .collect()
 }
 
-/// Reads an image's tags as the library listing resolves them, without writing anything.
+/// Reads an image's metadata as the library listing resolves it (tags, rating, edited mark) and
+/// its EXIF as the Library reads it (`library_exif`), without writing anything.
 fn read_entry(
     source_path: &Path,
     sidecar_path: &Path,
     key: String,
     is_virtual_copy: bool,
-    enable_xmp_sync: bool,
+    settings: &AppSettings,
     stamp: String,
 ) -> KeywordIndexEntry {
     let mut metadata = crate::exif_processing::load_sidecar(sidecar_path);
-    if enable_xmp_sync && !is_virtual_copy {
+    if is_xmp_sync_enabled(settings) && !is_virtual_copy {
         sync_metadata_from_xmp(source_path, &mut metadata, false);
     }
 
@@ -120,11 +157,28 @@ fn read_entry(
         Some(suffix) => format!("{key}&name={suffix}"),
         None => key.clone(),
     };
+    let is_raw = is_raw_file(source_path);
+    let mut exif = library_exif(source_path);
+    exif.retain(|field, _| RULE_EXIF_KEYS.contains(&field.as_str()));
+    let photo = IndexedPhoto {
+        path: image_path.clone(),
+        rating: metadata.rating,
+        tags: metadata.tags.clone().unwrap_or_default(),
+        is_edited: is_image_edited(
+            &metadata.adjustments,
+            is_raw,
+            resolve_tonemapper_override(settings, is_raw),
+        ),
+        is_raw,
+        is_virtual_copy,
+        exif,
+    };
     KeywordIndexEntry {
         key,
         image_path,
         stamp,
         tags: keyword_tags(metadata.tags),
+        photo_json: serde_json::to_string(&photo).unwrap_or_default(),
     }
 }
 
@@ -196,7 +250,7 @@ fn removed_keys(
 /// as it goes so a quit keeps what was read, then removes the entries of images that are gone.
 fn scan_scopes(app_handle: &AppHandle, scopes: &[ScanScope]) -> Result<(), String> {
     let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
-    let enable_xmp_sync = settings.enable_xmp_sync.unwrap_or(false);
+    let enable_xmp_sync = is_xmp_sync_enabled(&settings);
     let stored = library_catalog::load_keyword_index_stamps(app_handle)?;
 
     let scopes: Vec<ScanScope> = scopes
@@ -228,14 +282,14 @@ fn scan_scopes(app_handle: &AppHandle, scopes: &[ScanScope]) -> Result<(), Strin
                     {
                         return None;
                     }
-                    let stamp = index_stamp(source_path, &sidecar_path, enable_xmp_sync);
+                    let stamp = index_stamp(source_path, &sidecar_path, &settings);
                     (stored.get(&key) != Some(&stamp)).then(|| {
                         read_entry(
                             source_path,
                             &sidecar_path,
                             key,
                             copy_id.is_some(),
-                            enable_xmp_sync,
+                            &settings,
                             stamp,
                         )
                     })
@@ -304,14 +358,9 @@ fn request_scan(app_handle: &AppHandle, scopes: Vec<ScanScope>) {
 }
 
 /// The library roots, as the Library shows them (`rootFolders`, else the last root).
-fn library_roots(app_handle: &AppHandle) -> Vec<PathBuf> {
-    let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
+fn library_roots(settings: &AppSettings) -> Vec<PathBuf> {
     if settings.root_folders.is_empty() {
-        settings
-            .last_root_path
-            .into_iter()
-            .map(PathBuf::from)
-            .collect()
+        settings.last_root_path.iter().map(PathBuf::from).collect()
     } else {
         settings.root_folders.iter().map(PathBuf::from).collect()
     }
@@ -348,7 +397,8 @@ pub fn refresh_keyword_index(
 /// was listed with them), so changes made by other apps show up.
 pub fn refresh_opened_folder(app_handle: &AppHandle, folder: &str, recursive: bool) {
     let folder = PathBuf::from(folder);
-    if !library_roots(app_handle)
+    let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
+    if !library_roots(&settings)
         .iter()
         .any(|root| folder.starts_with(root))
     {
@@ -364,30 +414,81 @@ pub fn refresh_opened_folder(app_handle: &AppHandle, folder: &str, recursive: bo
     );
 }
 
-/// Records tags just written for library paths, so the Keyword List updates without a scan.
-pub fn record_tags(app_handle: &AppHandle, updates: &[PathTags]) {
-    let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
-    let enable_xmp_sync = settings.enable_xmp_sync.unwrap_or(false);
-    let entries: Vec<KeywordIndexEntry> = updates
-        .iter()
-        .map(|(path, tags)| {
-            let (source_path, sidecar_path) = parse_virtual_path(path);
-            KeywordIndexEntry {
-                key: entry_key(path),
-                image_path: path.clone(),
-                stamp: index_stamp(&source_path, &sidecar_path, enable_xmp_sync),
-                tags: keyword_tags(tags.clone()),
+/// Starts indexing the sidecars ThisIsRAW writes (`note_sidecar_written`), so a new rating, label,
+/// flag, keyword or edit shows in the Keyword List and smart albums without a scan. Sidecars
+/// written close together are read as one batch.
+pub fn follow_sidecar_writes(app_handle: &AppHandle) {
+    WRITTEN_SIDECARS.get_or_init(|| {
+        let (sender, receiver) = mpsc::channel::<PathBuf>();
+        let app_handle = app_handle.clone();
+        thread::spawn(move || {
+            while let Ok(first) = receiver.recv() {
+                let mut sidecars = HashSet::from([first]);
+                // Steady writes (an edit in progress) still flush once the batch is full.
+                while sidecars.len() < WRITE_BATCH_SIZE
+                    && let Ok(sidecar) = receiver.recv_timeout(WRITTEN_SIDECAR_DELAY)
+                {
+                    sidecars.insert(sidecar);
+                }
+                index_written_sidecars(&app_handle, &sidecars);
             }
+        });
+        sender
+    });
+}
+
+/// Queues a `.tirdata` sidecar ThisIsRAW just wrote for `follow_sidecar_writes`.
+pub fn note_sidecar_written(path: &Path) {
+    if let Some(sender) = WRITTEN_SIDECARS.get()
+        && path
+            .extension()
+            .is_some_and(|extension| extension == "tirdata")
+    {
+        let _ = sender.send(path.to_path_buf());
+    }
+}
+
+/// Reads the images of written sidecars inside the library into the index.
+fn index_written_sidecars(app_handle: &AppHandle, sidecars: &HashSet<PathBuf>) {
+    let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
+    let roots = library_roots(&settings);
+    let entries: Vec<KeywordIndexEntry> = sidecars
+        .iter()
+        .filter_map(|sidecar| {
+            let (source_name, copy_id) =
+                parse_sidecar_filename(&sidecar.file_name()?.to_string_lossy())?;
+            let source_path = sidecar.parent()?.join(source_name);
+            if !roots.iter().any(|root| source_path.starts_with(root)) {
+                return None;
+            }
+            let key = source_key(&source_path, copy_id.as_deref());
+            let stamp = index_stamp(&source_path, sidecar, &settings);
+            Some(read_entry(
+                &source_path,
+                sidecar,
+                key,
+                copy_id.is_some(),
+                &settings,
+                stamp,
+            ))
         })
         .collect();
-    if let Err(error) = library_catalog::write_keyword_index(app_handle, &entries, &[]) {
-        log::warn!("Could not update the keyword index: {error}");
+    if entries.is_empty() {
         return;
     }
-    // A scan running now may have read these sidecars before the edit: read their folders again.
+    let keys: Vec<String> = entries.iter().map(|entry| entry.key.clone()).collect();
+    // Most writes change only the edit: the Library is told only when a photo's row changed.
+    let stored = library_catalog::library_index_photos_of(app_handle, &keys).unwrap_or_default();
+    let is_changed = entries
+        .iter()
+        .any(|entry| stored.get(&entry.key) != Some(&entry.photo_json));
+    if let Err(error) = library_catalog::write_keyword_index(app_handle, &entries, &[]) {
+        log::warn!("Could not update the library index: {error}");
+        return;
+    }
+    // A scan running now may have read these sidecars before the write: read their folders again.
     if IS_SCANNING.load(Ordering::SeqCst) {
-        let paths: Vec<String> = updates.iter().map(|(path, _)| path.clone()).collect();
-        let scopes = crate::file_management::parent_folders(&paths)
+        let scopes = crate::file_management::parent_folders(&keys)
             .into_iter()
             .map(|folder| ScanScope {
                 folder,
@@ -397,7 +498,9 @@ pub fn record_tags(app_handle: &AppHandle, updates: &[PathTags]) {
             .collect();
         request_scan(app_handle, scopes);
     }
-    let _ = app_handle.emit(KEYWORD_INDEX_UPDATED_EVENT, ());
+    if is_changed {
+        let _ = app_handle.emit(KEYWORD_INDEX_UPDATED_EVENT, ());
+    }
 }
 
 /// Moves the entries of renamed images and their virtual copies to the new
@@ -411,7 +514,6 @@ pub fn follow_renames(app_handle: &AppHandle, renames: &HashMap<String, String>)
         }
     };
     let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
-    let enable_xmp_sync = settings.enable_xmp_sync.unwrap_or(false);
 
     let mut removed = Vec::new();
     let mut entries = Vec::new();
@@ -424,14 +526,14 @@ pub fn follow_renames(app_handle: &AppHandle, renames: &HashMap<String, String>)
         };
         let new_key = format!("{new_base}{}", &key[base.len()..]);
         let (source_path, sidecar_path) = parse_virtual_path(&new_key);
-        let stamp = index_stamp(&source_path, &sidecar_path, enable_xmp_sync);
+        let stamp = index_stamp(&source_path, &sidecar_path, &settings);
         let is_virtual_copy = new_key.len() > new_base.len();
         entries.push(read_entry(
             &source_path,
             &sidecar_path,
             new_key,
             is_virtual_copy,
-            enable_xmp_sync,
+            &settings,
             stamp,
         ));
         removed.push(key);
@@ -467,6 +569,27 @@ pub fn get_keyword_index(app_handle: AppHandle) -> Result<KeywordIndex, String> 
         ai_tags,
         is_scanning: IS_SCANNING.load(Ordering::SeqCst),
     })
+}
+
+/// Every indexed photo of the library, for smart albums (Plan item 78), as JSON objects in the
+/// shape of the Library's `ImageFile`; `is_scanning` says the list may still grow.
+#[tauri::command]
+pub fn get_library_index_photos(app_handle: AppHandle) -> Result<LibraryIndexPhotos, String> {
+    let photos = library_catalog::library_index_photos(&app_handle)?
+        .iter()
+        .filter_map(|photo| serde_json::from_str(photo).ok())
+        .collect();
+    Ok(LibraryIndexPhotos {
+        photos,
+        is_scanning: IS_SCANNING.load(Ordering::SeqCst),
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryIndexPhotos {
+    photos: Vec<serde_json::Value>,
+    is_scanning: bool,
 }
 
 /// `tag` spelled as the library already spells it. A user keyword takes, for its longest leading
@@ -538,15 +661,6 @@ pub fn get_keyword_image_paths(tag: String, app_handle: AppHandle) -> Result<Vec
 mod tests {
     use super::*;
     use std::fs;
-
-    #[test]
-    fn virtual_copy_names_do_not_change_the_entry_key() {
-        assert_eq!(entry_key("/photos/a.raw"), "/photos/a.raw");
-        assert_eq!(
-            entry_key("/photos/a.raw?vc=abc123&name=_select"),
-            "/photos/a.raw?vc=abc123"
-        );
-    }
 
     #[test]
     fn typed_keywords_take_the_spelling_the_library_already_uses() {
@@ -657,6 +771,43 @@ mod tests {
                 (root.join("a.jpg"), None),
                 (root.join("a.jpg"), Some("abc123".to_string())),
             ]
+        );
+    }
+
+    #[test]
+    fn an_entry_holds_what_smart_albums_read_of_the_photo() {
+        let temporary = tempfile::tempdir().unwrap();
+        let image = temporary.path().join("a.jpg");
+        fs::write(&image, b"").unwrap();
+        let sidecar = temporary.path().join("a.jpg.tirdata");
+        fs::write(
+            &sidecar,
+            r#"{"version":1,"rating":4,"adjustments":{"exposure":1.0},
+                "tags":["color:red","flag:selected","user:Places|Berlin","dog"],
+                "exif":{"Make":"Canon","Model":"EOS R5","FNumber":"2.8","Artist":"Someone"}}"#,
+        )
+        .unwrap();
+
+        let entry = read_entry(
+            &image,
+            &sidecar,
+            image.to_string_lossy().into_owned(),
+            false,
+            &AppSettings::default(),
+            "stamp".to_owned(),
+        );
+        assert_eq!(entry.tags, ["user:Places|Berlin", "dog"]);
+        let photo: serde_json::Value = serde_json::from_str(&entry.photo_json).unwrap();
+        assert_eq!(photo["path"], image.to_string_lossy().as_ref());
+        assert_eq!(photo["rating"], 4);
+        assert_eq!(photo["tags"].as_array().unwrap().len(), 4);
+        assert_eq!(photo["is_edited"], true);
+        assert_eq!(photo["is_raw"], false);
+        assert_eq!(photo["is_virtual_copy"], false);
+        // Only the fields rules read are kept.
+        assert_eq!(
+            photo["exif"],
+            serde_json::json!({"Make": "Canon", "Model": "EOS R5", "FNumber": "2.8"})
         );
     }
 }

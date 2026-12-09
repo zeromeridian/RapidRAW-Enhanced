@@ -2130,6 +2130,27 @@ fn render_next_edit_refresh(app_handle: &AppHandle) {
     increment_thumbnail_progress(&state, app_handle);
 }
 
+/// An image's EXIF as the Library shows it: the copy cached in its sidecar, which needs no access
+/// to the image file (for a RAW only once it has the pixel dimensions), else read from the file;
+/// empty for a cloud placeholder, which reading would download, or an unreadable file.
+pub(crate) fn library_exif(source_path: &Path) -> HashMap<String, String> {
+    let source_path_str = source_path.to_string_lossy();
+    let cached = crate::exif_processing::read_sidecar_exif(source_path).filter(|exif| {
+        !is_raw_file(source_path) || crate::exif_processing::has_pixel_dimensions(exif)
+    });
+    if let Some(exif) = cached {
+        exif
+    } else if is_cloud_placeholder(source_path) {
+        HashMap::new()
+    } else if let Ok(mmap) = read_file_mapped(source_path) {
+        crate::exif_processing::read_exif_data(&source_path_str, &mmap)
+    } else if let Ok(bytes) = fs::read(source_path) {
+        crate::exif_processing::read_exif_data(&source_path_str, &bytes)
+    } else {
+        HashMap::new()
+    }
+}
+
 #[tauri::command]
 pub async fn read_exif_for_paths(
     paths: Vec<String>,
@@ -2150,26 +2171,7 @@ pub async fn read_exif_for_paths(
                         return None;
                     }
                     let (source_path, _) = parse_virtual_path(virtual_path);
-                    let source_path_str = source_path.to_string_lossy().to_string();
-
-                    // EXIF cached in the sidecar needs no access to the image file.
-                    let cached =
-                        crate::exif_processing::read_sidecar_exif(&source_path).filter(|exif| {
-                            !is_raw_file(&source_path_str)
-                                || crate::exif_processing::has_pixel_dimensions(exif)
-                        });
-                    let map = if let Some(exif) = cached {
-                        exif
-                    } else if is_cloud_placeholder(&source_path) {
-                        HashMap::new()
-                    } else if let Ok(mmap) = read_file_mapped(&source_path) {
-                        crate::exif_processing::read_exif_data(&source_path_str, &mmap)
-                    } else if let Ok(bytes) = fs::read(&source_path) {
-                        crate::exif_processing::read_exif_data(&source_path_str, &bytes)
-                    } else {
-                        HashMap::new()
-                    };
-
+                    let map = library_exif(&source_path);
                     if map.is_empty() {
                         None
                     } else {
@@ -8096,8 +8098,11 @@ pub(crate) fn write_file_atomically(path: &Path, bytes: &[u8]) -> Result<(), Str
 
 /// Replaces a `.tirdata` sidecar or an XMP file atomically, so a crash or full disk
 /// mid-write cannot truncate it. Failures are logged; callers decide whether to report them.
+/// A written sidecar's photo is brought up to date in the library index.
 pub(crate) fn write_metadata_file(path: &Path, contents: &str) -> Result<(), String> {
-    write_file_atomically(path, contents.as_bytes()).inspect_err(|error| log::warn!("{error}"))
+    write_file_atomically(path, contents.as_bytes()).inspect_err(|error| log::warn!("{error}"))?;
+    crate::keyword_index::note_sidecar_written(path);
+    Ok(())
 }
 
 pub(crate) fn copy_file_atomically(source: &Path, destination: &Path) -> Result<(), String> {

@@ -5,6 +5,19 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.152.0-dev-slider-previews-albums — 2026-12-09
+
+### Library
+
+- **Groundwork for smart albums**: the library index, which the Keyword
+  List uses, now also records each photo's rating, flag, colour label,
+  edit state and camera data (date, camera, lens, focal length, ISO,
+  shutter speed, aperture). After this update the library folders are
+  read once more in the background; photos whose camera data was never
+  read before are read from their files this one time.
+- The Keyword List now also updates when keywords change through any
+  other part of ThisIsRAW, not only through tagging.
+
 ## 1.151.3-dev-slider-previews-albums — 2026-12-08
 
 ### Albums

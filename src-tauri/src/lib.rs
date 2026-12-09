@@ -2540,6 +2540,7 @@ pub fn run() {
             }
 
             let app_handle = app.handle().clone();
+            keyword_index::follow_sidecar_writes(&app_handle);
 
             if let Ok(cache_dir) = app_handle.path().app_cache_dir() {
                 crate::ai_denoise::initialize_cache_dir(&cache_dir);
@@ -3056,6 +3057,7 @@ pub fn run() {
             keyword_index::refresh_keyword_index,
             keyword_index::get_keyword_index,
             keyword_index::get_keyword_image_paths,
+            keyword_index::get_library_index_photos,
             tagging::start_keyword_job,
             tagging::cancel_keyword_job,
             tagging::set_flag_for_paths,

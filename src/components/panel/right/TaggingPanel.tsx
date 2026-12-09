@@ -16,7 +16,7 @@ import { useEditorStore } from '../../../store/useEditorStore';
 import { useLibraryStore } from '../../../store/useLibraryStore';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
 import { isImageFlagTag } from '../../../utils/imageFlags';
-import { USER_TAG_PREFIX, displayTag, parseKeywordPath } from '../../../utils/keywords';
+import { USER_TAG_PREFIX, displayTag, isAiTag, parseKeywordPath } from '../../../utils/keywords';
 
 const isEditableTag = (tag: string) => !tag.startsWith('color:') && !isImageFlagTag(tag);
 
@@ -57,7 +57,7 @@ export default function TaggingPanel({ onClose }: TaggingPanelProps) {
       .sort((left, right) => left.label.localeCompare(right.label));
   }, [imageList, targetPaths]);
   const userTags = tags.filter((tag) => tag.storedTag.startsWith(USER_TAG_PREFIX));
-  const aiTags = tags.filter((tag) => !tag.storedTag.startsWith(USER_TAG_PREFIX));
+  const aiTags = tags.filter((tag) => isAiTag(tag.storedTag));
 
   const setTag = async (storedTag: string, apply: boolean) => {
     try {

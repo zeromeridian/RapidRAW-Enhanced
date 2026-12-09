@@ -99,6 +99,10 @@ fn open_at(path: PathBuf) -> Result<Connection, String> {
                  PRIMARY KEY (entry_key, tag)
              );
              CREATE INDEX IF NOT EXISTS keyword_index_tags_by_tag ON keyword_index_tags(tag);
+             CREATE TABLE IF NOT EXISTS library_index_photos (
+                 entry_key TEXT PRIMARY KEY,
+                 photo_json TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS editor_round_trips (
                  id TEXT PRIMARY KEY,
                  source_path TEXT NOT NULL,
@@ -120,31 +124,64 @@ fn open_at(path: PathBuf) -> Result<Connection, String> {
         )
         .map_err(|error| error.to_string())?;
 
-    let stored_renderer_version = connection
+    reset_on_version_change(
+        &mut connection,
+        "thumbnail_renderer_version",
+        THUMBNAIL_RENDERER_VERSION,
+        "DELETE FROM thumbnail_index",
+    )?;
+    // The keyword index became the library index (Plan item 78): forgetting its entries and
+    // scanned roots makes the next launch read every library root again.
+    reset_on_version_change(
+        &mut connection,
+        "library_index_version",
+        LIBRARY_INDEX_VERSION,
+        &format!(
+            "DELETE FROM keyword_index_files;
+             DELETE FROM keyword_index_tags;
+             DELETE FROM library_index_photos;
+             DELETE FROM catalog_meta WHERE substr(key, 1, {}) = '{KEYWORD_ROOT_META_PREFIX}';",
+            KEYWORD_ROOT_META_PREFIX.len()
+        ),
+    )?;
+    Ok(connection)
+}
+
+/// What the library index records per photo; a new version empties the index once.
+const LIBRARY_INDEX_VERSION: &str = "1";
+
+/// Runs `reset_sql` and records `version` under `meta_key` when the catalog holds another version.
+fn reset_on_version_change(
+    connection: &mut Connection,
+    meta_key: &str,
+    version: &str,
+    reset_sql: &str,
+) -> Result<(), String> {
+    let stored_version = connection
         .query_row(
-            "SELECT value FROM catalog_meta WHERE key='thumbnail_renderer_version'",
-            [],
+            "SELECT value FROM catalog_meta WHERE key=?1",
+            [meta_key],
             |row| row.get::<_, String>(0),
         )
         .optional()
         .map_err(|error| error.to_string())?;
-    if stored_renderer_version.as_deref() != Some(THUMBNAIL_RENDERER_VERSION) {
-        let transaction = connection
-            .transaction()
-            .map_err(|error| error.to_string())?;
-        transaction
-            .execute("DELETE FROM thumbnail_index", [])
-            .map_err(|error| error.to_string())?;
-        transaction
-            .execute(
-                "INSERT INTO catalog_meta(key, value) VALUES ('thumbnail_renderer_version', ?1)
-                 ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                [THUMBNAIL_RENDERER_VERSION],
-            )
-            .map_err(|error| error.to_string())?;
-        transaction.commit().map_err(|error| error.to_string())?;
+    if stored_version.as_deref() == Some(version) {
+        return Ok(());
     }
-    Ok(connection)
+    let transaction = connection
+        .transaction()
+        .map_err(|error| error.to_string())?;
+    transaction
+        .execute_batch(reset_sql)
+        .map_err(|error| error.to_string())?;
+    transaction
+        .execute(
+            "INSERT INTO catalog_meta(key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [meta_key, version],
+        )
+        .map_err(|error| error.to_string())?;
+    transaction.commit().map_err(|error| error.to_string())
 }
 
 fn open(app_handle: &AppHandle) -> Result<Connection, String> {
@@ -651,13 +688,15 @@ fn follow_thumbnail_renames_in_connection(
     transaction.commit().map_err(|error| error.to_string())
 }
 
-/// One library image in the keyword index, keyed independently of its virtual-copy display name.
+/// One library image in the library index, keyed independently of its virtual-copy display name.
 pub struct KeywordIndexEntry {
     pub key: String,
     pub image_path: String,
     pub stamp: String,
     /// User keyword and AI tags only.
     pub tags: Vec<String>,
+    /// What smart albums read of the photo (`keyword_index::IndexedPhoto`), as JSON.
+    pub photo_json: String,
 }
 
 pub fn load_keyword_index_stamps(
@@ -711,6 +750,9 @@ fn write_keyword_index_to_connection(
         transaction
             .execute("DELETE FROM keyword_index_files WHERE entry_key=?1", [key])
             .map_err(|error| error.to_string())?;
+        transaction
+            .execute("DELETE FROM library_index_photos WHERE entry_key=?1", [key])
+            .map_err(|error| error.to_string())?;
     }
     for entry in entries {
         transaction
@@ -719,6 +761,13 @@ fn write_keyword_index_to_connection(
                  ON CONFLICT(entry_key) DO UPDATE SET image_path=excluded.image_path,
                      stamp=excluded.stamp",
                 params![entry.key, entry.image_path, entry.stamp],
+            )
+            .map_err(|error| error.to_string())?;
+        transaction
+            .execute(
+                "INSERT INTO library_index_photos(entry_key, photo_json) VALUES (?1, ?2)
+                 ON CONFLICT(entry_key) DO UPDATE SET photo_json=excluded.photo_json",
+                params![entry.key, entry.photo_json],
             )
             .map_err(|error| error.to_string())?;
         for tag in &entry.tags {
@@ -731,6 +780,45 @@ fn write_keyword_index_to_connection(
         }
     }
     transaction.commit().map_err(|error| error.to_string())
+}
+
+/// The indexed photo rows (`KeywordIndexEntry::photo_json`) of `keys` that the index holds.
+pub fn library_index_photos_of(
+    app_handle: &AppHandle,
+    keys: &[String],
+) -> Result<HashMap<String, String>, String> {
+    let _operation = CATALOG_OPERATION_LOCK.lock().unwrap();
+    let connection = open(app_handle)?;
+    let mut statement = connection
+        .prepare("SELECT photo_json FROM library_index_photos WHERE entry_key=?1")
+        .map_err(|error| error.to_string())?;
+    let mut photos = HashMap::new();
+    for key in keys {
+        let photo = statement
+            .query_row([key], |row| row.get::<_, String>(0))
+            .optional()
+            .map_err(|error| error.to_string())?;
+        if let Some(photo) = photo {
+            photos.insert(key.clone(), photo);
+        }
+    }
+    Ok(photos)
+}
+
+/// Every indexed photo row, as JSON.
+pub fn library_index_photos(app_handle: &AppHandle) -> Result<Vec<String>, String> {
+    let _operation = CATALOG_OPERATION_LOCK.lock().unwrap();
+    library_index_photos_from_connection(&open(app_handle)?)
+}
+
+fn library_index_photos_from_connection(connection: &Connection) -> Result<Vec<String>, String> {
+    let mut statement = connection
+        .prepare("SELECT photo_json FROM library_index_photos")
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|error| error.to_string())?;
+    Ok(rows.filter_map(Result::ok).collect())
 }
 
 /// How many indexed images carry each tag.
@@ -1402,6 +1490,7 @@ mod tests {
             image_path: format!("{key}&name=copy"),
             stamp: "1".to_owned(),
             tags: tags.iter().map(|tag| tag.to_string()).collect(),
+            photo_json: format!(r#"{{"path":"{key}","tags":{tags:?}}}"#),
         };
         write_keyword_index_to_connection(
             &mut connection,
@@ -1447,6 +1536,72 @@ mod tests {
                 .unwrap()
                 .len(),
             2
+        );
+        // The photo rows follow their entries: replaced with them, removed with them.
+        let mut photos = library_index_photos_from_connection(&connection).unwrap();
+        photos.sort();
+        assert_eq!(
+            photos,
+            [
+                r#"{"path":"/a.jpg","tags":["user:dog"]}"#,
+                r#"{"path":"/b.jpg","tags":["user:places|berlin"]}"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_new_library_index_version_empties_the_index_once() {
+        let temporary = tempfile::tempdir().unwrap();
+        let path = temporary.path().join("catalog.sqlite3");
+        let mut connection = open_at(path.clone()).unwrap();
+        let entry = KeywordIndexEntry {
+            key: "/a.jpg".to_owned(),
+            image_path: "/a.jpg".to_owned(),
+            stamp: "1".to_owned(),
+            tags: vec!["user:dog".to_owned()],
+            photo_json: "{}".to_owned(),
+        };
+        write_keyword_index_to_connection(&mut connection, &[entry], &[]).unwrap();
+        mark_keyword_indexed_roots_in_connection(&connection, &["/library".to_owned()]).unwrap();
+        connection
+            .execute(
+                "UPDATE catalog_meta SET value='0' WHERE key='library_index_version'",
+                [],
+            )
+            .unwrap();
+        drop(connection);
+
+        let connection = open_at(path).unwrap();
+        assert!(
+            load_keyword_index_stamps_from_connection(&connection)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            keyword_tag_counts_from_connection(&connection)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            library_index_photos_from_connection(&connection)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            keyword_indexed_roots_from_connection(&connection)
+                .unwrap()
+                .is_empty()
+        );
+        // The new version is recorded, so the next open keeps what the scan writes.
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT value FROM catalog_meta WHERE key='library_index_version'",
+                    [],
+                    |row| row.get::<_, String>(0)
+                )
+                .unwrap(),
+            LIBRARY_INDEX_VERSION
         );
     }
 }

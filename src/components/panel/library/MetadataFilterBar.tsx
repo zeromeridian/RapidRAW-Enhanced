@@ -11,7 +11,7 @@ import { useLibraryStore } from '../../../store/useLibraryStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 import { createSearchMatcher } from '../../../hooks/useSortedLibrary';
-import { matchesLibraryFilter } from '../../../utils/libraryFilters';
+import { createLibraryFilter } from '../../../utils/libraryFilters';
 import { formatKeyword } from '../../../utils/keywords';
 import {
   DEFAULT_METADATA_COLUMNS,
@@ -274,9 +274,8 @@ export default function MetadataFilterBar() {
   const shownByOtherFilters = useMemo(() => {
     const otherFilters = { ...filterCriteria, metadata: undefined };
     const search = createSearchMatcher(searchCriteria, imageRatings);
-    return imageList.filter(
-      (image) => matchesLibraryFilter(image, imageRatings, otherFilters) && search.matches(image),
-    );
+    const matchesFilter = createLibraryFilter(otherFilters, imageRatings);
+    return imageList.filter((image) => matchesFilter(image) && search.matches(image));
   }, [filterCriteria, imageList, imageRatings, searchCriteria]);
 
   const rowsByField = useMemo(() => {
