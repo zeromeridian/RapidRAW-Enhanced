@@ -48,6 +48,7 @@ import SettingsPanel from './SettingsPanel';
 import LibraryGrid from './library/LibraryGrid';
 import { SearchInput, ViewOptionsDropdown } from './library/LibraryHeader';
 import ImportProgress from './library/ImportProgress';
+import LibraryFilterPresetBar from './library/LibraryFilterPresetBar';
 import MetadataFilterBar, { useMetadataFilterLabels } from './library/MetadataFilterBar';
 import { MetadataField } from '../../utils/metadataFilter';
 import { getActiveFilterCriteria } from '../../utils/libraryFilters';
@@ -727,6 +728,11 @@ export default function MainLibrary(props: MainLibraryProps) {
             </Text>
           )}
           <DisplayModeSwitch displayMode={libraryDisplayMode} setDisplayMode={setLibraryDisplayMode} t={t} />
+
+          {/* Saved filters sit with Search and the metadata filter bar they set (Plan item 106). */}
+          <div className={clsx(HEADER_GROUP_CLASS, 'w-72 compact:w-60 shrink-0')}>
+            <LibraryFilterPresetBar />
+          </div>
 
           <div className={clsx(HEADER_GROUP_CLASS, 'gap-1')}>
             <SearchInput indexingProgress={props.indexingProgress} isIndexing={props.isIndexing} />

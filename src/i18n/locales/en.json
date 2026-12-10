@@ -1233,7 +1233,6 @@
       "switchToVariant": "Switch to {{label}}",
       "tooltips": {
         "aperture": "Aperture",
-        "backToLibrary": "Back to Library",
         "compare": "Compare Before and After (Y) or choose a layout (Right-click)",
         "focalLength": "Focal Length",
         "fullscreen": "Toggle Fullscreen (F)",

@@ -988,7 +988,6 @@
       "switchToVariant": "Switch to {{label}}",
       "tooltips": {
         "aperture": "光圈",
-        "backToLibrary": "返回相簿",
         "focalLength": "焦距",
         "fullscreen": "切換全屏（F）",
         "iso": "ISO",

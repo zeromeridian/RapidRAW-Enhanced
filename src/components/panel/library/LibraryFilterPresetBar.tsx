@@ -18,7 +18,7 @@ import {
 import { shownMetadataColumns } from '../../../utils/metadataFilter';
 
 /**
- * Saved Library filters (Plan item 70) beside the Quick Filter, on the shared `NamedPresetBar`: loading one sets the
+ * Saved Library filters (Plan item 70) in the Library header, on the shared `NamedPresetBar`: loading one sets the
  * Quick Filter, the metadata bar's picks and columns, and shows or hides the bar.
  */
 export default function LibraryFilterPresetBar() {
@@ -68,7 +68,7 @@ export default function LibraryFilterPresetBar() {
   };
 
   return (
-    <div className="w-52 compact:w-44 shrink-0">
+    <div className="grow min-w-0">
       <NamedPresetBar
         create={(name) => createLibraryFilterPreset(name, setup)}
         exportCommand={Invokes.ExportLibraryFilterPresets}
@@ -95,6 +95,7 @@ export default function LibraryFilterPresetBar() {
         sanitize={sanitizeLibraryFilterPresets}
         selected={selected}
         update={(preset) => updateLibraryFilterPreset(preset, setup)}
+        variant="header"
       />
     </div>
   );

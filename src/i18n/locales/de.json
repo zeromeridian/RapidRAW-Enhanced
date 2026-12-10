@@ -990,7 +990,6 @@
       "switchToVariant": "Switch to {{label}}",
       "tooltips": {
         "aperture": "Blende",
-        "backToLibrary": "Zurück zur Bibliothek",
         "focalLength": "Brennweite",
         "fullscreen": "Vollbild umschalten (F)",
         "iso": "ISO",

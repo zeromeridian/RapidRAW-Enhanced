@@ -164,7 +164,6 @@ export default function EditorView({
 
   const editorNode = (
     <Editor
-      onBackToLibrary={handleBackToLibrary}
       onContextMenu={handleEditorContextMenu}
       onImageSelect={handleImageClick}
       transformWrapperRef={transformWrapperRef}

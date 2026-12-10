@@ -5,6 +5,37 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.159.1-dev-ui-look — 2026-12-10
+
+### Interface
+
+- The filter preset menu in the Library header now matches the header's
+  other controls: same height and framed box as Search and the view
+  switch, with icons the same size.
+
+## 1.159.0-dev-ui-look — 2026-12-10
+
+### Interface
+
+- **Library** and **Develop** now sit together at the left of the top
+  bar, right after the menus. Info, Tagging and Export stay at the
+  right, next to the panels they open.
+- The filter preset menu has moved from the Quick Filter to the Library
+  header, beside Search and the metadata filter button. It is wider, so
+  preset names are no longer cut off, and the Quick Filter is shorter,
+  so it stays open in narrower windows.
+
+## 1.158.0-dev-ui-look — 2026-12-09
+
+### Interface
+
+- A **Library** switch now sits beside Info, Tagging, Export and
+  Develop. It replaces the Back arrow in Develop's toolbar and opens the
+  Library grid, as Window → Library does. In the Library it closes the
+  open side panel and shows the grid.
+- The Library switch can be hidden in the toolbar's Customize menu,
+  like the other switches.
+
 ## 1.157.0-dev-ui-look — 2026-12-09
 
 ### Interface

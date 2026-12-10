@@ -84,6 +84,8 @@ details are in `RELEASE_NOTES.MD`.
   lighter tile for the active state, and the divider pair between groups.
   In Develop the bottom toolbar sits between the photo and the filmstrip;
   Shift+T (Window → Toolbar, rebindable) hides or shows it, remembered.
+  A Library | Develop module switch at the left of the top bar replaces
+  Develop's Back arrow; Info, Tagging and Export stay at the right.
 - **Square corners** inside the window (one theme setting in `styles.css`);
   circles such as slider knobs and colour dots, and the macOS window
   corners, stay round.
@@ -181,7 +183,7 @@ details are in `RELEASE_NOTES.MD`.
   state are remembered; photos still being read wait until their EXIF
   is known.
 - **Library filter presets** (Lightroom Classic's Library Filter
-  presets): a preset menu inside the Quick Filter saves the Quick
+  presets): a preset menu in the Library header, beside Search, saves the Quick
   Filter and the metadata bar (picks, columns, shown or hidden; not the
   search) by name; picking one restores them. Defaults Filters Off,
   Flagged, Rated, Unrated, Edited and Unedited are added once and are

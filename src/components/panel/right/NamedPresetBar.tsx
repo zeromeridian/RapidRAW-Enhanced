@@ -14,8 +14,23 @@ import type { NamedPreset } from '../../../utils/namedPresets';
 
 const JSON_FILTERS = [{ name: 'JSON', extensions: ['json'] }];
 
-const buttonClass =
-  'w-9 h-9 compact:w-7 compact:h-7 shrink-0 rounded-md bg-surface text-text-secondary hover:text-text-primary hover:bg-bg-primary transition-colors flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed';
+/**
+ * `panel`: on its own in a panel or dialog. `header`: inside one of the Library header's groups, sized like
+ * the header's other controls (Search, the view switch).
+ */
+type NamedPresetBarVariant = 'panel' | 'header';
+
+const BUTTON_BASE_CLASS =
+  'shrink-0 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-primary transition-colors flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed';
+
+const VARIANT_STYLES: Record<NamedPresetBarVariant, { button: string; trigger?: string; iconSize: number }> = {
+  panel: { button: `w-9 h-9 compact:w-7 compact:h-7 bg-surface ${BUTTON_BASE_CLASS}`, iconSize: 16 },
+  header: {
+    button: `h-12 w-12 compact:h-9 compact:w-9 ${BUTTON_BASE_CLASS}`,
+    trigger: 'h-12 compact:h-9 bg-surface',
+    iconSize: 20,
+  },
+};
 
 /** The texts that name a tool's presets; the generic actions share `editor.blendPad.presets.*`. */
 export interface NamedPresetLabels {
@@ -56,6 +71,7 @@ interface NamedPresetBarProps<P extends NamedPreset> {
   labels: NamedPresetLabels;
   /** Extra controls in the save dialog. */
   saveOptions?: ReactNode;
+  variant?: NamedPresetBarVariant;
 }
 
 type NameModal<P> = { kind: 'save' } | { kind: 'rename'; preset: P } | null;
@@ -80,8 +96,10 @@ export default function NamedPresetBar<P extends NamedPreset>({
   importCommand,
   labels,
   saveOptions,
+  variant = 'panel',
 }: NamedPresetBarProps<P>) {
   const { t } = useTranslation();
+  const { button: buttonClass, trigger: triggerClassName, iconSize } = VARIANT_STYLES[variant];
   const { showContextMenu } = useContextMenu();
   const [nameModal, setNameModal] = useState<NameModal<P>>(null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
@@ -198,6 +216,7 @@ export default function NamedPresetBar<P extends NamedPreset>({
     <div className="flex items-center gap-1">
       <Dropdown
         className="grow min-w-0"
+        triggerClassName={triggerClassName}
         disabled={!isReady || presets.length === 0}
         onChange={handleLoad}
         options={options}
@@ -222,7 +241,7 @@ export default function NamedPresetBar<P extends NamedPreset>({
         onClick={() => (isDirty ? handleUpdate() : setNameModal({ kind: 'save' }))}
         type="button"
       >
-        {isDirty ? <Download size={16} /> : <Save size={16} />}
+        {isDirty ? <Download size={iconSize} /> : <Save size={iconSize} />}
       </button>
       <button
         className={buttonClass}
@@ -231,7 +250,7 @@ export default function NamedPresetBar<P extends NamedPreset>({
         onClick={openMoreMenu}
         type="button"
       >
-        <MoreHorizontal size={16} />
+        <MoreHorizontal size={iconSize} />
       </button>
 
       <PresetNameModal

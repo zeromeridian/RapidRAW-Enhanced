@@ -54,6 +54,7 @@ export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
   const appWindow = getCurrentWindow();
   const mainPaneBounds = useUIStore((state) => state.mainPaneBounds);
   const toolbarVisibility = useSettingsStore((state) => state.appSettings?.bottomToolbarVisibility);
+  const isToolbarItemVisible = (id: string) => toolbarVisibility?.[id] !== false;
   // The system draws the window buttons with native decorations, and fullscreen has none.
   const hasNativeDecorations = useSettingsStore((state) => Boolean(state.appSettings?.decorations));
   const isWindowFullScreen = useUIStore((state) => state.isWindowFullScreen);
@@ -66,12 +67,19 @@ export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
   const [windowControlsWidth, setWindowControlsWidth] = useState(0);
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
 
-  // The menus' titles change with the view and the language, so the title area is measured again.
-  const menuTitles = menuBar.menus.map((menu) => menu.label).join('|');
   useLayoutEffect(() => {
-    setTitleWidth(titleRef.current?.offsetWidth ?? 0);
     setWindowControlsWidth(windowControlsRef.current?.offsetWidth ?? 0);
-  }, [osPlatform, showWindowControls, menuTitles]);
+  }, [osPlatform, showWindowControls]);
+
+  // The title area holds the menus and the module switch, whose labels change with the view, the language
+  // and the toolbar settings, so it is observed.
+  useLayoutEffect(() => {
+    const element = titleRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setTitleWidth(element.offsetWidth));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [osPlatform]);
 
   // Shown with the main pane in Library and Develop. Their labels follow the language and toolbar
   // settings, so their width is measured.
@@ -205,6 +213,11 @@ export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
               <p className="text-sm font-semibold text-text-secondary pointer-events-none">ThisIsRAW</p>
             </div>
           )}
+          {showPanelToggles && (
+            <div className="flex items-center h-full pl-2 z-10">
+              <SidePanelToggles group="modules" isItemVisible={isToolbarItemVisible} />
+            </div>
+          )}
         </div>
         {mainPaneBounds && (
           <div
@@ -213,14 +226,14 @@ export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
           >
             <LibraryFilterControls
               availableWidth={filterControlsEnd - filterControlsStart}
-              isItemVisible={(id) => toolbarVisibility?.[id] !== false}
+              isItemVisible={isToolbarItemVisible}
             />
           </div>
         )}
         <div data-tauri-drag-region className="flex-1 h-full" />
         {showPanelToggles && (
           <div ref={panelTogglesRef} className="flex items-center h-full pr-1 z-10">
-            <SidePanelToggles isItemVisible={(id) => toolbarVisibility?.[id] !== false} />
+            <SidePanelToggles group="panels" isItemVisible={isToolbarItemVisible} />
           </div>
         )}
         <div ref={windowControlsRef} className="flex items-center h-full z-10">

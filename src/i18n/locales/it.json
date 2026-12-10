@@ -1015,7 +1015,6 @@
       "switchToVariant": "Switch to {{label}}",
       "tooltips": {
         "aperture": "Apertura",
-        "backToLibrary": "Torna alla Libreria",
         "focalLength": "Lunghezza Focale",
         "fullscreen": "Attiva/Disattiva Schermo Intero (F)",
         "iso": "ISO",

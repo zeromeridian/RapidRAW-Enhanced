@@ -988,7 +988,6 @@
       "switchToVariant": "Switch to {{label}}",
       "tooltips": {
         "aperture": "絞り値",
-        "backToLibrary": "ライブラリに戻る",
         "focalLength": "焦点距離",
         "fullscreen": "全画面表示切り替え (F)",
         "iso": "ISO感度",

@@ -367,6 +367,7 @@ export default function BottomBar({
     { id: 'metadata', label: t('editor.switcher.tooltips.info') },
     { id: 'tagging', label: t('editor.switcher.tooltips.tagging') },
     { id: 'export', label: t('editor.switcher.tooltips.export') },
+    { id: 'library', label: t('menuBar.items.libraryModule') },
     { id: 'develop', label: t('editor.switcher.tooltips.develop') },
     { id: 'thumbnailSize', label: t('library.header.viewOptions.thumbnailSize') },
     { id: 'zoom', label: t('ui.bottomBar.zoomLabel') },

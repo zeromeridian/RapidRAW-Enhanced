@@ -4,7 +4,6 @@ import {
   Columns2,
   Eye,
   EyeOff,
-  ArrowLeft,
   Maximize,
   Maximize2,
   Loader2,
@@ -69,7 +68,6 @@ interface EditorToolbarProps {
   compareView: CompareView;
   isAndroid: boolean;
   isLoading: boolean;
-  onBackToLibrary(): void;
   onImageSelect?(path: string, event?: any): void;
   onRedo(): void;
   onToggleFullScreen(): void;
@@ -89,7 +87,6 @@ const EditorToolbar = memo(
     compareView,
     isAndroid,
     isLoading,
-    onBackToLibrary,
     onImageSelect,
     onRedo,
     onToggleFullScreen,
@@ -263,17 +260,12 @@ const EditorToolbar = memo(
         className={clsx('relative shrink-0 flex items-center justify-between gap-4 compact:gap-2 z-40', TOOLBAR_ROW)}
       >
         <div className="flex items-center gap-2 shrink-0 z-40">
-          <button
-            className={clsx(toolbarButtonClass(), 'shrink-0')}
-            onClick={onBackToLibrary}
-            onKeyDown={handleButtonKeyDown}
-            data-tooltip={t('editor.toolbar.tooltips.backToLibrary')}
-            data-bench-id="back-to-library"
-          >
-            <ArrowLeft size={TOOLBAR_ICON_SIZE} />
-          </button>
-
+          {/* Invisible stand-ins as wide as the buttons on the right, so the file name stays centred; the
+              title bar's Library switch replaced the Back button here (Plan item 106). */}
           <div className="hidden 2xl:flex items-center gap-2" aria-hidden="true">
+            <div className="p-1.5 invisible pointer-events-none">
+              <Undo size={TOOLBAR_ICON_SIZE} />
+            </div>
             <div className="p-1.5 invisible pointer-events-none">
               <Undo size={TOOLBAR_ICON_SIZE} />
             </div>

@@ -1015,7 +1015,6 @@
       "switchToVariant": "Switch to {{label}}",
       "tooltips": {
         "aperture": "Ouverture",
-        "backToLibrary": "Retour à la bibliothèque",
         "focalLength": "Longueur focale",
         "fullscreen": "Basculer en plein écran (F)",
         "iso": "ISO",
