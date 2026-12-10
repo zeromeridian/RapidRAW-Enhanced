@@ -5,6 +5,30 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.157.0-dev-ui-look — 2026-12-09
+
+### Interface
+
+- In Develop, the toolbar (rating, flags, copy and paste, zoom) now sits
+  directly under the photo, above the filmstrip, as in Lightroom
+  Classic.
+- **Shift+T** shows or hides the toolbar, in Library and Develop; also
+  in Window → Toolbar. The choice is remembered, and the key can be
+  changed in Settings → Keyboard Shortcuts.
+- A little more space between the adjustment sections in Compact
+  density.
+
+## 1.156.0-dev-ui-look — 2026-12-09
+
+### Interface
+
+- Calmer toolbars: the top bar, the row above the photo in Develop and
+  the bottom toolbar now share one look, with smaller icons, square
+  buttons instead of round ones, a lighter tile behind whatever is
+  switched on (Compare, Before/After, the open side panel) instead of a
+  bright white one, and thin dividers between groups of buttons.
+  Nothing has moved.
+
 ## 1.155.1-dev-ui-look — 2026-12-09
 
 ### Fixes

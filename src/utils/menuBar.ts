@@ -35,6 +35,7 @@ export type MenuCommand =
   | 'showInFinder'
   | 'showSubfolders'
   | 'taggingPanel'
+  | 'toolbar'
   | 'zoneEditor';
 
 /** Submenus built from the right-click menus' entries, because they list the user's editors and albums. */
@@ -349,6 +350,7 @@ export const MENU_BAR: MenuDefinition[] = [
       SEPARATOR,
       command('leftPanel', 'menuBar.items.leftPanel'),
       command('filmstrip', 'menuBar.items.filmstrip'),
+      command('toolbar', 'menuBar.items.toolbar'),
       SEPARATOR,
       native('Minimize'),
       native('Maximize'),

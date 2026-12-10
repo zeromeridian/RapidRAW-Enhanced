@@ -103,7 +103,7 @@ const getOpenFolder = () => {
   return currentFolderPath && !isCollectionView(currentFolderPath) ? currentFolderPath : null;
 };
 
-const visibilityToggle = (key: 'filmstrip' | 'folderTree'): MenuCommandHandler => ({
+const visibilityToggle = (key: 'bottomToolbar' | 'filmstrip' | 'folderTree'): MenuCommandHandler => ({
   canRun: () => true,
   isChecked: () => Boolean(useUIStore.getState().uiVisibility[key]),
   run: () =>
@@ -170,6 +170,7 @@ export function useMenuBar({
       },
     },
     filmstrip: visibilityToggle('filmstrip'),
+    toolbar: visibilityToggle('bottomToolbar'),
     keyboardShortcuts: openSettingsPage('shortcuts'),
     leftPanel: visibilityToggle('folderTree'),
     lensGeometry: toolPanel(Panel.LensGeometry),

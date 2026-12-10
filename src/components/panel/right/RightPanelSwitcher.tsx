@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
 import { Panel } from '../../ui/AppProperties';
 import { TOOLBAR_ROW } from '../editor/EditorToolbar';
+import { ToolbarDivider } from '../../ui/Toolbar';
 import { useIsTitleBarShown } from '../../../window/TitleBar';
 
 interface PanelOptions {
@@ -77,7 +78,7 @@ export default function RightPanelSwitcher({
       <div className={clsx('flex items-center gap-0.5', TOOLBAR_ROW)}>
         {panelGroups.map((group, groupIndex) => (
           <div key={groupIndex} className="contents">
-            {groupIndex > 0 && <div className="w-px h-6 shrink-0 bg-surface" />}
+            {groupIndex > 0 && <ToolbarDivider />}
             {group.map(({ id, icon: Icon, title }) => (
               <button
                 className={`relative flex-1 min-w-0 flex justify-center py-2 rounded-md transition-colors duration-200 ${

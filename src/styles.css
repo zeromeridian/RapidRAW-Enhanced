@@ -20,6 +20,8 @@
   --color-cell-selected: var(--app-cell-selected);
   --color-cell-rejected: var(--app-cell-rejected);
   --color-subband: var(--app-subband);
+  --color-divider-dark: var(--app-divider-dark);
+  --color-divider-light: var(--app-divider-light);
 
   --font-sans: var(--font-family);
 

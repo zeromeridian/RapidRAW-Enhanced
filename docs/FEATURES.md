@@ -79,7 +79,11 @@ details are in `RELEASE_NOTES.MD`.
   section boxes 70, labels 190); selectable beside Dark, Light and Grey.
   In every theme, panel sections are edge-to-edge boxes split by a
   dark-over-light divider pair; in Compact, tool headings are grey
-  bands and slider rows are 20 px apart.
+  bands and slider rows are 20 px apart. Toolbars (title bar, Develop's
+  photo row, bottom bar) share 16 px icons, square tile buttons with a
+  lighter tile for the active state, and the divider pair between groups.
+  In Develop the bottom toolbar sits between the photo and the filmstrip;
+  Shift+T (Window → Toolbar, rebindable) hides or shows it, remembered.
 - **Square corners** inside the window (one theme setting in `styles.css`);
   circles such as slider knobs and colour dots, and the macOS window
   corners, stay round.

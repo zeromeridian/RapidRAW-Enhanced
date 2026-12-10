@@ -22,6 +22,7 @@ import { useLibraryActions } from '../../hooks/useLibraryActions';
 import { COLOR_LABELS } from '../../utils/adjustments';
 import { IMAGE_FLAG_FILTER_OPTIONS } from '../../utils/imageFlags';
 import { ImageFlagIcon } from '../ui/ImageFlagBadge';
+import { TOOLBAR_ICON_SIZE } from '../ui/Toolbar';
 import { createLibraryFilter, getActiveFilterCriteria } from '../../utils/libraryFilters';
 import { hasMetadataPicks } from '../../utils/metadataFilter';
 import LibraryFilterPresetBar from './library/LibraryFilterPresetBar';
@@ -175,7 +176,7 @@ export function QuickFilterControl({ forceExpanded = false, onExpandedWidthChang
         onClick={toggleQuickFilter}
         data-tooltip={t('ui.bottomBar.tooltips.quickFilter', 'Quick Filter')}
       >
-        <Filter size={18} />
+        <Filter size={TOOLBAR_ICON_SIZE} />
         {hasActiveFilters && !isFilterExpanded && (
           <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" />
         )}
@@ -605,7 +606,7 @@ export function SelectByControl({ forceExpanded = false, onExpandedWidthChange }
         aria-expanded={isSelectByOpen}
         data-tooltip={t('ui.bottomBar.selectBy.title', 'Select by')}
       >
-        <ListChecks size={18} />
+        <ListChecks size={TOOLBAR_ICON_SIZE} />
         {activeSelectBy && <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-accent" />}
       </button>
 

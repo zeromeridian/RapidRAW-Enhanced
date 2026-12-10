@@ -292,7 +292,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   isInstantTransition: false,
   isLayoutReady: false,
   mainPaneBounds: null,
-  uiVisibility: { folderTree: true, filmstrip: true, quickFilter: false, editorExif: true },
+  uiVisibility: { folderTree: true, filmstrip: true, bottomToolbar: true, quickFilter: false, editorExif: true },
   isLibraryExportPanelVisible: false,
   exportAlbumId: null,
   isSettingsOpen: false,

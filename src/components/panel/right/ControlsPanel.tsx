@@ -304,7 +304,7 @@ export default function Controls() {
       <AdjustmentPanelContext.Provider value={PHOTO_PANEL_CONTEXT}>
         <div
           className={clsx(
-            'grow overflow-y-scroll p-4 flex flex-col gap-2 compact:gap-0',
+            'grow overflow-y-scroll p-4 flex flex-col gap-2 compact:gap-1',
             // In Compact the left inset mirrors the 10 px scrollbar (`styles.css`), so the sections line
             // up with the analytics and the All / Favorites switch above (their `compact:px-2.5`).
             isFavoritesView ? 'compact:py-1.5 compact:pl-2.5 compact:pr-0' : 'compact:py-0 compact:pl-2.5 compact:pr-0',

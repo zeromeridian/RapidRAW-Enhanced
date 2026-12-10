@@ -34,6 +34,7 @@ import { getShotDetails, hasShotDetails } from '../../../utils/exifValues';
 import { useUIStore } from '../../../store/useUIStore';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { getUpscaleFactor } from '../../../utils/adjustments';
+import { TOOLBAR_ICON_SIZE, ToolbarDivider, toolbarButtonClass } from '../../ui/Toolbar';
 
 /**
  * The photo's toolbar row: its height and side insets. Develop's tool bar above the right sidebar
@@ -263,30 +264,30 @@ const EditorToolbar = memo(
       >
         <div className="flex items-center gap-2 shrink-0 z-40">
           <button
-            className="bg-surface text-text-primary p-2 compact:p-1.5 rounded-full hover:bg-card-active transition-colors shrink-0"
+            className={clsx(toolbarButtonClass(), 'shrink-0')}
             onClick={onBackToLibrary}
             onKeyDown={handleButtonKeyDown}
             data-tooltip={t('editor.toolbar.tooltips.backToLibrary')}
             data-bench-id="back-to-library"
           >
-            <ArrowLeft size={20} />
+            <ArrowLeft size={TOOLBAR_ICON_SIZE} />
           </button>
 
           <div className="hidden 2xl:flex items-center gap-2" aria-hidden="true">
-            <div className="p-2 compact:p-1.5 invisible pointer-events-none">
-              <Undo size={20} />
+            <div className="p-1.5 invisible pointer-events-none">
+              <Undo size={TOOLBAR_ICON_SIZE} />
             </div>
-            <div className="p-2 compact:p-1.5 invisible pointer-events-none">
-              <Undo size={20} />
+            <div className="p-1.5 invisible pointer-events-none">
+              <Undo size={TOOLBAR_ICON_SIZE} />
             </div>
-            <div className="p-2 compact:p-1.5 invisible pointer-events-none">
-              <Undo size={20} />
+            <div className="p-1.5 invisible pointer-events-none">
+              <Undo size={TOOLBAR_ICON_SIZE} />
             </div>
-            <div className="p-2 compact:p-1.5 invisible pointer-events-none">
-              <Undo size={20} />
+            <div className="p-1.5 invisible pointer-events-none">
+              <Undo size={TOOLBAR_ICON_SIZE} />
             </div>
-            <div className="p-2 compact:p-1.5 invisible pointer-events-none">
-              <Undo size={20} />
+            <div className="p-1.5 invisible pointer-events-none">
+              <Undo size={TOOLBAR_ICON_SIZE} />
             </div>
           </div>
         </div>
@@ -436,7 +437,7 @@ const EditorToolbar = memo(
         <div className="flex items-center gap-2 shrink-0 z-40">
           <div className="relative flex items-center gap-2" ref={historyButtonRef}>
             <button
-              className="bg-surface text-text-primary p-2 compact:p-1.5 rounded-full hover:bg-card-active transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className={toolbarButtonClass()}
               disabled={!canUndo}
               onClick={onUndo}
               onKeyDown={handleButtonKeyDown}
@@ -447,10 +448,10 @@ const EditorToolbar = memo(
               data-tooltip={t('editor.toolbar.tooltips.undo')}
               data-bench-id="undo"
             >
-              <Undo size={20} />
+              <Undo size={TOOLBAR_ICON_SIZE} />
             </button>
             <button
-              className="bg-surface text-text-primary p-2 compact:p-1.5 rounded-full hover:bg-card-active transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className={toolbarButtonClass()}
               disabled={!canRedo}
               onClick={onRedo}
               onKeyDown={handleButtonKeyDown}
@@ -460,7 +461,7 @@ const EditorToolbar = memo(
               }}
               data-tooltip={t('editor.toolbar.tooltips.redo')}
             >
-              <Redo size={20} />
+              <Redo size={TOOLBAR_ICON_SIZE} />
             </button>
 
             <AnimatePresence>
@@ -527,75 +528,61 @@ const EditorToolbar = memo(
             </AnimatePresence>
           </div>
 
+          <ToolbarDivider />
           <button
-            className="bg-surface text-text-primary p-2 compact:p-1.5 rounded-full hover:bg-card-active transition-colors"
+            className={toolbarButtonClass()}
             onClick={() => setUI({ isSettingsOpen: true })}
             onKeyDown={handleButtonKeyDown}
             data-tooltip={t('library.splash.goToSettings')}
           >
-            <Settings size={20} />
+            <Settings size={TOOLBAR_ICON_SIZE} />
           </button>
-          {compareView !== 'off' && (
-            <div className="flex items-center gap-0.5 bg-surface rounded-full p-1 compact:p-0.5">
-              {COMPARE_LAYOUTS.map(({ mode, action, label, Icon }) => {
-                const shortcut = compareShortcut(action);
-                return (
-                  <button
-                    key={mode}
-                    aria-pressed={compareView === mode}
-                    className={clsx(
-                      'p-1 rounded-full transition-colors',
-                      compareView === mode
-                        ? 'bg-accent text-button-text'
-                        : 'text-text-secondary hover:bg-card-active hover:text-text-primary',
-                    )}
-                    onClick={() => showCompareMode(mode)}
-                    onKeyDown={handleButtonKeyDown}
-                    data-tooltip={shortcut ? `${t(label)} (${shortcut})` : t(label)}
-                  >
-                    <Icon size={18} />
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <ToolbarDivider />
+          {compareView !== 'off' &&
+            COMPARE_LAYOUTS.map(({ mode, action, label, Icon }) => {
+              const shortcut = compareShortcut(action);
+              return (
+                <button
+                  key={mode}
+                  aria-pressed={compareView === mode}
+                  className={toolbarButtonClass(compareView === mode)}
+                  onClick={() => showCompareMode(mode)}
+                  onKeyDown={handleButtonKeyDown}
+                  data-tooltip={shortcut ? `${t(label)} (${shortcut})` : t(label)}
+                >
+                  <Icon size={TOOLBAR_ICON_SIZE} />
+                </button>
+              );
+            })}
           <button
-            className={clsx(
-              'p-2 compact:p-1.5 rounded-full transition-colors',
-              compareView !== 'off'
-                ? 'bg-accent text-button-text hover:bg-accent/90 hover:text-button-text'
-                : 'bg-surface hover:bg-card-active text-text-primary',
-            )}
+            aria-pressed={compareView !== 'off'}
+            className={toolbarButtonClass(compareView !== 'off')}
             onClick={toggleCompare}
             onContextMenu={showCompareMenu}
             onKeyDown={handleButtonKeyDown}
             data-tooltip={t('editor.toolbar.tooltips.compare')}
           >
-            <Blend size={20} />
+            <Blend size={TOOLBAR_ICON_SIZE} />
           </button>
           <button
-            className={clsx(
-              'p-2 rounded-full transition-colors',
-              showOriginal
-                ? 'bg-accent text-button-text hover:bg-accent/90 hover:text-button-text'
-                : 'bg-surface hover:bg-card-active text-text-primary',
-            )}
+            aria-pressed={showOriginal}
+            className={toolbarButtonClass(showOriginal)}
             onClick={onToggleShowOriginal}
             onKeyDown={handleButtonKeyDown}
             data-tooltip={
               showOriginal ? t('editor.toolbar.tooltips.showEdited') : t('editor.toolbar.tooltips.showOriginal')
             }
           >
-            {showOriginal ? <EyeOff size={20} /> : <Eye size={20} />}
+            {showOriginal ? <EyeOff size={TOOLBAR_ICON_SIZE} /> : <Eye size={TOOLBAR_ICON_SIZE} />}
           </button>
           <button
-            className="bg-surface text-text-primary p-2 compact:p-1.5 rounded-full hover:bg-card-active transition-colors disabled:opacity-50 disabled:cursor-not-allowed relative"
+            className={clsx(toolbarButtonClass(), 'relative')}
             onClick={onToggleFullScreen}
             onKeyDown={handleButtonKeyDown}
             data-tooltip={t('editor.toolbar.tooltips.fullscreen')}
           >
-            <div className="relative w-5 h-5 flex items-center justify-center">
-              <Maximize size={20} />
+            <div className="relative w-4 h-4 flex items-center justify-center">
+              <Maximize size={TOOLBAR_ICON_SIZE} />
             </div>
           </button>
         </div>

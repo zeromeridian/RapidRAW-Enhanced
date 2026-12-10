@@ -12,6 +12,7 @@ import {
   useUIStore,
 } from '../../store/useUIStore';
 import { getAlbumToExport } from '../../utils/albums';
+import { TOOLBAR_ICON_SIZE } from '../ui/Toolbar';
 
 type SidePanelToggle = LibraryPanel | 'develop';
 
@@ -94,11 +95,11 @@ export function SidePanelToggles({ isItemVisible }: { isItemVisible(id: string):
               'h-7 px-2.5 flex items-center gap-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors',
               'disabled:opacity-40 disabled:cursor-not-allowed',
               isShown
-                ? 'bg-accent text-button-text shadow-xs'
-                : 'text-text-primary hover:bg-surface disabled:hover:bg-transparent',
+                ? 'bg-surface text-text-primary'
+                : 'text-text-secondary hover:bg-surface hover:text-text-primary disabled:hover:bg-transparent',
             )}
           >
-            <Icon size={15} className="shrink-0" />
+            <Icon size={TOOLBAR_ICON_SIZE} className="shrink-0" />
             {t(labelKey)}
           </button>
         );

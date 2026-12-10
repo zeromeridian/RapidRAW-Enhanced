@@ -752,6 +752,8 @@ export interface TransformState {
 export interface UiVisibility {
   folderTree: boolean;
   filmstrip: boolean;
+  /** The bottom toolbar row (rating, flags, Productivity, zoom); Shift+T by default. */
+  bottomToolbar: boolean;
   quickFilter?: boolean;
   editorExif?: boolean;
   // The Metadata or Tagging panel next to the library grid (at most one is set)

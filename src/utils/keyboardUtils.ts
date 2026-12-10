@@ -282,6 +282,13 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     command: 'filmstrip',
   },
   {
+    action: 'toggle_toolbar',
+    description: 'settings.keybinds.actions.toggle_toolbar',
+    defaultCombo: ['shift', 'KeyT'],
+    section: 'view',
+    command: 'toolbar',
+  },
+  {
     action: 'toggle_clipping',
     description: 'settings.keybinds.actions.toggle_clipping',
     defaultCombo: ['KeyJ'],

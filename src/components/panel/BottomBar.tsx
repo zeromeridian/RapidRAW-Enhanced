@@ -66,6 +66,7 @@ import { getEnabledCopySuffix } from '../../utils/outputNaming';
 import { GroupBadgeInfo } from '../../utils/imageGrouping';
 import { getImageFlag, getRejectedPathsForLoadedFolder, ImageFlag } from '../../utils/imageFlags';
 import { ImageFlagIcon } from '../ui/ImageFlagBadge';
+import { TOOLBAR_ICON_SIZE, ToolbarDivider } from '../ui/Toolbar';
 import { LibraryFilterControls } from './LibraryFilterControls';
 import { SidePanelToggles } from './SidePanelToggles';
 import { useIsTitleBarShown } from '../../window/TitleBar';
@@ -152,7 +153,7 @@ const StarRating = ({ rating, onRate, disabled }: StarRatingProps) => {
             }
           >
             <Star
-              size={18}
+              size={TOOLBAR_ICON_SIZE}
               className={clsx(
                 'transition-colors duration-150',
                 disabled
@@ -249,6 +250,7 @@ export default function BottomBar({
     })),
   );
   const setUI = useUIStore((state) => state.setUI);
+  const isToolbarShown = useUIStore((state) => state.uiVisibility.bottomToolbar);
   const isTitleBarShown = useIsTitleBarShown();
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -580,42 +582,20 @@ export default function BottomBar({
 
   return (
     <div ref={rootRef} className="shrink-0 bg-bg-secondary rounded-lg flex flex-col">
-      {!isLibraryView && showFilmstrip && (
-        <div
-          className={clsx('overflow-hidden', !isResizing && 'transition-all duration-300 ease-in-out')}
-          style={{ height: isFilmstripVisible ? `${filmstripHeight}px` : '0px' }}
-        >
-          <div className="w-full p-2" style={{ height: `${filmstripHeight}px` }}>
-            <Filmstrip
-              imageList={imageList}
-              imageRatings={imageRatings}
-              isLoading={isLoading}
-              multiSelectedPaths={multiSelectedPaths}
-              onClearSelection={onClearSelection}
-              onContextMenu={onContextMenu}
-              onImageSelect={onImageSelect}
-              onRequestThumbnails={onRequestThumbnails}
-              selectedImage={selectedImage}
-              thumbnailAspectRatio={thumbnailAspectRatio}
-              groupBadgeInfo={groupBadgeInfo}
-            />
-          </div>
-        </div>
-      )}
-
+      {/* In Develop the toolbar sits between the photo and the filmstrip, as in Lightroom Classic
+          (Plan item 106); Shift+T hides it. */}
       <div
         className={clsx(
           'shrink-0 h-10 flex items-center justify-between px-3',
-          !isLibraryView && 'border-t',
+          !isToolbarShown && 'hidden',
+          !isLibraryView && 'border-b',
           !isLibraryView && showFilmstrip && isFilmstripVisible ? 'border-surface' : 'border-transparent',
         )}
       >
         <div className="flex items-center gap-4">
           {isToolbarItemVisible('rating') && <StarRating rating={rating} onRate={onRate} disabled={isRatingDisabled} />}
-          {isToolbarItemVisible('rating') && hasColorActions && <div className="h-5 w-px bg-surface" />}
-          {isToolbarItemVisible('rating') && !hasColorActions && hasFlagActions && (
-            <div className="h-5 w-px bg-surface" />
-          )}
+          {isToolbarItemVisible('rating') && hasColorActions && <ToolbarDivider />}
+          {isToolbarItemVisible('rating') && !hasColorActions && hasFlagActions && <ToolbarDivider />}
           {hasColorActions && (
             <>
               <div className="flex items-center gap-1.5">
@@ -650,7 +630,7 @@ export default function BottomBar({
                   </button>
                 )}
               </div>
-              {hasFlagActions && <div className="h-5 w-px bg-surface" />}
+              {hasFlagActions && <ToolbarDivider />}
             </>
           )}
           {hasFlagActions && (
@@ -666,7 +646,7 @@ export default function BottomBar({
                     onClick={() => onFlag(ImageFlag.Rejected)}
                     data-tooltip={t('flags.rejectedShortcut')}
                   >
-                    <ImageFlagIcon flag={ImageFlag.Rejected} size={18} />
+                    <ImageFlagIcon flag={ImageFlag.Rejected} size={TOOLBAR_ICON_SIZE} />
                   </button>
                 )}
                 {isToolbarItemVisible('flagSelected') && (
@@ -679,7 +659,7 @@ export default function BottomBar({
                     onClick={() => onFlag(ImageFlag.Selected)}
                     data-tooltip={t('flags.selectedShortcut')}
                   >
-                    <ImageFlagIcon flag={ImageFlag.Selected} size={18} />
+                    <ImageFlagIcon flag={ImageFlag.Selected} size={TOOLBAR_ICON_SIZE} />
                   </button>
                 )}
                 {isToolbarItemVisible('flagDeferred') && (
@@ -692,7 +672,7 @@ export default function BottomBar({
                     onClick={() => onFlag(ImageFlag.Deferred)}
                     data-tooltip={t('flags.deferredShortcut')}
                   >
-                    <ImageFlagIcon flag={ImageFlag.Deferred} size={18} />
+                    <ImageFlagIcon flag={ImageFlag.Deferred} size={TOOLBAR_ICON_SIZE} />
                   </button>
                 )}
                 {isToolbarItemVisible('flagUnflagged') && (
@@ -702,7 +682,7 @@ export default function BottomBar({
                     onClick={() => onFlag(ImageFlag.Unflagged)}
                     data-tooltip={t('flags.unflaggedShortcut')}
                   >
-                    <ImageFlagIcon flag={ImageFlag.Unflagged} size={18} />
+                    <ImageFlagIcon flag={ImageFlag.Unflagged} size={TOOLBAR_ICON_SIZE} />
                   </button>
                 )}
                 {isToolbarItemVisible('deleteRejected') && (
@@ -712,11 +692,11 @@ export default function BottomBar({
                     onClick={onDeleteRejected}
                     data-tooltip={t('flags.deleteRejectedCount', { count: rejectedInCurrentFolder.length })}
                   >
-                    <Trash2 size={18} />
+                    <Trash2 size={TOOLBAR_ICON_SIZE} />
                   </button>
                 )}
               </div>
-              <div className="h-5 w-px bg-surface"></div>
+              <ToolbarDivider />
             </>
           )}
           <div className="flex items-center gap-2">
@@ -737,7 +717,7 @@ export default function BottomBar({
                       transition={{ duration: 0.15 }}
                       className="absolute"
                     >
-                      <Check size={18} className="text-green-500" />
+                      <Check size={TOOLBAR_ICON_SIZE} className="text-green-500" />
                     </motion.div>
                   ) : (
                     <motion.div
@@ -748,7 +728,7 @@ export default function BottomBar({
                       transition={{ duration: 0.15 }}
                       className="absolute"
                     >
-                      <Copy size={18} />
+                      <Copy size={TOOLBAR_ICON_SIZE} />
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -772,7 +752,7 @@ export default function BottomBar({
                       transition={{ duration: 0.15 }}
                       className="absolute"
                     >
-                      <Check size={18} className="text-green-500" />
+                      <Check size={TOOLBAR_ICON_SIZE} className="text-green-500" />
                     </motion.div>
                   ) : (
                     <motion.div
@@ -783,7 +763,7 @@ export default function BottomBar({
                       transition={{ duration: 0.15 }}
                       className="absolute"
                     >
-                      <ClipboardPaste size={18} />
+                      <ClipboardPaste size={TOOLBAR_ICON_SIZE} />
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -796,7 +776,7 @@ export default function BottomBar({
                 onClick={onOpenCopyPasteSettings}
                 data-tooltip={t('ui.bottomBar.tooltips.copyPasteSettings')}
               >
-                <Settings size={18} />
+                <Settings size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
 
@@ -807,12 +787,12 @@ export default function BottomBar({
                 onClick={onReset}
                 data-tooltip={t('contextMenus.editor.resetAdjustments')}
               >
-                <RotateCcw size={18} />
+                <RotateCcw size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
           </div>
 
-          <div className="h-5 w-px bg-surface"></div>
+          <ToolbarDivider />
 
           <div className="flex items-center gap-1">
             {isToolbarItemVisible('applyPreset') && (
@@ -833,7 +813,7 @@ export default function BottomBar({
                 }
                 data-tooltip={t('presetBatch.applyPreset')}
               >
-                <SwatchBook size={18} />
+                <SwatchBook size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('autoAdjust') && (
@@ -843,7 +823,7 @@ export default function BottomBar({
                 onClick={handleAutoAdjust}
                 data-tooltip={t('contextMenus.thumbnail.autoAdjust', { count: productivityCount })}
               >
-                <PencilSparkles size={18} />
+                <PencilSparkles size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('autoStraighten') && (
@@ -854,7 +834,7 @@ export default function BottomBar({
                 onClick={() => runShortcutAction('auto_straighten')}
                 data-tooltip={t('contextMenus.thumbnail.autoStraighten', { count: productivityCount })}
               >
-                <Wand2 size={18} />
+                <Wand2 size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('denoise') && (
@@ -864,7 +844,7 @@ export default function BottomBar({
                 onClick={openDenoise}
                 data-tooltip={t('contextMenus.thumbnail.denoise', { count: productivityCount })}
               >
-                <Grip size={18} />
+                <Grip size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('convertNegative') && (
@@ -874,7 +854,7 @@ export default function BottomBar({
                 onClick={() => setUI({ negativeModalState: { isOpen: true, targetPaths: productivityPaths } })}
                 data-tooltip={t('contextMenus.thumbnail.convertNegative', { count: productivityCount })}
               >
-                <Film size={18} />
+                <Film size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('stitchPanorama') && (
@@ -884,7 +864,7 @@ export default function BottomBar({
                 onClick={openPanorama}
                 data-tooltip={t('contextMenus.editor.stitchPanorama')}
               >
-                <SquaresUnite size={18} />
+                <SquaresUnite size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('mergeHdr') && (
@@ -894,7 +874,7 @@ export default function BottomBar({
                 onClick={openHdr}
                 data-tooltip={t('contextMenus.editor.mergeHdr')}
               >
-                <Images size={18} />
+                <Images size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('frameImage') && (
@@ -911,7 +891,7 @@ export default function BottomBar({
                 }
                 data-tooltip={t('contextMenus.thumbnail.collage', { count: productivityCount })}
               >
-                <LayoutTemplate size={18} />
+                <LayoutTemplate size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('cullImage') && (
@@ -931,12 +911,10 @@ export default function BottomBar({
                 }
                 data-tooltip={t('contextMenus.thumbnail.cullImage', { count: productivityCount })}
               >
-                <Users size={18} />
+                <Users size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
-            {hasProductivityActions && (hasCopyActions || hasStackActions) && (
-              <div className="h-5 w-px bg-surface mx-1" aria-hidden="true" />
-            )}
+            {hasProductivityActions && (hasCopyActions || hasStackActions) && <ToolbarDivider className="mx-1" />}
             {isToolbarItemVisible('physicalCopy') && (
               <button
                 className={productivityButtonClass}
@@ -944,7 +922,7 @@ export default function BottomBar({
                 onClick={handlePhysicalCopy}
                 data-tooltip={t('contextMenus.thumbnail.physicalCopy')}
               >
-                <Copy size={18} />
+                <Copy size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('virtualCopy') && (
@@ -954,10 +932,10 @@ export default function BottomBar({
                 onClick={handleVirtualCopy}
                 data-tooltip={t('contextMenus.thumbnail.virtualCopy')}
               >
-                <CopyPlus size={18} />
+                <CopyPlus size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
-            {hasCopyActions && hasStackActions && <div className="h-5 w-px bg-surface mx-1" aria-hidden="true" />}
+            {hasCopyActions && hasStackActions && <ToolbarDivider className="mx-1" />}
             {isToolbarItemVisible('stackSelected') && (
               <button
                 className={productivityButtonClass}
@@ -965,7 +943,7 @@ export default function BottomBar({
                 onClick={handleStackSelected}
                 data-tooltip={t('contextMenus.thumbnail.stackSelected', { count: productivityCount })}
               >
-                <Layers size={18} />
+                <Layers size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('toggleStack') && (
@@ -979,7 +957,7 @@ export default function BottomBar({
                     : t('contextMenus.thumbnail.collapseStack')
                 }
               >
-                <ListCollapse size={18} />
+                <ListCollapse size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('setStackCover') && (
@@ -989,7 +967,7 @@ export default function BottomBar({
                 onClick={handleMoveToTopOfStack}
                 data-tooltip={t('contextMenus.thumbnail.moveToTopOfStack')}
               >
-                <Star size={18} />
+                <Star size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('unstack') && (
@@ -999,7 +977,7 @@ export default function BottomBar({
                 onClick={handleUnstack}
                 data-tooltip={t('contextMenus.thumbnail.unstack')}
               >
-                <Ungroup size={18} />
+                <Ungroup size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
             {isToolbarItemVisible('autoStack') && (
@@ -1008,7 +986,7 @@ export default function BottomBar({
                 onClick={() => openCaptureTimeStackModal(productivityPaths)}
                 data-tooltip={t('contextMenus.thumbnail.autoStackByCaptureTime')}
               >
-                <Clock size={18} />
+                <Clock size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
           </div>
@@ -1016,13 +994,13 @@ export default function BottomBar({
           {/* Quick Filter and Select by live in the title bar; only without one do they stay here. */}
           {!isTitleBarShown && (
             <>
-              <div className="h-5 w-px bg-surface"></div>
+              <ToolbarDivider />
               <LibraryFilterControls isItemVisible={isToolbarItemVisible} />
             </>
           )}
 
           <div className="flex items-center">
-            <div className="h-5 w-px bg-surface mr-4"></div>
+            <ToolbarDivider className="mr-4" />
             <Text as="span" className="whitespace-nowrap">
               {showSelectionCounter
                 ? t('ui.bottomBar.imagesSelected', { current: numSelected, total })
@@ -1038,7 +1016,7 @@ export default function BottomBar({
                 className="flex items-center gap-2 w-40"
                 data-tooltip={t('library.header.viewOptions.thumbnailSize')}
               >
-                <Images size={16} className="text-text-secondary shrink-0" />
+                <Images size={TOOLBAR_ICON_SIZE} className="text-text-secondary shrink-0" />
                 <div className="relative flex-1 h-5">
                   <div className="absolute top-1/2 left-0 w-full h-1.5 -translate-y-1/2 bg-surface rounded-full pointer-events-none" />
                   <input
@@ -1119,7 +1097,7 @@ export default function BottomBar({
             )}
             {showFilmstrip && isToolbarItemVisible('filmstrip') && (
               <>
-                <div className="h-5 w-px bg-surface"></div>
+                <ToolbarDivider />
                 <button
                   className="p-1.5 rounded-md text-text-secondary hover:bg-surface hover:text-text-primary transition-colors"
                   onClick={() => setIsFilmstripVisible?.(!isFilmstripVisible)}
@@ -1129,7 +1107,11 @@ export default function BottomBar({
                       : t('ui.bottomBar.tooltips.expandFilmstrip')
                   }
                 >
-                  {isFilmstripVisible ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
+                  {isFilmstripVisible ? (
+                    <ChevronDown size={TOOLBAR_ICON_SIZE} />
+                  ) : (
+                    <ChevronUp size={TOOLBAR_ICON_SIZE} />
+                  )}
                 </button>
               </>
             )}
@@ -1143,7 +1125,7 @@ export default function BottomBar({
             aria-expanded={isCustomizeOpen}
             aria-haspopup="menu"
           >
-            <SlidersHorizontal size={18} />
+            <SlidersHorizontal size={TOOLBAR_ICON_SIZE} />
           </button>
           <AnimatePresence>
             {isCustomizeOpen && (
@@ -1179,6 +1161,29 @@ export default function BottomBar({
           </AnimatePresence>
         </div>
       </div>
+
+      {!isLibraryView && showFilmstrip && (
+        <div
+          className={clsx('overflow-hidden', !isResizing && 'transition-all duration-300 ease-in-out')}
+          style={{ height: isFilmstripVisible ? `${filmstripHeight}px` : '0px' }}
+        >
+          <div className="w-full p-2" style={{ height: `${filmstripHeight}px` }}>
+            <Filmstrip
+              imageList={imageList}
+              imageRatings={imageRatings}
+              isLoading={isLoading}
+              multiSelectedPaths={multiSelectedPaths}
+              onClearSelection={onClearSelection}
+              onContextMenu={onContextMenu}
+              onImageSelect={onImageSelect}
+              onRequestThumbnails={onRequestThumbnails}
+              selectedImage={selectedImage}
+              thumbnailAspectRatio={thumbnailAspectRatio}
+              groupBadgeInfo={groupBadgeInfo}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
