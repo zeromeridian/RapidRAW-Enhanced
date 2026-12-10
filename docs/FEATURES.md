@@ -88,6 +88,9 @@ details are in `RELEASE_NOTES.MD`.
   Develop's Back arrow; Info, Tagging and Export stay at the right.
   New installs show a smaller Productivity set (Apply Preset, Auto
   Adjust, Denoise, Cull); the rest start hidden in Customize toolbar.
+  An expanded stack's cells share one shade, joined across the gaps,
+  24 grey levels from the normal cell in every theme; in Graphite the
+  grid and filmstrip sit on a lighter ground (95) with cells at 103.
 - **Square corners** inside the window (one theme setting in `styles.css`);
   circles such as slider knobs and colour dots, and the macOS window
   corners, stay round.

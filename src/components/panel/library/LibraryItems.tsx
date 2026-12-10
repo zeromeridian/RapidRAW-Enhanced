@@ -14,7 +14,14 @@ import { reorderStackPaths } from '../../../utils/imageStacks';
 import { getDisplayFilename, getFileTypeBadgeLabel } from '../../../utils/outputNaming';
 import { getImageFlag } from '../../../utils/imageFlags';
 import ImageFlagBadge from '../../ui/ImageFlagBadge';
-import { RejectedDim, StackBand, StackMarks, ThumbnailBadges, thumbnailStateClass } from '../../ui/ThumbnailCell';
+import {
+  RejectedDim,
+  StackBand,
+  StackMarks,
+  ThumbnailBadges,
+  isInExpandedStack,
+  thumbnailStateClass,
+} from '../../ui/ThumbnailCell';
 import { writeLibraryDragPayload } from '../../../utils/libraryDragDrop';
 import { lightsOutTarget } from '../../../utils/lightsOut';
 import { getImageDimensions } from '../../../utils/imageDimensions';
@@ -165,8 +172,13 @@ const ThumbnailComponent = ({
   return (
     <div
       className={clsx(
-        'aspect-square rounded-md p-1.5 cursor-pointer group relative transition-all duration-150',
-        thumbnailStateClass({ isActive, isSelected, isForcedHover }, 'shaded'),
+        // Exactly its grid slot (`itemWidth` square): `aspect-square` let content stretch the cell over
+        // the row gap, so rows touched and the stack band stopped short of the cells.
+        'w-full h-full rounded-md p-1.5 cursor-pointer group relative transition-all duration-150',
+        thumbnailStateClass(
+          { isActive, isSelected, isForcedHover, isInStack: isInExpandedStack(stackVisual) },
+          'shaded',
+        ),
         isStackDragging && 'opacity-50',
       )}
       data-bench-id="thumbnail"
@@ -676,7 +688,7 @@ const ListItemComponent = ({
           )}
         />
       )}
-      {stackVisual && !stackVisual.collapsed && (
+      {isInExpandedStack(stackVisual) && (
         <div className="absolute inset-0 bg-text-primary/[0.08] pointer-events-none" />
       )}
       <div

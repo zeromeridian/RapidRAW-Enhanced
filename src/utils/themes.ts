@@ -8,15 +8,26 @@ export interface ThemeProps {
 }
 
 /**
- * Thumbnail cell colours (`ThumbnailCell.tsx`) shared by every theme: the cell behind a photo and
- * the dimming of a rejected photo. Each theme sets its own active and selected cell shading
+ * Thumbnail cell colours (`ThumbnailCell.tsx`) shared by every theme: the ground behind the Library
+ * grid's and the filmstrip's cells, the cell behind a photo and the dimming of a rejected photo. A
+ * theme may set its own ground and cell. Each theme sets its own active and selected cell shading
  * (`--app-cell-active`, `--app-cell-selected`), Lightroom Classic style: bright behind the active
- * photo, mid-grey behind the selected ones (Plan item 113).
+ * photo, mid-grey behind the selected ones (Plan item 113), and the shading of an expanded stack's
+ * cells (`--app-cell-stack`), `STACK_CELL_STEP` levels from its cell towards its text, so a stack
+ * reads as one unit equally clearly in every theme (Plan item 106).
  */
 const CELL_COLORS = {
+  '--app-cell-ground': 'var(--app-bg-secondary)',
   '--app-cell': 'var(--app-surface)',
   '--app-cell-rejected': 'rgb(0 0 0 / 0.6)',
 };
+
+/**
+ * Grey levels between a theme's cell and its stack cell (owner, 2026-12-10: the same gap in every theme,
+ * clearly visible). Each theme's selected cell stays at least this far from its stack cell.
+ */
+const STACK_CELL_STEP = 24;
+const grey = (level: number) => `rgb(${level}, ${level}, ${level})`;
 
 export const THEMES: Array<ThemeProps> = [
   {
@@ -28,6 +39,7 @@ export const THEMES: Array<ThemeProps> = [
       // Lightroom Classic's measured active (196) and selected (120) cells.
       '--app-cell-active': 'rgb(196, 196, 196)',
       '--app-cell-selected': 'rgb(120, 120, 120)',
+      '--app-cell-stack': grey(28 + STACK_CELL_STEP), // from the cell, `--app-surface` 28
       '--app-bg-primary': 'rgb(24, 24, 24)',
       '--app-bg-secondary': 'rgb(35, 35, 35)',
       '--app-surface': 'rgb(28, 28, 28)',
@@ -51,8 +63,13 @@ export const THEMES: Array<ThemeProps> = [
     splashImage: '/splash-dark.jpg',
     cssVariables: {
       ...CELL_COLORS,
+      // Lightroom Classic's measured filmstrip ground (95), with cells a step lighter.
+      '--app-cell-ground': 'rgb(95, 95, 95)',
+      '--app-cell': grey(103),
+      '--app-cell-stack': grey(103 + STACK_CELL_STEP),
       '--app-cell-active': 'rgb(196, 196, 196)',
-      '--app-cell-selected': 'rgb(128, 128, 128)',
+      // Above LrC's measured 120–135, so selected stays clearly apart from the stack shading.
+      '--app-cell-selected': 'rgb(150, 150, 150)',
       '--app-bg-primary': 'rgb(22, 22, 22)',
       '--app-bg-secondary': 'rgb(44, 44, 44)',
       '--app-surface': 'rgb(70, 70, 70)',
@@ -77,7 +94,8 @@ export const THEMES: Array<ThemeProps> = [
       ...CELL_COLORS,
       // Darker than the light panels, so the active cell stands out the way a bright one does on dark.
       '--app-cell-active': 'rgb(150, 150, 150)',
-      '--app-cell-selected': 'rgb(205, 205, 205)',
+      '--app-cell-selected': 'rgb(190, 190, 190)',
+      '--app-cell-stack': grey(241 - STACK_CELL_STEP), // from the cell, `--app-surface` 241
       '--app-bg-primary': 'rgb(245, 245, 245)',
       '--app-bg-secondary': 'rgb(255, 255, 255)',
       '--app-surface': 'rgb(241, 241, 241)',
@@ -100,7 +118,8 @@ export const THEMES: Array<ThemeProps> = [
     cssVariables: {
       ...CELL_COLORS,
       '--app-cell-active': 'rgb(215, 215, 215)',
-      '--app-cell-selected': 'rgb(150, 150, 150)',
+      '--app-cell-selected': 'rgb(160, 160, 160)',
+      '--app-cell-stack': grey(108 + STACK_CELL_STEP), // from the cell, `--app-surface` 108
       '--app-bg-primary': 'rgb(112, 112, 112)',
       '--app-bg-secondary': 'rgb(118, 118, 118)',
       '--app-surface': 'rgb(108, 108, 108)',

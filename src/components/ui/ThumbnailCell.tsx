@@ -20,12 +20,18 @@ export interface ThumbnailState {
   isSelected: boolean;
   /** Draws the hover ring without the pointer, e.g. while a context menu is open on the cell. */
   isForcedHover?: boolean;
+  /** A photo of an expanded stack: a `shaded` cell takes the stack shading while not selected. */
+  isInStack?: boolean;
 }
+
+/** Whether a photo is shown as part of an expanded stack (`StackBand`, the stack cell shading). */
+export const isInExpandedStack = (info?: StackVisualInfo): info is StackVisualInfo => !!info && !info.collapsed;
 
 /**
  * Where a cell draws its state:
  * - `shaded`: Lightroom Classic's cell shading (Plan item 113) on a thumbnail's frame, the cell
- *   itself with padding around its content (grid, filmstrip); hover draws an outline in the frame.
+ *   itself with padding around its content (grid, filmstrip); hover draws an outline in the frame,
+ *   and an idle cell is `bg-cell`, or `bg-cell-stack` in an expanded stack.
  *   Keep `RejectedDim` inside the content, so a rejected photo keeps its shaded frame.
  * - `inset`: an outline on an overlay inside a large preview (culling).
  * - `row`: an outline on an overlay inside a list row (the row tints its own background).
@@ -40,8 +46,8 @@ const STATE_CLASSES: Record<
   shaded: {
     active: 'bg-cell-active',
     selected: 'bg-cell-selected',
-    forcedHover: 'bg-cell ring-2 ring-inset ring-hover-color',
-    idle: 'bg-cell hover:ring-2 hover:ring-inset hover:ring-hover-color',
+    forcedHover: 'ring-2 ring-inset ring-hover-color',
+    idle: 'hover:ring-2 hover:ring-inset hover:ring-hover-color',
   },
   inset: {
     active: 'ring-2 ring-inset ring-cell-active',
@@ -58,13 +64,14 @@ const STATE_CLASSES: Record<
 };
 
 export function thumbnailStateClass(
-  { isActive, isSelected, isForcedHover = false }: ThumbnailState,
+  { isActive, isSelected, isForcedHover = false, isInStack = false }: ThumbnailState,
   placement: ThumbnailStatePlacement,
 ): string {
   const classes = STATE_CLASSES[placement];
   if (isActive) return classes.active;
   if (isSelected) return classes.selected;
-  return isForcedHover ? classes.forcedHover : classes.idle;
+  const idle = isForcedHover ? classes.forcedHover : classes.idle;
+  return placement === 'shaded' ? clsx(isInStack ? 'bg-cell-stack' : 'bg-cell', idle) : idle;
 }
 
 /**
@@ -205,19 +212,23 @@ const startsStack = (position: StackMemberPosition) => position === 'first' || p
 const endsStack = (position: StackMemberPosition) => position === 'last' || position === 'only';
 
 /**
- * Behind each photo of an expanded stack, Lightroom Classic style (Plan item 82): one slightly
- * lighter band joins the stack's cells across the `gap` between them, with grip bars at its start
- * and end that collapse the stack. Place it first in a `relative` cell wrapper.
+ * Behind each photo of an expanded stack, Lightroom Classic style (Plan item 82): one band in the
+ * stack's cell shading joins the stack's cells across the `gap` between them, exactly as tall as the
+ * cells and ending at the stack's first and last cells, so neighbouring stacks and rows stay apart.
+ * Grip bars in the gap before and after the stack collapse it. Place it first in a `relative` cell
+ * wrapper.
  */
 export const StackBand = ({ info, gap, path }: { info?: StackVisualInfo; gap: number; path: string }) => {
   const { t } = useTranslation();
-  if (!info || info.collapsed) return null;
+  if (!isInExpandedStack(info)) return null;
   const half = gap / 2;
+  const starts = startsStack(info.position);
+  const ends = endsStack(info.position);
   const grip = (side: 'left' | 'right') => (
     <button
       type="button"
       className="absolute top-0 bottom-0 flex items-center justify-center gap-px pointer-events-auto cursor-pointer opacity-60 hover:opacity-100"
-      style={{ [side]: 0, width: half }}
+      style={{ [side]: -half, width: half }}
       data-tooltip={t('ui.bottomBar.tooltips.toggleStack')}
       onClick={(event) => {
         event.stopPropagation();
@@ -231,14 +242,14 @@ export const StackBand = ({ info, gap, path }: { info?: StackVisualInfo; gap: nu
   return (
     <div
       className={clsx(
-        'absolute pointer-events-none bg-text-primary/[0.08]',
-        startsStack(info.position) && 'rounded-l-md',
-        endsStack(info.position) && 'rounded-r-md',
+        'absolute top-0 bottom-0 pointer-events-none bg-cell-stack',
+        starts && 'rounded-l-md',
+        ends && 'rounded-r-md',
       )}
-      style={{ top: -half / 2, bottom: -half / 2, left: -half, right: -half }}
+      style={{ left: starts ? 0 : -half, right: ends ? 0 : -half }}
     >
-      {startsStack(info.position) && grip('left')}
-      {endsStack(info.position) && grip('right')}
+      {starts && grip('left')}
+      {ends && grip('right')}
     </div>
   );
 };

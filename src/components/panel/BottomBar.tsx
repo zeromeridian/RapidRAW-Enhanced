@@ -1168,7 +1168,10 @@ export default function BottomBar({
           className={clsx('overflow-hidden', !isResizing && 'transition-all duration-300 ease-in-out')}
           style={{ height: isFilmstripVisible ? `${filmstripHeight}px` : '0px' }}
         >
-          <div className="w-full p-2" style={{ height: `${filmstripHeight}px` }}>
+          <div
+            className={clsx('w-full p-2 bg-cell-ground', isToolbarShown ? 'rounded-b-lg' : 'rounded-lg')}
+            style={{ height: `${filmstripHeight}px` }}
+          >
             <Filmstrip
               imageList={imageList}
               imageRatings={imageRatings}

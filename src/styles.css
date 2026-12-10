@@ -15,7 +15,9 @@
   --color-accent: var(--app-accent);
   --color-border-color: var(--app-border-color);
   --color-hover-color: var(--app-hover-color);
+  --color-cell-ground: var(--app-cell-ground);
   --color-cell: var(--app-cell);
+  --color-cell-stack: var(--app-cell-stack);
   --color-cell-active: var(--app-cell-active);
   --color-cell-selected: var(--app-cell-selected);
   --color-cell-rejected: var(--app-cell-rejected);

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { List, useListCallbackRef } from 'react-window';
 import { ChevronUp, ChevronDown } from 'lucide-react';
 import debounce from 'lodash.debounce';
+import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { Row } from './LibraryItems';
 import { useShallow } from 'zustand/react/shallow';
@@ -546,7 +547,8 @@ export default function LibraryGrid(props: any) {
   return (
     <div
       ref={libraryContainerRef}
-      className="flex-1 w-full h-full"
+      // The grid's cells sit on the cell ground, as the filmstrip's do; list rows keep the pane's colour.
+      className={clsx('flex-1 w-full h-full', !gridData.isListView && 'bg-cell-ground')}
       onClick={props.onClearSelection}
       onContextMenu={props.onEmptyAreaContextMenu}
     >

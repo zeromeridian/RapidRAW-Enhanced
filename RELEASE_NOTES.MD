@@ -5,6 +5,57 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.161.4-dev-ui-look — 2026-12-10
+
+### Fixes
+
+- Library grid: photos no longer run into the row below; the gap
+  between rows is back, and the shade between photos of a stack now
+  ends exactly where the photos do.
+
+### Interface
+
+- Stacked photos stand out more clearly from other photos in every
+  theme. Selected photos are a little lighter (darker on Light) so they
+  stay easy to tell from stacked ones.
+
+## 1.161.3-dev-ui-look — 2026-12-10
+
+### Fixes
+
+- The shade behind an expanded stack no longer pokes out above and below
+  its photos where rows meet, and two stacks side by side no longer run
+  together: each stack ends at its first and last photo, with its
+  collapse grips in the gap beside it.
+
+## 1.161.2-dev-ui-look — 2026-12-10
+
+### Interface
+
+- An expanded stack's photos now stand out by the same amount in every
+  theme: lighter than other photos on Dark, Graphite and Grey, darker on
+  Light.
+- Graphite: selected photos are a touch lighter, so they stay clearly
+  apart from stacked ones.
+
+## 1.161.1-dev-ui-look — 2026-12-10
+
+### Interface
+
+- The shade of an expanded stack's photos is now clearly lighter than
+  other photos on dark themes (and clearly darker on Light).
+
+## 1.161.0-dev-ui-look — 2026-12-10
+
+### Interface
+
+- Stacks read as one unit: when a stack is expanded, its photos share a
+  slightly lighter cell shade (darker in the Light theme), joined across
+  the gaps, in the Library grid and the filmstrip.
+- Graphite: the Library grid and the filmstrip sit on a lighter grey
+  ground with slightly lighter cells, after Lightroom Classic, so the
+  selected and active photos stand out from the panels around them.
+
 ## 1.160.0-dev-ui-look — 2026-12-10
 
 ### Interface

@@ -12,7 +12,14 @@ import { useLibraryStore } from '../../store/useLibraryStore';
 import { GroupBadgeInfo } from '../../utils/imageGrouping';
 import { getImageFlag } from '../../utils/imageFlags';
 import ImageFlagBadge from '../ui/ImageFlagBadge';
-import { RejectedDim, StackBand, StackMarks, ThumbnailBadges, thumbnailStateClass } from '../ui/ThumbnailCell';
+import {
+  RejectedDim,
+  StackBand,
+  StackMarks,
+  ThumbnailBadges,
+  isInExpandedStack,
+  thumbnailStateClass,
+} from '../ui/ThumbnailCell';
 import { useCtrlClickMenuGuard } from '../../hooks/useCtrlClickMenuGuard';
 
 const HORIZONTAL_PADDING = 4;
@@ -159,7 +166,10 @@ const FilmstripThumbnail = memo(
       <div
         className={clsx(
           'h-full w-full rounded-md p-1 cursor-pointer shrink-0 group relative transition-all duration-150',
-          thumbnailStateClass({ isActive, isSelected }, 'shaded'),
+          thumbnailStateClass(
+            { isActive, isSelected, isInStack: isInExpandedStack(stackBadge?.stackVisual) },
+            'shaded',
+          ),
         )}
         {...ctrlClickMenuGuard}
         onClick={(e: any) => {
