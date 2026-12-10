@@ -137,4 +137,5 @@ export const THEMES: Array<ThemeProps> = [
   },
 ];
 
-export const DEFAULT_THEME_ID = Theme.Dark;
+/** The theme of new installs (Plan item 106); existing settings keep the theme they saved. */
+export const DEFAULT_THEME_ID = Theme.Graphite;

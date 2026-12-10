@@ -76,7 +76,8 @@ details are in `RELEASE_NOTES.MD`.
   Command+D on macOS or Ctrl+D on Windows and Linux.
 - **Graphite theme** (Plan item 106, in progress): sections and panels
   separated by close grey levels after Lightroom Classic (panel 44,
-  section boxes 70, labels 190); selectable beside Dark, Light and Grey.
+  section boxes 70, labels 190); the default for new installs (with
+  Compact density), selectable beside Dark, Light and Grey.
   In every theme, panel sections are edge-to-edge boxes split by a
   dark-over-light divider pair; in Compact, tool headings are grey
   bands and slider rows are 20 px apart. A section's eye is always shown

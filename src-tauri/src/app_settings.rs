@@ -1155,7 +1155,8 @@ impl Default for AppSettings {
             live_preview_quality: Some("high".to_string()),
             sort_criteria: None,
             filter_criteria: None,
-            theme: Some("dark".to_string()),
+            // New installs only: existing settings keep the theme they saved (Plan item 106).
+            theme: Some("graphite".to_string()),
             font_family: None,
             panel_density: None,
             decorations: Some(false),

@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.165.0-dev-ui-look — 2026-12-10
+
+### Interface
+
+- New installs start with the Graphite theme and the Compact panel
+  density. If you already use ThisIsRAW, your theme stays as it is;
+  you can switch to Graphite in Settings → Interface.
+
 ## 1.164.0-dev-ui-look — 2026-12-10
 
 ### Library
