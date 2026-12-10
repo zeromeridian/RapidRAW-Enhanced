@@ -196,7 +196,7 @@ export default function CopyPasteSettingsModal({ isOpen, onClose, onSave, settin
         <Text variant={TextVariants.title} className="mb-4">
           {t('modals.copyPaste.title')}
         </Text>
-        <div className="grow overflow-y-auto pr-2 -mr-2 space-y-6">
+        <div className="grow overflow-y-auto pr-2 -mr-2 section-stack">
           <div>
             <Text variant={TextVariants.heading} className="block mb-2">
               {t('modals.copyPaste.pasteMode')}

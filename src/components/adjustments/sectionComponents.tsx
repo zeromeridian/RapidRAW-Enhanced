@@ -1,4 +1,4 @@
-import { ComponentType, useContext, useMemo } from 'react';
+import { ComponentType, useCallback, useContext, useMemo, useState } from 'react';
 import BasicAdjustments from './Basic';
 import CurveGraph from './Curves';
 import ColorPanel from './Color';
@@ -44,6 +44,25 @@ function createSectionComponent(section: string): SectionComponent {
   function AdjustmentSection(props: AdjustmentSectionProps) {
     const parent = useContext(AdjustmentPanelContext);
     const visibility = props.adjustments?.sectionVisibility;
+    // The shown blocks and their places: which one is first depends on what the sources render.
+    const [shownTools, setShownTools] = useState<ReadonlyMap<string, number>>(new Map());
+    const registerTool = useCallback((id: string, order: number) => {
+      setShownTools((shown) => new Map(shown).set(id, order));
+      return () =>
+        setShownTools((shown) => {
+          const next = new Map(shown);
+          next.delete(id);
+          return next;
+        });
+    }, []);
+    const firstTool = useMemo(
+      () =>
+        [...shownTools].reduce<[string, number] | undefined>(
+          (first, tool) => (first && first[1] <= tool[1] ? first : tool),
+          undefined,
+        )?.[0],
+      [shownTools],
+    );
     const context = useMemo(
       () => ({
         ...parent,
@@ -53,13 +72,15 @@ function createSectionComponent(section: string): SectionComponent {
         // An older edit can have only some of a section's tools switched off: those show dimmed.
         hiddenTools:
           getSectionEye(visibility, section) === 'partial' ? getHiddenSectionGroups(visibility, section) : undefined,
+        registerTool,
+        firstTool,
       }),
-      [parent, visibility],
+      [parent, visibility, registerTool, firstTool],
     );
 
     return (
       <AdjustmentPanelContext.Provider value={context}>
-        <div className="flex flex-col gap-4 compact:gap-2">
+        <div className="flex flex-col gap-(--divider-gap) [--divider-gap:--spacing(6)] compact:[--divider-gap:--spacing(4)]">
           {sources.map((Source, index) => (
             <Source key={index} {...props} />
           ))}

@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useContext } from 'react';
+import { createContext, ReactNode, useContext, useLayoutEffect } from 'react';
 import { Star } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
@@ -18,6 +18,10 @@ interface AdjustmentPanelContextValue {
   hiddenTools?: ReadonlyArray<string>;
   /** The tools are shown in Favorites, away from their section's heading. */
   isInFavorites?: boolean;
+  /** A section's shown blocks register here, so all but the first get a divider above them. */
+  registerTool?: (id: string, order: number) => () => void;
+  /** The shown block that comes first in the Customize Panels order. */
+  firstTool?: string;
 }
 
 export const AdjustmentPanelContext = createContext<AdjustmentPanelContextValue>({ canFavorite: false });
@@ -86,12 +90,14 @@ export default function AdjustmentTool({
   isSectionNamesake = false,
 }: AdjustmentToolProps) {
   const { t } = useTranslation();
-  const { tools, hiddenTools, isInFavorites } = useContext(AdjustmentPanelContext);
+  const { tools, hiddenTools, isInFavorites, registerTool, firstTool } = useContext(AdjustmentPanelContext);
   const tool = ADJUSTMENT_TOOLS_BY_ID[id];
   const order = useSettingsStore((state) =>
     getAdjustmentToolOrder(tool.section, state.appSettings?.adjustmentLayout?.toolOrder).indexOf(id),
   );
-  if (tools && !tools.includes(id)) return null;
+  const isShown = !tools || tools.includes(id);
+  useLayoutEffect(() => (isShown ? registerTool?.(id, order) : undefined), [isShown, registerTool, id, order]);
+  if (!isShown) return null;
   const favorite = favoriteKey('tool', id);
   const showsTitle = !isUntitled && (!isSectionNamesake || isInFavorites);
   const blockProps = {
@@ -100,6 +106,7 @@ export default function AdjustmentTool({
       // In Compact a shown heading is a band across the top of the block (Plan item 106).
       showsTitle && 'compact:pt-0',
       hiddenTools?.includes(id) && 'opacity-30',
+      firstTool !== undefined && firstTool !== id && 'divider-above',
     ),
     style: { order },
     [FAVORITE_DATA_ATTRIBUTE]: favorite,

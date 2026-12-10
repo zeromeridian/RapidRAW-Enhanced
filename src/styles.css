@@ -96,6 +96,31 @@
   box-shadow: inset 0 1px 0 var(--app-divider-light);
 }
 
+/* Headed sections stacked in a panel or dialog whose controls sit straight on the panel (Plan item
+   106): the same two lines as `section-box`, dark over light, halfway between neighbouring sections. */
+@utility section-stack {
+  & > * + * {
+    @apply mt-4 pt-4 compact:mt-2 compact:pt-2;
+    border-top: 1px solid var(--app-divider-dark);
+    box-shadow: inset 0 1px 0 var(--app-divider-light);
+  }
+}
+
+/* The same pair drawn halfway up the gap above an item of a flex column, for items placed with CSS
+   `order`, where `section-stack`'s sibling rule cannot tell which item is first. The column sets
+   `--divider-gap`, its gap (Plan item 106). */
+@utility divider-above {
+  position: relative;
+  &::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: calc(-0.5 * var(--divider-gap) - 1px);
+    border-top: 1px solid var(--app-divider-dark);
+    border-bottom: 1px solid var(--app-divider-light);
+  }
+}
+
 @utility slider-thumb-active {
   &.slider-input::-webkit-slider-thumb {
     @apply scale-110;

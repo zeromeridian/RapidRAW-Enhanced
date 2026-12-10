@@ -23,26 +23,28 @@ export default function LensGeometryPanel() {
       <PanelHeader title={t('editor.adjustments.sections.lensGeometry')} />
       <AdjustmentPanelContext.Provider value={LENS_GEOMETRY_CONTEXT}>
         <div className="grow overflow-y-auto p-4 compact:p-2.5 flex flex-col gap-6 compact:gap-3 text-text-secondary">
-          <LensCorrection
-            adjustments={adjustments}
-            onChange={applyLens}
-            onReset={(params) =>
-              setAdjustments((previous: Adjustments) => ({
-                ...previous,
-                ...params,
-                [DetailsAdjustment.ChromaticAberrationRedCyan]: INITIAL_ADJUSTMENTS.chromaticAberrationRedCyan,
-                [DetailsAdjustment.ChromaticAberrationBlueYellow]: INITIAL_ADJUSTMENTS.chromaticAberrationBlueYellow,
-              }))
-            }
-            selectedImage={selectedImage}
-          >
-            <ChromaticAberration
+          <div className="section-stack">
+            <LensCorrection
               adjustments={adjustments}
-              onDragStateChange={onDragStateChange}
-              setAdjustments={setAdjustments}
-            />
-          </LensCorrection>
-          <Perspective />
+              onChange={applyLens}
+              onReset={(params) =>
+                setAdjustments((previous: Adjustments) => ({
+                  ...previous,
+                  ...params,
+                  [DetailsAdjustment.ChromaticAberrationRedCyan]: INITIAL_ADJUSTMENTS.chromaticAberrationRedCyan,
+                  [DetailsAdjustment.ChromaticAberrationBlueYellow]: INITIAL_ADJUSTMENTS.chromaticAberrationBlueYellow,
+                }))
+              }
+              selectedImage={selectedImage}
+            >
+              <ChromaticAberration
+                adjustments={adjustments}
+                onDragStateChange={onDragStateChange}
+                setAdjustments={setAdjustments}
+              />
+            </LensCorrection>
+            <Perspective />
+          </div>
           <LensNotices hasMasks={adjustments.masks.length > 0} />
         </div>
       </AdjustmentPanelContext.Provider>

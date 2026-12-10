@@ -5,6 +5,41 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.163.3-dev-ui-look — 2026-12-10
+
+### Interface
+
+- Divider lines are a little easier to see in every theme: between
+  sections and tools, around section boxes and between toolbar groups.
+
+## 1.163.2-dev-ui-look — 2026-12-10
+
+### Interface
+
+- The same thin line now separates the sections of the Crop, Metadata
+  and Lens & Geometry panels, the Import, Copy & Paste, Collage,
+  Transform and Negative Conversion dialogs, and Library's View
+  Options.
+
+## 1.163.1-dev-ui-look — 2026-12-10
+
+### Interface
+
+- Inside a Develop section, each tool (for example Motion Blur and
+  Gaussian Blur under Blur) is separated from the one above by a thin
+  line and a little more space.
+
+## 1.163.0-dev-ui-look — 2026-12-10
+
+### Interface
+
+- Each Develop section's eye is always visible at the left of its
+  heading, as in Lightroom Classic: dimmed while the section is on,
+  lit when it is switched off. It no longer hides until you hover.
+- The Export panel's sections are separated by a thin line, so
+  Destination, File Settings, File Naming, Image Sizing, Watermark and
+  Advanced are easier to tell apart.
+
 ## 1.162.0-dev-ui-look — 2026-12-10
 
 ### Export

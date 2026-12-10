@@ -392,7 +392,7 @@ export function ViewOptionsDropdown({
       contentClassName="library-view-options-menu w-[380px]"
     >
       <div className="library-view-options-content">
-        <div className="library-view-options-section py-4 px-2 space-y-5">
+        <div className="library-view-options-section py-4 px-2 section-stack">
           <div>
             <div className="px-3 py-1 relative flex items-center">
               <Text as="div" variant={TextVariants.small} weight={TextWeights.semibold} className="uppercase">

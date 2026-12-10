@@ -79,7 +79,12 @@ details are in `RELEASE_NOTES.MD`.
   section boxes 70, labels 190); selectable beside Dark, Light and Grey.
   In every theme, panel sections are edge-to-edge boxes split by a
   dark-over-light divider pair; in Compact, tool headings are grey
-  bands and slider rows are 20 px apart. Toolbars (title bar, Develop's
+  bands and slider rows are 20 px apart. A section's eye is always shown
+  at the left of its heading, dimmed while on, lit when off. The same
+  divider pair runs between the tools inside a section and between the
+  headed sections of other panels and dialogs (Export, Crop, Metadata,
+  Lens & Geometry, Import, Copy & Paste, Collage, Transform, Negative
+  Conversion, Library View Options). Toolbars (title bar, Develop's
   photo row, bottom bar) share 16 px icons, square tile buttons with a
   lighter tile for the active state, and the divider pair between groups.
   In Develop the bottom toolbar sits between the photo and the filmstrip;

@@ -215,72 +215,74 @@ export default function NegativeConversionModal({
       </div>
 
       <div className="grow overflow-y-auto p-4 flex flex-col gap-8">
-        <div
-          className={clsx('transition-opacity duration-200', isSaving && 'opacity-50 pointer-events-none grayscale')}
-        >
-          <Text variant={TextVariants.heading} className="mb-2">
-            {t('modals.negativeConversion.colorTiming')}
-          </Text>
-          <div className="space-y-3">
-            <Slider
-              label={t('modals.negativeConversion.redWeight')}
-              value={params.red_weight}
-              min={0.5}
-              max={2.0}
-              step={0.01}
-              defaultValue={1}
-              onChange={(e) => handleParamChange('red_weight', Number(e.target.value))}
-              fillOrigin="min"
-            />
-            <Slider
-              label={t('modals.negativeConversion.greenWeight')}
-              value={params.green_weight}
-              min={0.5}
-              max={2.0}
-              step={0.01}
-              defaultValue={1}
-              onChange={(e) => handleParamChange('green_weight', Number(e.target.value))}
-              fillOrigin="min"
-            />
-            <Slider
-              label={t('modals.negativeConversion.blueWeight')}
-              value={params.blue_weight}
-              min={0.5}
-              max={2.0}
-              step={0.01}
-              defaultValue={1}
-              onChange={(e) => handleParamChange('blue_weight', Number(e.target.value))}
-              fillOrigin="min"
-            />
+        <div className="section-stack">
+          <div
+            className={clsx('transition-opacity duration-200', isSaving && 'opacity-50 pointer-events-none grayscale')}
+          >
+            <Text variant={TextVariants.heading} className="mb-2">
+              {t('modals.negativeConversion.colorTiming')}
+            </Text>
+            <div className="space-y-3">
+              <Slider
+                label={t('modals.negativeConversion.redWeight')}
+                value={params.red_weight}
+                min={0.5}
+                max={2.0}
+                step={0.01}
+                defaultValue={1}
+                onChange={(e) => handleParamChange('red_weight', Number(e.target.value))}
+                fillOrigin="min"
+              />
+              <Slider
+                label={t('modals.negativeConversion.greenWeight')}
+                value={params.green_weight}
+                min={0.5}
+                max={2.0}
+                step={0.01}
+                defaultValue={1}
+                onChange={(e) => handleParamChange('green_weight', Number(e.target.value))}
+                fillOrigin="min"
+              />
+              <Slider
+                label={t('modals.negativeConversion.blueWeight')}
+                value={params.blue_weight}
+                min={0.5}
+                max={2.0}
+                step={0.01}
+                defaultValue={1}
+                onChange={(e) => handleParamChange('blue_weight', Number(e.target.value))}
+                fillOrigin="min"
+              />
+            </div>
           </div>
-        </div>
 
-        <div
-          className={clsx('transition-opacity duration-200', isSaving && 'opacity-50 pointer-events-none grayscale')}
-        >
-          <Text variant={TextVariants.heading} className="mb-2">
-            {t('modals.negativeConversion.printGrade')}
-          </Text>
-          <div className="space-y-3">
-            <Slider
-              label={t('modals.negativeConversion.exposure')}
-              value={params.exposure}
-              min={-2.0}
-              max={2.0}
-              step={0.05}
-              defaultValue={0}
-              onChange={(e) => handleParamChange('exposure', Number(e.target.value))}
-            />
-            <Slider
-              label={t('modals.negativeConversion.contrast')}
-              value={params.contrast}
-              min={0.5}
-              max={2.5}
-              step={0.05}
-              defaultValue={1}
-              onChange={(e) => handleParamChange('contrast', Number(e.target.value))}
-              fillOrigin="min"
-            />
+          <div
+            className={clsx('transition-opacity duration-200', isSaving && 'opacity-50 pointer-events-none grayscale')}
+          >
+            <Text variant={TextVariants.heading} className="mb-2">
+              {t('modals.negativeConversion.printGrade')}
+            </Text>
+            <div className="space-y-3">
+              <Slider
+                label={t('modals.negativeConversion.exposure')}
+                value={params.exposure}
+                min={-2.0}
+                max={2.0}
+                step={0.05}
+                defaultValue={0}
+                onChange={(e) => handleParamChange('exposure', Number(e.target.value))}
+              />
+              <Slider
+                label={t('modals.negativeConversion.contrast')}
+                value={params.contrast}
+                min={0.5}
+                max={2.5}
+                step={0.05}
+                defaultValue={1}
+                onChange={(e) => handleParamChange('contrast', Number(e.target.value))}
+                fillOrigin="min"
+              />
+            </div>
           </div>
         </div>
 

@@ -457,172 +457,174 @@ export default function ImportSettingsModal({
           </div>
 
           <div className="w-[26rem] shrink-0 overflow-y-auto space-y-6 pr-1">
-            <div className="space-y-2">
-              <Text variant={TextVariants.heading} className="block">
-                {t('modals.importSettings.presets.heading')}
-              </Text>
-              <NamedPresetBar
-                create={(name) => createImportPreset(name, presetFields)}
-                exportCommand={Invokes.ExportImportPresets}
-                importCommand={Invokes.ImportImportPresets}
-                isDirty={!!selectedPreset && isImportPresetDirty(selectedPreset, presetFields, clearsEmpty)}
-                labels={{
-                  placeholder: t('modals.importSettings.presets.placeholder'),
-                  save: t('modals.importSettings.presets.save'),
-                  saveTitle: t('modals.importSettings.presets.saveTitle'),
-                  renameTitle: t('modals.importSettings.presets.renameTitle'),
-                  deleteTitle: t('modals.importSettings.presets.deleteTitle'),
-                  deleteMessage: (name) => t('modals.importSettings.presets.deleteMessage', { name }),
-                  nameConflict: t('modals.importSettings.presets.nameConflict'),
-                  fileName: t('modals.importSettings.presets.fileName'),
-                  importNone: t('modals.importSettings.presets.importNone'),
-                  imported: (count) => t('modals.importSettings.presets.imported', { count }),
-                }}
-                onLoad={(preset) => {
-                  setPresetFields(applyImportPreset(preset, presetFields, clearsEmpty));
-                  setPresetId(preset.id);
-                }}
-                onPresetsChange={savePresets}
-                onSaved={(preset) => setPresetId(preset.id)}
-                presets={presets}
-                sanitize={sanitizeImportPresets}
-                selected={selectedPreset}
-                update={(preset) => updateImportPreset(preset, presetFields)}
-              />
-              <Switch
-                checked={clearsEmpty}
-                label={t('modals.importSettings.presets.clearsEmpty')}
-                onChange={setClearsEmpty}
-                tooltip={t('modals.importSettings.presets.clearsEmptyTooltip')}
-              />
-            </div>
-
-            <div>
-              <SegmentedSwitch<ImportMode>
-                onChange={setMode}
-                options={[
-                  { value: ImportMode.Copy, label: t('modals.importSettings.modeCopy') },
-                  { value: ImportMode.Move, label: t('modals.importSettings.modeMove') },
-                ]}
-                value={mode}
-              />
-              {mode === ImportMode.Move && (
-                <Text variant={TextVariants.small} className="mt-1">
-                  {t('modals.importSettings.deleteWarning')}
+            <div className="section-stack">
+              <div className="space-y-2">
+                <Text variant={TextVariants.heading} className="block">
+                  {t('modals.importSettings.presets.heading')}
                 </Text>
-              )}
-            </div>
-
-            <div>
-              <Text variant={TextVariants.heading} className="block mb-2">
-                {t('modals.importSettings.destination')}
-              </Text>
-              <div className="flex items-center gap-2">
-                <Text as="div" className="flex-1 min-w-0 break-all font-mono bg-bg-primary rounded-md px-3 py-2">
-                  {destination || t('modals.importSettings.noDestination')}
-                </Text>
-                <button
-                  className="flex items-center gap-2 px-3 py-2 rounded-md bg-bg-primary hover:bg-card-active text-text-primary transition-colors shrink-0"
-                  onClick={handleChooseDestination}
-                  type="button"
-                >
-                  <FolderOpen size={16} />
-                  {t('modals.importSettings.chooseDestination')}
-                </button>
+                <NamedPresetBar
+                  create={(name) => createImportPreset(name, presetFields)}
+                  exportCommand={Invokes.ExportImportPresets}
+                  importCommand={Invokes.ImportImportPresets}
+                  isDirty={!!selectedPreset && isImportPresetDirty(selectedPreset, presetFields, clearsEmpty)}
+                  labels={{
+                    placeholder: t('modals.importSettings.presets.placeholder'),
+                    save: t('modals.importSettings.presets.save'),
+                    saveTitle: t('modals.importSettings.presets.saveTitle'),
+                    renameTitle: t('modals.importSettings.presets.renameTitle'),
+                    deleteTitle: t('modals.importSettings.presets.deleteTitle'),
+                    deleteMessage: (name) => t('modals.importSettings.presets.deleteMessage', { name }),
+                    nameConflict: t('modals.importSettings.presets.nameConflict'),
+                    fileName: t('modals.importSettings.presets.fileName'),
+                    importNone: t('modals.importSettings.presets.importNone'),
+                    imported: (count) => t('modals.importSettings.presets.imported', { count }),
+                  }}
+                  onLoad={(preset) => {
+                    setPresetFields(applyImportPreset(preset, presetFields, clearsEmpty));
+                    setPresetId(preset.id);
+                  }}
+                  onPresetsChange={savePresets}
+                  onSaved={(preset) => setPresetId(preset.id)}
+                  presets={presets}
+                  sanitize={sanitizeImportPresets}
+                  selected={selectedPreset}
+                  update={(preset) => updateImportPreset(preset, presetFields)}
+                />
+                <Switch
+                  checked={clearsEmpty}
+                  label={t('modals.importSettings.presets.clearsEmpty')}
+                  onChange={setClearsEmpty}
+                  tooltip={t('modals.importSettings.presets.clearsEmptyTooltip')}
+                />
               </div>
-              {isOutsideLibrary && (
-                <Text variant={TextVariants.small} className="mt-1">
-                  {t('modals.importSettings.destinationOutsideLibrary')}
-                </Text>
-              )}
-            </div>
 
-            <div>
-              <Text variant={TextVariants.heading} className="block mb-2">
-                {t('modals.importSettings.subfolders')}
-              </Text>
-              <Dropdown
-                onChange={setFolderChoice}
-                options={[
-                  { value: INTO_ONE_FOLDER, label: t('modals.importSettings.intoOneFolder') },
-                  ...DATE_FOLDER_FORMATS.map((format) => ({ value: format, label: format })),
-                  { value: CUSTOM_FORMAT, label: t('modals.importSettings.customFormat') },
-                ]}
-                value={folderChoice}
-              />
-              {folderChoice === CUSTOM_FORMAT && (
-                <div className="mt-2">
-                  <input
-                    className="w-full bg-bg-primary border border-surface rounded-md p-2 text-sm text-text-primary focus:ring-accent focus:border-accent font-mono"
-                    onChange={(e) => setCustomFormat(e.target.value)}
-                    placeholder={t('modals.importSettings.dateFormatPlaceholder')}
-                    type="text"
-                    value={customFormat}
-                  />
-                  <Text variant={TextVariants.small} className="mt-1">
-                    {t('modals.importSettings.customFormatHelp')}
-                  </Text>
-                </div>
-              )}
-            </div>
-
-            <div>
-              <FilenameTemplateEditor
-                customTexts={shownTexts}
-                errors={preview?.errors}
-                label={t('modals.importSettings.fileNaming')}
-                onCustomTextsChange={setCustomTexts}
-                onTemplateChange={setFilenameTemplate}
-                template={filenameTemplate}
-              />
-              {fileCount > 1 && !isUniqueFilenameTemplate(template) && (
-                <Text variant={TextVariants.small} className="mt-2">
-                  {t('modals.importSettings.notUniqueWarning')}
-                </Text>
-              )}
-            </div>
-
-            <div>
-              <Text variant={TextVariants.heading} className="block mb-2">
-                {t('modals.importSettings.nameClash')}
-              </Text>
-              <Dropdown
-                onChange={setNameClash}
-                options={[
-                  { value: ImportNameClash.AddSuffix, label: t('modals.importSettings.nameClashAddSuffix') },
-                  { value: ImportNameClash.Skip, label: t('modals.importSettings.nameClashSkip') },
-                ]}
-                value={nameClash}
-              />
-            </div>
-
-            <div className="space-y-3">
-              <Text variant={TextVariants.heading} className="block">
-                {t('modals.importSettings.metadata')}
-              </Text>
               <div>
-                <Text variant={TextVariants.label} className="block mb-1">
-                  {t('modals.importSettings.keywords')}
-                </Text>
-                <ImportKeywordField keywords={keywords} onChange={setKeywords} />
-              </div>
-              {[
-                { label: t('editor.metadata.fields.author'), value: creator, onChange: setCreator },
-                { label: t('editor.metadata.fields.copyright'), value: copyright, onChange: setCopyright },
-              ].map((field) => (
-                <label className="block" key={field.label}>
-                  <Text as="span" variant={TextVariants.label} className="block mb-1">
-                    {field.label}
+                <SegmentedSwitch<ImportMode>
+                  onChange={setMode}
+                  options={[
+                    { value: ImportMode.Copy, label: t('modals.importSettings.modeCopy') },
+                    { value: ImportMode.Move, label: t('modals.importSettings.modeMove') },
+                  ]}
+                  value={mode}
+                />
+                {mode === ImportMode.Move && (
+                  <Text variant={TextVariants.small} className="mt-1">
+                    {t('modals.importSettings.deleteWarning')}
                   </Text>
-                  <input
-                    className="w-full bg-bg-primary border border-surface rounded-md p-2 text-sm text-text-primary focus:ring-accent focus:border-accent"
-                    onChange={(e) => field.onChange(e.target.value)}
-                    type="text"
-                    value={field.value}
-                  />
-                </label>
-              ))}
-              <Text variant={TextVariants.small}>{t('modals.importSettings.metadataHelp')}</Text>
+                )}
+              </div>
+
+              <div>
+                <Text variant={TextVariants.heading} className="block mb-2">
+                  {t('modals.importSettings.destination')}
+                </Text>
+                <div className="flex items-center gap-2">
+                  <Text as="div" className="flex-1 min-w-0 break-all font-mono bg-bg-primary rounded-md px-3 py-2">
+                    {destination || t('modals.importSettings.noDestination')}
+                  </Text>
+                  <button
+                    className="flex items-center gap-2 px-3 py-2 rounded-md bg-bg-primary hover:bg-card-active text-text-primary transition-colors shrink-0"
+                    onClick={handleChooseDestination}
+                    type="button"
+                  >
+                    <FolderOpen size={16} />
+                    {t('modals.importSettings.chooseDestination')}
+                  </button>
+                </div>
+                {isOutsideLibrary && (
+                  <Text variant={TextVariants.small} className="mt-1">
+                    {t('modals.importSettings.destinationOutsideLibrary')}
+                  </Text>
+                )}
+              </div>
+
+              <div>
+                <Text variant={TextVariants.heading} className="block mb-2">
+                  {t('modals.importSettings.subfolders')}
+                </Text>
+                <Dropdown
+                  onChange={setFolderChoice}
+                  options={[
+                    { value: INTO_ONE_FOLDER, label: t('modals.importSettings.intoOneFolder') },
+                    ...DATE_FOLDER_FORMATS.map((format) => ({ value: format, label: format })),
+                    { value: CUSTOM_FORMAT, label: t('modals.importSettings.customFormat') },
+                  ]}
+                  value={folderChoice}
+                />
+                {folderChoice === CUSTOM_FORMAT && (
+                  <div className="mt-2">
+                    <input
+                      className="w-full bg-bg-primary border border-surface rounded-md p-2 text-sm text-text-primary focus:ring-accent focus:border-accent font-mono"
+                      onChange={(e) => setCustomFormat(e.target.value)}
+                      placeholder={t('modals.importSettings.dateFormatPlaceholder')}
+                      type="text"
+                      value={customFormat}
+                    />
+                    <Text variant={TextVariants.small} className="mt-1">
+                      {t('modals.importSettings.customFormatHelp')}
+                    </Text>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <FilenameTemplateEditor
+                  customTexts={shownTexts}
+                  errors={preview?.errors}
+                  label={t('modals.importSettings.fileNaming')}
+                  onCustomTextsChange={setCustomTexts}
+                  onTemplateChange={setFilenameTemplate}
+                  template={filenameTemplate}
+                />
+                {fileCount > 1 && !isUniqueFilenameTemplate(template) && (
+                  <Text variant={TextVariants.small} className="mt-2">
+                    {t('modals.importSettings.notUniqueWarning')}
+                  </Text>
+                )}
+              </div>
+
+              <div>
+                <Text variant={TextVariants.heading} className="block mb-2">
+                  {t('modals.importSettings.nameClash')}
+                </Text>
+                <Dropdown
+                  onChange={setNameClash}
+                  options={[
+                    { value: ImportNameClash.AddSuffix, label: t('modals.importSettings.nameClashAddSuffix') },
+                    { value: ImportNameClash.Skip, label: t('modals.importSettings.nameClashSkip') },
+                  ]}
+                  value={nameClash}
+                />
+              </div>
+
+              <div className="space-y-3">
+                <Text variant={TextVariants.heading} className="block">
+                  {t('modals.importSettings.metadata')}
+                </Text>
+                <div>
+                  <Text variant={TextVariants.label} className="block mb-1">
+                    {t('modals.importSettings.keywords')}
+                  </Text>
+                  <ImportKeywordField keywords={keywords} onChange={setKeywords} />
+                </div>
+                {[
+                  { label: t('editor.metadata.fields.author'), value: creator, onChange: setCreator },
+                  { label: t('editor.metadata.fields.copyright'), value: copyright, onChange: setCopyright },
+                ].map((field) => (
+                  <label className="block" key={field.label}>
+                    <Text as="span" variant={TextVariants.label} className="block mb-1">
+                      {field.label}
+                    </Text>
+                    <input
+                      className="w-full bg-bg-primary border border-surface rounded-md p-2 text-sm text-text-primary focus:ring-accent focus:border-accent"
+                      onChange={(e) => field.onChange(e.target.value)}
+                      type="text"
+                      value={field.value}
+                    />
+                  </label>
+                ))}
+                <Text variant={TextVariants.small}>{t('modals.importSettings.metadataHelp')}</Text>
+              </div>
             </div>
 
             {preview?.stem && destination && (

@@ -995,7 +995,7 @@ export default function ExportPanel({
           )
         }
       />
-      <div className="grow overflow-y-auto p-4 compact:p-2.5 space-y-8 compact:space-y-4">
+      <div className="grow overflow-y-auto p-4 compact:p-2.5 section-stack">
         {sourcePaths.length > 0 ? (
           <>
             <div className={isExporting ? 'opacity-50 pointer-events-none' : ''}>

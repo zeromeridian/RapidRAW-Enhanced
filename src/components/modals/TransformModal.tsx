@@ -347,107 +347,109 @@ export default function TransformModal({ isOpen, onClose, onApply, currentAdjust
       </div>
 
       <div className="grow overflow-y-auto p-4 flex flex-col gap-8" onPointerDownCapture={handleInteractionStart}>
-        <div>
-          <Text variant={TextVariants.heading} className="mb-2">
-            {t('modals.transform.distortion')}
-          </Text>
-          <div className="space-y-3">
-            <Slider
-              label={t('modals.transform.amount')}
-              value={params.distortion}
-              min={-100}
-              max={100}
-              defaultValue={0}
-              step={1}
-              onChange={(e) => handleChange('distortion', Number(e.target.value))}
-            />
+        <div className="section-stack">
+          <div>
+            <Text variant={TextVariants.heading} className="mb-2">
+              {t('modals.transform.distortion')}
+            </Text>
+            <div className="space-y-3">
+              <Slider
+                label={t('modals.transform.amount')}
+                value={params.distortion}
+                min={-100}
+                max={100}
+                defaultValue={0}
+                step={1}
+                onChange={(e) => handleChange('distortion', Number(e.target.value))}
+              />
+            </div>
           </div>
-        </div>
 
-        <div>
-          <Text variant={TextVariants.heading} className="mb-2">
-            {t('modals.transform.perspective')}
-          </Text>
-          <div className="space-y-3">
-            <Slider
-              label={t('modals.transform.vertical')}
-              value={params.vertical}
-              min={-100}
-              max={100}
-              defaultValue={0}
-              step={1}
-              onChange={(e) => handleChange('vertical', Number(e.target.value))}
-            />
-            <Slider
-              label={t('modals.transform.horizontal')}
-              value={params.horizontal}
-              min={-100}
-              max={100}
-              defaultValue={0}
-              step={1}
-              onChange={(e) => handleChange('horizontal', Number(e.target.value))}
-            />
+          <div>
+            <Text variant={TextVariants.heading} className="mb-2">
+              {t('modals.transform.perspective')}
+            </Text>
+            <div className="space-y-3">
+              <Slider
+                label={t('modals.transform.vertical')}
+                value={params.vertical}
+                min={-100}
+                max={100}
+                defaultValue={0}
+                step={1}
+                onChange={(e) => handleChange('vertical', Number(e.target.value))}
+              />
+              <Slider
+                label={t('modals.transform.horizontal')}
+                value={params.horizontal}
+                min={-100}
+                max={100}
+                defaultValue={0}
+                step={1}
+                onChange={(e) => handleChange('horizontal', Number(e.target.value))}
+              />
+            </div>
           </div>
-        </div>
 
-        <div>
-          <Text variant={TextVariants.heading} className="mb-2">
-            {t('modals.transform.title')}
-          </Text>
-          <div className="space-y-3">
-            <Slider
-              label={t('modals.transform.rotate')}
-              value={params.rotate}
-              min={-45}
-              max={45}
-              step={0.1}
-              defaultValue={0}
-              onChange={(e) => handleChange('rotate', Number(e.target.value))}
-            />
-            <Slider
-              label={t('modals.transform.aspect')}
-              value={params.aspect}
-              min={-100}
-              max={100}
-              defaultValue={0}
-              step={1}
-              onChange={(e) => handleChange('aspect', Number(e.target.value))}
-            />
-            <Slider
-              label={t('modals.transform.scale')}
-              value={params.scale}
-              min={50}
-              max={150}
-              defaultValue={100}
-              step={1}
-              onChange={(e) => handleChange('scale', Number(e.target.value))}
-            />
+          <div>
+            <Text variant={TextVariants.heading} className="mb-2">
+              {t('modals.transform.title')}
+            </Text>
+            <div className="space-y-3">
+              <Slider
+                label={t('modals.transform.rotate')}
+                value={params.rotate}
+                min={-45}
+                max={45}
+                step={0.1}
+                defaultValue={0}
+                onChange={(e) => handleChange('rotate', Number(e.target.value))}
+              />
+              <Slider
+                label={t('modals.transform.aspect')}
+                value={params.aspect}
+                min={-100}
+                max={100}
+                defaultValue={0}
+                step={1}
+                onChange={(e) => handleChange('aspect', Number(e.target.value))}
+              />
+              <Slider
+                label={t('modals.transform.scale')}
+                value={params.scale}
+                min={50}
+                max={150}
+                defaultValue={100}
+                step={1}
+                onChange={(e) => handleChange('scale', Number(e.target.value))}
+              />
+            </div>
           </div>
-        </div>
 
-        <div>
-          <Text variant={TextVariants.heading} className="mb-2">
-            {t('modals.transform.offset')}
-          </Text>
-          <div className="space-y-3">
-            <Slider
-              label={t('modals.transform.xAxis')}
-              value={params.x_offset}
-              min={-100}
-              max={100}
-              defaultValue={0}
-              step={1}
-              onChange={(e) => handleChange('x_offset', Number(e.target.value))}
-            />
-            <Slider
-              label={t('modals.transform.yAxis')}
-              value={params.y_offset}
-              min={-100}
-              max={100}
-              defaultValue={0}
-              step={1}
-              onChange={(e) => handleChange('y_offset', Number(e.target.value))}
-            />
+          <div>
+            <Text variant={TextVariants.heading} className="mb-2">
+              {t('modals.transform.offset')}
+            </Text>
+            <div className="space-y-3">
+              <Slider
+                label={t('modals.transform.xAxis')}
+                value={params.x_offset}
+                min={-100}
+                max={100}
+                defaultValue={0}
+                step={1}
+                onChange={(e) => handleChange('x_offset', Number(e.target.value))}
+              />
+              <Slider
+                label={t('modals.transform.yAxis')}
+                value={params.y_offset}
+                min={-100}
+                max={100}
+                defaultValue={0}
+                step={1}
+                onChange={(e) => handleChange('y_offset', Number(e.target.value))}
+              />
+            </div>
           </div>
         </div>
 

@@ -473,7 +473,7 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
       />
       <div className="grow overflow-y-auto p-4 compact:p-2.5 custom-scrollbar">
         {selectedImage ? (
-          <div className="flex flex-col gap-6 compact:gap-3">
+          <div className="flex flex-col section-stack">
             <div>
               <Text variant={TextVariants.heading} className="mb-3 compact:mb-1.5 compact:text-sm">
                 {t('editor.metadata.fileInfo.title')}

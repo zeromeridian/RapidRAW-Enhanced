@@ -1,4 +1,4 @@
-import { ReactNode, useRef, useEffect, useState } from 'react';
+import { ReactNode, useRef, useEffect } from 'react';
 import { ChevronDown, Eye, EyeOff } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
@@ -41,8 +41,6 @@ export default function CollapsibleSection({
   const { t } = useTranslation();
   const contentRef = useRef<HTMLDivElement | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const [isHovering, setIsHovering] = useState(false);
-  const hoverTimeoutRef = useRef<any>(null);
 
   useEffect(() => {
     const wrapper = wrapperRef.current;
@@ -68,23 +66,6 @@ export default function CollapsibleSection({
     return () => resizeObserver.disconnect();
   }, [isOpen]);
 
-  const handleMouseEnter = () => {
-    if (!canToggleVisibility) {
-      return;
-    }
-    hoverTimeoutRef.current = setTimeout(() => {
-      setIsHovering(true);
-    }, 250);
-  };
-
-  const handleMouseLeave = () => {
-    if (hoverTimeoutRef.current) {
-      clearTimeout(hoverTimeoutRef.current);
-      hoverTimeoutRef.current = null;
-    }
-    setIsHovering(false);
-  };
-
   const handleVisibilityClick = (e: any) => {
     e.stopPropagation();
     onToggleVisibility();
@@ -98,10 +79,35 @@ export default function CollapsibleSection({
           isTinted && 'bg-accent/10',
         )}
         onClick={onToggle}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
       >
         <div className="flex items-center gap-2">
+          {canToggleVisibility && (
+            // Always shown at the left edge, as in Lightroom Classic: dimmed while on, lit when off (Plan item 106).
+            <button
+              className={clsx(
+                '-ml-1 w-6 h-6 compact:w-5 compact:h-5 flex shrink-0 items-center justify-center rounded-full hover:bg-bg-primary transition-opacity duration-300',
+                isPartlyVisible
+                  ? 'text-accent'
+                  : isContentVisible
+                    ? 'text-text-secondary opacity-50 hover:opacity-100'
+                    : 'text-text-primary',
+              )}
+              onClick={handleVisibilityClick}
+              data-tooltip={
+                isPartlyVisible
+                  ? t('ui.collapsibleSection.enablePartlyHiddenSection')
+                  : isContentVisible
+                    ? t('ui.collapsibleSection.disableSection')
+                    : t('ui.collapsibleSection.enableSection')
+              }
+            >
+              {isContentVisible ? (
+                <Eye size={16} className="compact:size-3.5" />
+              ) : (
+                <EyeOff size={16} className="compact:size-3.5" />
+              )}
+            </button>
+          )}
           {titleIcon}
           <Text
             variant={TextVariants.title}
@@ -111,31 +117,6 @@ export default function CollapsibleSection({
             {title}
           </Text>
           {titleAddon}
-          {canToggleVisibility && (
-            <div className="w-6 h-6 compact:w-5 compact:h-5 flex items-center justify-center">
-              <button
-                className={clsx(
-                  'p-1 rounded-full hover:bg-bg-primary z-10 transition-opacity duration-300',
-                  isPartlyVisible ? 'text-accent' : 'text-text-secondary',
-                  isHovering || !isContentVisible || isPartlyVisible ? 'opacity-100' : 'opacity-0 pointer-events-none',
-                )}
-                onClick={handleVisibilityClick}
-                data-tooltip={
-                  isPartlyVisible
-                    ? t('ui.collapsibleSection.enablePartlyHiddenSection')
-                    : isContentVisible
-                      ? t('ui.collapsibleSection.disableSection')
-                      : t('ui.collapsibleSection.enableSection')
-                }
-              >
-                {isContentVisible ? (
-                  <Eye size={16} className="compact:size-3.5" />
-                ) : (
-                  <EyeOff size={16} className="compact:size-3.5" />
-                )}
-              </button>
-            </div>
-          )}
         </div>
         <ChevronDown
           className={clsx('text-accent transition-transform duration-300 compact:size-4', { 'rotate-180': isOpen })}

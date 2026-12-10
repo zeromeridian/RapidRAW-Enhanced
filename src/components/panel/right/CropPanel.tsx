@@ -554,7 +554,7 @@ export default function CropPanel() {
         }
       />
 
-      <div className="grow overflow-y-auto p-4 compact:p-2.5 space-y-8 compact:space-y-4">
+      <div className="grow overflow-y-auto p-4 compact:p-2.5 section-stack">
         {selectedImage ? (
           <>
             <div className="space-y-4 compact:space-y-2">
