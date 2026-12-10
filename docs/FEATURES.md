@@ -740,9 +740,15 @@ details are in `RELEASE_NOTES.MD`.
   Classic.
 - **Point Color** in the Color Mixer, as in Lightroom Classic (whole photo):
   up to eight points picked with a pipette, each with Hue/Sat/Lum Shift,
-  Variance, a hue–saturation field and luminance strip to refine the picked
-  colour, before/after swatches, Hue/Saturation/Luminance range bars, and
-  Visualize Range. Points travel with the edit (XMP, copy/paste, presets).
+  Variance, a hue–saturation field (the hues within ±60° of the pick) and
+  luminance strip to refine the picked colour, before/after swatches,
+  Hue/Saturation/Luminance range bars, and Visualize Range. Points travel
+  with the edit (XMP, copy/paste, presets).
+- **Range bars drawn as in Lightroom Classic** (Point Color ranges,
+  Luminance range mask, Depth Range of Lens Blur and depth masks): a box
+  over the fully selected span (drag to move, drag a side to resize), a
+  dot at the picked value, a triangle under the bar at each fade's end,
+  and each end's fade/span values beside the bar.
 - **Zone Editor** panel in the Develop tool bar (whole photo; formerly
   Zone Color Grading, internally Zone Tint): a colour and a luminance for each of the 11 Zone System
   zones (0–X), toning a Black & White photo or grading a colour one by

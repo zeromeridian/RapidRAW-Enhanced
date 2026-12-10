@@ -74,10 +74,8 @@
         "delete": "Punkt löschen",
         "empty": "Mit der Pipette eine Farbe im Foto auswählen, um einen Punkt hinzuzufügen.",
         "full": "Bis zu {{count}} Punkte pro Foto",
-        "high": "Hoch",
         "hueRange": "Farbtonbereich",
         "hueShift": "Farbton-Verschiebung",
-        "low": "Niedrig",
         "luminanceRange": "Luminanzbereich",
         "luminanceShift": "Luminanz-Verschiebung",
         "mixerMode": "Mischer",
@@ -819,14 +817,10 @@
       "comingSoon": "Demnächst",
       "createNewTitle": "Neue Maske erstellen",
       "depthRange": {
-        "far": "Fern",
-        "near": "Nah",
         "title": "Tiefenbereich"
       },
       "dropzoneText": "Hier ablegen, um eine neue Maske zu erstellen",
       "luminanceRange": {
-        "dark": "Dunkel",
-        "light": "Hell",
         "title": "Luminanzbereich"
       },
       "maskAdjustmentsTitle": "Maskenanpassungen",

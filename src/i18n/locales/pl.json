@@ -74,10 +74,8 @@
         "delete": "Usuń punkt",
         "empty": "Wybierz pipetą kolor na zdjęciu, aby dodać punkt.",
         "full": "Do {{count}} punktów na zdjęcie",
-        "high": "Wysokie",
         "hueRange": "Zakres odcienia",
         "hueShift": "Przesunięcie odcienia",
-        "low": "Niskie",
         "luminanceRange": "Zakres luminancji",
         "luminanceShift": "Przesunięcie luminancji",
         "mixerMode": "Mikser",
@@ -867,14 +865,10 @@
       "comingSoon": "Wkrótce",
       "createNewTitle": "Utwórz nową maskę",
       "depthRange": {
-        "far": "Daleko",
-        "near": "Blisko",
         "title": "Zakres głębi"
       },
       "dropzoneText": "Upuść tutaj, aby utworzyć nową maskę",
       "luminanceRange": {
-        "dark": "Ciemne",
-        "light": "Jasne",
         "title": "Zakres luminancji"
       },
       "maskAdjustmentsTitle": "Ustawienia maski",

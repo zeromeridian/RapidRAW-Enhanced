@@ -83,6 +83,7 @@ and the date; do not code a phase whose decisions are open.
    quiet week, whichever comes first; after the current queue.*
 4. **Item 52 (pink DNGs).** Fold into this plan's step 1 or keep apart.
    *Default: fold in; step 1 has to touch the same linear-DNG path.*
+   **Decided (owner 2026-12-10): fold in.**
 5. **Source list in the merged file.** Write source paths into the
    ThisIsRAW XMP payload or not. *Default: write them (enables Create
    Stack and "show sources").*

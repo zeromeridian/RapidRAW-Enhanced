@@ -8,8 +8,8 @@ import { PointColor, PointColorRange } from './adjustments';
 /** A colour as Point Color selects it: perceptual hue (degrees), saturation and luminance (0–100). */
 export type PickedColor = Pick<PointColor, 'hue' | 'saturation' | 'luminance'>;
 
-/** Degrees either side of the picked hue that the Hue Range bar spans. */
-const HUE_BAR_SPAN = 60;
+/** Degrees either side of the picked hue that the Hue Range bar and the picked-colour field span. */
+export const HUE_BAR_SPAN = 60;
 const HUE_BAR_SCALE = 50 / HUE_BAR_SPAN;
 
 /** The colour mixer's hue scale: a shift of ±100 turns the hue ±60° (`SCALES.hsl_hue_multiplier` × 2). */

@@ -74,10 +74,8 @@
         "delete": "포인트 삭제",
         "empty": "스포이트로 사진의 색을 선택하면 포인트가 추가됩니다.",
         "full": "사진당 최대 {{count}}개 포인트",
-        "high": "높음",
         "hueRange": "색조 범위",
         "hueShift": "색조 이동",
-        "low": "낮음",
         "luminanceRange": "휘도 범위",
         "luminanceShift": "휘도 이동",
         "mixerMode": "믹서",
@@ -817,14 +815,10 @@
       "comingSoon": "출시 예정",
       "createNewTitle": "새 마스크 만들기",
       "depthRange": {
-        "far": "멀리",
-        "near": "가까이",
         "title": "심도 범위"
       },
       "dropzoneText": "여기에 놓아 새 마스크를 만드세요",
       "luminanceRange": {
-        "dark": "어두움",
-        "light": "밝음",
         "title": "휘도 범위"
       },
       "maskAdjustmentsTitle": "마스크 조정",

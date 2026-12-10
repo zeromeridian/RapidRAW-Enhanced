@@ -74,10 +74,8 @@
         "delete": "ポイントを削除",
         "empty": "スポイトで写真の色を選ぶとポイントが追加されます。",
         "full": "1枚の写真につき最大 {{count}} 個のポイント",
-        "high": "高",
         "hueRange": "色相範囲",
         "hueShift": "色相シフト",
-        "low": "低",
         "luminanceRange": "輝度範囲",
         "luminanceShift": "輝度シフト",
         "mixerMode": "ミキサー",
@@ -817,14 +815,10 @@
       "comingSoon": "近日公開",
       "createNewTitle": "新しいマスクを作成",
       "depthRange": {
-        "far": "遠景",
-        "near": "近景",
         "title": "奥行き範囲"
       },
       "dropzoneText": "ここにドロップして新しいマスクを作成",
       "luminanceRange": {
-        "dark": "暗い",
-        "light": "明るい",
         "title": "ルミナンス範囲"
       },
       "maskAdjustmentsTitle": "マスク補正",

@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef } from 'react';
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Slider, { type SliderChangeEvent } from '../ui/Slider';
@@ -15,6 +15,7 @@ import {
   PointColorRange,
 } from '../../utils/adjustments';
 import {
+  HUE_BAR_SPAN,
   PickedColor,
   hueRangeFromBar,
   hueRangeGradient,
@@ -67,9 +68,14 @@ const usePointerDrag = (onMove: (x: number, y: number) => void, onDragStateChang
   return { ref, onPointerDown };
 };
 
+/** A hue in 0–359. */
+const wrapHue = (hue: number) => ((Math.round(hue) % 360) + 360) % 360;
+
 /**
  * The picked colour as Lightroom Classic shows it: a hue (across) by saturation (up) field at
- * the picked luminance and a luminance strip; dragging either refines the target colour.
+ * the picked luminance and a luminance strip; dragging either refines the target colour. The
+ * field shows only the hues near the pick (the Hue Range bar's span), centred on it; it keeps
+ * its centre while dragged and centres on the new hue after.
  */
 function PickedColorField({
   color,
@@ -80,14 +86,29 @@ function PickedColorField({
   onChange: (color: Partial<PickedColor>) => void;
   onDragStateChange?: (isDragging: boolean) => void;
 }) {
+  const [dragCenter, setDragCenter] = useState<number | null>(null);
+  const center = dragCenter ?? color.hue;
   const field = usePointerDrag(
-    (x, y) => onChange({ hue: Math.round(x * 360) % 360, saturation: Math.round((1 - y) * 100) }),
-    onDragStateChange,
+    (x, y) =>
+      onChange({
+        hue: wrapHue(center - HUE_BAR_SPAN + x * 2 * HUE_BAR_SPAN),
+        saturation: Math.round((1 - y) * 100),
+      }),
+    (isDragging) => {
+      setDragCenter(isDragging ? color.hue : null);
+      onDragStateChange?.(isDragging);
+    },
   );
   const strip = usePointerDrag((_, y) => onChange({ luminance: Math.round((1 - y) * 100) }), onDragStateChange);
   const spectrum = Array.from({ length: HUE_SPECTRUM_STOPS + 1 }, (_, i) =>
-    pickedColorCss({ ...color, hue: (i * 360) / HUE_SPECTRUM_STOPS, saturation: 100 }),
+    pickedColorCss({
+      ...color,
+      hue: center - HUE_BAR_SPAN + (i * 2 * HUE_BAR_SPAN) / HUE_SPECTRUM_STOPS,
+      saturation: 100,
+    }),
   );
+  // The pick's place across the field: its hue's signed distance from the centre.
+  const hueOffset = ((((color.hue - center) % 360) + 540) % 360) - 180;
   const marker =
     'absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow pointer-events-none';
 
@@ -104,7 +125,7 @@ function PickedColorField({
         <div
           className={marker}
           style={{
-            left: `${(color.hue / 360) * 100}%`,
+            left: `${50 + (hueOffset / (2 * HUE_BAR_SPAN)) * 100}%`,
             top: `${100 - color.saturation}%`,
             background: pickedColorCss(color),
           }}
@@ -176,19 +197,17 @@ export default function PointColorPanel({ adjustments, setAdjustments, onDragSta
   const renderRange = (
     key: 'hueRange' | 'saturationRange' | 'luminanceRange',
     gradient: string,
-    startLabel: string,
-    endLabel: string,
+    marker: number,
     toBar: (range: PointColorRange) => PointColorRange,
     fromBar: (range: PointColorRange) => PointColorRange,
   ) => (
     <RangePicker
       key={key}
       title={t(`adjustments.color.pointColor.${key}`)}
-      startLabel={startLabel}
-      endLabel={endLabel}
       gradient={gradient}
       value={toBar(point[key])}
       defaults={toBar(POINT_COLOR_RANGE_DEFAULTS[key])}
+      marker={marker}
       onChange={(range) => updatePoint({ [key]: fromBar(range) })}
       onDragStateChange={onDragStateChange}
     />
@@ -242,20 +261,19 @@ export default function PointColorPanel({ adjustments, setAdjustments, onDragSta
         />
       </div>
 
-      {renderRange('hueRange', hueRangeGradient(point), '−60°', '+60°', hueRangeToBar, hueRangeFromBar)}
+      {/* The Hue Range bar is centred on the pick. */}
+      {renderRange('hueRange', hueRangeGradient(point), 50, hueRangeToBar, hueRangeFromBar)}
       {renderRange(
         'saturationRange',
         saturationRangeGradient(point),
-        t('adjustments.color.pointColor.low'),
-        t('adjustments.color.pointColor.high'),
+        point.saturation,
         (range) => rangeToBar(range, point.saturation),
         (range) => rangeFromBar(range, point.saturation),
       )}
       {renderRange(
         'luminanceRange',
         luminanceRangeGradient(point),
-        t('editor.masks.luminanceRange.dark'),
-        t('editor.masks.luminanceRange.light'),
+        point.luminance,
         (range) => rangeToBar(range, point.luminance),
         (range) => rangeFromBar(range, point.luminance),
       )}

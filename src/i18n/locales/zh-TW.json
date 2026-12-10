@@ -74,10 +74,8 @@
         "delete": "刪除點",
         "empty": "用滴管按一下相片中的顏色以新增點。",
         "full": "每張相片最多 {{count}} 個點",
-        "high": "高",
         "hueRange": "色相範圍",
         "hueShift": "色相偏移",
-        "low": "低",
         "luminanceRange": "亮度範圍",
         "luminanceShift": "亮度偏移",
         "mixerMode": "混合器",
@@ -817,14 +815,10 @@
       "comingSoon": "即將推出",
       "createNewTitle": "建立新遮色片",
       "depthRange": {
-        "far": "遠",
-        "near": "近",
         "title": "深度範圍"
       },
       "dropzoneText": "拖放到此處以建立新遮色片",
       "luminanceRange": {
-        "dark": "暗",
-        "light": "亮",
         "title": "亮度範圍"
       },
       "maskAdjustmentsTitle": "遮色片調整",

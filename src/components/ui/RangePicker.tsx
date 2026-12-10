@@ -12,26 +12,26 @@ export interface RangeValues {
 }
 
 /**
- * A Lightroom-style range bar: two handles bound the fully selected span, two smaller ones
- * set the fades beyond it; the span drags as a whole and clicking the title resets it.
+ * A range bar drawn as Lightroom Classic draws it (Plan item 26): a box over the fully selected
+ * span (drag it to move, drag its sides to resize), a triangle under the bar at each fade's end,
+ * and each end's fade/span values beside the bar. Clicking the title resets it.
  */
 export function RangePicker({
   title,
-  startLabel,
-  endLabel,
   gradient,
   value,
   defaults,
+  marker,
   onChange,
   onDragStateChange,
 }: {
   title: string;
-  startLabel: string;
-  endLabel: string;
   /** CSS background of the track, from the 0 end to the 100 end. */
   gradient: string;
   value: RangeValues;
   defaults: RangeValues;
+  /** Where the picked value sits on the bar (0–100), shown as a dot. */
+  marker?: number;
   onChange: (values: RangeValues) => void;
   onDragStateChange?: (isDragging: boolean) => void;
 }) {
@@ -173,21 +173,17 @@ export function RangePicker({
     document.addEventListener('pointercancel', onUp);
   };
 
-  const handleColor = (handle: string, isMain: boolean) =>
-    activeHandle === handle
-      ? 'var(--color-accent, #818cf8)'
-      : isMain
-        ? 'rgba(255,255,255,0.85)'
-        : 'rgba(255,255,255,0.45)';
-
   const handleReset = () => {
     onChange(defaults);
   };
 
   const isDragging = activeHandle !== null;
+  const isBoxActive = activeHandle === 'range' || activeHandle === 'min' || activeHandle === 'max';
+  const endValues = (outer: number, inner: number) => `${Math.round(outer)}/${Math.round(inner)}`;
+  const endLabelClass = 'w-12 shrink-0 tabular-nums select-none';
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1">
       <div
         className="grid w-fit cursor-pointer"
         onClick={handleReset}
@@ -213,124 +209,75 @@ export function RangePicker({
           {t('ui.slider.reset')}
         </Text>
       </div>
-      <div ref={trackRef} className="relative rounded-md overflow-hidden mt-2 select-none" style={{ height: 44 }}>
-        {isDragging && (
-          <div
-            className="fixed inset-0 z-9999"
-            style={{ cursor: activeHandle === 'range' ? 'grabbing' : 'ew-resize' }}
-          />
-        )}
-
-        <div className="absolute inset-0" style={{ background: gradient }} />
-        <div
-          className="absolute inset-y-0 left-0 bg-black/60 pointer-events-none"
-          style={{ width: `${fadeLeftEdge}%` }}
-        />
-        <div
-          className="absolute inset-y-0 right-0 bg-black/60 pointer-events-none"
-          style={{ width: `${100 - fadeRightEdge}%` }}
-        />
-
-        {vals.minFade > 0.5 && (
-          <div
-            className="absolute inset-y-0 pointer-events-none"
-            style={{
-              left: `${fadeLeftEdge}%`,
-              width: `${vals.minFade}%`,
-              background: 'linear-gradient(to right, rgba(0,0,0,0.6), transparent)',
-            }}
-          />
-        )}
-        {vals.maxFade > 0.5 && (
-          <div
-            className="absolute inset-y-0 pointer-events-none"
-            style={{
-              left: `${vals.max}%`,
-              width: `${vals.maxFade}%`,
-              background: 'linear-gradient(to right, transparent, rgba(0,0,0,0.6))',
-            }}
-          />
-        )}
-
-        {[0, 1].map((i) => (
-          <div
-            key={i}
-            className="absolute h-px pointer-events-none"
-            style={{
-              left: `${vals.min}%`,
-              width: `${Math.max(0, vals.max - vals.min)}%`,
-              background: 'rgba(255,255,255,0.3)',
-              ...(i === 0 ? { top: 0 } : { bottom: 0 }),
-            }}
-          />
-        ))}
-
-        {[
-          { pos: fadeLeftEdge, key: 'fadeLeft', main: false },
-          { pos: vals.min, key: 'min', main: true },
-          { pos: vals.max, key: 'max', main: true },
-          { pos: fadeRightEdge, key: 'fadeRight', main: false },
-        ].map(({ pos, key, main }) => (
-          <div
-            key={`line-${key}`}
-            className="absolute inset-y-0 pointer-events-none"
-            style={{
-              left: `${pos}%`,
-              transform: 'translateX(-50%)',
-              width: main ? 2 : 1,
-              background: handleColor(key, main),
-              transition: activeHandle ? 'none' : 'background 0.15s',
-            }}
-          />
-        ))}
-
-        <div
-          className="absolute inset-y-0"
-          style={{
-            left: `${vals.min}%`,
-            width: `${Math.max(0, vals.max - vals.min)}%`,
-            cursor: activeHandle === 'range' ? 'grabbing' : 'grab',
-            zIndex: 5,
-          }}
-          onPointerDown={beginDrag('range')}
-        />
-
-        {[
-          { pos: fadeLeftEdge, key: 'fadeLeft' },
-          { pos: fadeRightEdge, key: 'fadeRight' },
-        ].map(({ pos, key }) => (
-          <div
-            key={key}
-            className="absolute flex items-start justify-center cursor-ew-resize"
-            style={{ left: `${pos}%`, transform: 'translateX(-50%)', top: 0, height: '50%', width: 28, zIndex: 15 }}
-            onPointerDown={beginDrag(key)}
-          >
-            <svg width="8" height="5" viewBox="0 0 8 5" style={{ marginTop: 3 }}>
-              <polygon points="4,5 8,0 0,0" fill={handleColor(key, false)} />
-            </svg>
+      {isDragging && (
+        <div className="fixed inset-0 z-9999" style={{ cursor: activeHandle === 'range' ? 'grabbing' : 'ew-resize' }} />
+      )}
+      <div className="flex items-start gap-2">
+        <Text as="span" variant={TextVariants.small} className={`${endLabelClass} leading-5 compact:leading-4`}>
+          {endValues(fadeLeftEdge, vals.min)}
+        </Text>
+        <div className="relative grow select-none">
+          <div ref={trackRef} className="relative h-5 compact:h-4" style={{ background: gradient }}>
+            {/* The fully selected span: drag inside to move it, drag a side to resize it. */}
+            <div
+              className={`absolute -inset-y-px border-2 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] ${
+                isBoxActive ? 'border-accent' : 'border-white/90'
+              }`}
+              style={{
+                left: `${vals.min}%`,
+                width: `${Math.max(0, vals.max - vals.min)}%`,
+                cursor: activeHandle === 'range' ? 'grabbing' : 'grab',
+              }}
+              onPointerDown={beginDrag('range')}
+            >
+              {[
+                { key: 'min', side: 'left' },
+                { key: 'max', side: 'right' },
+              ].map(({ key, side }) => (
+                <div
+                  key={key}
+                  className="absolute inset-y-0 w-2.5 cursor-ew-resize"
+                  style={{ [side]: -6 }}
+                  onPointerDown={beginDrag(key)}
+                />
+              ))}
+            </div>
+            {marker !== undefined && (
+              <div
+                className="absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.7)] pointer-events-none"
+                style={{ left: `${Math.min(100, Math.max(0, marker))}%` }}
+              />
+            )}
           </div>
-        ))}
-
-        {[
-          { pos: vals.min, key: 'min' },
-          { pos: vals.max, key: 'max' },
-        ].map(({ pos, key }) => (
-          <div
-            key={key}
-            className="absolute flex items-end justify-center cursor-ew-resize"
-            style={{ left: `${pos}%`, transform: 'translateX(-50%)', bottom: 0, height: '50%', width: 28, zIndex: 20 }}
-            onPointerDown={beginDrag(key)}
-          >
-            <svg width="10" height="6" viewBox="0 0 10 6" style={{ marginBottom: 3 }}>
-              <polygon points="5,0 10,6 0,6" fill={handleColor(key, true)} />
-            </svg>
+          {/* The fades' outer ends: a triangle under the bar each, dragged sideways. */}
+          <div className="relative h-2.5">
+            {[
+              { pos: fadeLeftEdge, key: 'fadeLeft' },
+              { pos: fadeRightEdge, key: 'fadeRight' },
+            ].map(({ pos, key }) => (
+              <div
+                key={key}
+                className={`absolute top-0 flex w-4 -translate-x-1/2 justify-center cursor-ew-resize ${
+                  activeHandle === key ? 'text-accent' : 'text-text-secondary'
+                }`}
+                style={{ left: `${pos}%` }}
+                onPointerDown={beginDrag(key)}
+              >
+                <svg width="9" height="7" viewBox="0 0 9 7" aria-hidden>
+                  <polygon points="4.5,0 9,7 0,7" fill="currentColor" />
+                </svg>
+              </div>
+            ))}
           </div>
-        ))}
+        </div>
+        <Text
+          as="span"
+          variant={TextVariants.small}
+          className={`${endLabelClass} text-right leading-5 compact:leading-4`}
+        >
+          {endValues(vals.max, fadeRightEdge)}
+        </Text>
       </div>
-      <Text as="div" variant={TextVariants.small} className="flex justify-between select-none px-1">
-        <span>{startLabel}</span>
-        <span>{endLabel}</span>
-      </Text>
     </div>
   );
 }
@@ -353,7 +300,7 @@ const depthToBar = ({ minDepth, maxDepth, minFade, maxFade }: DepthRange): Range
   maxFade: minFade,
 });
 
-/** A range bar over depth, from Near to Far. */
+/** A range bar over depth, from Near (light, left) to Far (dark, right). */
 export function DepthRangePicker({
   value,
   defaults,
@@ -369,8 +316,6 @@ export function DepthRangePicker({
   return (
     <RangePicker
       title={t('editor.masks.depthRange.title')}
-      startLabel={t('editor.masks.depthRange.near')}
-      endLabel={t('editor.masks.depthRange.far')}
       gradient={DEPTH_RANGE_GRADIENT}
       value={depthToBar(value)}
       defaults={depthToBar(defaults)}

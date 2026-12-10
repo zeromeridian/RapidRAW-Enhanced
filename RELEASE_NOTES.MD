@@ -5,6 +5,21 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.165.1-fix-point-color-tweaks — 2026-12-10
+
+### Develop
+
+- Point Color: after you pick a colour, the colour field shows only the
+  colours around it (as in Lightroom Classic) instead of the whole
+  spectrum, so fine-tuning the target is easier.
+- Range bars are easier to handle, as in Lightroom Classic: a slim bar
+  with a box over the fully selected range (drag it to move, drag its
+  sides to resize), a dot at the picked value, a triangle under the bar
+  at each end of the fades, and the values shown at both ends. This
+  applies to Point Color's Hue, Saturation and Luminance Range, the
+  Luminance range mask and the Depth Range of Lens Blur and depth
+  masks.
+
 ## 1.165.0-dev-ui-look — 2026-12-10
 
 ### Interface

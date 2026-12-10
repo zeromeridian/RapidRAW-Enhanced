@@ -74,10 +74,8 @@
         "delete": "Supprimer le point",
         "empty": "Choisissez une couleur dans la photo avec la pipette pour ajouter un point.",
         "full": "Jusqu’à {{count}} points par photo",
-        "high": "Élevée",
         "hueRange": "Plage de teinte",
         "hueShift": "Décalage de teinte",
-        "low": "Faible",
         "luminanceRange": "Plage de luminance",
         "luminanceShift": "Décalage de luminance",
         "mixerMode": "Mélangeur",
@@ -843,14 +841,10 @@
       "comingSoon": "Bientôt disponible",
       "createNewTitle": "Créer un nouveau masque",
       "depthRange": {
-        "far": "Loin",
-        "near": "Proche",
         "title": "Plage de profondeur"
       },
       "dropzoneText": "Déposer ici pour créer un nouveau masque",
       "luminanceRange": {
-        "dark": "Sombre",
-        "light": "Clair",
         "title": "Plage de luminance"
       },
       "maskAdjustmentsTitle": "Ajustements de masque",

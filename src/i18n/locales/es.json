@@ -74,10 +74,8 @@
         "delete": "Eliminar punto",
         "empty": "Elige un color de la foto con el cuentagotas para añadir un punto.",
         "full": "Hasta {{count}} puntos por foto",
-        "high": "Alta",
         "hueRange": "Rango de tono",
         "hueShift": "Cambio de tono",
-        "low": "Baja",
         "luminanceRange": "Rango de luminancia",
         "luminanceShift": "Cambio de luminancia",
         "mixerMode": "Mezclador",
@@ -843,14 +841,10 @@
       "comingSoon": "Próximamente",
       "createNewTitle": "Crear nueva máscara",
       "depthRange": {
-        "far": "Lejos",
-        "near": "Cerca",
         "title": "Rango de profundidad"
       },
       "dropzoneText": "Suelta aquí para crear una nueva máscara",
       "luminanceRange": {
-        "dark": "Oscuro",
-        "light": "Claro",
         "title": "Rango de luminancia"
       },
       "maskAdjustmentsTitle": "Ajustes de máscara",

@@ -74,10 +74,8 @@
         "delete": "Delete point",
         "empty": "Pick a color in the photo with the pipette to add a point.",
         "full": "Up to {{count}} points per photo",
-        "high": "High",
         "hueRange": "Hue Range",
         "hueShift": "Hue Shift",
-        "low": "Low",
         "luminanceRange": "Luminance Range",
         "luminanceShift": "Lum Shift",
         "mixerMode": "Mixer",
@@ -983,14 +981,10 @@
       "comingSoon": "Coming Soon",
       "createNewTitle": "Create New Mask",
       "depthRange": {
-        "far": "Far",
-        "near": "Near",
         "title": "Depth Range"
       },
       "dropzoneText": "Drop here to create a new mask",
       "luminanceRange": {
-        "dark": "Dark",
-        "light": "Light",
         "title": "Luminance Range"
       },
       "maskAdjustmentsTitle": "Mask Adjustments",

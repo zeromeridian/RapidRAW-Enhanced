@@ -1991,8 +1991,6 @@ function SettingsPanel({
               {isLuminanceRange && (
                 <RangePicker
                   title={t('editor.masks.luminanceRange.title')}
-                  startLabel={t('editor.masks.luminanceRange.dark')}
-                  endLabel={t('editor.masks.luminanceRange.light')}
                   gradient="linear-gradient(to right, #000, #fff)"
                   value={luminanceToBar(activeSubMask.parameters)}
                   defaults={luminanceToBar(LUMINANCE_MASK_RANGE_DEFAULTS)}

@@ -70,7 +70,10 @@ item 77.
 - **Deferred to the GUI work (owner 2026-12-08/09):** right-click
   Publish entries, the album-list publish icon and counts, the Publish
   layout, and the Library filter preset menu ("a bit hidden" inside the
-  Quick Filter row).
+  Quick Filter row). GUI work done 2026-12-10 (item 106, merged
+  `f2beb1d9`): the filter preset menu moved to the Library header
+  (`1.159.0`), the counts landed with 5c (`1.164.0`); the other points
+  are decided below and wait to be built.
 - **Export panel content must be consistent (owner 2026-12-09, for the
   GUI work or sooner):** which panel shows (the album's export/Publish
   or the selection export) is still ambiguous. Example: in a published
@@ -87,7 +90,30 @@ item 77.
   work**; "there are multiple layers to the export now which makes
   things a bit complex" (selection export, album export, smart album
   export, Publish to folder or SFTP), so the GUI work should design
-  them together, not patch this one path.
+  them together, not patch this one path. **Decided (owner
+  2026-12-10, after the GUI work): a switch at the top of the Export
+  panel inside an album, "Album | Selection (N)".** The panel opens on
+  the album (its Publish or album export); the switch exports only the
+  selected photos instead; nothing changes silently.
+- **Right-click Publish entries (decided, owner 2026-12-10): all four.**
+  A plain album's right-click menu gets, each only where it applies and
+  greyed while a Publish runs: Publish N Photos (published album; same
+  progress as the panel button; greyed "Published" when nothing waits),
+  Set Up Publishing… (album not yet published; opens the Export panel on
+  the album with the Folder / SFTP choice), Republish All and Stop
+  Publishing… (published album; the panel's confirmation).
+- **Album-list publish icon (decided, owner 2026-12-10): icon plus
+  waiting count.** A published album's icon becomes a publish icon
+  (folder-arrow for a folder destination, cloud-arrow for SFTP); when
+  photos wait, a small accent count (e.g. "↑3") beside the name. Code
+  check first: the waiting count must stay cheap for every published
+  album in the list, not only the open one.
+- **Publish layout (decided, owner 2026-12-10): Publish block on top.**
+  Under the Album | Selection switch, one Publish section: destination
+  (icon, server or folder, Change…), status line ("3 waiting · 45
+  published") and a … menu with Republish All and Stop Publishing…;
+  then the export settings as today; Publish N Photos stays the bottom
+  button. Section dividers as in the other panels.
 - **Known limits (stated to the owner):** "Reading library…" has no
   "N left"; smart albums export but are not published (Publish needs an
   album's stored photos); a build that edits a smart album drops rule

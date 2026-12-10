@@ -74,10 +74,8 @@
         "delete": "Excluir ponto",
         "empty": "Escolha uma cor da foto com o conta-gotas para adicionar um ponto.",
         "full": "Até {{count}} pontos por foto",
-        "high": "Alta",
         "hueRange": "Intervalo de Matiz",
         "hueShift": "Deslocamento de Matiz",
-        "low": "Baixa",
         "luminanceRange": "Intervalo de Luminância",
         "luminanceShift": "Deslocamento de Luminância",
         "mixerMode": "Misturador",
@@ -843,14 +841,10 @@
       "comingSoon": "Em Breve",
       "createNewTitle": "Criar Nova Máscara",
       "depthRange": {
-        "far": "Longe",
-        "near": "Perto",
         "title": "Intervalo de Profundidade"
       },
       "dropzoneText": "Solte aqui para criar uma nova máscara",
       "luminanceRange": {
-        "dark": "Escuro",
-        "light": "Claro",
         "title": "Intervalo de Luminância"
       },
       "maskAdjustmentsTitle": "Ajustes da Máscara",
