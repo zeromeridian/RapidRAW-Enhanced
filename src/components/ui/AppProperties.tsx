@@ -455,6 +455,8 @@ export interface AppSettings {
   autoApplyLensProfile?: boolean;
   customAspectRatios?: CustomAspectRatio[];
   enableFolderImageCounts?: boolean;
+  /** Folder and album counts stay shown, not only while the sidebar is hovered. */
+  alwaysShowFolderImageCounts?: boolean;
   hideEmptyFolders?: boolean;
   displayEditIcon?: boolean;
   linearRawMode?: string;

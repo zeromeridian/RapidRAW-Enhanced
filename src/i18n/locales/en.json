@@ -2705,6 +2705,8 @@
       "clearAiDenoiseDesc": "Deletes the cached AI Denoise results ({{size}}). Images with AI Denoise enabled recalculate it the next time they are opened."
     },
     "general": {
+      "alwaysShowImageCounts": "Always Show Image Counts",
+      "alwaysShowImageCountsDesc": "Keep the number of images beside every folder and album visible, not only while hovering over the sidebar.",
       "autoStackCreatedImages": "Automatically Stack Created Images",
       "autoStackCreatedImagesDesc": "Automatically stack physical copies, virtual copies, and exported images with their source image. New stacks prefer RAW files, then the highest-quality image format.",
       "catalogChooseFolder": "Choose Folder",

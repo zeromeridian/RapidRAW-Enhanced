@@ -379,7 +379,9 @@ details are in `RELEASE_NOTES.MD`.
 - Folder photo counts and empty-folder hiding use per-folder counts remembered
   in the catalog (Lightroom Classic style), so a launch does not walk the
   library roots; a folder is recounted when opened, when ThisIsRAW changes its
-  files, or with the folder menu's Refresh.
+  files, or with the folder menu's Refresh. The counts show while the
+  sidebar is hovered, or all the time with Settings → Library → Always
+  Show Image Counts (folders and albums, as in Lightroom Classic).
 - Responsive loading for large direct and recursive folders, with transactional
   folder/album navigation, embedded image and folder-tree catalog snapshots,
   persistent cross-launch thumbnail references, progressive root-tree

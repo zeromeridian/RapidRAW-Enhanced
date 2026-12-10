@@ -803,7 +803,9 @@ export default function FolderTree({
   const [isSortMenuOpen, setIsSortMenuOpen] = useState(false);
   const pinnedFolders = appSettings?.pinnedFolders || [];
   const openSections = appSettings?.openTreeSections ?? ['current'];
-  const showImageCounts = appSettings?.enableFolderImageCounts ?? false;
+  // Shown while the sidebar is hovered, or all the time when the user asks for it (Plan item 106).
+  const areImageCountsShown =
+    !!appSettings?.enableFolderImageCounts && (isHovering || !!appSettings?.alwaysShowFolderImageCounts);
   const hideEmptyFolders = appSettings?.hideEmptyFolders ?? false;
   const folderIcons = appSettings?.folderIcons || {};
   const folderTreeSort: FolderTreeSort = appSettings?.folderTreeSort || { key: 'name', order: SortDirection.Ascending };
@@ -1110,7 +1112,7 @@ export default function FolderTree({
                                   selectedPath={selectedPath}
                                   selectedFolderPaths={selectedFolderPaths}
                                   pinnedFolders={pinnedFolders}
-                                  showImageCounts={showImageCounts && isHovering}
+                                  showImageCounts={areImageCountsShown}
                                   isInstantTransition={isInstantTransition}
                                   folderIcons={folderIcons}
                                   onDropFiles={onDropFiles}
@@ -1173,7 +1175,7 @@ export default function FolderTree({
                                   selectedAlbumId={openAlbumId}
                                   targetAlbumId={appSettings?.targetAlbumId ?? null}
                                   smartAlbumCounts={smartAlbumCounts}
-                                  showImageCounts={showImageCounts && isHovering}
+                                  showImageCounts={areImageCountsShown}
                                 />
                               </motion.div>
                             ))}
@@ -1240,7 +1242,7 @@ export default function FolderTree({
                                   selectedPath={selectedPath}
                                   selectedFolderPaths={selectedFolderPaths}
                                   pinnedFolders={pinnedFolders}
-                                  showImageCounts={showImageCounts && isHovering}
+                                  showImageCounts={areImageCountsShown}
                                   isInstantTransition={isInstantTransition}
                                   folderIcons={folderIcons}
                                   onDropFiles={onDropFiles}

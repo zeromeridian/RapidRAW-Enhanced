@@ -920,6 +920,9 @@ pub struct AppSettings {
     pub auto_apply_lens_profile: bool,
     #[serde(default)]
     pub enable_folder_image_counts: Option<bool>,
+    /// Folder and album photo counts stay shown, not only while the sidebar is hovered.
+    #[serde(default)]
+    pub always_show_folder_image_counts: Option<bool>,
     #[serde(default)]
     pub hide_empty_folders: Option<bool>,
     #[serde(default)]
@@ -1199,6 +1202,7 @@ impl Default for AppSettings {
             #[cfg(not(target_os = "android"))]
             high_res_zoom_multiplier: Some(1.0),
             enable_folder_image_counts: Some(false),
+            always_show_folder_image_counts: Some(false),
             hide_empty_folders: Some(false),
             display_edit_icon: Some(true),
             linear_raw_mode: default_linear_raw_mode(),

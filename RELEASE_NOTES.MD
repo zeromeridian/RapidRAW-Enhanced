@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.164.0-dev-ui-look — 2026-12-10
+
+### Library
+
+- New setting, Settings → Library → Always Show Image Counts: the
+  number of photos stays visible beside every folder and album, not
+  only while you hover over the sidebar. It appears once Folder Image
+  Counts is on.
+
 ## 1.163.3-dev-ui-look — 2026-12-10
 
 ### Interface

@@ -125,6 +125,20 @@ export default function LibrarySettings({ query }: SettingsPageProps) {
                 />
               ),
             },
+            appSettings?.enableFolderImageCounts && {
+              id: 'always-show-folder-image-counts',
+              label: t('settings.general.alwaysShowImageCounts'),
+              description: t('settings.general.alwaysShowImageCountsDesc'),
+              indent: true,
+              control: (
+                <SettingSwitch
+                  checked={appSettings?.alwaysShowFolderImageCounts ?? false}
+                  id="always-show-folder-image-counts-toggle"
+                  label={t('settings.general.alwaysShowImageCounts')}
+                  onChange={(checked) => updateSetting('alwaysShowFolderImageCounts', checked)}
+                />
+              ),
+            },
             {
               id: 'hide-empty-folders',
               label: t('settings.general.hideEmptyFolders'),
