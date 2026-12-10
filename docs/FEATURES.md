@@ -86,6 +86,8 @@ details are in `RELEASE_NOTES.MD`.
   Shift+T (Window → Toolbar, rebindable) hides or shows it, remembered.
   A Library | Develop module switch at the left of the top bar replaces
   Develop's Back arrow; Info, Tagging and Export stay at the right.
+  New installs show a smaller Productivity set (Apply Preset, Auto
+  Adjust, Denoise, Cull); the rest start hidden in Customize toolbar.
 - **Square corners** inside the window (one theme setting in `styles.css`);
   circles such as slider knobs and colour dots, and the macOS window
   corners, stay round.

@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.160.0-dev-ui-look — 2026-12-10
+
+### Interface
+
+- New installs start with a shorter bottom toolbar: of the photo tools,
+  Apply Preset, Auto Adjust, Denoise and Cull are shown, while Auto
+  Straighten, Convert Negative, Panorama, HDR and Frame start hidden.
+  They stay in the menus and can be shown in Customize toolbar.
+  Existing toolbar settings are not changed.
+
 ## 1.159.1-dev-ui-look — 2026-12-10
 
 ### Interface

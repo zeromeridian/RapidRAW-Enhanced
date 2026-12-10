@@ -1124,6 +1124,17 @@ pub enum ExternalEditFormat {
     Jpeg,
 }
 
+/// Productivity tools a new install hides from the bottom toolbar (Plan item 106, owner 2026-12-10);
+/// they stay in the menus and in Customize toolbar. Settings saved before keep their own visibility:
+/// a file without `bottomToolbarVisibility` reads it as empty (every item shown), not as this default.
+const HIDDEN_BY_DEFAULT_TOOLBAR_ITEMS: &[&str] = &[
+    "autoStraighten",
+    "convertNegative",
+    "stitchPanorama",
+    "mergeHdr",
+    "frameImage",
+];
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -1239,7 +1250,10 @@ impl Default for AppSettings {
             group_preferred_type: Some("raw".to_string()),
             always_decode_raw_thumbnails: Some(false),
             custom_aspect_ratios: Vec::new(),
-            bottom_toolbar_visibility: HashMap::new(),
+            bottom_toolbar_visibility: HIDDEN_BY_DEFAULT_TOOLBAR_ITEMS
+                .iter()
+                .map(|id| (id.to_string(), false))
+                .collect(),
             image_stacks: None,
             auto_stack_created_images: true,
             expand_auto_created_stacks: true,
@@ -1447,7 +1461,10 @@ pub fn save_settings(mut settings: AppSettings, app_handle: AppHandle) -> Result
 
 #[cfg(test)]
 mod tests {
-    use super::{AppSettings, KEYWORD_SET_SIZE, migrate_keyword_sets, migrate_settings};
+    use super::{
+        AppSettings, HIDDEN_BY_DEFAULT_TOOLBAR_ITEMS, KEYWORD_SET_SIZE, migrate_keyword_sets,
+        migrate_settings,
+    };
     use serde_json::json;
 
     #[test]
@@ -1485,6 +1502,23 @@ mod tests {
         assert!(saved.get("leftPanelWidth").is_none());
         assert!(saved.get("rightPanelWidth").is_none());
         assert!(!migrate_settings(&mut settings));
+    }
+
+    /// A new install starts with the smaller Productivity set; saved settings without the field
+    /// keep every toolbar item shown.
+    #[test]
+    fn only_new_installs_hide_productivity_tools() {
+        let fresh = AppSettings::default();
+        for id in HIDDEN_BY_DEFAULT_TOOLBAR_ITEMS {
+            assert_eq!(fresh.bottom_toolbar_visibility.get(*id), Some(&false));
+        }
+        assert_eq!(
+            fresh.bottom_toolbar_visibility.len(),
+            HIDDEN_BY_DEFAULT_TOOLBAR_ITEMS.len()
+        );
+
+        let saved: AppSettings = serde_json::from_value(json!({})).unwrap();
+        assert!(saved.bottom_toolbar_visibility.is_empty());
     }
 
     /// Settings saved before `lensCorrectionVersion` existed paste it exactly when they paste
