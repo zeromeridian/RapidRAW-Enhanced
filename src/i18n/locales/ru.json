@@ -2471,13 +2471,8 @@
       "saturationAbbreviation": "Нас:"
     },
     "exportPresets": {
-      "deleteTooltip": "Удалить пресет",
       "heading": "Пресеты экспорта",
-      "overwriteTooltip": "Перезаписать выбранный пресет",
-      "placeholder": "Выберите пресет...",
-      "presetNamePlaceholder": "Имя пресета",
-      "saveAsNewTooltip": "Сохранить текущие параметры как новый пресет экспорта",
-      "savedTooltip": "Сохранено!"
+      "placeholder": "Выберите пресет..."
     },
     "filmstrip": {
       "tooltips": {

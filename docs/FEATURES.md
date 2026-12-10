@@ -979,6 +979,12 @@ details are in `RELEASE_NOTES.MD`.
 - True 8-bit or 16-bit TIFF export, a DPI setting for JPEG, PNG, and TIFF, an
   embedded sRGB profile in JPEG and PNG, colored borders, and padding to an
   aspect ratio, all saved in export presets.
+- Export presets on the shared preset bar: load, save as new, update
+  with unsaved changes (red `*`), rename, delete, export and import JSON
+  (checked on import; the last export folder is left out). The built-in
+  High Quality and Fast (Web) load but are read-only.
+- Dropdown lists widen past their button (up to 360 px) so long names
+  show in full; every preset bar's list and buttons share one height.
 - Several preset files can be imported at once, and the LUT browser lists
   HALD image LUTs.
 - A chosen LUT travels with the photo: its table is embedded in the edit

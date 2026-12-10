@@ -7,6 +7,27 @@ import {
   WatermarkAnchor,
 } from '../components/ui/ExportImportProperties';
 import { DEFAULT_EXPORT_TEMPLATE } from '../utils/filenameTemplates';
+import { presetIdentities } from '../utils/namedPresets';
+
+/** The hidden entry of `exportPresets` that keeps the last export's settings and folder. */
+export const LAST_USED_EXPORT_PRESET_ID = '__last_used__';
+
+/** The presets the app ships with (`default-hq`, `default-fast`), which can be loaded but not changed. */
+export const isBuiltInExportPreset = (preset: ExportPreset) => preset.id.startsWith('default-');
+
+const hasReservedId = (preset: ExportPreset) =>
+  preset.id === LAST_USED_EXPORT_PRESET_ID || isBuiltInExportPreset(preset);
+
+/**
+ * Export presets from a file (already checked to be complete by `import_export_presets`), unique against
+ * `existing`; one with a reserved id gets a new one, so it can be edited.
+ */
+export const sanitizeExportPresets = (values: unknown, existing: Array<ExportPreset>): Array<ExportPreset> => {
+  const identity = presetIdentities(existing);
+  return (Array.isArray(values) ? (values as Array<ExportPreset>) : [])
+    .filter((preset) => preset.name.trim() !== '')
+    .map((preset) => ({ ...preset, ...identity(hasReservedId(preset) ? null : preset.id, preset.name) }));
+};
 
 /** The panel settings a preset gives: its own values, with defaults for fields older presets lack. */
 export const exportSettingsOfPreset = (preset: ExportPreset) => ({

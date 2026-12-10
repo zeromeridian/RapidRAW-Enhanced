@@ -5,6 +5,25 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.162.0-dev-ui-look — 2026-12-10
+
+### Export
+
+- Export presets use the same preset bar as the other tools: pick one to
+  load it, save the current settings as a new preset, update a preset
+  with unsaved changes, and rename, delete, export or import presets
+  from the … menu. Exported preset files leave out your last export
+  folder.
+- High Quality and Fast (Web) still load as before, but stay unchanged:
+  changes to them are saved as a new preset.
+
+### Interface
+
+- Long names in dropdown lists show in full: a list widens past its
+  button (up to a limit) instead of cutting names off.
+- Preset bars line up: the list and its buttons are the same height in
+  the Export panel, Zone Editor, Orbit Blend Pad, Import and Rename.
+
 ## 1.161.4-dev-ui-look — 2026-12-10
 
 ### Fixes

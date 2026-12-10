@@ -2423,13 +2423,8 @@
       "saturationAbbreviation": "S :"
     },
     "exportPresets": {
-      "deleteTooltip": "Supprimer le paramètre prédéfini",
       "heading": "Paramètres d'exportation",
-      "overwriteTooltip": "Écraser le paramètre sélectionné",
-      "placeholder": "Sélectionner un paramètre...",
-      "presetNamePlaceholder": "Nom du paramètre",
-      "saveAsNewTooltip": "Enregistrer les paramètres actuels comme nouveau",
-      "savedTooltip": "Enregistré !"
+      "placeholder": "Sélectionner un paramètre..."
     },
     "filmstrip": {
       "tooltips": {

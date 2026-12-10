@@ -9,23 +9,33 @@ import clsx from 'clsx';
 
 /** Gap between the trigger and the list, and between the list and the window edge. */
 const MENU_GAP = 8;
+/** How wide a list may grow past a narrower trigger, so long options show in full. */
+const MENU_MAX_WIDTH = 360;
 
 interface MenuPosition {
-  left: number;
-  width: number;
+  left?: number;
+  right?: number;
+  minWidth: number;
+  maxWidth: number;
   top?: number;
   bottom?: number;
   maxHeight: number;
 }
 
-/** Below the trigger, or above it when there is more room there, using all the room available. */
+/**
+ * Below the trigger, or above it when there is more room there, using all the room available. The list is
+ * at least as wide as the trigger and grows with its longest option, away from the nearer window edge.
+ */
 const getMenuPosition = (trigger: DOMRect): MenuPosition => {
   const spaceBelow = window.innerHeight - trigger.bottom - MENU_GAP * 2;
   const spaceAbove = trigger.top - MENU_GAP * 2;
   const placeAbove = spaceAbove > spaceBelow;
+  const growsLeft = trigger.left + trigger.right > window.innerWidth;
+  const spaceAcross = growsLeft ? trigger.right - MENU_GAP : window.innerWidth - trigger.left - MENU_GAP;
   return {
-    left: trigger.left,
-    width: trigger.width,
+    ...(growsLeft ? { right: window.innerWidth - trigger.right } : { left: trigger.left }),
+    minWidth: trigger.width,
+    maxWidth: Math.max(trigger.width, Math.min(MENU_MAX_WIDTH, spaceAcross)),
     ...(placeAbove ? { bottom: window.innerHeight - trigger.top + MENU_GAP } : { top: trigger.bottom + MENU_GAP }),
     maxHeight: Math.max(placeAbove ? spaceAbove : spaceBelow, 0),
   };
@@ -192,7 +202,9 @@ const Dropdown = <T extends React.Key>({
               data-dropdown-menu
               style={{
                 left: menuPosition.left,
-                width: menuPosition.width,
+                right: menuPosition.right,
+                minWidth: menuPosition.minWidth,
+                maxWidth: menuPosition.maxWidth,
                 top: menuPosition.top,
                 bottom: menuPosition.bottom,
               }}
@@ -224,7 +236,7 @@ const Dropdown = <T extends React.Key>({
                       key={option.value}
                       onClick={() => handleSelect(option)}
                       className={clsx(
-                        'w-full text-left px-3 py-2 rounded-md flex items-center justify-between',
+                        'w-full text-left px-3 py-2 rounded-md flex items-center justify-between gap-2',
                         'transition-colors duration-150 hover:bg-bg-primary',
                         {
                           'bg-bg-primary': isSelected,
@@ -233,10 +245,16 @@ const Dropdown = <T extends React.Key>({
                       role="option"
                       aria-selected={isSelected}
                     >
-                      <Text color={TextColors.primary} weight={isSelected ? TextWeights.semibold : TextWeights.normal}>
+                      <Text
+                        className="truncate"
+                        color={TextColors.primary}
+                        weight={isSelected ? TextWeights.semibold : TextWeights.normal}
+                      >
                         {option.label}
                       </Text>
-                      {isSelected && <Check size={16} className={TEXT_COLOR_KEYS[TextColors.primary]} />}
+                      {isSelected && (
+                        <Check size={16} className={clsx('shrink-0', TEXT_COLOR_KEYS[TextColors.primary])} />
+                      )}
                     </button>
                   );
                 })}

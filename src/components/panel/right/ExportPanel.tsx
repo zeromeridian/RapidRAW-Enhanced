@@ -39,7 +39,7 @@ import {
   WatermarkAnchor,
 } from '../../ui/ExportImportProperties';
 import { Album, Invokes, SelectedImage, AppSettings } from '../../ui/AppProperties';
-import ExportPresetsList from '../../ui/ExportPresetsList';
+import ExportPresetBar from './ExportPresetBar';
 import FilenameTemplateEditor from '../../ui/FilenameTemplateEditor';
 import {
   FilenameTemplatePreview,
@@ -51,7 +51,12 @@ import ExportConflictModal from '../../modals/ExportConflictModal';
 import AlbumPublishSection from './AlbumPublishSection';
 import { useAlbumPublishing } from '../../../hooks/useAlbumPublishing';
 import { useExportSettings } from '../../../hooks/useExportSettings';
-import { differsFromPreset, exportSettingsOfPreset, useExportStore } from '../../../store/useExportStore';
+import {
+  LAST_USED_EXPORT_PRESET_ID,
+  differsFromPreset,
+  exportSettingsOfPreset,
+  useExportStore,
+} from '../../../store/useExportStore';
 import { useOsPlatform } from '../../../hooks/useOsPlatform';
 import Text from '../../ui/Text';
 import PanelHeader from '../../ui/PanelHeader';
@@ -372,12 +377,12 @@ export default function ExportPanel({
     if (hasRestoredLastUsed || appSettings === null || !isVisible) return;
     markLastUsedRestored();
     const presets = appSettings.exportPresets ?? [];
-    const lastUsed = presets.find((p) => p.id === '__last_used__');
+    const lastUsed = presets.find((p) => p.id === LAST_USED_EXPORT_PRESET_ID);
     if (lastUsed) {
       handleApplyPreset(lastUsed);
       // Names the saved preset the restored settings equal, so it shows as loaded.
       const restored = exportSettingsOfPreset(lastUsed);
-      const matching = presets.find((p) => p.id !== '__last_used__' && !differsFromPreset(restored, p));
+      const matching = presets.find((p) => p.id !== LAST_USED_EXPORT_PRESET_ID && !differsFromPreset(restored, p));
       if (matching) setSelectedPresetId(matching.id);
     }
   }, [appSettings, handleApplyPreset, isVisible]);
@@ -387,12 +392,12 @@ export default function ExportPanel({
       if (!appSettings) return;
       const lastUsedPreset: ExportPreset = {
         ...currentSettingsObject,
-        id: '__last_used__',
-        name: '__last_used__',
+        id: LAST_USED_EXPORT_PRESET_ID,
+        name: LAST_USED_EXPORT_PRESET_ID,
         lastExportPath: exportPath,
       };
       const updatedPresets = [
-        ...(appSettings.exportPresets ?? []).filter((p) => p.id !== '__last_used__'),
+        ...(appSettings.exportPresets ?? []).filter((p) => p.id !== LAST_USED_EXPORT_PRESET_ID),
         lastUsedPreset,
       ];
       onSettingsChange({ ...appSettings, exportPresets: updatedPresets });
@@ -755,7 +760,7 @@ export default function ExportPanel({
     rememberCustomTexts(filenameTexts);
     const filenameSuffix = getEnabledExportSuffix(appSettings);
     const exportSettings = buildExportSettings(finalFilenameTemplate);
-    const lastExportPath = appSettings?.exportPresets?.find((p) => p.id === '__last_used__')?.lastExportPath;
+    const lastExportPath = appSettings?.exportPresets?.find((p) => p.id === LAST_USED_EXPORT_PRESET_ID)?.lastExportPath;
 
     try {
       if (isCopyingOriginals) {
@@ -893,7 +898,7 @@ export default function ExportPanel({
   ];
 
   const chooseDestinationFolder = async () => {
-    const lastExportPath = appSettings?.exportPresets?.find((p) => p.id === '__last_used__')?.lastExportPath;
+    const lastExportPath = appSettings?.exportPresets?.find((p) => p.id === LAST_USED_EXPORT_PRESET_ID)?.lastExportPath;
     const folder = (await open({
       title: t('export.destination.chooseFolderTitle'),
       directory: true,
@@ -994,7 +999,7 @@ export default function ExportPanel({
         {sourcePaths.length > 0 ? (
           <>
             <div className={isExporting ? 'opacity-50 pointer-events-none' : ''}>
-              <ExportPresetsList
+              <ExportPresetBar
                 appSettings={appSettings}
                 onSettingsChange={onSettingsChange}
                 currentSettings={currentSettingsObject}

@@ -1,15 +1,18 @@
 //! Files of named tool presets (the Orbit Blend Pad's, Zone Color Grading's, file-name
-//! templates, Library filter presets). The frontend builds and cleans the presets
-//! (`utils/blendPad.ts`, `utils/zoneTint.ts`, `utils/filenameTemplates.ts`,
-//! `utils/libraryFilterPresets.ts`); this only wraps them with a file's format and version, and
-//! reads them back.
+//! templates, Library filter presets, export presets). The frontend builds and cleans the
+//! presets (`utils/blendPad.ts`, `utils/zoneTint.ts`, `utils/filenameTemplates.ts`,
+//! `utils/libraryFilterPresets.ts`, `store/useExportStore.ts`); this only wraps them with a
+//! file's format and version, and reads them back.
 
 use serde_json::Value;
+
+use crate::app_settings::ExportPreset;
 
 /// The version every preset file is written with.
 pub const VERSION: u32 = 1;
 
 const LIBRARY_FILTER_PRESET_FORMAT: &str = "ThisIsRAW Library filter presets";
+const EXPORT_PRESET_FORMAT: &str = "ThisIsRAW export presets";
 
 /// Writes Library filter presets (Plan item 70) to a JSON file.
 #[tauri::command]
@@ -21,6 +24,33 @@ pub fn export_library_filter_presets(presets: Vec<Value>, file_path: String) -> 
 #[tauri::command]
 pub fn import_library_filter_presets(file_path: String) -> Result<Vec<Value>, String> {
     read(&file_path)
+}
+
+/// Writes export presets to a JSON file.
+#[tauri::command]
+pub fn export_export_presets(presets: Vec<Value>, file_path: String) -> Result<(), String> {
+    write(EXPORT_PRESET_FORMAT, presets, &file_path)
+}
+
+/// Reads the export presets of a file, keeping only those the app settings can hold, without
+/// the last export folder (it belongs to the machine that wrote them).
+#[tauri::command]
+pub fn import_export_presets(file_path: String) -> Result<Vec<Value>, String> {
+    Ok(valid_export_presets(read(&file_path)?))
+}
+
+fn valid_export_presets(values: Vec<Value>) -> Vec<Value> {
+    values
+        .into_iter()
+        .filter_map(|value| serde_json::from_value::<ExportPreset>(value).ok())
+        .filter_map(|preset| {
+            serde_json::to_value(ExportPreset {
+                last_export_path: None,
+                ..preset
+            })
+            .ok()
+        })
+        .collect()
 }
 
 /// Writes `presets` to a JSON file marked with `format`.
@@ -81,5 +111,20 @@ mod tests {
         assert_eq!(presets_in_file(preset.clone()), vec![preset]);
         assert!(presets_in_file(json!(3)).is_empty());
         assert!(read(&path_text).is_err());
+    }
+
+    #[test]
+    fn imported_export_presets_must_be_complete_and_lose_the_last_export_folder() {
+        let mut preset =
+            serde_json::to_value(&crate::app_settings::default_export_presets()[0]).unwrap();
+        preset["lastExportPath"] = json!("/Users/someone/Pictures");
+        let incomplete = json!({ "id": "b", "name": "Half", "fileFormat": "jpeg" });
+
+        let kept = valid_export_presets(vec![preset.clone(), incomplete, json!("text")]);
+
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0]["name"], preset["name"]);
+        assert_eq!(kept[0]["jpegQuality"], preset["jpegQuality"]);
+        assert_eq!(kept[0]["lastExportPath"], Value::Null);
     }
 }

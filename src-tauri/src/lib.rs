@@ -2987,6 +2987,8 @@ pub fn run() {
             zone_tint::import_zone_tint_presets,
             preset_file::export_library_filter_presets,
             preset_file::import_library_filter_presets,
+            preset_file::export_export_presets,
+            preset_file::import_export_presets,
             file_management::read_exif_for_paths,
             file_management::read_xmp_from_folder,
             lightroom_xmp::preview_lightroom_xmp_edits,

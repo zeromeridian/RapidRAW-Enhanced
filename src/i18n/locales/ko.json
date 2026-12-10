@@ -2373,13 +2373,8 @@
       "saturationAbbreviation": "S:"
     },
     "exportPresets": {
-      "deleteTooltip": "프리셋 삭제",
       "heading": "내보내기 프리셋",
-      "overwriteTooltip": "선택한 프리셋 덮어쓰기",
-      "placeholder": "프리셋 선택...",
-      "presetNamePlaceholder": "프리셋 이름",
-      "saveAsNewTooltip": "현재 설정을 새 프리셋으로 저장",
-      "savedTooltip": "저장됨!"
+      "placeholder": "프리셋 선택..."
     },
     "filmstrip": {
       "tooltips": {

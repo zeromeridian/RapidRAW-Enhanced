@@ -2373,13 +2373,8 @@
       "saturationAbbreviation": "S:"
     },
     "exportPresets": {
-      "deleteTooltip": "刪除預設",
       "heading": "匯出預設",
-      "overwriteTooltip": "覆蓋所選預設",
-      "placeholder": "選擇一個預設...",
-      "presetNamePlaceholder": "預設名稱",
-      "saveAsNewTooltip": "將當前設定儲存為新預設",
-      "savedTooltip": "已儲存！"
+      "placeholder": "選擇一個預設..."
     },
     "filmstrip": {
       "tooltips": {

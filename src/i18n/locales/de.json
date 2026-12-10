@@ -2375,13 +2375,8 @@
       "saturationAbbreviation": "S:"
     },
     "exportPresets": {
-      "deleteTooltip": "Vorgabe löschen",
       "heading": "Export-Vorgaben",
-      "overwriteTooltip": "Ausgewählte Vorgabe überschreiben",
-      "placeholder": "Vorgabe auswählen...",
-      "presetNamePlaceholder": "Vorgaben-Name",
-      "saveAsNewTooltip": "Aktuelle Einstellungen als neue Vorgabe speichern",
-      "savedTooltip": "Gespeichert!"
+      "placeholder": "Vorgabe auswählen..."
     },
     "filmstrip": {
       "tooltips": {

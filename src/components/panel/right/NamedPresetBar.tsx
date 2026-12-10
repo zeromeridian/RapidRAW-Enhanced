@@ -23,8 +23,13 @@ type NamedPresetBarVariant = 'panel' | 'header';
 const BUTTON_BASE_CLASS =
   'shrink-0 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-primary transition-colors flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed';
 
-const VARIANT_STYLES: Record<NamedPresetBarVariant, { button: string; trigger?: string; iconSize: number }> = {
-  panel: { button: `w-9 h-9 compact:w-7 compact:h-7 bg-surface ${BUTTON_BASE_CLASS}`, iconSize: 16 },
+/** The list and its buttons are one height, in every bar. */
+const VARIANT_STYLES: Record<NamedPresetBarVariant, { button: string; trigger: string; iconSize: number }> = {
+  panel: {
+    button: `w-9 h-9 compact:w-7 compact:h-7 bg-surface ${BUTTON_BASE_CLASS}`,
+    trigger: 'h-9 compact:h-7 bg-surface',
+    iconSize: 16,
+  },
   header: {
     button: `h-12 w-12 compact:h-9 compact:w-9 ${BUTTON_BASE_CLASS}`,
     trigger: 'h-12 compact:h-9 bg-surface',
@@ -66,6 +71,8 @@ interface NamedPresetBarProps<P extends NamedPreset> {
   update(preset: P): P;
   /** Presets from a file, cleaned and made unique against `existing`. */
   sanitize(values: unknown, existing: Array<P>): Array<P>;
+  /** Whether a preset ships with the app: it loads, but is not updated, renamed or deleted. */
+  isReadOnly?(preset: P): boolean;
   exportCommand: Invokes;
   importCommand: Invokes;
   labels: NamedPresetLabels;
@@ -78,8 +85,8 @@ type NameModal<P> = { kind: 'save' } | { kind: 'rename'; preset: P } | null;
 
 /**
  * A tool's named presets, kept in the app settings (the Orbit Blend Pad's, Zone Color
- * Grading's): pick one to load it, save the current setup, update, rename, delete, export and
- * import JSON.
+ * Grading's, export presets…): pick one to load it, save the current setup, update, rename,
+ * delete, export and import JSON.
  */
 export default function NamedPresetBar<P extends NamedPreset>({
   presets,
@@ -92,6 +99,7 @@ export default function NamedPresetBar<P extends NamedPreset>({
   create,
   update,
   sanitize,
+  isReadOnly,
   exportCommand,
   importCommand,
   labels,
@@ -104,6 +112,9 @@ export default function NamedPresetBar<P extends NamedPreset>({
   const [nameModal, setNameModal] = useState<NameModal<P>>(null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const options = presets.map((preset) => ({ label: preset.name, value: preset.id }));
+  const editable = selected && !isReadOnly?.(selected) ? selected : null;
+  // Changes to a read-only preset can only be saved as a new one.
+  const canUpdate = isDirty && editable !== null;
 
   const handleLoad = (id: string) => {
     const preset = presets.find((candidate) => candidate.id === id);
@@ -117,17 +128,17 @@ export default function NamedPresetBar<P extends NamedPreset>({
   };
 
   const handleUpdate = () => {
-    if (!selected) return;
-    onPresetsChange(presets.map((preset) => (preset.id === selected.id ? update(preset) : preset)));
+    if (!editable) return;
+    onPresetsChange(presets.map((preset) => (preset.id === editable.id ? update(preset) : preset)));
   };
 
   const handleRename = (preset: P, name: string) =>
     onPresetsChange(presets.map((candidate) => (candidate.id === preset.id ? { ...candidate, name } : candidate)));
 
   const handleDelete = () => {
-    if (!selected) return;
+    if (!editable) return;
     // The setup keeps a stale preset id, which simply matches nothing any more.
-    onPresetsChange(presets.filter((preset) => preset.id !== selected.id));
+    onPresetsChange(presets.filter((preset) => preset.id !== editable.id));
   };
 
   const handleExport = async (toExport: Array<P>) => {
@@ -177,14 +188,14 @@ export default function NamedPresetBar<P extends NamedPreset>({
       {
         label: t('editor.blendPad.presets.rename'),
         icon: Pencil,
-        disabled: !selected,
-        onClick: () => selected && setNameModal({ kind: 'rename', preset: selected }),
+        disabled: !editable,
+        onClick: () => editable && setNameModal({ kind: 'rename', preset: editable }),
       },
       {
         label: t('editor.blendPad.presets.delete'),
         icon: Trash2,
         isDestructive: true,
-        disabled: !selected,
+        disabled: !editable,
         onClick: () => setIsDeleteOpen(true),
       },
       { type: OPTION_SEPARATOR },
@@ -236,12 +247,12 @@ export default function NamedPresetBar<P extends NamedPreset>({
       />
       <button
         className={buttonClass}
-        data-tooltip={isDirty ? t('editor.blendPad.presets.update') : labels.save}
+        data-tooltip={canUpdate ? t('editor.blendPad.presets.update') : labels.save}
         disabled={!isReady}
-        onClick={() => (isDirty ? handleUpdate() : setNameModal({ kind: 'save' }))}
+        onClick={() => (canUpdate ? handleUpdate() : setNameModal({ kind: 'save' }))}
         type="button"
       >
-        {isDirty ? <Download size={iconSize} /> : <Save size={iconSize} />}
+        {canUpdate ? <Download size={iconSize} /> : <Save size={iconSize} />}
       </button>
       <button
         className={buttonClass}
@@ -269,7 +280,7 @@ export default function NamedPresetBar<P extends NamedPreset>({
         confirmText={t('editor.blendPad.presets.delete')}
         confirmVariant="danger"
         isOpen={isDeleteOpen}
-        message={labels.deleteMessage(selected?.name ?? '')}
+        message={labels.deleteMessage(editable?.name ?? '')}
         onClose={() => setIsDeleteOpen(false)}
         onConfirm={handleDelete}
         title={labels.deleteTitle}

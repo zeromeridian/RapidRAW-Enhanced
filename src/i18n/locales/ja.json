@@ -2373,13 +2373,8 @@
       "saturationAbbreviation": "S:"
     },
     "exportPresets": {
-      "deleteTooltip": "プリセットを削除",
       "heading": "書き出しプリセット",
-      "overwriteTooltip": "選択したプリセットを上書き",
-      "placeholder": "プリセットを選択...",
-      "presetNamePlaceholder": "プリセット名",
-      "saveAsNewTooltip": "現在の設定を新規プリセットとして保存",
-      "savedTooltip": "保存しました！"
+      "placeholder": "プリセットを選択..."
     },
     "filmstrip": {
       "tooltips": {

@@ -2472,13 +2472,8 @@
       "saturationAbbreviation": "S:"
     },
     "exportPresets": {
-      "deleteTooltip": "Usuń preset",
       "heading": "Presety eksportu",
-      "overwriteTooltip": "Nadpisz wybrany preset",
-      "placeholder": "Wybierz preset...",
-      "presetNamePlaceholder": "Nazwa presetu",
-      "saveAsNewTooltip": "Zapisz obecne ustawienia jako nowy preset",
-      "savedTooltip": "Zapisano!"
+      "placeholder": "Wybierz preset..."
     },
     "filmstrip": {
       "tooltips": {

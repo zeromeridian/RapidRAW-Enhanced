@@ -3167,14 +3167,17 @@
       "saturationAbbreviation": "S:"
     },
     "exportPresets": {
-      "deleteTooltip": "Delete preset",
+      "deleteMessage": "Delete export preset \"{{name}}\"? This cannot be undone.",
+      "deleteTitle": "Delete Export Preset",
+      "fileName": "Export presets",
       "heading": "Export Presets",
-      "modified": "Preset has unsaved changes",
-      "overwriteTooltip": "Overwrite selected preset",
+      "importNone": "No usable export presets in this file.",
+      "imported": "Export presets imported: {{count}}",
+      "nameConflict": "An export preset with this name already exists.",
       "placeholder": "Select a preset...",
-      "presetNamePlaceholder": "Preset Name",
-      "saveAsNewTooltip": "Save current settings as new preset",
-      "savedTooltip": "Saved!"
+      "renameTitle": "Rename Export Preset",
+      "save": "Save export preset",
+      "saveTitle": "Save Export Preset"
     },
     "filmstrip": {
       "tooltips": {

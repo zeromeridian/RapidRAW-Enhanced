@@ -2423,13 +2423,8 @@
       "saturationAbbreviation": "S:"
     },
     "exportPresets": {
-      "deleteTooltip": "Elimina predefinito",
       "heading": "Predefiniti di Esportazione",
-      "overwriteTooltip": "Sovrascrivi predefinito selezionato",
-      "placeholder": "Seleziona un predefinito...",
-      "presetNamePlaceholder": "Nome Predefinito",
-      "saveAsNewTooltip": "Salva le impostazioni attuali come nuovo predefinito",
-      "savedTooltip": "Salvato!"
+      "placeholder": "Seleziona un predefinito..."
     },
     "filmstrip": {
       "tooltips": {

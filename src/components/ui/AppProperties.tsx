@@ -138,6 +138,8 @@ export enum Invokes {
   ImportZoneTintPresets = 'import_zone_tint_presets',
   ExportLibraryFilterPresets = 'export_library_filter_presets',
   ImportLibraryFilterPresets = 'import_library_filter_presets',
+  ExportExportPresets = 'export_export_presets',
+  ImportExportPresets = 'import_export_presets',
   ExportFilenameTemplates = 'export_filename_templates',
   ImportFilenameTemplates = 'import_filename_templates',
   ExportImportPresets = 'export_import_presets',
