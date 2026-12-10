@@ -259,7 +259,7 @@ export default function Controls() {
             transition={{ duration: isResizingWaveform ? 0 : 0.2, ease: 'easeOut' }}
             className="shrink-0 flex flex-col relative border-b border-surface overflow-hidden"
           >
-            <div className="grow w-full h-full p-4 pb-2 compact:p-2 min-h-0">
+            <div className="grow w-full h-full p-4 pb-2 compact:px-2.5 compact:py-2 min-h-0">
               <Waveform
                 waveformData={waveform || null}
                 histogram={histogram}
@@ -280,7 +280,7 @@ export default function Controls() {
         )}
       </AnimatePresence>
 
-      <div className="shrink-0 px-4 pt-3 compact:px-2 compact:pt-2">
+      <div className="shrink-0 px-4 pt-3 compact:px-2.5 compact:py-2">
         <SegmentedSwitch
           onChange={(view) =>
             appSettings && handleSettingsChange({ ...appSettings, showFavoriteAdjustments: view === 'favorites' })
@@ -304,8 +304,10 @@ export default function Controls() {
       <AdjustmentPanelContext.Provider value={PHOTO_PANEL_CONTEXT}>
         <div
           className={clsx(
-            'grow overflow-y-scroll p-4 flex flex-col gap-2 compact:gap-2.5',
-            isFavoritesView ? 'compact:p-1.5' : 'compact:p-0',
+            'grow overflow-y-scroll p-4 flex flex-col gap-2 compact:gap-0',
+            // In Compact the left inset mirrors the 10 px scrollbar (`styles.css`), so the sections line
+            // up with the analytics and the All / Favorites switch above (their `compact:px-2.5`).
+            isFavoritesView ? 'compact:py-1.5 compact:pl-2.5 compact:pr-0' : 'compact:py-0 compact:pl-2.5 compact:pr-0',
           )}
         >
           {isFavoritesView && <FavoritesList sectionProps={sectionProps} />}

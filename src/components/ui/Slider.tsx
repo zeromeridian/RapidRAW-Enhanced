@@ -650,7 +650,7 @@ const Slider = ({
 
   return (
     <div
-      className={`group group/favorite mb-2 compact:mb-0.5 compact:grid compact:grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)_3rem] compact:items-center compact:gap-x-2 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+      className={`group group/favorite mb-2 compact:mb-0 compact:grid compact:grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)_3rem] compact:items-center compact:gap-x-2 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
       ref={containerRef}
       data-speed-edit-id={speedEditId}
       onPointerDownCapture={disabled ? undefined : claimSpeedEdit}
@@ -723,12 +723,12 @@ const Slider = ({
 
       <div className="relative w-full h-5 compact:col-start-2 compact:row-start-1">
         <div
-          className={`absolute top-1/2 left-0 w-full h-1.5 -translate-y-1/4 rounded-full pointer-events-none ${
+          className={`absolute top-1/2 left-0 w-full h-1.5 compact:h-1 -translate-y-1/4 rounded-full pointer-events-none ${
             trackClassName || 'bg-card-active'
           }`}
         />
         <div
-          className="absolute top-1/2 h-1.5 -translate-y-1/4 rounded-full pointer-events-none bg-accent/25"
+          className="absolute top-1/2 h-1.5 compact:h-1 -translate-y-1/4 rounded-full pointer-events-none bg-accent/25"
           style={{
             left: `${Math.min(fillPercentage, originPercentage)}%`,
             width: `${Math.abs(fillPercentage - originPercentage)}%`,

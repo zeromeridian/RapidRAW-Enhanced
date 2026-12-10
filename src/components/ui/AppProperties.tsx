@@ -316,6 +316,7 @@ export enum Theme {
   Arctic = 'arctic',
   Blue = 'blue',
   Dark = 'dark',
+  Graphite = 'graphite',
   Grey = 'grey',
   Light = 'light',
   MutedGreen = 'muted-green',

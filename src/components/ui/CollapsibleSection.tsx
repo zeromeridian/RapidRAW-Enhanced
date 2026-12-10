@@ -91,7 +91,7 @@ export default function CollapsibleSection({
   };
 
   return (
-    <div className="bg-surface rounded-lg compact:rounded-none overflow-hidden shrink-0" onContextMenu={onContextMenu}>
+    <div className="bg-surface section-box overflow-hidden shrink-0" onContextMenu={onContextMenu}>
       <div
         className={clsx(
           'group/favorite w-full px-4 py-3 compact:px-3 compact:py-1 flex min-h-10 compact:min-h-7 items-center justify-between text-left hover:bg-card-active transition-colors duration-200',
@@ -106,7 +106,7 @@ export default function CollapsibleSection({
           <Text
             variant={TextVariants.title}
             weight={TextWeights.normal}
-            className="compact:text-[17px] compact:font-medium"
+            className="compact:text-[13px] compact:font-semibold"
           >
             {title}
           </Text>

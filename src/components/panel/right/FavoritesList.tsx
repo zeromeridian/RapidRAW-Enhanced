@@ -60,12 +60,12 @@ function FavoriteContent({ favorite, label, sectionProps }: Omit<FavoriteRowProp
   }
 
   return (
-    <div className="bg-surface rounded-lg compact:rounded-none px-4 pt-3 pb-4 compact:px-3 compact:pt-1 compact:pb-2.5">
+    <div className="bg-surface section-box px-4 pt-3 pb-4 compact:px-3 compact:pt-1 compact:pb-2.5">
       <div className="group/favorite flex items-center gap-1 mb-2 compact:mb-1 min-h-7 compact:min-h-6">
         <Text
           variant={TextVariants.title}
           weight={TextWeights.normal}
-          className="compact:text-[17px] compact:font-medium"
+          className="compact:text-[13px] compact:font-semibold"
         >
           {label}
         </Text>

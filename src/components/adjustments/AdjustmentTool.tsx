@@ -93,9 +93,12 @@ export default function AdjustmentTool({
   );
   if (tools && !tools.includes(id)) return null;
   const favorite = favoriteKey('tool', id);
+  const showsTitle = !isUntitled && (!isSectionNamesake || isInFavorites);
   const blockProps = {
     className: clsx(
       'p-2 compact:p-1.5 bg-bg-tertiary rounded-md transition-opacity duration-300',
+      // In Compact a shown heading is a band across the top of the block (Plan item 106).
+      showsTitle && 'compact:pt-0',
       hiddenTools?.includes(id) && 'opacity-30',
     ),
     style: { order },
@@ -115,10 +118,19 @@ export default function AdjustmentTool({
 
   return (
     <div {...blockProps}>
-      <div className={clsx('group/favorite flex justify-between items-center', titleClassName)}>
+      <div
+        className={clsx(
+          'group/favorite flex justify-between items-center',
+          showsTitle && 'compact:-mx-1.5 compact:px-1.5 compact:min-h-[18px] compact:bg-subband',
+          titleClassName,
+        )}
+      >
         <div className="flex items-center gap-1 min-w-0">
-          {(!isSectionNamesake || isInFavorites) && (
-            <Text variant={TextVariants.heading} className="compact:text-sm truncate">
+          {showsTitle && (
+            <Text
+              variant={TextVariants.heading}
+              className="compact:text-[11px] compact:uppercase compact:tracking-wide truncate"
+            >
               {title ?? t(tool.label as ParseKeys)}
             </Text>
           )}

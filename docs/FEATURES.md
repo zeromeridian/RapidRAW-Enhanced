@@ -74,6 +74,12 @@ details are in `RELEASE_NOTES.MD`.
   selections created through Select by, not ordinary thumbnail selections.
   **Deselect All** is configurable in Keyboard Shortcuts and defaults to
   Command+D on macOS or Ctrl+D on Windows and Linux.
+- **Graphite theme** (Plan item 106, in progress): sections and panels
+  separated by close grey levels after Lightroom Classic (panel 44,
+  section boxes 70, labels 190); selectable beside Dark, Light and Grey.
+  In every theme, panel sections are edge-to-edge boxes split by a
+  dark-over-light divider pair; in Compact, tool headings are grey
+  bands and slider rows are 20 px apart.
 - **Square corners** inside the window (one theme setting in `styles.css`);
   circles such as slider knobs and colour dots, and the macOS window
   corners, stay round.

@@ -5,6 +5,37 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.155.1-dev-ui-look — 2026-12-09
+
+### Fixes
+
+- In Compact density, the adjustment sections now line up on both sides
+  with the histogram and the All / Favorites switch above them, and the
+  switch no longer touches the first section.
+
+## 1.155.0-dev-ui-look — 2026-12-09
+
+### Interface
+
+- Adjustment sections now sit edge to edge as separate boxes, divided
+  by a thin dark line below and a light line on top, instead of
+  floating with gaps between them. This applies to every theme, in its
+  own greys.
+- In Compact density, tool headings inside a section (such as Tone or
+  White Balance) are thin grey bands with small capital labels, section
+  titles are smaller, and slider rows sit closer together on thinner
+  tracks, so more fits on screen without looking crowded.
+
+## 1.154.0-dev-ui-look — 2026-12-09
+
+### Interface
+
+- New **Graphite** theme (Settings → Interface → Theme), the first step
+  of a calmer interface look: panels, section boxes and highlights are
+  told apart by close shades of grey instead of large gaps, after
+  Lightroom Classic's greys, with labels kept bright enough to read
+  easily. Dark stays available and is still the default.
+
 ## 1.153.3-dev-slider-previews-albums — 2026-12-09
 
 ### Fixes

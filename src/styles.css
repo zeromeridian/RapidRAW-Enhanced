@@ -19,6 +19,7 @@
   --color-cell-active: var(--app-cell-active);
   --color-cell-selected: var(--app-cell-selected);
   --color-cell-rejected: var(--app-cell-rejected);
+  --color-subband: var(--app-subband);
 
   --font-sans: var(--font-family);
 
@@ -82,6 +83,13 @@
   &::-moz-range-thumb {
     @apply h-3 w-3;
   }
+}
+
+/* A panel section's box (Plan item 106): a dark line below and a light line along the top, so
+   stacked sections read as separate boxes without gaps between them. Each theme sets both lines. */
+@utility section-box {
+  border-bottom: 1px solid var(--app-divider-dark);
+  box-shadow: inset 0 1px 0 var(--app-divider-light);
 }
 
 @utility slider-thumb-active {
