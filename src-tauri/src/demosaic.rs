@@ -55,6 +55,20 @@ const BAYER_STAGES: &[&str] = &[
     "rb_residual",
     "rb_smooth",
 ];
+/// Rows one thread of `rb_tentative` and `rb_out` fills (`RUN` in the shader), and of `rb_coef`
+/// (`PAIR`): their vertical sums share the rows they read.
+const RUN: u32 = 4;
+const PAIR: u32 = 2;
+
+/// Columns and rows one thread of `stage` covers.
+fn span(stage: &str) -> (u32, u32) {
+    match stage {
+        "rb_coef" => (1, PAIR),
+        "rb_tentative" | "rb_out" => (1, RUN),
+        _ => (1, 1),
+    }
+}
+
 const MARKESTEIJN_STAGES: &[&str] = &[
     "unpack",
     "xt_minmax",
@@ -304,8 +318,8 @@ fn with_kernels<T>(device: &Arc<wgpu::Device>, f: impl FnOnce(&Kernels) -> Resul
     with_built(&KERNELS, device, Kernels::new, f)
 }
 
-/// Makes decoding demosaic and capture-sharpen on `context`'s GPU and builds both kernels (on
-/// a warm-up thread, so the first RAW does not wait for them).
+/// Makes decoding remove hot pixels, demosaic and capture-sharpen on `context`'s GPU and builds
+/// their kernels (on a warm-up thread, so the first RAW does not wait for them).
 pub fn use_gpu(context: &GpuContext) {
     *DECODE_GPU.lock().unwrap_or_else(|e| e.into_inner()) = Some(context.clone());
     if let Err(e) = with_kernels(&context.device, |_| Ok(())) {
@@ -317,6 +331,12 @@ pub fn use_gpu(context: &GpuContext) {
     if let Err(e) = crate::capture_sharpening::warm(&context.device) {
         log::warn!(
             "Capture sharpening on the CPU, the GPU could not build its kernels: {}",
+            e
+        );
+    }
+    if let Err(e) = crate::hot_pixels::warm(&context.device) {
+        log::warn!(
+            "Hot pixel removal on the CPU, the GPU could not build its kernels: {}",
             e
         );
     }
@@ -332,25 +352,26 @@ pub(crate) fn on_decode_gpu<T>(run: impl FnOnce(&GpuContext) -> Result<T>) -> Op
     Some(scoped(&context.device, || run(&context)))
 }
 
-/// The sensor area to demosaic: the active area, or the whole image.
-fn mosaic_domain(raw_image: &RawImage) -> Option<Rect> {
+/// The sensor area that holds the photo: the active area, or the whole image; `None` when it
+/// lies outside the image or is narrower than `min_size` either way.
+pub(crate) fn active_domain(raw_image: &RawImage, min_size: usize) -> Option<Rect> {
     let domain = raw_image
         .active_area
         .unwrap_or(Rect::new(Point::zero(), raw_image.dim()));
     (domain.p.x + domain.d.w <= raw_image.width
         && domain.p.y + domain.d.h <= raw_image.height
-        && domain.d.w >= MIN_DOMAIN
-        && domain.d.h >= MIN_DOMAIN)
+        && domain.d.w >= min_size
+        && domain.d.h >= min_size)
         .then_some(domain)
 }
 
 /// One black level per 2×2 position, as rawler subtracts them (`as_bayer_array`).
-fn black_levels(raw_image: &RawImage) -> Option<[f32; 4]> {
+pub(crate) fn black_levels(raw_image: &RawImage) -> Option<[f32; 4]> {
     let black = &raw_image.blacklevel;
     (black.cpp == 1).then(|| black.as_bayer_array())
 }
 
-fn white_level(raw_image: &RawImage) -> f32 {
+pub(crate) fn white_level(raw_image: &RawImage) -> f32 {
     raw_image
         .whitelevel
         .0
@@ -397,11 +418,11 @@ pub(crate) fn upload(
     Ok(())
 }
 
-/// Waits until the GPU has finished the work submitted so far.
-pub(crate) fn wait(device: &wgpu::Device) -> Result<()> {
+/// Waits until the GPU has finished `submission`, or (`None`) all work submitted so far.
+pub(crate) fn wait(device: &wgpu::Device, submission: Option<wgpu::SubmissionIndex>) -> Result<()> {
     device
         .poll(wgpu::PollType::Wait {
-            submission_index: None,
+            submission_index: submission,
             timeout: Some(GPU_TIMEOUT),
         })
         .map(drop)
@@ -433,7 +454,7 @@ fn read_back(context: &GpuContext, buffer: &wgpu::Buffer, pixels: usize) -> Resu
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = tx.send(result);
         });
-        wait(device)?;
+        wait(device, None)?;
         rx.recv()??;
         out.extend_from_slice(bytemuck::cast_slice(&slice.get_mapped_range()?));
         staging.unmap();
@@ -475,7 +496,7 @@ impl<'a> Mosaic<'a> {
             Pattern::XTrans => return None,
         };
 
-        let domain = mosaic_domain(raw_image)?;
+        let domain = active_domain(raw_image, MIN_DOMAIN)?;
         let black = black_levels(raw_image)?;
         let white = white_level(raw_image);
 
@@ -508,7 +529,7 @@ impl<'a> Mosaic<'a> {
         }
     }
 
-    /// The sensor area demosaicing reads (`mosaic_domain`).
+    /// The sensor area demosaicing reads (`active_domain`).
     pub fn domain(&self) -> Rect {
         self.domain
     }
@@ -770,15 +791,21 @@ impl<'a> Mosaic<'a> {
                 let mut pass = encoder.begin_compute_pass(&Default::default());
                 pass.set_bind_group(0, &bind_group, &[]);
                 for stage in pattern.stages() {
+                    let (sx, sy) = span(stage);
                     pass.set_pipeline(&kernels.pipelines[stage]);
                     pass.dispatch_workgroups(
-                        tile[0].div_ceil(WORKGROUP),
-                        tile[1].div_ceil(WORKGROUP),
+                        tile[0].div_ceil(WORKGROUP * sx),
+                        tile[1].div_ceil(WORKGROUP * sy),
                         1,
                     );
                 }
+                let (sx, sy) = span(pattern.output());
                 pass.set_pipeline(&kernels.pipelines[pattern.output()]);
-                pass.dispatch_workgroups(cols.div_ceil(WORKGROUP), rows.div_ceil(WORKGROUP), 1);
+                pass.dispatch_workgroups(
+                    cols.div_ceil(WORKGROUP * sx),
+                    rows.div_ceil(WORKGROUP * sy),
+                    1,
+                );
                 drop(pass);
                 x0 += cols;
             }
@@ -786,7 +813,7 @@ impl<'a> Mosaic<'a> {
         }
         drop((scratch, raw));
         let submitted = started.elapsed();
-        wait(device)?;
+        wait(device, None)?;
         let computed = started.elapsed();
         let rgb = read_back(context, &cam, crop.d.w * crop.d.h)?;
         log::info!(

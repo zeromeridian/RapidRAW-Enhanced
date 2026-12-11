@@ -270,8 +270,9 @@ pub fn calculate_full_job_hash(path: &str, adjustments: &serde_json::Value) -> u
     hasher.finish()
 }
 
-/// Every setting `load_base_image_from_bytes` reads, so caches of decoded pixels can key on it.
-/// The text is stable across builds, which on-disk cache keys rely on.
+/// Every setting `load_base_image_from_bytes` reads in a fast decode, so caches of decoded
+/// pixels (thumbnails too) can key on it; full decodes also read `removes_hot_pixels`
+/// (`DecodeFingerprint`). The text is stable across builds, which on-disk cache keys rely on.
 pub fn raw_decode_settings_key(settings: &AppSettings) -> String {
     format!(
         "{:?}|{}|{:?}|{:?}|{:?}",
@@ -296,6 +297,7 @@ impl DecodeFingerprint {
         let metadata = std::fs::metadata(path).ok()?;
         let mut hasher = DefaultHasher::new();
         raw_decode_settings_key(settings).hash(&mut hasher);
+        settings.removes_hot_pixels().hash(&mut hasher);
         Some(Self {
             len: metadata.len(),
             modified: metadata.modified().ok(),

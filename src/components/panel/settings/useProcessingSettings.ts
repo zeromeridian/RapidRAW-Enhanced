@@ -16,6 +16,7 @@ const DECODE_KEYS = new Set([
   'rawPreprocessingColorNr',
   'captureSharpening',
   'applyPreprocessingToNonRaws',
+  'removeHotPixels',
 ]);
 
 const readProcessingSettings = (appSettings: AppSettings | null, osPlatform: string) => ({
@@ -32,6 +33,7 @@ const readProcessingSettings = (appSettings: AppSettings | null, osPlatform: str
   rawPreprocessingColorNr: appSettings?.rawPreprocessingColorNr ?? 0.5,
   captureSharpening: appSettings?.captureSharpening ?? 100,
   applyPreprocessingToNonRaws: appSettings?.applyPreprocessingToNonRaws ?? false,
+  removeHotPixels: appSettings?.removeHotPixels ?? true,
 });
 
 export type ProcessingSettings = ReturnType<typeof readProcessingSettings>;

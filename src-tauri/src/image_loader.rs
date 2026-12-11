@@ -188,6 +188,7 @@ fn decode_pixels(
         (12.0 / x - 10.0).max(0.1)
     };
     let apply_to_non_raws = settings.apply_preprocessing_to_non_raws.unwrap_or(false);
+    let remove_hot_pixels = settings.removes_hot_pixels();
 
     crate::exif_processing::persist_exif_if_missing(
         Path::new(path_for_ext_check),
@@ -202,6 +203,7 @@ fn decode_pixels(
                 use_fast_raw_dev,
                 highlight_compression,
                 linear_mode,
+                remove_hot_pixels,
                 cancel_token,
             )
         }) {

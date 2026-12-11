@@ -5,6 +5,36 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.171.1-dev-raw-decode — 2026-12-11
+
+### Performance
+
+- Thumbnails no longer run hot pixel removal, which made each one
+  slower without a visible difference at thumbnail size. Thumbnails
+  are no longer made again after updating or when the setting is
+  switched.
+
+## 1.171.0-dev-raw-decode — 2026-12-11
+
+### Processing
+
+- Hot and dead pixels are removed automatically when a RAW photo
+  opens: stuck sensor pixels that show as bright or dark dots are
+  replaced from their neighbours. Only isolated single pixels change,
+  so stars and fine highlights are kept. A stuck pixel also no longer
+  misleads capture sharpening, which measures how soft each photo is
+  from its sharpest edges. It is on by default and can
+  be turned off under Settings → Processing → Hot Pixel Removal.
+  Thumbnails are made again once after updating.
+
+## 1.170.1-dev-raw-decode — 2026-12-11
+
+### Performance
+
+- RAW photos open faster: demosaicing and capture sharpening do less
+  work on the GPU, and the next part of the photo is prepared while the
+  previous one is read back. Photos look the same as before.
+
 ## 1.170.0-dev-album-publish — 2026-12-11
 
 ### Library

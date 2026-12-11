@@ -447,6 +447,7 @@ export interface AppSettings {
   rawPreprocessingColorNr?: number;
   captureSharpening?: number;
   applyPreprocessingToNonRaws?: boolean;
+  removeHotPixels?: boolean;
   thumbnailResolution?: number;
   thumbnailWorkerThreads?: number;
   imageCacheSize?: number;

@@ -478,6 +478,12 @@ details are in `RELEASE_NOTES.MD`.
   (Settings → Processing → Capture Sharpening, 0–100, default 100)
   replaces the base pre-sharpening; non-RAWs get none. Super Resolution
   keeps the pre-sharpened input its model was trained with.
+- **Hot pixel removal (RapidRAW port, wave 11)**: stuck bright or dark
+  sensor pixels in RAWs are replaced from their same-colour neighbours
+  before demosaicing; only isolated single pixels change, so stars and
+  fine highlights are kept. On the graphics card with a processor
+  fallback; Settings → Processing → Hot Pixel Removal, on by default.
+  Thumbnails skip it (invisible at their size).
 - **Compare Before and After**, like Lightroom Classic: Side by Side
   (zoom and pan linked) or a split of one photo, left/right or
   top/bottom, with a draggable line; small "Before"/"After" labels in the

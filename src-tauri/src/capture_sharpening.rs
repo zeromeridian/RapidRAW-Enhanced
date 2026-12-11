@@ -1,5 +1,5 @@
 //! Capture sharpening: upstream's RawTherapee-style deconvolution (`699e27db`, `37cf6aa7`,
-//! `16f4884a`, `633b76cb`), which restores the fine detail the lens, sensor and demosaicing
+//! `16f4884a`, `633b76cb`; its GPU speed-ups `44bebcf7`), which restores the fine detail the lens, sensor and demosaicing
 //! blurred. Richardson–Lucy iterations on luminance, in 42-pixel tiles, on the decoding GPU
 //! (`shaders/capture.wgsl`, upstream's file unchanged) or with the CPU loops below; the result
 //! is a gain in stops per pixel. Flat areas (an automatic contrast threshold) and pixels near
@@ -44,10 +44,13 @@ const DEFAULT_RADIUS: f32 = 0.75;
 const ITERATIONS: u32 = 20;
 const TILE: usize = 42;
 const MAX_TAPS: usize = 13;
+/// The half widths `Kernel::new` picks; the GPU has one pipeline built for each.
+const HALVES: [usize; 5] = [1, 2, 3, 4, 6];
 const SETTLED: f32 = 0.01;
 const CLIP_LEVEL: f32 = 0.98;
 const BLEND_SIGMA: f32 = 2.0;
-const BAND_FLOATS: usize = 8 << 20;
+/// Pixels of one GPU band; two bands are in flight, so the next uploads while one reads back.
+const BAND_FLOATS: usize = 4 << 20;
 const IDENTITY_SAMPLES: usize = 4096;
 
 const MIN_TILE_L: f32 = 2000.0 / 327.68;
@@ -814,12 +817,15 @@ struct Params {
     dims: [u32; 4],
     tile: [u32; 4],
     band: [u32; 4],
-    taps: [[f32; 4]; MAX_TAPS],
+    /// The kernel's taps from index 2, zero around them, so the shader blurs three neighbouring
+    /// pixels in one pass over the row or column.
+    taps: [[f32; 4]; MAX_TAPS + 4],
 }
 
 struct Kernels {
     layout: wgpu::BindGroupLayout,
-    pipeline: wgpu::ComputePipeline,
+    /// One pipeline per half width in `HALVES`, its loops unrolled to that width.
+    pipelines: [wgpu::ComputePipeline; HALVES.len()],
 }
 
 impl Kernels {
@@ -849,23 +855,45 @@ impl Kernels {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Capture Sharpening Shader"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        let checks = wgpu::ShaderRuntimeChecks {
+            force_loop_bounding: false,
+            ..wgpu::ShaderRuntimeChecks::checked()
+        };
+        // SAFETY: only loop bounding is off, which requires that no loop is infinite. Every
+        // loop in `capture.wgsl` ends: the blurs run `2 * HALF + 3` times and the iterations
+        // at most `P.tile.w` (`ITERATIONS`) times.
+        let module = unsafe {
+            device.create_shader_module_trusted(
+                wgpu::ShaderModuleDescriptor {
+                    label: Some("Capture Sharpening Shader"),
+                    source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+                },
+                checks,
+            )
+        };
+        let pipelines = HALVES.map(|half| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("deconvolve"),
+                layout: Some(&pipeline_layout),
+                module: &module,
+                entry_point: Some("deconvolve"),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[("HALF", half as f64)],
+                    zero_initialize_workgroup_memory: false,
+                },
+                cache: None,
+            })
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("deconvolve"),
-            layout: Some(&pipeline_layout),
-            module: &module,
-            entry_point: Some("deconvolve"),
-            compilation_options: wgpu::PipelineCompilationOptions {
-                zero_initialize_workgroup_memory: false,
-                ..Default::default()
-            },
-            cache: None,
-        });
-        Self { layout, pipeline }
+        Self { layout, pipelines }
     }
+}
+
+/// The GPU buffers of one band in flight.
+struct Slot {
+    luma: wgpu::Buffer,
+    blend: wgpu::Buffer,
+    output: wgpu::Buffer,
+    staging: wgpu::Buffer,
 }
 
 fn deconvolve_gpu(
@@ -890,54 +918,57 @@ fn deconvolve_gpu(
     }
 
     let input_usage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
-    let luma = storage(
-        device,
-        "Capture Luma",
-        (input_rows * w * 4) as u64,
-        input_usage,
-    );
-    let blend = storage(
-        device,
-        "Capture Blend",
-        (input_rows * w * 4) as u64,
-        input_usage,
-    );
-    let output = storage(
-        device,
-        "Capture Stops",
-        (band_rows * w * 4) as u64,
-        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-    );
-    let staging = storage(
-        device,
-        "Capture Readback",
-        (band_rows * w * 4) as u64,
-        wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-    );
-    let mut taps = [[0f32; 4]; MAX_TAPS];
-    for (slot, &tap) in taps.iter_mut().zip(&kernel.taps) {
+    let (input_bytes, band_bytes) = ((input_rows * w * 4) as u64, (band_rows * w * 4) as u64);
+    let slots: [Slot; 2] = std::array::from_fn(|_| Slot {
+        luma: storage(device, "Capture Luma", input_bytes, input_usage),
+        blend: storage(device, "Capture Blend", input_bytes, input_usage),
+        output: storage(
+            device,
+            "Capture Stops",
+            band_bytes,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        ),
+        staging: storage(
+            device,
+            "Capture Readback",
+            band_bytes,
+            wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        ),
+    });
+    let mut taps = [[0f32; 4]; MAX_TAPS + 4];
+    for (slot, &tap) in taps[2..]
+        .iter_mut()
+        .zip(&kernel.taps[..2 * kernel.half + 1])
+    {
         slot[0] = tap;
     }
+    let pipeline = &kernels.pipelines[HALVES
+        .iter()
+        .position(|&half| half == kernel.half)
+        .unwrap_or(HALVES.len() - 1)];
 
     let mut stops = vec![0f32; w * h];
-    // Upload and setup, GPU work (with the copy to staging), readback; summed over the bands.
+    // Upload and setup, waiting for the GPU, readback; summed over the bands.
     let mut parts = [Duration::ZERO; 3];
     let bands = h.div_ceil(band_rows);
+    // The band submitted last, read back after the next one is submitted.
+    let mut pending: Option<(&Slot, &mut [f32], wgpu::SubmissionIndex)> = None;
     for (band, out) in stops.chunks_mut(band_rows * w).enumerate() {
         let started = Instant::now();
+        let slot = &slots[band % 2];
         let out_top = band * band_rows;
         let out_rows = out.len() / w;
         let top = out_top.saturating_sub(border);
         let bottom = (out_top + out_rows + border).min(h);
         upload(
             queue,
-            &luma,
+            &slot.luma,
             0,
             bytemuck::cast_slice(&planes.luma[top * w..bottom * w]),
         )?;
         upload(
             queue,
-            &blend,
+            &slot.blend,
             0,
             bytemuck::cast_slice(&planes.blend[top * w..bottom * w]),
         )?;
@@ -957,9 +988,9 @@ fn deconvolve_gpu(
             layout: &kernels.layout,
             entries: &[
                 whole(0, &uniform),
-                whole(1, &luma),
-                whole(2, &blend),
-                whole(3, &output),
+                whole(1, &slot.luma),
+                whole(2, &slot.blend),
+                whole(3, &slot.output),
             ],
         });
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -967,41 +998,58 @@ fn deconvolve_gpu(
         });
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&kernels.pipeline);
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind_group, &[]);
             pass.dispatch_workgroups(w.div_ceil(inner) as u32, out_rows.div_ceil(inner) as u32, 1);
         }
-        let bytes = (out.len() * 4) as u64;
-        encoder.copy_buffer_to_buffer(&output, 0, &staging, 0, bytes);
-        queue.submit(Some(encoder.finish()));
-        let submitted = started.elapsed();
-        let slice = staging.slice(..bytes);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = tx.send(result);
-        });
-        wait(device)?;
-        rx.recv()?
-            .map_err(|e| anyhow!("Capture sharpening readback failed: {}", e))?;
-        let computed = started.elapsed();
-        {
-            let mapped = slice.get_mapped_range()?;
-            let target: &mut [u8] = bytemuck::cast_slice_mut(out);
-            target.copy_from_slice(&mapped);
+        encoder.copy_buffer_to_buffer(&slot.output, 0, &slot.staging, 0, (out.len() * 4) as u64);
+        let submission = queue.submit(Some(encoder.finish()));
+        parts[0] += started.elapsed();
+        if let Some((slot, out, submission)) = pending.replace((slot, out, submission)) {
+            read_stops(device, &slot.staging, out, submission, &mut parts)?;
         }
-        staging.unmap();
-        parts[0] += submitted;
-        parts[1] += computed - submitted;
-        parts[2] += started.elapsed() - computed;
+    }
+    if let Some((slot, out, submission)) = pending {
+        read_stops(device, &slot.staging, out, submission, &mut parts)?;
     }
     log::info!(
-        "GPU capture sharpening parts: {} bands, upload and setup {:?}, GPU work {:?}, readback {:?}",
+        "GPU capture sharpening parts: {} bands, upload and setup {:?}, waiting for the GPU {:?}, readback {:?}",
         bands,
         parts[0],
         parts[1],
         parts[2]
     );
     Ok(stops)
+}
+
+/// Copies one band's gains from `staging` into `out` once `submission` has finished, adding
+/// the time spent waiting for the GPU to `parts[1]` and the copy to `parts[2]`.
+fn read_stops(
+    device: &wgpu::Device,
+    staging: &wgpu::Buffer,
+    out: &mut [f32],
+    submission: wgpu::SubmissionIndex,
+    parts: &mut [Duration; 3],
+) -> Result<()> {
+    let started = Instant::now();
+    let slice = staging.slice(..(out.len() * 4) as u64);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |result| {
+        let _ = tx.send(result);
+    });
+    wait(device, Some(submission))?;
+    rx.recv()?
+        .map_err(|e| anyhow!("Capture sharpening readback failed: {}", e))?;
+    let waited = started.elapsed();
+    {
+        let mapped = slice.get_mapped_range()?;
+        let target: &mut [u8] = bytemuck::cast_slice_mut(out);
+        target.copy_from_slice(&mapped);
+    }
+    staging.unmap();
+    parts[1] += waited;
+    parts[2] += started.elapsed() - waited;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -43,6 +43,7 @@ mod guided_filter;
 mod guided_perspective;
 mod hdr_deghosting;
 mod heif;
+mod hot_pixels;
 mod identifier_migration;
 mod image_loader;
 mod image_preload;

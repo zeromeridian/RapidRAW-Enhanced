@@ -3050,10 +3050,13 @@
         "defaultNonRawTonemapperDesc": "The tonemapper to apply to non-RAW images (e.g., JPEG, PNG).",
         "defaultRawTonemapper": "Default RAW Tonemapper",
         "defaultRawTonemapperDesc": "The tonemapper to apply to RAW images.",
+        "enableHotPixels": "Remove hot and dead pixels",
         "enablePreprocessingNonRaws": "Enable for Non-RAWs",
         "enableTonemapperOverride": "Enable Tonemapper Override",
         "highlightRecovery": "RAW Highlight Recovery",
         "highlightRecoveryDesc": "Controls how much detail is recovered from clipped highlights in RAW files. Higher values recover more detail but can introduce purple artefacts.",
+        "hotPixels": "Hot Pixel Removal",
+        "hotPixelsDesc": "Automatically repairs hot, stuck and dead sensor pixels while decoding RAW files. Only isolated single pixels are replaced, so stars and fine highlights are kept.",
         "linearOptions": {
           "auto": "Auto",
           "gamma": "Apply Gamma",

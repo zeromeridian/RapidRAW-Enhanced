@@ -83,6 +83,7 @@ pub fn develop_raw_image(
     fast_demosaic: bool,
     highlight_compression: f32,
     linear_mode: String,
+    remove_hot_pixels: bool,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<(DynamicImage, Capture)> {
     let (developed_image, orientation, capture) = develop_internal(
@@ -90,6 +91,7 @@ pub fn develop_raw_image(
         fast_demosaic,
         highlight_compression,
         linear_mode,
+        remove_hot_pixels,
         cancel_token,
     )?;
     Ok((apply_orientation(developed_image, orientation), capture))
@@ -116,6 +118,7 @@ fn develop_internal(
     fast_demosaic: bool,
     highlight_compression: f32,
     linear_mode: String,
+    remove_hot_pixels: bool,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<(DynamicImage, Orientation, Capture)> {
     let check_cancel = || -> Result<()> {
@@ -134,6 +137,12 @@ fn develop_internal(
 
     check_cancel()?;
     let mut raw_image: RawImage = decoder.raw_image(&source, &RawDecodeParams::default(), false)?;
+    // Fast decodes (thumbnails, culling) skip it, unlike upstream: a stuck pixel vanishes when
+    // the photo shrinks, and the pass would add about 30 ms to each (owner, 2026-12-11).
+    if remove_hot_pixels && !fast_demosaic {
+        check_cancel()?;
+        crate::hot_pixels::repair_hot_pixels(&mut raw_image);
+    }
 
     let metadata = decoder.raw_metadata(&source, &RawDecodeParams::default())?;
     let orientation = metadata
@@ -352,7 +361,8 @@ fn demosaic_calibrated(raw_image: &RawImage) -> Option<(RgbF32, Capture)> {
         .filter(|crop| !crop.is_empty())
         .unwrap_or(domain);
 
-    let mut rgb = mosaic.demosaic_crop(crop);
+    // The blur radius is a CPU scan of the mosaic; it runs while the GPU demosaics.
+    let (mut rgb, radius) = rayon::join(|| mosaic.demosaic_crop(crop), || mosaic.blur_radius());
     let cam2rgb = camera_to_srgb(raw_image);
     if let Some(cam2rgb) = cam2rgb {
         rgb.par_iter_mut().for_each(|p| {
@@ -363,7 +373,7 @@ fn demosaic_calibrated(raw_image: &RawImage) -> Option<(RgbF32, Capture)> {
         log::warn!("No colour matrix for this camera, keeping camera RGB.");
     }
     let capture = Capture {
-        radius: mosaic.blur_radius(),
+        radius,
         camera: cam2rgb.map(|matrix| matrix.map(|row| [row[0], row[1], row[2]])),
     };
     Some((RgbF32::new_with(rgb, crop.d.w, crop.d.h), capture))

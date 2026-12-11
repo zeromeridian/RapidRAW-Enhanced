@@ -361,6 +361,19 @@ export default function ProcessingSettings({ query }: SettingsPageProps) {
               ),
             },
             {
+              id: 'hot-pixels',
+              label: t('settings.processing.preprocessing.hotPixels'),
+              description: t('settings.processing.preprocessing.hotPixelsDesc'),
+              control: (
+                <SettingSwitch
+                  checked={values.removeHotPixels}
+                  id="hot-pixels-toggle"
+                  label={t('settings.processing.preprocessing.enableHotPixels')}
+                  onChange={(checked) => change('removeHotPixels', checked)}
+                />
+              ),
+            },
+            {
               id: 'color-noise-reduction',
               label: t('settings.processing.preprocessing.colorNr'),
               description: t('settings.processing.preprocessing.colorNrDesc'),

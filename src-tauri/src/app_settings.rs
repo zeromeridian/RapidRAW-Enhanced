@@ -979,6 +979,10 @@ pub struct AppSettings {
     pub capture_sharpening: Option<f32>,
     #[serde(default)]
     pub apply_preprocessing_to_non_raws: Option<bool>,
+    /// Hot and dead pixel removal while decoding RAWs (`hot_pixels`); read through
+    /// `removes_hot_pixels`, on unless turned off (owner, 2026-12-11).
+    #[serde(default)]
+    pub remove_hot_pixels: Option<bool>,
     #[serde(default)]
     pub exif_overlay: Option<String>,
     #[serde(default)]
@@ -1141,6 +1145,13 @@ const HIDDEN_BY_DEFAULT_TOOLBAR_ITEMS: &[&str] = &[
     "frameImage",
 ];
 
+impl AppSettings {
+    /// Whether RAW decoding removes hot and dead pixels (`remove_hot_pixels`, on when unset).
+    pub fn removes_hot_pixels(&self) -> bool {
+        self.remove_hot_pixels.unwrap_or(true)
+    }
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -1246,6 +1257,7 @@ impl Default for AppSettings {
             raw_preprocessing_color_nr: Some(0.5),
             capture_sharpening: Some(crate::capture_sharpening::DEFAULT_AMOUNT),
             apply_preprocessing_to_non_raws: Some(false),
+            remove_hot_pixels: Some(true),
             exif_overlay: Some("off".to_string()),
             language: Some("en".to_string()),
             folder_tree_sort: Some(FolderTreeSort::default()),
