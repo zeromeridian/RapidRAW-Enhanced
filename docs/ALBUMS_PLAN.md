@@ -141,7 +141,8 @@ item 77.
   count**: each album's record keeps its waiting photos, refreshed
   after a Publish, whenever the album is open, and per edited photo;
   changes made outside the app show once the album is opened); album
-  list destination icon and accent count (built `1.170.0`: record
+  list destination icon and accent count (built `1.170.0`,
+  owner-checked 2026-12-11: record
   field `waiting`, `list_published_albums`; also counts photos added
   to the album and feeds the right-click Publish N Photos of a closed
   album).
