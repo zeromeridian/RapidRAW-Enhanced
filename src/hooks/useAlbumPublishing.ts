@@ -1,47 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { Album, Invokes } from '../components/ui/AppProperties';
-import {
-  ExportSettings,
-  ExportState,
-  PublishPlan,
-  PublishSettings,
-  SftpDestination,
-  SftpServer,
-  Status,
-} from '../components/ui/ExportImportProperties';
+import { ExportSettings, PublishSettings, SftpDestination } from '../components/ui/ExportImportProperties';
 import { pickExportSettings, panelSettingsOfExport, useExportStore } from '../store/useExportStore';
 import { useLibraryStore } from '../store/useLibraryStore';
+import { usePublishStore } from '../store/usePublishStore';
+import { publishAlbum, publishDestinationLabel, refreshSftpServers, stopPublishing } from '../utils/albumPublish';
 import { refreshAlbumPublishStatus } from './useAlbumPublishStatus';
-import { errorText, NO_ACCESS, SftpAccess, useSftpAccess } from './useSftpAccess';
-
-/** How many file names a confirmation lists before "and N more". */
-const LISTED_FILES = 8;
-
-/** A question a Publish asks before it writes or deletes anything. */
-export interface PublishQuestion {
-  title: string;
-  message: string;
-  confirmText: string;
-  cancelText: string;
-  confirmVariant?: string;
-  answer(confirmed: boolean): void;
-}
 
 interface UseAlbumPublishingOptions {
   /** The album of the export panel; `null` when it exports a selection (nothing to publish). */
   album: Album | null;
-  rootPaths: string[];
   /** The panel's settings, as an album would publish with them. */
   currentSettings(): { exportSettings: ExportSettings; outputFormat: string };
   /** Whether the panel is shown: only then are its controls the published album's settings. */
   isShown: boolean;
   /** Whether the panel's settings can be published (a rendered format, valid values). */
   canSaveSettings: boolean;
-  setExportState(state: Partial<ExportState>): void;
 }
 
 /** How long the panel's settings stay unchanged before they are saved to the published album. */
@@ -61,19 +39,12 @@ const publishedSettingsKey = ({
 export type AlbumPublishing = ReturnType<typeof useAlbumPublishing>;
 
 /**
- * Publish (Plan item 77, like LrC's publish services): an album bound to a destination folder and
- * its own export settings. Publish writes only new and changed photos and, once confirmed,
- * deletes the files of photos that left the album; Republish All writes every photo again.
- * The album's setup and summary come from `useAlbumPublishStatus`, shared with the Library's sections.
+ * The Export panel's side of Publish (Plan item 77, like LrC's publish services): an album bound to a destination
+ * and its own export settings, set up and changed here. The album's setup and summary come from
+ * `useAlbumPublishStatus`; Publish, Republish All and Stop Publishing run in `utils/albumPublish`, shared with the
+ * Publish bar and the album right-click menu.
  */
-export function useAlbumPublishing({
-  album,
-  rootPaths,
-  currentSettings,
-  isShown,
-  canSaveSettings,
-  setExportState,
-}: UseAlbumPublishingOptions) {
+export function useAlbumPublishing({ album, currentSettings, isShown, canSaveSettings }: UseAlbumPublishingOptions) {
   const { t } = useTranslation();
   const albumId = album?.id ?? null;
   // The panel's album is the open album, or none for a selection export.
@@ -82,62 +53,21 @@ export function useAlbumPublishing({
   );
   const settings = status?.settings ?? null;
   const plan = status?.plan ?? null;
-  // Kept after an answer, so the closing dialog still shows its text.
-  const [question, setQuestion] = useState<PublishQuestion | null>(null);
-  const [isAsking, setIsAsking] = useState(false);
-  const [servers, setServers] = useState<SftpServer[]>([]);
+  const servers = usePublishStore((state) => state.servers);
 
   const isSftp = Boolean(settings?.sftp);
-  const refreshServers = useCallback(async () => {
-    try {
-      setServers(await invoke<SftpServer[]>(Invokes.GetSftpServers));
-    } catch (error) {
-      toast.error(String(error));
-    }
-  }, []);
-
   useEffect(() => {
-    if (isSftp) void refreshServers();
-  }, [isSftp, refreshServers]);
+    if (isSftp) void refreshSftpServers();
+  }, [isSftp]);
 
   /** Reads the album's setup and summary again, and its SFTP servers (renamed or changed in the dialog). */
   const refresh = async () => {
     await refreshAlbumPublishStatus();
-    if (isSftp) await refreshServers();
+    if (isSftp) await refreshSftpServers();
   };
 
-  const ask = (request: Omit<PublishQuestion, 'answer'>) =>
-    new Promise<boolean>((resolve) => {
-      let answered = false;
-      setIsAsking(true);
-      setQuestion({
-        ...request,
-        answer: (confirmed) => {
-          // The modal closes after a confirm too; the first answer counts.
-          if (answered) return;
-          answered = true;
-          setIsAsking(false);
-          resolve(confirmed);
-        },
-      });
-    });
-
-  const sftp = useSftpAccess(ask);
-  const server = settings?.sftp ? (servers.find((known) => known.id === settings.sftp?.serverId) ?? null) : null;
-
   /** Where the album publishes, as the panel shows it. */
-  const destinationLabel = settings?.sftp
-    ? t('export.publish.sftp.destination', {
-        server: server?.name ?? t('export.publish.sftp.missingServer'),
-        folder: settings.sftp.folder || '~',
-      })
-    : (settings?.destination ?? '');
-
-  const fileList = (files: Array<string>) =>
-    [
-      ...files.slice(0, LISTED_FILES),
-      ...(files.length > LISTED_FILES ? [t('export.publish.andMore', { count: files.length - LISTED_FILES })] : []),
-    ].join('\n');
+  const destinationLabel = settings ? publishDestinationLabel(t, settings, servers) : '';
 
   const chooseFolder = async () =>
     (await open({
@@ -214,105 +144,21 @@ export function useAlbumPublishing({
     return () => clearTimeout(timer);
   }, [hasUnsavedSettings, panelSettingsKey]);
 
-  const stopPublishing = async () => {
-    const confirmed = await ask({
-      title: t('export.publish.stopTitle'),
-      message: t('export.publish.stopMessage', { folder: destinationLabel }),
-      confirmText: t('export.publish.stop'),
-      cancelText: t('modals.confirm.cancel'),
-      confirmVariant: 'destructive',
-    });
-    if (!confirmed) return;
-    try {
-      await invoke(Invokes.SetAlbumPublishing, { albumId, settings: null });
-      await refresh();
-    } catch (error) {
-      toast.error(String(error));
-    }
-  };
-
-  /** Runs a command that may connect to the album's SFTP server; `null` when the user stopped. */
-  const reachDestination = async <T>(command: (access: SftpAccess) => Promise<T>, access = NO_ACCESS) => {
-    if (!settings?.sftp) return { result: await command(NO_ACCESS), access: NO_ACCESS };
-    if (!server) throw new Error(t('export.publish.sftp.missingServer'));
-    return sftp.withAccess(server, command, access);
-  };
-
+  /** Publish from the panel: a change made just before is saved first, so Publish writes with what it shows. */
   const publish = async (republishAll: boolean) => {
-    try {
-      // A change made just before is saved first, so Publish writes with what the panel shows.
-      if (hasUnsavedSettings) await saveSettings();
-      // An SFTP album connects here, to find files in the way (and ask for a password once).
-      const planned = await reachDestination((access) =>
-        invoke<PublishPlan>(Invokes.PlanAlbumPublish, {
-          albumId,
-          baseOriginFolders: rootPaths,
-          republishAll,
-          checkDestination: true,
-          ...access,
-        }),
-      );
-      if (!planned) return;
-      const next = planned.result;
-      const writes = next.new.length + next.changed.length;
-      if (writes === 0 && next.toDelete.length === 0) {
-        toast.info(t('export.publish.upToDate'));
-        void refreshAlbumPublishStatus();
-        return;
-      }
-      const deleteFiles =
-        next.toDelete.length > 0 &&
-        (await ask({
-          title: t('export.publish.deleteTitle', { count: next.toDelete.length }),
-          message: `${t('export.publish.deleteMessage', { count: next.toDelete.length })}\n\n${fileList(next.toDelete)}`,
-          confirmText: t('export.publish.delete'),
-          cancelText: t('export.publish.keep'),
-          confirmVariant: 'destructive',
-        }))
-          ? next.toDelete
-          : [];
-      const replaceConflicts =
-        next.conflicts.length > 0 &&
-        (await ask({
-          title: t('export.publish.conflictsTitle', { count: next.conflicts.length }),
-          message: `${t('export.publish.conflictsMessage', { count: next.conflicts.length })}\n\n${fileList(next.conflicts)}`,
-          confirmText: t('export.publish.replace'),
-          cancelText: t('export.publish.skip'),
-        }));
-      const written = writes - (replaceConflicts ? 0 : next.conflicts.length);
-      if (written > 0) {
-        setExportState({ status: Status.Exporting, progress: { current: 0, total: written }, errorMessage: '' });
-      }
-      const started = await reachDestination(
-        (access) =>
-          invoke(Invokes.PublishAlbum, {
-            albumId,
-            baseOriginFolders: rootPaths,
-            republishAll,
-            replaceConflicts,
-            deleteFiles,
-            ...access,
-          }),
-        planned.access,
-      );
-      if (!started && written > 0) setExportState({ status: Status.Cancelled });
-    } catch (error) {
-      setExportState({ status: Status.Error, errorMessage: errorText(error) });
-    }
+    if (!albumId) return;
+    if (hasUnsavedSettings) await saveSettings();
+    await publishAlbum(albumId, republishAll);
   };
 
   return {
     settings,
     plan,
-    question,
-    isAsking,
-    ask,
-    sftp,
     destinationLabel,
     refresh,
     publish,
+    stopPublishing: () => albumId && stopPublishing(albumId),
     chooseDestination,
     chooseSftpDestination,
-    stopPublishing,
   };
 }

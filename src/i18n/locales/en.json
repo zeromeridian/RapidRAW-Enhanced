@@ -1297,6 +1297,7 @@
       "missingCount_one": "{{count}} original missing",
       "missingCount_other": "{{count}} originals missing",
       "more": "More",
+      "settings": "Settings…",
       "stopPublishing": "Stop Publishing…",
       "andMore": "…and {{count}} more",
       "deleteTitle_one": "Delete {{count}} Published File?",

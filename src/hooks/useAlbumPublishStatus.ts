@@ -6,7 +6,7 @@ import { Invokes } from '../components/ui/AppProperties';
 import { AlbumPublished, PublishPlan, PublishSettings } from '../components/ui/ExportImportProperties';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { getOpenAlbum, getOpenAlbumPublishStatus } from '../utils/albums';
-import { NO_ACCESS } from './useSftpAccess';
+import { NO_ACCESS } from '../utils/sftpAccess';
 
 /** Rust `EDITS_SAVED_EVENT`: the photos of each batch of saved edits. */
 const EDITS_SAVED_EVENT = 'edits-saved';

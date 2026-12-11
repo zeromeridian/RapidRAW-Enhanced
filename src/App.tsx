@@ -16,6 +16,7 @@ import Resizer from './components/ui/Resizer';
 import GlobalTooltip from './components/ui/GlobalTooltip';
 import LightsOutVeil from './components/ui/LightsOutVeil';
 import AppModals from './components/modals/AppModals';
+import PublishDialogs from './components/modals/PublishDialogs';
 
 import EditorView from './components/views/EditorView';
 import LibraryView from './components/views/LibraryView';
@@ -1049,6 +1050,7 @@ function App() {
           handleCreateAlbumItem={handleCreateAlbumItem}
           handleRenameAlbumItem={handleRenameAlbumItem}
         />
+        <PublishDialogs />
         <ToastContainer
           position="bottom-right"
           autoClose={5000}

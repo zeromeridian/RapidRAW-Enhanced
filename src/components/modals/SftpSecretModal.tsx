@@ -5,7 +5,7 @@ import Input from '../ui/Input';
 import Switch from '../ui/Switch';
 import Text from '../ui/Text';
 import { TextColors, TextVariants } from '../../types/typography';
-import type { SecretPrompt } from '../../hooks/useSftpAccess';
+import type { SecretPrompt } from '../../store/usePublishStore';
 
 interface SftpSecretModalProps {
   isOpen: boolean;

@@ -276,6 +276,10 @@ details are in `RELEASE_NOTES.MD`.
   destination (folder or cloud icon) with Change…, "N waiting · M
   published" (plus files to delete, missing originals) and a … menu
   with Republish All and Stop Publishing…; no Destination section.
+- A Publish bar above a published album's grid (Library only):
+  destination, "N waiting · M published", Publish N Photos (with its
+  progress while it runs) and Settings… (opens the album's Export
+  panel).
 - Publish albums to an SFTP server: Set Up Publishing… asks Folder or
   SFTP server; reusable servers (name, host, port, user; SSH Key as
   `ssh` finds them (ssh-agent, then `~/.ssh/id_ed25519`, `id_ecdsa`,

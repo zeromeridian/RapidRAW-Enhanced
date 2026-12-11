@@ -748,14 +748,12 @@ export default function ExportPanel({
       : null;
   const publishing = useAlbumPublishing({
     album: publishedAlbum,
-    rootPaths,
     currentSettings: () => ({
       exportSettings: buildExportSettings(filenameTemplate.trim()),
       outputFormat: FILE_FORMATS.find((format) => format.id === fileFormat)?.extensions[0] ?? 'jpeg',
     }),
     isShown: isVisible,
     canSaveSettings: publishSettingsProblem === null,
-    setExportState,
   });
   // A published album's main button publishes it (one-off exports go through a selection, as in LrC).
   const isPublishedAlbum = publishing.settings !== null;

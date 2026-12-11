@@ -122,9 +122,10 @@ item 77.
   points below (Plan item 123, moved from wave 13) plus a Publish bar
   above a published album's grid (Plan item 133), so opening the album
   shows its publishing without opening Export. Steps: 1 switch and
-  panel layout (built `1.167.0`, owner check open); 2 Publish bar
-  (Publish moves out of the panel so the bar and right-click can run
-  it); 3 right-click entries, plus Mark as Up-to-Date for photos in
+  panel layout (`1.167.0`, owner-checked 2026-12-11); 2 Publish bar,
+  Publish moved out of the panel (`utils/albumPublish.ts`,
+  `PublishDialogs`) so the bar and right-click can run it (built
+  `1.168.0`, owner check open); 3 right-click entries, plus Mark as Up-to-Date for photos in
   the Modified section only (owner 2026-12-11: records the current
   fingerprint, writes no file); 4 cost check, then album-list icon and
   count.

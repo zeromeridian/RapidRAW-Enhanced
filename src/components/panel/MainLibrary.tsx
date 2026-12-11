@@ -51,6 +51,7 @@ import { SearchInput, ViewOptionsDropdown } from './library/LibraryHeader';
 import ImportProgress from './library/ImportProgress';
 import LibraryFilterPresetBar from './library/LibraryFilterPresetBar';
 import MetadataFilterBar, { useMetadataFilterLabels } from './library/MetadataFilterBar';
+import PublishBar from './library/PublishBar';
 import { MetadataField } from '../../utils/metadataFilter';
 import { getActiveFilterCriteria } from '../../utils/libraryFilters';
 import { KEYWORD_VIEW_PREFIX, isCollectionView } from '../../utils/libraryViews';
@@ -800,6 +801,7 @@ export default function MainLibrary(props: MainLibraryProps) {
       </header>
 
       {isMetadataFilterBarOpen && <MetadataFilterBar />}
+      <PublishBar />
 
       {props.imageList.length > 0 ? (
         libraryDisplayMode === LibraryDisplayMode.Cull ? (

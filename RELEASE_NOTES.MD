@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.168.0-dev-album-publish — 2026-12-11
+
+### Library
+
+- Opening a published album now shows a Publish bar above its photos:
+  where the album publishes, how many photos wait and how many are
+  published, a Publish N Photos button that shows its progress while it
+  runs, and Settings…, which opens the album's Export panel. You no
+  longer need to open Export to see or run an album's publishing.
+
 ## 1.167.0-dev-album-publish — 2026-12-11
 
 ### Export

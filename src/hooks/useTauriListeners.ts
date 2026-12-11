@@ -10,6 +10,7 @@ import { useEditorStore } from '../store/useEditorStore';
 import { useUIStore } from '../store/useUIStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
+import { usePublishStore } from '../store/usePublishStore';
 import { toast } from 'react-toastify';
 import { autoStackCreatedImages } from '../utils/autoStacking';
 import { mergeXmpImageStacks } from '../utils/imageStacks';
@@ -375,7 +376,10 @@ export function useTauriListeners({
       }),
       listen<AlbumPublished>('album-published', (event) => {
         if (!isEffectActive) return;
-        const { written, deleted, error } = event.payload;
+        const { albumId, written, deleted, error } = event.payload;
+        if (usePublishStore.getState().publishingAlbumId === albumId) {
+          usePublishStore.setState({ publishingAlbumId: null });
+        }
         // An SFTP Publish ends here, after its upload; a folder Publish ended with its export.
         const process = useProcessStore.getState();
         if (process.exportState.isUploading) {

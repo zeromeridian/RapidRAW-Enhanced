@@ -1,21 +1,14 @@
 import { useState } from 'react';
 import type { MouseEvent } from 'react';
-import { CircleStop, CloudUpload, FolderUp, MoreHorizontal, RefreshCw } from 'lucide-react';
+import { CircleStop, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import ConfirmModal from '../../modals/ConfirmModal';
 import SftpDestinationModal from '../../modals/SftpDestinationModal';
-import SftpSecretModal from '../../modals/SftpSecretModal';
+import PublishDestinationIcon from '../../ui/PublishDestinationIcon';
 import Text from '../../ui/Text';
 import { TextColors, TextVariants } from '../../../types/typography';
 import type { AlbumPublishing } from '../../../hooks/useAlbumPublishing';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 import { publishStatusText } from '../../../utils/albums';
-
-/** Where a published album goes: a folder (folder-arrow) or an SFTP server (cloud-arrow), as decided 2026-12-10. */
-export function PublishDestinationIcon({ isSftp, className }: { isSftp: boolean; className?: string }) {
-  const Icon = isSftp ? CloudUpload : FolderUp;
-  return <Icon size={16} className={className} />;
-}
 
 interface AlbumPublishSectionProps {
   publishing: AlbumPublishing;
@@ -33,7 +26,7 @@ interface AlbumPublishSectionProps {
 export default function AlbumPublishSection({ publishing, isExporting, settingsProblem }: AlbumPublishSectionProps) {
   const { t } = useTranslation();
   const { showContextMenu } = useContextMenu();
-  const { settings, plan, question, isAsking, sftp } = publishing;
+  const { settings, plan } = publishing;
   // Set Up Publishing… asks where to: a folder or an SFTP server.
   const [isChoosingKind, setIsChoosingKind] = useState(false);
   const [isSftpDialogOpen, setIsSftpDialogOpen] = useState(false);
@@ -129,8 +122,6 @@ export default function AlbumPublishSection({ publishing, isExporting, settingsP
       <SftpDestinationModal
         isOpen={isSftpDialogOpen}
         initial={settings?.sftp ?? null}
-        ask={publishing.ask}
-        withAccess={sftp.withAccess}
         onChoose={(destination) => {
           setIsSftpDialogOpen(false);
           void publishing.chooseSftpDestination(destination);
@@ -140,18 +131,6 @@ export default function AlbumPublishSection({ publishing, isExporting, settingsP
           // A server renamed or changed in the dialog shows at once.
           void publishing.refresh();
         }}
-      />
-      <SftpSecretModal isOpen={sftp.isSecretPromptOpen} prompt={sftp.secretPrompt} canRemember={sftp.canRemember} />
-      {/* Last, so its questions (trust a host, remove a server) show above the dialogs. */}
-      <ConfirmModal
-        isOpen={isAsking}
-        title={question?.title}
-        message={question?.message}
-        confirmText={question?.confirmText}
-        cancelText={question?.cancelText}
-        confirmVariant={question?.confirmVariant}
-        onConfirm={() => question?.answer(true)}
-        onClose={() => question?.answer(false)}
       />
     </>
   );

@@ -11,15 +11,13 @@ import Text from '../ui/Text';
 import { Invokes } from '../ui/AppProperties';
 import { ForgottenHost, SftpDestination, SftpServer, SftpSignIn } from '../ui/ExportImportProperties';
 import { TextColors, TextVariants } from '../../types/typography';
-import { errorText, type SftpAccessControl } from '../../hooks/useSftpAccess';
-import type { AlbumPublishing } from '../../hooks/useAlbumPublishing';
+import { askPublishQuestion } from '../../store/usePublishStore';
+import { errorText, withSftpAccess } from '../../utils/sftpAccess';
 
 interface SftpDestinationModalProps {
   isOpen: boolean;
   /** The album's current SFTP destination, if it has one. */
   initial: SftpDestination | null;
-  ask: AlbumPublishing['ask'];
-  withAccess: SftpAccessControl['withAccess'];
   onChoose(destination: SftpDestination): void;
   onClose(): void;
 }
@@ -83,14 +81,7 @@ const serverOf = (draft: ServerDraft): SftpServer => ({
  * or remove one, and name the folder the album publishes into. Servers hold no password: it is
  * asked when needed, or kept in the OS credential store when the user ticks Remember.
  */
-export default function SftpDestinationModal({
-  isOpen,
-  initial,
-  ask,
-  withAccess,
-  onChoose,
-  onClose,
-}: SftpDestinationModalProps) {
+export default function SftpDestinationModal({ isOpen, initial, onChoose, onClose }: SftpDestinationModalProps) {
   const { t } = useTranslation();
   const [isMounted, setIsMounted] = useState(false);
   const [show, setShow] = useState(false);
@@ -171,7 +162,7 @@ export default function SftpDestinationModal({
 
   const removeServer = async () => {
     if (!server) return;
-    const confirmed = await ask({
+    const confirmed = await askPublishQuestion({
       title: t('export.publish.sftp.removeTitle'),
       message: t('export.publish.sftp.removeMessage', { server: server.name }),
       confirmText: t('export.publish.sftp.remove'),
@@ -199,7 +190,7 @@ export default function SftpDestinationModal({
   const forgetHostKey = async () => {
     const saved = servers.find((known) => known.id === draft?.id);
     if (!saved) return;
-    const confirmed = await ask({
+    const confirmed = await askPublishQuestion({
       title: t('export.publish.sftp.forgetHostKeyTitle'),
       message: t('export.publish.sftp.forgetHostKeyMessage', { host: saved.host }),
       confirmText: t('export.publish.sftp.forget'),
@@ -225,7 +216,7 @@ export default function SftpDestinationModal({
     setTestPassed(false);
     setIsTesting(true);
     await run(async () => {
-      const tested = await withAccess(server, (access) =>
+      const tested = await withSftpAccess(server, (access) =>
         invoke(Invokes.TestSftpServer, { serverId: server.id, folder, ...access }),
       );
       // A secret remembered on the way shows in the server's details.
