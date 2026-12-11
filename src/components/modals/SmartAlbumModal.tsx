@@ -49,13 +49,15 @@ const RULE_FIELDS = Object.keys(RULE_FIELD_OPERATORS) as RuleField[];
 const NUMBER_FIELDS: RuleField[] = [RuleField.FocalLength, RuleField.Iso, RuleField.Shutter, RuleField.Aperture];
 /** Fields whose values are picked from a short list rather than typed. */
 const CHOICE_FIELDS: RuleField[] = [RuleField.Rating, RuleField.Flag, RuleField.Label, RuleField.FileType];
+/** Fields whose typed rows hold one text, not a list (a comma may be part of a file or folder name). */
+const SINGLE_TEXT_FIELDS: RuleField[] = [RuleField.FileName, RuleField.Folder];
 const DEFAULT_IN_LAST = ['30', 'days'];
 
 const today = () => toDay(new Date());
 
 /** Whether a row's values are typed as a comma-separated list (one of several keywords, cameras, dates…). */
 const isListRow = ({ field, operator }: LibraryRule) =>
-  field !== RuleField.FileName &&
+  !SINGLE_TEXT_FIELDS.includes(field) &&
   !CHOICE_FIELDS.includes(field) &&
   (operator === Is ||
     operator === IsNot ||
@@ -89,6 +91,8 @@ function valuesForOperator(rule: LibraryRule, operator: RuleOperator): string[] 
   if (operator === IsEmpty || operator === InLast || rule.operator === IsEmpty || rule.operator === InLast) {
     return defaultValues(rule.field, operator);
   }
+  // A typed part of a folder path is no folder to pick (the other way, the picked path becomes the text).
+  if (rule.field === RuleField.Folder && operator === Is) return defaultValues(rule.field, operator);
   const [first = '', second] = rule.values;
   if (operator === InRange) return [first, second ?? first];
   if (operator === AtLeast || operator === AtMost || operator === Before || operator === After) return [first];
@@ -530,18 +534,21 @@ function RuleValues({
     );
   }
 
-  if (field === RuleField.Album || field === RuleField.Folder) {
-    const options =
-      field === RuleField.Album ? choices.albums : choices.folders.map((folder) => ({ value: folder, label: folder }));
+  if (field === RuleField.Album || (field === RuleField.Folder && operator === Is)) {
+    const isFolder = field === RuleField.Folder;
+    const options = isFolder ? choices.folders.map((folder) => ({ value: folder, label: folder })) : choices.albums;
+    // A long folder path is cut off in the field: the tooltip shows all of it.
     return (
-      <Dropdown
-        className="min-w-0 flex-1"
-        onChange={(value: string) => onChange([value])}
-        options={options}
-        placeholder={t(field === RuleField.Album ? 'modals.smartAlbum.pickAlbum' : 'modals.smartAlbum.pickFolder')}
-        triggerClassName="bg-bg-primary"
-        value={first || null}
-      />
+      <div className="flex min-w-0 flex-1" data-tooltip={isFolder && first ? first : undefined}>
+        <Dropdown
+          className="min-w-0 flex-1"
+          onChange={(value: string) => onChange([value])}
+          options={options}
+          placeholder={t(isFolder ? 'modals.smartAlbum.pickFolder' : 'modals.smartAlbum.pickAlbum')}
+          triggerClassName="bg-bg-primary"
+          value={first || null}
+        />
+      </div>
     );
   }
 
@@ -599,22 +606,26 @@ function RuleValues({
     );
   }
 
-  // Typed values: one of several (comma-separated) or, for File Name, one text; known values are suggested.
+  // Typed values: one of several (comma-separated) or, for File Name and Folder, one text; known values are suggested.
   const isList = isListRow(rule);
+  const isFolder = field === RuleField.Folder;
   const suggestions = choices.suggestions[field];
   const listId = suggestions ? `smart-album-${field}` : undefined;
   return (
     <>
       <input
         className={clsx(inputClass, 'w-0 flex-1')}
+        data-tooltip={isFolder && first ? first : undefined}
         list={listId}
         onChange={(event) => onChange(isList ? event.target.value.split(',') : [event.target.value])}
         placeholder={t(
           isDate
             ? 'modals.smartAlbum.datePlaceholder'
-            : isList
-              ? 'modals.smartAlbum.listPlaceholder'
-              : 'modals.smartAlbum.textPlaceholder',
+            : isFolder
+              ? 'modals.smartAlbum.folderPlaceholder'
+              : isList
+                ? 'modals.smartAlbum.listPlaceholder'
+                : 'modals.smartAlbum.textPlaceholder',
         )}
         type="text"
         value={isList ? values.join(',') : first}

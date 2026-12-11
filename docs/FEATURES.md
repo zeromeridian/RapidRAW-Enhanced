@@ -312,7 +312,9 @@ details are in `RELEASE_NOTES.MD`.
   fields: rating, flag, colour label, keyword, AI tag, file name, file
   type, has edits, album, folder, capture date (incl. in the last N
   days/weeks/months/years), camera, lens, focal length, ISO, shutter,
-  aperture, with "is empty". Own icon and count in the album tree, in a
+  aperture, with "is empty"; folder by contains / does not contain
+  (typed part of the folder path, any case) or is (a picked folder and
+  its subfolders). Own icon and count in the album tree, in a
   group or at the top; New Smart Album from Filter; right-click Edit,
   Rename, Duplicate, Move To, Export Album, Delete. Saved apart from the
   albums (`smart_albums.json`), so older builds still read the albums.

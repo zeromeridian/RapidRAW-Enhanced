@@ -2424,6 +2424,7 @@
         "fileName": "File Name",
         "folder": "Folder"
       },
+      "folderPlaceholder": "Part of the folder path",
       "listPlaceholder": "One or more, separated by commas",
       "match": "Match",
       "matchCount_one": "{{count}} photo matches",

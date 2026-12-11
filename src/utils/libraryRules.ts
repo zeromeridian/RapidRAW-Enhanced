@@ -33,7 +33,9 @@ export const RuleOperator = {
   AtMost: 'atMost',
   /** Between two values, both included. */
   InRange: 'inRange',
-  /** File name or camera/lens text containing the value; keywords: has one of the values or a child of it. */
+  /**
+   * File name, folder or camera/lens text containing the value; keywords: has one of the values or a child of it.
+   */
   Contains: 'contains',
   ContainsAll: 'containsAll',
   DoesNotContain: 'doesNotContain',
@@ -95,7 +97,7 @@ export const RULE_FIELD_OPERATORS: Record<RuleField, RuleOperator[]> = {
   [RuleField.FileType]: [Is, IsNot],
   [RuleField.Edited]: [Is],
   [RuleField.Album]: [Is, IsNot],
-  [RuleField.Folder]: [Is],
+  [RuleField.Folder]: [Contains, DoesNotContain, Is],
   [RuleField.Date]: [Is, Before, After, InRange, InLast, IsEmpty],
   [RuleField.Camera]: TEXT_OPERATORS,
   [RuleField.Lens]: TEXT_OPERATORS,
@@ -194,6 +196,21 @@ function matchesFileName(image: ImageFile, operator: RuleOperator, values: strin
   });
 }
 
+/** Lower case with `/` separators, so a typed part of a folder path matches on every platform. */
+const folderText = (path: string) => lower(path).replace(/\\/g, '/');
+
+/**
+ * Is: the folder or one inside it. Contains / does not contain: one typed text against the folder the photo lies in
+ * (its path without the file name), apart from case; an empty text is in no folder.
+ */
+function matchesFolder(image: ImageFile, operator: RuleOperator, values: string[]) {
+  if (operator === Is) return values.some((folder) => !!folder && isPathWithin(image.path, folder));
+  const file = image.path.split('?vc=')[0];
+  const folder = folderText(file.slice(0, Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'))));
+  const contains = values.some((part) => !!part && folder.includes(folderText(part)));
+  return operator === DoesNotContain ? !contains : contains;
+}
+
 /** AI tags are single words: a value matches a tag apart from case. */
 function matchesAiTags(image: ImageFile, operator: RuleOperator, values: string[]) {
   const aiTags = (image.tags || []).filter(isAiTag);
@@ -219,7 +236,7 @@ export function matchesRule(image: ImageFile, rule: LibraryRule, context: RuleCo
     case RuleField.Edited:
       return values.includes(String(Boolean(image.is_edited)));
     case RuleField.Folder:
-      return values.some((folder) => !!folder && isPathWithin(image.path, folder));
+      return matchesFolder(image, operator, values);
     case RuleField.Album: {
       const isInAlbum = values.some((albumId) => context.albumPaths?.get(albumId)?.has(image.path));
       return operator === IsNot ? !isInAlbum : isInAlbum;

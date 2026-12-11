@@ -5,6 +5,19 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.172.0-dev-focus-point — 2026-12-11
+
+### Library
+
+- Smart album Folder rules can now check **contains** and **does not
+  contain**: type part of a folder path (for example `Holiday 2025`)
+  instead of scrolling through every library folder. Upper and lower
+  case do not matter. New Folder rules start with "contains"; "is",
+  which picks one folder and includes its subfolders, is still there
+  and saved smart albums keep working.
+- A long folder path that does not fit its field shows in full in a
+  tooltip.
+
 ## 1.171.1-dev-raw-decode — 2026-12-11
 
 ### Performance
