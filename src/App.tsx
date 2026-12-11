@@ -69,7 +69,7 @@ import {
   Orientation,
   ThumbnailAspectRatio,
 } from './components/ui/AppProperties';
-import { findAlbum } from './utils/albums';
+import { findAlbum, getAlbumToExport } from './utils/albums';
 import { findSmartAlbum } from './utils/smartAlbums';
 import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX, SMART_ALBUM_VIEW_PREFIX } from './utils/libraryViews';
 import { clampUiState, readUiState, rememberUiState } from './utils/uiState';
@@ -166,8 +166,7 @@ function App() {
       setLibrary: state.setLibrary,
     })),
   );
-  const openAlbumId = useLibraryStore((state) => state.activeAlbumId ?? state.activeSmartAlbumId);
-  // Album export lasts while its album is open; leaving the album turns the panel back into the selection export.
+  // Album export lasts while its album is open and has photos.
   const exportPlainAlbum = useLibraryStore((state) =>
     exportAlbumId && exportAlbumId === state.activeAlbumId ? findAlbum(state.albumTree, exportAlbumId) : null,
   );
@@ -189,9 +188,17 @@ function App() {
       }),
     [exportPlainAlbum, exportSmartAlbum, openImageList],
   );
+  // The panel follows the open album (Plan item 123): it moves with the Library to another album, and goes back to
+  // the album once nothing is selected; the Album | Selection switch exports the selection while there is one.
+  const albumToExport = useLibraryStore((state) => getAlbumToExport(state));
+  const hasSelection = multiSelectedPaths.length > 0;
   useEffect(() => {
-    if (exportAlbumId && exportAlbumId !== openAlbumId) setUI({ exportAlbumId: null });
-  }, [openAlbumId, exportAlbumId, setUI]);
+    if (exportAlbumId && exportAlbumId !== albumToExport) {
+      setUI({ exportAlbumId: isLibraryExportPanelVisible ? albumToExport : null });
+    } else if (isLibraryExportPanelVisible && !exportAlbumId && !hasSelection && albumToExport) {
+      setUI({ exportAlbumId: albumToExport });
+    }
+  }, [albumToExport, exportAlbumId, hasSelection, isLibraryExportPanelVisible, setUI]);
 
   const {
     selectedImage,

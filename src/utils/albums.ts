@@ -93,6 +93,20 @@ export interface PublishSectionGroup {
   count: number;
 }
 
+/**
+ * A published album's state in one line, "3 waiting · 45 published", plus files to delete and missing originals when
+ * there are any: the Export panel's Publish block and the Publish bar show the same facts (Plan items 123, 133).
+ */
+export const publishStatusText = (t: TFunction, plan: PublishPlan) =>
+  [
+    t('export.publish.waiting', { count: plan.new.length + plan.changed.length }),
+    t('export.publish.publishedCount', { count: plan.unchanged }),
+    plan.toDelete.length > 0 && t('export.publish.toDelete', { count: plan.toDelete.length }),
+    plan.missing.length > 0 && t('export.publish.missingCount', { count: plan.missing.length }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
 /** Orders photos by publish section, each keeping the sort order; empty sections are left out. */
 export const splitByPublishSection = (images: ImageFile[], plan: PublishPlan) => {
   const sectionOf = new Map<string, PublishSection>([
@@ -110,16 +124,15 @@ export const splitByPublishSection = (images: ImageFile[], plan: PublishPlan) =>
 };
 
 /**
- * The album the Library's Export switch and key export (owner 2026-12-08): the open album or smart album, while it
- * has photos and none is selected, as Export Album… does; a selection exports the selection.
+ * The album the Library's Export panel opens on (Plan item 123, owner 2026-12-10): the open album or smart album,
+ * while it has photos, even when photos are selected; the panel's Album | Selection switch exports the selection.
  */
 export const getAlbumToExport = (
   state: Pick<
     LibraryStoreState,
-    'activeAlbumId' | 'activeSmartAlbumId' | 'albumTree' | 'imageList' | 'multiSelectedPaths'
+    'activeAlbumId' | 'activeSmartAlbumId' | 'albumTree' | 'imageList'
   > = useLibraryStore.getState(),
 ): string | null => {
-  if (state.multiSelectedPaths.length > 0) return null;
   if (state.activeSmartAlbumId) return state.imageList.length > 0 ? state.activeSmartAlbumId : null;
   const album = getOpenAlbum(state);
   return album?.images.length ? album.id : null;

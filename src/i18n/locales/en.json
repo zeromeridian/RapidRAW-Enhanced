@@ -1264,6 +1264,11 @@
     "album": {
       "title": "Export {{album}}"
     },
+    "scope": {
+      "album": "Album",
+      "selection_one": "Selection ({{count}})",
+      "selection_other": "Selection ({{count}})"
+    },
     "publish": {
       "title": "Publish",
       "setUp": "Set Up Publishing…",
@@ -1283,9 +1288,16 @@
       "stopTitle": "Stop Publishing?",
       "stopMessage": "The album stops publishing to {{folder}}. Files already published stay in the folder.",
       "upToDate": "Up to date.",
-      "summary": "{{new}} new, {{changed}} changed, {{toDelete}} to delete.",
-      "missing_one": "{{count}} photo's original is missing.",
-      "missing_other": "{{count}} photos' originals are missing.",
+      "waiting_one": "{{count}} waiting",
+      "waiting_other": "{{count}} waiting",
+      "publishedCount_one": "{{count}} published",
+      "publishedCount_other": "{{count}} published",
+      "toDelete_one": "{{count}} to delete",
+      "toDelete_other": "{{count}} to delete",
+      "missingCount_one": "{{count}} original missing",
+      "missingCount_other": "{{count}} originals missing",
+      "more": "More",
+      "stopPublishing": "Stop Publishing…",
       "andMore": "…and {{count}} more",
       "deleteTitle_one": "Delete {{count}} Published File?",
       "deleteTitle_other": "Delete {{count}} Published Files?",

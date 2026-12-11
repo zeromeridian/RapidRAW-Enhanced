@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import type { MouseEvent } from 'react';
+import { CircleStop, CloudUpload, FolderUp, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import ConfirmModal from '../../modals/ConfirmModal';
 import SftpDestinationModal from '../../modals/SftpDestinationModal';
@@ -6,6 +8,14 @@ import SftpSecretModal from '../../modals/SftpSecretModal';
 import Text from '../../ui/Text';
 import { TextColors, TextVariants } from '../../../types/typography';
 import type { AlbumPublishing } from '../../../hooks/useAlbumPublishing';
+import { useContextMenu } from '../../../context/ContextMenuContext';
+import { publishStatusText } from '../../../utils/albums';
+
+/** Where a published album goes: a folder (folder-arrow) or an SFTP server (cloud-arrow), as decided 2026-12-10. */
+export function PublishDestinationIcon({ isSftp, className }: { isSftp: boolean; className?: string }) {
+  const Icon = isSftp ? CloudUpload : FolderUp;
+  return <Icon size={16} className={className} />;
+}
 
 interface AlbumPublishSectionProps {
   publishing: AlbumPublishing;
@@ -15,12 +25,14 @@ interface AlbumPublishSectionProps {
 }
 
 /**
- * The export panel's Publish section for an album: Set Up Publishing… (to a folder or an SFTP
- * server), or the published album's destination, what a Publish would do, and Republish All.
- * The panel's settings below are the published album's own. Publish itself is the panel's main button.
+ * The export panel's Publish block for an album, on top of the panel (Plan item 123): Set Up Publishing… (to a
+ * folder or an SFTP server), or the published album's destination with Change…, its state ("3 waiting · 45
+ * published") and a … menu with Republish All and Stop Publishing…. The panel's settings below are the published
+ * album's own. Publish itself is the panel's main button.
  */
 export default function AlbumPublishSection({ publishing, isExporting, settingsProblem }: AlbumPublishSectionProps) {
   const { t } = useTranslation();
+  const { showContextMenu } = useContextMenu();
   const { settings, plan, question, isAsking, sftp } = publishing;
   // Set Up Publishing… asks where to: a folder or an SFTP server.
   const [isChoosingKind, setIsChoosingKind] = useState(false);
@@ -28,7 +40,7 @@ export default function AlbumPublishSection({ publishing, isExporting, settingsP
 
   const sectionButton = (label: string, onClick: () => void, disabled = isExporting) => (
     <button
-      className="px-2 py-1 rounded-md bg-surface hover:bg-card-active disabled:opacity-50"
+      className="shrink-0 px-2 py-1 rounded-md bg-surface hover:bg-card-active disabled:opacity-50"
       disabled={disabled}
       onClick={onClick}
     >
@@ -36,37 +48,57 @@ export default function AlbumPublishSection({ publishing, isExporting, settingsP
     </button>
   );
 
-  const summary = plan
-    ? plan.new.length + plan.changed.length + plan.toDelete.length === 0
-      ? t('export.publish.upToDate')
-      : t('export.publish.summary', {
-          new: plan.new.length,
-          changed: plan.changed.length,
-          toDelete: plan.toDelete.length,
-        })
-    : '';
+  const openMoreMenu = (event: MouseEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    showContextMenu(rect.left, rect.bottom, [
+      {
+        label: t('export.publish.republishAll'),
+        icon: RefreshCw,
+        onClick: () => void publishing.publish(true),
+      },
+      {
+        label: t('export.publish.stopPublishing'),
+        icon: CircleStop,
+        isDestructive: true,
+        onClick: () => void publishing.stopPublishing(),
+      },
+    ]);
+  };
 
   return (
     <>
       {settings ? (
         <div className="space-y-2">
-          <Text variant={TextVariants.small} className="truncate font-mono" title={publishing.destinationLabel}>
-            {publishing.destinationLabel}
-          </Text>
-          <Text variant={TextVariants.small} color={TextColors.secondary}>
-            {summary}
-            {plan && plan.missing.length > 0 && ` ${t('export.publish.missing', { count: plan.missing.length })}`}
-          </Text>
-          <Text variant={TextVariants.small} color={TextColors.secondary}>
-            {settingsProblem ?? t('export.publish.albumSettingsHint')}
-          </Text>
-          <div className="flex flex-wrap gap-2">
-            {sectionButton(t('export.publish.republishAll'), () => void publishing.publish(true))}
+          <div className="flex items-center gap-2">
+            <PublishDestinationIcon isSftp={Boolean(settings.sftp)} className="shrink-0 text-text-secondary" />
+            <Text
+              variant={TextVariants.small}
+              className="flex-1 min-w-0 truncate font-mono"
+              title={publishing.destinationLabel}
+            >
+              {publishing.destinationLabel}
+            </Text>
             {settings.sftp
               ? sectionButton(t('export.publish.sftp.changeServer'), () => setIsSftpDialogOpen(true))
               : sectionButton(t('export.publish.changeFolder'), () => void publishing.chooseDestination())}
-            {sectionButton(t('export.publish.stop'), () => void publishing.stopPublishing())}
+            <button
+              className="shrink-0 p-1 rounded-md bg-surface hover:bg-card-active disabled:opacity-50"
+              data-tooltip={t('export.publish.more')}
+              disabled={isExporting}
+              onClick={openMoreMenu}
+              type="button"
+            >
+              <MoreHorizontal size={16} />
+            </button>
           </div>
+          {plan && (
+            <Text variant={TextVariants.small} color={TextColors.secondary}>
+              {publishStatusText(t, plan)}
+            </Text>
+          )}
+          <Text variant={TextVariants.small} color={TextColors.secondary}>
+            {settingsProblem ?? t('export.publish.albumSettingsHint')}
+          </Text>
         </div>
       ) : (
         <div className="space-y-2">

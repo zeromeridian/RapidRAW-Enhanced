@@ -49,6 +49,7 @@ import {
 import { textsForTemplate } from '../../../utils/filenameTemplates';
 import ExportConflictModal from '../../modals/ExportConflictModal';
 import AlbumPublishSection from './AlbumPublishSection';
+import ExportScopeSwitch from './ExportScopeSwitch';
 import { useAlbumPublishing } from '../../../hooks/useAlbumPublishing';
 import { useExportSettings } from '../../../hooks/useExportSettings';
 import {
@@ -1006,16 +1007,7 @@ export default function ExportPanel({
       <div className="grow overflow-y-auto p-4 compact:p-2.5 section-stack">
         {sourcePaths.length > 0 ? (
           <>
-            <div className={isExporting ? 'opacity-50 pointer-events-none' : ''}>
-              <ExportPresetBar
-                appSettings={appSettings}
-                onSettingsChange={onSettingsChange}
-                currentSettings={currentSettingsObject}
-                onApplyPreset={handleApplyPreset}
-              />
-            </div>
-
-            {destinationSection}
+            {isLibraryContext && <ExportScopeSwitch disabled={isExporting} />}
 
             {publishedAlbum && (
               <Section title={t('export.publish.title')}>
@@ -1026,6 +1018,18 @@ export default function ExportPanel({
                 />
               </Section>
             )}
+
+            <div className={isExporting ? 'opacity-50 pointer-events-none' : ''}>
+              <ExportPresetBar
+                appSettings={appSettings}
+                onSettingsChange={onSettingsChange}
+                currentSettings={currentSettingsObject}
+                onApplyPreset={handleApplyPreset}
+              />
+            </div>
+
+            {/* A published album goes where its Publish block says; Destination is for one-off exports. */}
+            {!isPublishedAlbum && destinationSection}
 
             <Section title={t('export.sections.fileSettings')}>
               <div className="grid grid-cols-3 gap-2">

@@ -121,13 +121,23 @@ item 77.
 - **Next: wave 10a `dev/album-publish` (owner 2026-12-11):** the four
   points below (Plan item 123, moved from wave 13) plus a Publish bar
   above a published album's grid (Plan item 133), so opening the album
-  shows its publishing without opening Export.
+  shows its publishing without opening Export. Steps: 1 switch and
+  panel layout (built `1.167.0`, owner check open); 2 Publish bar
+  (Publish moves out of the panel so the bar and right-click can run
+  it); 3 right-click entries, plus Mark as Up-to-Date for photos in
+  the Modified section only (owner 2026-12-11: records the current
+  fingerprint, writes no file); 4 cost check, then album-list icon and
+  count.
 - **Publish layout (decided, owner 2026-12-10): Publish block on top.**
   Under the Album | Selection switch, one Publish section: destination
   (icon, server or folder, Change…), status line ("3 waiting · 45
   published") and a … menu with Republish All and Stop Publishing…;
   then the export settings as today; Publish N Photos stays the bottom
-  button. Section dividers as in the other panels.
+  button. Section dividers as in the other panels. Owner 2026-12-11:
+  a published album's panel has no Destination section (only the
+  Publish block's destination); Destination shows for a one-off album
+  export and for Selection. The Publish bar above the grid (item 133)
+  comes in addition to this block.
 - **Known limits (stated to the owner):** "Reading library…" has no
   "N left"; smart albums export but are not published (Publish needs an
   album's stored photos); a build that edits a smart album drops rule

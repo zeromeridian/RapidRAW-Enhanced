@@ -250,6 +250,10 @@ details are in `RELEASE_NOTES.MD`.
   opens the album and the Library export panel with all its photos, the
   selection untouched (from Develop it returns to the Library first);
   leaving the album turns the panel back into the selection export.
+- Inside an album the Library Export panel opens on the album (its
+  Publish, or an album export) even when photos are selected; an
+  Album | Selection (N) switch on top exports only the selection, and
+  the panel returns to the album once nothing is selected.
 - Publish albums to a folder (like LrC's publish services), from the
   album's export panel: an album bound to a folder and the panel's
   settings (rendered formats only) shows its new, changed and to-delete
@@ -268,7 +272,10 @@ details are in `RELEASE_NOTES.MD`.
   order).
 - A published album's Export panel shows and edits the album's own
   settings (saved to it as they change); the panel's other settings
-  return when it leaves the album.
+  return when it leaves the album. Its Publish block sits on top:
+  destination (folder or cloud icon) with Change…, "N waiting · M
+  published" (plus files to delete, missing originals) and a … menu
+  with Republish All and Stop Publishing…; no Destination section.
 - Publish albums to an SFTP server: Set Up Publishing… asks Folder or
   SFTP server; reusable servers (name, host, port, user; SSH Key as
   `ssh` finds them (ssh-agent, then `~/.ssh/id_ed25519`, `id_ecdsa`,

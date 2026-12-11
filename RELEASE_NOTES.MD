@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.167.0-dev-album-publish — 2026-12-11
+
+### Export
+
+- Inside an album, the Export panel now always opens on the album,
+  even when photos are selected. A new Album | Selection switch at the
+  top exports only the selected photos instead. Before, a selection
+  silently took over, so after editing a photo of a published album the
+  panel no longer showed its publishing.
+- A published album's Publish block now sits at the top of the panel:
+  where the album publishes, with Change…, a status line such as
+  "3 waiting · 45 published", and a … menu with Republish All and
+  Stop Publishing….
+- A published album's panel no longer shows the Destination section,
+  which only applies to one-off exports and suggested the album
+  published there.
+
 ## 1.166.1-fix-upstream-small — 2026-12-11
 
 ### Export

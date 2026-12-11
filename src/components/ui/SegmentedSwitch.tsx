@@ -4,6 +4,7 @@ import clsx from 'clsx';
 interface SegmentedSwitchOption<T extends string> {
   value: T;
   label: ReactNode;
+  disabled?: boolean;
 }
 
 interface SegmentedSwitchProps<T extends string> {
@@ -13,7 +14,7 @@ interface SegmentedSwitchProps<T extends string> {
   value: T;
 }
 
-/** Equal-width buttons of which one is chosen (the Color Mixer's mode, the Adjustments view). */
+/** Equal-width buttons of which one is chosen (the Color Mixer's mode, the Adjustments view, Export's scope). */
 export default function SegmentedSwitch<T extends string>({
   className,
   onChange,
@@ -26,11 +27,12 @@ export default function SegmentedSwitch<T extends string>({
         <button
           aria-pressed={value === option.value}
           className={clsx(
-            'py-1 rounded-md text-xs transition-colors',
+            'py-1 rounded-md text-xs transition-colors disabled:opacity-50 disabled:pointer-events-none',
             value === option.value
               ? 'bg-accent text-button-text shadow-sm'
               : 'bg-surface text-text-secondary hover:bg-card-active hover:text-text-primary',
           )}
+          disabled={option.disabled}
           key={option.value}
           onClick={() => onChange(option.value)}
         >
