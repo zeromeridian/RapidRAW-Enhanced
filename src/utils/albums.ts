@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { TFunction } from 'i18next';
 import { toast } from 'react-toastify';
-import { Album, AlbumItem, Invokes } from '../components/ui/AppProperties';
+import { Album, AlbumItem, ImageFile, Invokes } from '../components/ui/AppProperties';
+import type { PublishPlan } from '../components/ui/ExportImportProperties';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
@@ -71,6 +72,42 @@ type LibraryStoreState = ReturnType<typeof useLibraryStore.getState>;
 export const getOpenAlbum = (
   { activeAlbumId, albumTree }: Pick<LibraryStoreState, 'activeAlbumId' | 'albumTree'> = useLibraryStore.getState(),
 ) => (activeAlbumId ? findAlbum(albumTree, activeAlbumId) : null);
+
+/** The open album's Publish state; `null` while it is not published, or while its state is being read. */
+export const getOpenAlbumPublishStatus = (
+  {
+    activeAlbumId,
+    albumPublishStatus,
+  }: Pick<LibraryStoreState, 'activeAlbumId' | 'albumPublishStatus'> = useLibraryStore.getState(),
+) => (albumPublishStatus && albumPublishStatus.albumId === activeAlbumId ? albumPublishStatus : null);
+
+/**
+ * The sections of a published album's grid, in their order, after Lightroom Classic's published collections:
+ * new photos, changed photos to republish, photos whose original is missing (Publish skips them), published photos.
+ */
+export const PUBLISH_SECTIONS = ['new', 'changed', 'missing', 'published'] as const;
+export type PublishSection = (typeof PUBLISH_SECTIONS)[number];
+
+export interface PublishSectionGroup {
+  section: PublishSection;
+  count: number;
+}
+
+/** Orders photos by publish section, each keeping the sort order; empty sections are left out. */
+export const splitByPublishSection = (images: ImageFile[], plan: PublishPlan) => {
+  const sectionOf = new Map<string, PublishSection>([
+    ...plan.new.map((path): [string, PublishSection] => [path, 'new']),
+    ...plan.changed.map((path): [string, PublishSection] => [path, 'changed']),
+    ...plan.missing.map((path): [string, PublishSection] => [path, 'missing']),
+  ]);
+  const bySection: Record<PublishSection, ImageFile[]> = { new: [], changed: [], missing: [], published: [] };
+  images.forEach((image) => bySection[sectionOf.get(image.path) ?? 'published'].push(image));
+  const filled = PUBLISH_SECTIONS.filter((section) => bySection[section].length > 0);
+  return {
+    displayList: filled.flatMap((section) => bySection[section]),
+    sections: filled.map((section): PublishSectionGroup => ({ section, count: bySection[section].length })),
+  };
+};
 
 /**
  * The album the Library's Export switch and key export (owner 2026-12-08): the open album or smart album, while it

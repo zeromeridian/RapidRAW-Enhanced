@@ -1739,10 +1739,18 @@
     "items": {
       "cloudPlaceholder": "Stored in iCloud — not downloaded",
       "collapseFolder": "Collapse Folder",
+      "collapseSection": "Collapse Section",
       "currentFolder": "Current Folder",
       "expandFolder": "Expand Folder",
+      "expandSection": "Expand Section",
       "imagesCount_one": "1 image",
       "imagesCount_other": "{{count}} images",
+      "publishSection": {
+        "changed": "Modified Photos to Re-Publish",
+        "missing": "Photos with Missing Originals",
+        "new": "New Photos to Publish",
+        "published": "Published Photos"
+      },
       "tooltipAperture": "Aperture",
       "tooltipFocalLength": "Focal Length",
       "tooltipIso": "ISO",

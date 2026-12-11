@@ -9,6 +9,7 @@ import { getImageFlag } from '../utils/imageFlags';
 import { createLibraryFilter, getActiveFilterCriteria } from '../utils/libraryFilters';
 import { hasKeywordOrChild } from '../utils/keywords';
 import { getIso, parseAperture, parseFocalLength, parseShutter } from '../utils/exifValues';
+import { getOpenAlbumPublishStatus, PublishSectionGroup, splitByPublishSection } from '../utils/albums';
 
 export const ADVANCED_QUERY_REGEX =
   /^(iso|aperture|f|shutter|s|focal|mm|rating|color|flag|camera|make|model|lens|keyword)(?=\s*[:<>=])\s*(?::)?\s*(>=|<=|>|<|=)?\s*(.+)$/i;
@@ -28,6 +29,8 @@ const compareFileNames = (a: ImageFile, b: ImageFile): number => {
 export interface GroupedLibrary {
   displayList: ImageFile[];
   badges: Map<GroupId, GroupBadgeInfo> | null;
+  /** A published album's sections, in `displayList` order; `null` outside one. */
+  publishSections: PublishSectionGroup[] | null;
 }
 
 export interface SearchMatcher {
@@ -237,7 +240,12 @@ export function computeGroupedLibrary(
     ? buildImageGroups(imageList, groupingMode, appSettings?.groupEditedFiles ?? true).badges
     : null;
 
-  return applyImageStacks(list, imageList, appSettings?.imageStacks, badges);
+  const stacked = applyImageStacks(list, imageList, appSettings?.imageStacks, badges);
+  // A published album lists its photos by what Publish would do with them, so every view follows the sections.
+  const publishStatus = getOpenAlbumPublishStatus(libraryState);
+  if (!publishStatus) return { ...stacked, publishSections: null };
+  const { displayList, sections } = splitByPublishSection(stacked.displayList, publishStatus.plan);
+  return { ...stacked, displayList, publishSections: sections };
 }
 
 /** Every photo that passes the Library filters and the search, members hidden in collapsed stacks included; unsorted. */
@@ -269,17 +277,29 @@ export function useSortedLibrary() {
   const filterCriteria = useLibraryStore((state) => state.filterCriteria);
   const searchCriteria = useLibraryStore((state) => state.searchCriteria);
   const sortCriteria = useLibraryStore((state) => state.sortCriteria);
+  const activeAlbumId = useLibraryStore((state) => state.activeAlbumId);
+  const albumPublishStatus = useLibraryStore((state) => state.albumPublishStatus);
   const isMetadataFilterBarOpen = useUIStore((state) => Boolean(state.uiVisibility.metadataFilterBar));
 
   const appSettings = useSettingsStore((state) => state.appSettings);
 
   const result = useMemo(() => {
     return computeGroupedLibrary(
-      { imageList, imageRatings, filterCriteria, searchCriteria, sortCriteria },
+      { imageList, imageRatings, filterCriteria, searchCriteria, sortCriteria, activeAlbumId, albumPublishStatus },
       { appSettings },
       isMetadataFilterBarOpen,
     );
-  }, [imageList, sortCriteria, imageRatings, filterCriteria, searchCriteria, appSettings, isMetadataFilterBarOpen]);
+  }, [
+    imageList,
+    sortCriteria,
+    imageRatings,
+    filterCriteria,
+    searchCriteria,
+    activeAlbumId,
+    albumPublishStatus,
+    appSettings,
+    isMetadataFilterBarOpen,
+  ]);
 
   return result;
 }

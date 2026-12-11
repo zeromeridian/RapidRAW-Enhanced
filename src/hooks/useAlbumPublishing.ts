@@ -1,27 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { Album, Invokes } from '../components/ui/AppProperties';
 import {
-  AlbumPublished,
   ExportSettings,
   ExportState,
   PublishPlan,
-  PublishSettings,
   SftpDestination,
   SftpServer,
   Status,
 } from '../components/ui/ExportImportProperties';
+import { useLibraryStore } from '../store/useLibraryStore';
+import { refreshAlbumPublishStatus } from './useAlbumPublishStatus';
 import { errorText, NO_ACCESS, SftpAccess, useSftpAccess } from './useSftpAccess';
 
 /** How many file names a confirmation lists before "and N more". */
 const LISTED_FILES = 8;
-
-/** Rust `EDITS_SAVED_EVENT`: the photos of each batch of saved edits. */
-const EDITS_SAVED_EVENT = 'edits-saved';
 
 /** A question a Publish asks before it writes or deletes anything. */
 export interface PublishQuestion {
@@ -48,69 +44,40 @@ export type AlbumPublishing = ReturnType<typeof useAlbumPublishing>;
  * Publish (Plan item 77, like LrC's publish services): an album bound to a destination folder and
  * the panel's settings at setup. Publish writes only new and changed photos and, once confirmed,
  * deletes the files of photos that left the album; Republish All writes every photo again.
+ * The album's setup and summary come from `useAlbumPublishStatus`, shared with the Library's sections.
  */
 export function useAlbumPublishing({ album, rootPaths, currentSettings, setExportState }: UseAlbumPublishingOptions) {
   const { t } = useTranslation();
-  const [settings, setSettings] = useState<PublishSettings | null>(null);
-  const [plan, setPlan] = useState<PublishPlan | null>(null);
+  const albumId = album?.id ?? null;
+  // The panel's album is the open album, or none for a selection export.
+  const status = useLibraryStore((state) =>
+    state.albumPublishStatus?.albumId === albumId ? state.albumPublishStatus : null,
+  );
+  const settings = status?.settings ?? null;
+  const plan = status?.plan ?? null;
   // Kept after an answer, so the closing dialog still shows its text.
   const [question, setQuestion] = useState<PublishQuestion | null>(null);
   const [isAsking, setIsAsking] = useState(false);
   const [servers, setServers] = useState<SftpServer[]>([]);
-  const refreshId = useRef(0);
-  const albumId = album?.id ?? null;
 
-  const refresh = useCallback(async () => {
-    const id = ++refreshId.current;
+  const isSftp = Boolean(settings?.sftp);
+  const refreshServers = useCallback(async () => {
     try {
-      const published = albumId ? await invoke<PublishSettings | null>(Invokes.GetAlbumPublishing, { albumId }) : null;
-      // The panel's summary: an SFTP album is not connected to for it.
-      const nextPlan = published
-        ? await invoke<PublishPlan>(Invokes.PlanAlbumPublish, {
-            albumId,
-            baseOriginFolders: rootPaths,
-            republishAll: false,
-            checkDestination: false,
-            ...NO_ACCESS,
-          })
-        : null;
-      const nextServers = published?.sftp ? await invoke<SftpServer[]>(Invokes.GetSftpServers) : null;
-      if (id !== refreshId.current) return;
-      setSettings(published);
-      setPlan(nextPlan);
-      if (nextServers) setServers(nextServers);
+      setServers(await invoke<SftpServer[]>(Invokes.GetSftpServers));
     } catch (error) {
-      if (id === refreshId.current) toast.error(String(error));
+      toast.error(String(error));
     }
-  }, [albumId, rootPaths]);
+  }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh, album?.images]);
+    if (isSftp) void refreshServers();
+  }, [isSftp, refreshServers]);
 
-  useEffect(() => {
-    if (!albumId) return;
-    const unlisten = listen<AlbumPublished>('album-published', (event) => {
-      if (event.payload.albumId === albumId) void refresh();
-    });
-    return () => {
-      unlisten.then((stop) => stop());
-    };
-  }, [albumId, refresh]);
-
-  // An edit of one of the album's photos changes what Publish would write (the backend sends saves in batches).
-  const albumPhotos = album?.images;
-  const isPublished = settings !== null;
-  useEffect(() => {
-    if (!isPublished || !albumPhotos) return;
-    const photos = new Set(albumPhotos);
-    const unlisten = listen<string[]>(EDITS_SAVED_EVENT, (event) => {
-      if (event.payload.some((path) => photos.has(path))) void refresh();
-    });
-    return () => {
-      unlisten.then((stop) => stop());
-    };
-  }, [albumPhotos, isPublished, refresh]);
+  /** Reads the album's setup and summary again, and its SFTP servers (renamed or changed in the dialog). */
+  const refresh = async () => {
+    await refreshAlbumPublishStatus();
+    if (isSftp) await refreshServers();
+  };
 
   const ask = (request: Omit<PublishQuestion, 'answer'>) =>
     new Promise<boolean>((resolve) => {
@@ -221,7 +188,7 @@ export function useAlbumPublishing({ album, rootPaths, currentSettings, setExpor
       const writes = next.new.length + next.changed.length;
       if (writes === 0 && next.toDelete.length === 0) {
         toast.info(t('export.publish.upToDate'));
-        setPlan(next);
+        void refreshAlbumPublishStatus();
         return;
       }
       const deleteFiles =

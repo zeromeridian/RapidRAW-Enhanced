@@ -43,6 +43,7 @@ import { useImportCardWatcher } from './hooks/useImportCardWatcher';
 import { useFileOperations } from './hooks/useFileOperations';
 import { useAppContextMenus } from './hooks/useAppContextMenus';
 import { useSortedLibrary } from './hooks/useSortedLibrary';
+import { useAlbumPublishStatus } from './hooks/useAlbumPublishStatus';
 import { useImagePreloader } from './hooks/useImagePreloader';
 import { useAppNavigation } from './hooks/useAppNavigation';
 import { useLibraryIndex } from './hooks/useLibraryIndex';
@@ -411,7 +412,8 @@ function App() {
     return () => setCollectionLeaveHandler(null);
   }, [handleLeaveCollectionView]);
 
-  const { displayList: sortedImageList, badges: groupBadgeInfo } = useSortedLibrary();
+  useAlbumPublishStatus();
+  const { displayList: sortedImageList, badges: groupBadgeInfo, publishSections } = useSortedLibrary();
   useImagePreloader(sortedImageList);
 
   const isLibraryGridShown = activeView === 'library' && !selectedImage;
@@ -933,6 +935,7 @@ function App() {
                 <LibraryView
                   sortedImageList={sortedImageList}
                   groupBadgeInfo={groupBadgeInfo}
+                  publishSections={publishSections}
                   thumbnailSize={thumbnailSize}
                   thumbnailAspectRatio={thumbnailAspectRatio}
                   libraryViewMode={libraryViewMode}

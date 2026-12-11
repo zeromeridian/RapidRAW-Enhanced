@@ -5,6 +5,17 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.166.0-fix-upstream-small — 2026-12-11
+
+### Library
+
+- Albums set up for publishing now show their photos in sections, as
+  Lightroom Classic does: New Photos to Publish, Modified Photos to
+  Re-Publish, Photos with Missing Originals and Published Photos. A
+  photo moves to Modified as soon as its edit changes, and back to
+  Published after the next Publish. Each section keeps the chosen sort
+  order and can be collapsed; the filmstrip follows the same order.
+
 ## 1.165.12-fix-upstream-small — 2026-12-10
 
 ### Develop

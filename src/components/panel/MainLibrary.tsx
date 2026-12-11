@@ -38,6 +38,7 @@ import {
   RATING_COMPARISON_SYMBOLS,
 } from '../ui/AppProperties';
 import { GroupBadgeInfo, GroupId } from '../../utils/imageGrouping';
+import { PublishSectionGroup } from '../../utils/albums';
 import { ImportState, Status } from '../ui/ExportImportProperties';
 import Text from '../ui/Text';
 import { TextColors, TextVariants, TextWeights } from '../../types/typography';
@@ -69,6 +70,8 @@ interface MainLibraryProps {
   currentFolderPath: string | null;
   pendingFolderPath: string | null;
   groupBadgeInfo: Map<GroupId, GroupBadgeInfo> | null;
+  /** A published album's sections, in `imageList` order (`useSortedLibrary`). */
+  publishSections: PublishSectionGroup[] | null;
   imageList: Array<ImageFile>;
   imageRatings: Record<string, number>;
   importState: ImportState;

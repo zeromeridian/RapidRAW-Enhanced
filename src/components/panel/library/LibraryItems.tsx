@@ -1,5 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Image as ImageIcon, Folder, FolderOpen, Star as StarIcon, CloudOff } from 'lucide-react';
+import {
+  Image as ImageIcon,
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  FolderOpen,
+  Star as StarIcon,
+  CloudOff,
+} from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { COLOR_LABELS, Color } from '../../../utils/adjustments';
@@ -26,6 +34,7 @@ import { writeLibraryDragPayload } from '../../../utils/libraryDragDrop';
 import { lightsOutTarget } from '../../../utils/lightsOut';
 import { getImageDimensions } from '../../../utils/imageDimensions';
 import { getShotDetails } from '../../../utils/exifValues';
+import type { PublishSection } from '../../../utils/albums';
 import { CLOUD_THUMBNAIL_RETRY_MS } from '../../../hooks/useThumbnails';
 import { useCtrlClickMenuGuard } from '../../../hooks/useCtrlClickMenuGuard';
 import { isLutNotSaved, useLutFingerprints } from '../../../hooks/useLuts';
@@ -872,7 +881,7 @@ const RowComponent = ({
   isListView,
   columnWidths,
   queueThumbnailRequest,
-  onToggleRecursiveFolder,
+  onToggleGroup,
   groupBadgeInfo,
 }: any) => {
   const { t } = useTranslation();
@@ -987,14 +996,21 @@ const RowComponent = ({
   };
 
   if (row.type === 'header') {
-    let displayPath = row.path;
-    if (baseFolderPath && row.path.startsWith(baseFolderPath)) {
-      displayPath = row.path.substring(baseFolderPath.length);
-      if (displayPath.startsWith('/') || displayPath.startsWith('\\')) {
-        displayPath = displayPath.substring(1);
+    const isFolder = row.kind === 'folder';
+    let title: string;
+    if (isFolder) {
+      title = row.id;
+      if (baseFolderPath && row.id.startsWith(baseFolderPath)) {
+        title = row.id.substring(baseFolderPath.length);
+        if (title.startsWith('/') || title.startsWith('\\')) {
+          title = title.substring(1);
+        }
       }
+      if (!title) title = t('library.items.currentFolder');
+    } else {
+      title = t(`library.items.publishSection.${row.id as PublishSection}`);
     }
-    if (!displayPath) displayPath = t('library.items.currentFolder');
+    const ToggleIcon = isFolder ? (row.isExpanded ? FolderOpen : Folder) : row.isExpanded ? ChevronDown : ChevronRight;
 
     return (
       <div
@@ -1014,14 +1030,23 @@ const RowComponent = ({
             className={`${TEXT_COLOR_KEYS[TextColors.secondary]} p-0.5 rounded transition-colors hover:bg-surface-hover cursor-pointer`}
             onClick={(event) => {
               event.stopPropagation();
-              onToggleRecursiveFolder(row.path);
+              onToggleGroup(row.id);
             }}
-            data-tooltip={row.isExpanded ? t('library.items.collapseFolder') : t('library.items.expandFolder')}
+            data-tooltip={
+              isFolder
+                ? t(row.isExpanded ? 'library.items.collapseFolder' : 'library.items.expandFolder')
+                : t(row.isExpanded ? 'library.items.collapseSection' : 'library.items.expandSection')
+            }
           >
-            {row.isExpanded ? <FolderOpen size={16} /> : <Folder size={16} />}
+            <ToggleIcon size={16} />
           </button>
-          <Text variant={TextVariants.label} weight={TextWeights.semibold} className="truncate" data-tooltip={row.path}>
-            {displayPath}
+          <Text
+            variant={TextVariants.label}
+            weight={TextWeights.semibold}
+            className="truncate"
+            data-tooltip={isFolder ? row.id : undefined}
+          >
+            {title}
           </Text>
           <Text variant={TextVariants.small} color={TextColors.secondary} className="ml-auto">
             {t('library.items.imagesCount', { count: row.count })}

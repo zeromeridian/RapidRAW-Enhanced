@@ -108,6 +108,12 @@ item 77.
   photos wait, a small accent count (e.g. "↑3") beside the name. Code
   check first: the waiting count must stay cheap for every published
   album in the list, not only the open one.
+- **Publish sections in the grid (owner 2026-12-11, built `1.166.0`,
+  Plan item 131):** a published album lists New Photos to Publish,
+  Modified Photos to Re-Publish, Photos with Missing Originals and
+  Published Photos, as LrC does. The open album's Publish state is now
+  read whenever it opens (before: only once its Export panel opened),
+  which also gives the album-list count above one source to build on.
 - **Publish layout (decided, owner 2026-12-10): Publish block on top.**
   Under the Album | Selection switch, one Publish section: destination
   (icon, server or folder, Change…), status line ("3 waiting · 45

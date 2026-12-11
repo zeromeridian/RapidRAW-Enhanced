@@ -184,6 +184,16 @@ export interface PublishPlan {
   missing: Array<string>;
 }
 
+/**
+ * The open album's Publish setup and what a Publish would do now (`useAlbumPublishStatus`): the one
+ * source for the Library's publish sections and the Export panel's Publish.
+ */
+export interface AlbumPublishStatus {
+  albumId: string;
+  settings: PublishSettings;
+  plan: PublishPlan;
+}
+
 /** Rust `AlbumPublished`, sent once a Publish has updated its record. */
 export interface AlbumPublished {
   albumId: string;

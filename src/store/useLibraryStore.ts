@@ -7,6 +7,7 @@ import {
   AlbumItem,
   SmartAlbum,
 } from '../components/ui/AppProperties';
+import type { AlbumPublishStatus } from '../components/ui/ExportImportProperties';
 import { Adjustments, INITIAL_ADJUSTMENTS } from '../utils/adjustments';
 import type { LibraryIndex } from '../utils/smartAlbums';
 import { ColumnWidths } from '../components/panel/MainLibrary';
@@ -44,6 +45,8 @@ interface LibraryState {
   activeSmartAlbumId: string | null;
   /** Every indexed photo, read while there are smart albums (`useLibraryIndex`); null until read. */
   libraryIndex: LibraryIndex | null;
+  /** The last album whose Publish state was read (`useAlbumPublishStatus`); read it through `getOpenAlbumPublishStatus`. */
+  albumPublishStatus: AlbumPublishStatus | null;
 
   // Keyword view: the stored tags whose images are listed (all or any, by the search's AND/OR); empty outside it
   activeKeywords: string[];
@@ -98,6 +101,7 @@ export const useLibraryStore = create<LibraryState>((set) => ({
   smartAlbums: [],
   activeSmartAlbumId: null,
   libraryIndex: null,
+  albumPublishStatus: null,
 
   activeKeywords: [],
 

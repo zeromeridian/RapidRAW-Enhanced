@@ -261,6 +261,11 @@ details are in `RELEASE_NOTES.MD`.
   confirmation, files ThisIsRAW did not publish are replaced only when
   chosen. The destination is never listed; records follow renamed and
   moved photos and go with settings backups. Not on Android.
+- A published album's grid is split into LrC's sections: New Photos to
+  Publish, Modified Photos to Re-Publish, Photos with Missing Originals,
+  Published Photos (empty ones hidden, collapsible, sort kept inside
+  each; the filmstrip, selection and editor navigation follow the same
+  order).
 - Publish albums to an SFTP server: Set Up Publishing… asks Folder or
   SFTP server; reusable servers (name, host, port, user; SSH Key as
   `ssh` finds them (ssh-agent, then `~/.ssh/id_ed25519`, `id_ecdsa`,

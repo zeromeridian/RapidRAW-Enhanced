@@ -20,6 +20,7 @@ import { TextColors, TextVariants, TextWeights, TEXT_COLOR_KEYS } from '../../..
 import { ExifOverlay } from '../../ui/AppProperties';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { lightsOutClip } from '../../../utils/lightsOut';
+import type { PublishSectionGroup } from '../../../utils/albums';
 
 function ListHeader({ widths, setWidths, containerRef, sortCriteria, onSortChange }: any) {
   const { t } = useTranslation();
@@ -137,6 +138,14 @@ function ListHeader({ widths, setWidths, containerRef, sortCriteria, onSortChang
   );
 }
 
+/** A run of the grid under one header row: a folder of a recursive view, or a published album's section. */
+interface GridGroup {
+  kind: 'folder' | 'publish';
+  /** The folder's path, or the `PublishSection`. */
+  id: string;
+  images: ImageFile[];
+}
+
 const groupImagesByFolder = (images: any[], baseFolderPath: string | null) => {
   const groups: Record<string, any[]> = {};
 
@@ -181,6 +190,7 @@ export default function LibraryGrid(props: any) {
     onRequestThumbnails,
     onThumbnailSizeChange,
     groupBadgeInfo,
+    publishSections,
   } = props;
   const { listColumnWidths, setLibrary, sortCriteria, setSortCriteria } = useLibraryStore(
     useShallow((state) => ({
@@ -193,7 +203,7 @@ export default function LibraryGrid(props: any) {
 
   const [gridSize, setGridSize] = useState({ height: 0, width: 0 });
   const [listHandle, setListHandle] = useListCallbackRef();
-  const [collapsedRecursiveFolders, setCollapsedRecursiveFolders] = useState<Set<string>>(new Set());
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const libraryContainerRef = useRef<HTMLDivElement>(null);
   const gridObserverRef = useRef<ResizeObserver | null>(null);
   const loadedThumbnailsRef = useRef(new Set<string>());
@@ -203,6 +213,24 @@ export default function LibraryGrid(props: any) {
   const showExifCols = exifOverlay !== ExifOverlay.Off;
   const groupRecursiveByFolder = useSettingsStore((s) => s.appSettings?.groupRecursiveByFolder ?? true);
   const isGroupedByFolder = libraryViewMode === LibraryViewMode.Recursive && groupRecursiveByFolder;
+
+  // A published album's sections are runs of the sorted list (`useSortedLibrary`), so every view keeps their order.
+  const groups = useMemo((): GridGroup[] | null => {
+    if (publishSections) {
+      let start = 0;
+      return publishSections.map(({ section, count }: PublishSectionGroup) => {
+        const images = imageList.slice(start, start + count);
+        start += count;
+        return { kind: 'publish', id: section, images };
+      });
+    }
+    if (!isGroupedByFolder) return null;
+    return groupImagesByFolder(imageList, currentFolderPath).map((group): GridGroup => ({
+      kind: 'folder',
+      id: group.path,
+      images: group.images,
+    }));
+  }, [publishSections, isGroupedByFolder, imageList, currentFolderPath]);
 
   useEffect(() => {
     const el = libraryContainerRef.current;
@@ -276,10 +304,10 @@ export default function LibraryGrid(props: any) {
     [onRequestThumbnails],
   );
 
-  const handleToggleRecursiveFolder = useCallback((path: string) => {
-    setCollapsedRecursiveFolders((prev) => {
+  const handleToggleGroup = useCallback((id: string) => {
+    setCollapsedGroups((prev) => {
       const next = new Set(prev);
-      next.has(path) ? next.delete(path) : next.add(path);
+      next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
   }, []);
@@ -318,16 +346,15 @@ export default function LibraryGrid(props: any) {
 
     const rows: any[] = [];
 
-    if (isGroupedByFolder) {
-      const groups = groupImagesByFolder(imageList, currentFolderPath);
-      // Thumbnails are numbered in display order across folders; a collapsed folder keeps its
+    if (groups) {
+      // Thumbnails are numbered in display order across groups; a collapsed group keeps its
       // numbers, so the others do not change when it closes.
       let numbered = 0;
       groups.forEach((group) => {
         if (group.images.length === 0) return;
 
-        const isExpanded = !collapsedRecursiveFolders.has(group.path);
-        rows.push({ type: 'header', path: group.path, count: group.images.length, isExpanded });
+        const isExpanded = !collapsedGroups.has(group.id);
+        rows.push({ type: 'header', kind: group.kind, id: group.id, count: group.images.length, isExpanded });
 
         if (isExpanded) {
           for (let i = 0; i < group.images.length; i += columnCount) {
@@ -368,12 +395,11 @@ export default function LibraryGrid(props: any) {
   }, [
     gridSize.width,
     imageList,
-    isGroupedByFolder,
+    groups,
     libraryDisplayMode,
-    collapsedRecursiveFolders,
+    collapsedGroups,
     thumbnailSize,
     listColumnWidths.thumbnail,
-    currentFolderPath,
   ]);
 
   useEffect(() => {
@@ -404,8 +430,7 @@ export default function LibraryGrid(props: any) {
     let targetTop = 0;
     let found = false;
 
-    if (isGroupedByFolder) {
-      const groups = groupImagesByFolder(imageList, currentFolderPath);
+    if (groups) {
       for (const group of groups) {
         if (group.images.length === 0) continue;
 
@@ -449,7 +474,7 @@ export default function LibraryGrid(props: any) {
         });
       }
     }
-  }, [activePath, gridData, multiSelectedPaths.length, listHandle, currentFolderPath, imageList, isGroupedByFolder]);
+  }, [activePath, gridData, multiSelectedPaths.length, listHandle, imageList, groups]);
 
   useEffect(() => {
     if (!gridData) {
@@ -490,7 +515,7 @@ export default function LibraryGrid(props: any) {
       isListView: gridData.isListView,
       columnWidths: listColumnWidths,
       queueThumbnailRequest,
-      onToggleRecursiveFolder: handleToggleRecursiveFolder,
+      onToggleGroup: handleToggleGroup,
       groupBadgeInfo,
     };
   }, [
@@ -506,7 +531,7 @@ export default function LibraryGrid(props: any) {
     currentFolderPath,
     listColumnWidths,
     queueThumbnailRequest,
-    handleToggleRecursiveFolder,
+    handleToggleGroup,
     groupBadgeInfo,
   ]);
 
