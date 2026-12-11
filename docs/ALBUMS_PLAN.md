@@ -67,95 +67,17 @@ item 77.
 
 ## Kept from the finished items
 
-- **Deferred to the GUI work (owner 2026-12-08/09):** right-click
-  Publish entries, the album-list publish icon and counts, the Publish
-  layout, and the Library filter preset menu ("a bit hidden" inside the
-  Quick Filter row). GUI work done 2026-12-10 (item 106, merged
-  `f2beb1d9`): the filter preset menu moved to the Library header
-  (`1.159.0`), the counts landed with 5c (`1.164.0`); the other points
-  are decided below and wait to be built.
-- **Export panel content must be consistent (owner 2026-12-09, for the
-  GUI work or sooner):** which panel shows (the album's export/Publish
-  or the selection export) is still ambiguous. Example: in a published
-  (SFTP) album, double-click a photo, edit it, click the back arrow:
-  back in the album, the panel no longer shows the album's publishing
-  setup. Cause: opening a photo closes the Library export panel
-  (`useAppNavigation.ts`, `isLibraryExportPanelVisible: false`), the
-  edited photo stays selected, and the rule "a selection exports the
-  selection" (`getAlbumToExport` in `utils/albums.ts`) then wins when
-  the panel is reopened. Options shown to the owner: a published album
-  always shows its Publish whatever is selected (LrC-like, selection
-  export through right-click); or keep the rule and restore the panel
-  as it was after the editor. Owner 2026-12-09: **leave it for the GUI
-  work**; "there are multiple layers to the export now which makes
-  things a bit complex" (selection export, album export, smart album
-  export, Publish to folder or SFTP), so the GUI work should design
-  them together, not patch this one path. **Decided (owner
-  2026-12-10, after the GUI work): a switch at the top of the Export
-  panel inside an album, "Album | Selection (N)".** The panel opens on
-  the album (its Publish or album export); the switch exports only the
-  selected photos instead; nothing changes silently.
-- **Right-click Publish entries (decided, owner 2026-12-10): all four.**
-  A plain album's right-click menu gets, each only where it applies and
-  greyed while a Publish runs: Publish N Photos (published album; same
-  progress as the panel button; greyed "Published" when nothing waits),
-  Set Up Publishing… (album not yet published; opens the Export panel on
-  the album with the Folder / SFTP choice), Republish All and Stop
-  Publishing… (published album; the panel's confirmation).
-- **Album-list publish icon (decided, owner 2026-12-10): icon plus
-  waiting count.** A published album's icon becomes a publish icon
-  (folder-arrow for a folder destination, cloud-arrow for SFTP); when
-  photos wait, a small accent count (e.g. "↑3") beside the name. Code
-  check first: the waiting count must stay cheap for every published
-  album in the list, not only the open one.
-- **Publish sections in the grid (owner 2026-12-11, built `1.166.0`,
-  Plan item 131):** a published album lists New Photos to Publish,
-  Modified Photos to Re-Publish, Photos with Missing Originals and
-  Published Photos, as LrC does. The open album's Publish state is now
-  read whenever it opens (before: only once its Export panel opened),
-  which also gives the album-list count above one source to build on.
-- **The panel shows the album's own settings (owner 2026-12-11, built
-  `1.166.1`, Plan item 132):** found when an SFTP album published full
-  size after quality and size were changed in the panel. Changes save
-  to the album; Use Current Settings is gone.
-- **Next: wave 10a `dev/album-publish` (owner 2026-12-11):** the four
-  points below (Plan item 123, moved from wave 13) plus a Publish bar
-  above a published album's grid (Plan item 133), so opening the album
-  shows its publishing without opening Export. Steps: 1 switch and
-  panel layout (`1.167.0`, owner-checked 2026-12-11); 2 Publish bar,
-  Publish moved out of the panel (`utils/albumPublish.ts`,
-  `PublishDialogs`) so the bar and right-click can run it (built
-  `1.168.0`, owner-checked 2026-12-11); 3 right-click entries, plus
-  Mark as Up-to-Date for photos in the Modified section only (owner
-  2026-12-11: records the current fingerprint, writes no file; built
-  `1.169.0`, owner-checked 2026-12-11); fix `1.169.1` (owner-checked
-  2026-12-11): missing originals
-  (owner 2026-12-11: "I do not see which one is missing"; the album
-  list drops photos whose file is gone, so the grid's Missing
-  Originals section of `1.166.0` could never fill): the status
-  line's "N originals missing" opens a list of their paths with
-  Remove from Album (owner chose this over grid placeholders); the
-  empty section is dropped; 4 cost check (done 2026-12-11: a live
-  count for every album reads every photo's edit file, next to the
-  originals, at startup and after changes; owner chose a **remembered
-  count**: each album's record keeps its waiting photos, refreshed
-  after a Publish, whenever the album is open, and per edited photo;
-  changes made outside the app show once the album is opened); album
-  list destination icon and accent count (built `1.170.0`,
-  owner-checked 2026-12-11: record
-  field `waiting`, `list_published_albums`; also counts photos added
-  to the album and feeds the right-click Publish N Photos of a closed
-  album).
-- **Publish layout (decided, owner 2026-12-10): Publish block on top.**
-  Under the Album | Selection switch, one Publish section: destination
-  (icon, server or folder, Change…), status line ("3 waiting · 45
-  published") and a … menu with Republish All and Stop Publishing…;
-  then the export settings as today; Publish N Photos stays the bottom
-  button. Section dividers as in the other panels. Owner 2026-12-11:
-  a published album's panel has no Destination section (only the
-  Publish block's destination); Destination shows for a one-off album
-  export and for Selection. The Publish bar above the grid (item 133)
-  comes in addition to this block.
+- **Album GUI points: all done** (owner decisions 2026-12-08 to
+  2026-12-11; Plan items 131, 132, then wave 10a: 123 and 133,
+  `1.166.0`–`1.170.0`, merged into `develop` as `d956ebb6`): Export
+  panel Album | Selection switch with the Publish block on top and no
+  Destination for a published album; Publish bar above a published
+  album's grid; album right-click Publish entries and Mark as
+  Up-to-Date; "N originals missing" list with Remove from Album;
+  album-list destination icon with a remembered waiting count (kept in
+  the publish record; no photo read). Decisions and step notes:
+  `HANDOFF-ARCHIVE.md` ("Superseded ALBUMS_PLAN.md, 2026-12-11 (album
+  GUI points and wave 10a …)").
 - **Known limits (stated to the owner):** "Reading library…" has no
   "N left"; smart albums export but are not published (Publish needs an
   album's stored photos); a build that edits a smart album drops rule
