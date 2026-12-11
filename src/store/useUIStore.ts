@@ -185,6 +185,8 @@ interface UIState {
   isLibraryExportPanelVisible: boolean;
   /** The album the Library export panel exports (Export Album…); `null` exports the selection. */
   exportAlbumId: string | null;
+  /** Set Up Publishing… from the album menu: the panel's Publish block opens on the Folder / SFTP choice. */
+  publishSetupAlbumId: string | null;
   isSettingsOpen: boolean;
   /** The page Settings opens on next (About, Keyboard Shortcuts from the menu bar); cleared when read. */
   settingsPage: SettingsPageId | null;
@@ -295,6 +297,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   uiVisibility: { folderTree: true, filmstrip: true, bottomToolbar: true, quickFilter: false, editorExif: true },
   isLibraryExportPanelVisible: false,
   exportAlbumId: null,
+  publishSetupAlbumId: null,
   isSettingsOpen: false,
   settingsPage: null,
   lightsOutMode: 'off',

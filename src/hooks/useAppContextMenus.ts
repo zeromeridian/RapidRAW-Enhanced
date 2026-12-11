@@ -1,8 +1,11 @@
 import { useCallback, useMemo } from 'react';
+import type { MouseEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Aperture,
   Check,
+  CheckCheck,
+  CircleStop,
   ClipboardPaste,
   Clock,
   Copy,
@@ -29,6 +32,7 @@ import {
   Trash2,
   Type,
   Undo,
+  Upload,
   X,
   Pin,
   PinOff,
@@ -102,11 +106,14 @@ import { showProgressToast } from '../utils/progressToast';
 import {
   addPhotosToAlbum,
   forgetMissingAlbums,
+  getOpenAlbumPublishStatus,
   getTargetAlbum,
   openAlbumExport,
   setTargetAlbumId,
   toastAddedToAlbum,
 } from '../utils/albums';
+import { markPhotosUpToDate, publishAlbum, readPublishing, stopPublishing } from '../utils/albumPublish';
+import { usePublishStore } from '../store/usePublishStore';
 
 /** Open as Layers asks first above this many photos: each is a full-size 16-bit layer. */
 const OPEN_AS_LAYERS_CONFIRM_ABOVE = 10;
@@ -681,6 +688,12 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
 
       const handleMoveToTopOfStack = () => moveImageToStackTop(path);
 
+      // Mark as Up-to-Date (owner 2026-12-11): offered for the selected photos of a published album's Modified section.
+      const publishStatus = getOpenAlbumPublishStatus();
+      const modifiedPaths = publishStatus
+        ? finalSelection.filter((selected) => publishStatus.plan.changed.includes(selected))
+        : [];
+
       // Develop exports only the photo being edited, so several photos are exported from the Library.
       const onExportClick = () => {
         if (selectedImage && finalSelection.length <= 1) {
@@ -871,6 +884,16 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
                 icon: Trash2,
                 isDestructive: true,
               }),
+            ]
+          : []),
+        ...(publishStatus && modifiedPaths.length > 0
+          ? [
+              {
+                label: t('contextMenus.thumbnail.markUpToDate', { count: modifiedPaths.length }),
+                icon: CheckCheck,
+                disabled: usePublishStore.getState().publishingAlbumId === publishStatus.albumId,
+                onClick: () => void markPhotosUpToDate(publishStatus.albumId, modifiedPaths),
+              },
             ]
           : []),
         { type: OPTION_SEPARATOR },
@@ -1193,9 +1216,12 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
   );
 
   const handleAlbumTreeContextMenu = useCallback(
-    (event: any, item: AlbumTreeItem | null) => {
+    async (event: MouseEvent, item: AlbumTreeItem | null) => {
       event.preventDefault();
       event.stopPropagation();
+      const { clientX, clientY } = event;
+      // Whether a plain album publishes decides its Publish entries (Plan item 123): one small record read.
+      const publishSettings = item?.type === 'album' ? await readPublishing(item.id).catch(() => null) : null;
 
       const { setUI } = useUIStore.getState();
       const { albumTree, smartAlbums, setLibrary } = useLibraryStore.getState();
@@ -1220,6 +1246,70 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
           ? smartAlbumParentId(item, albumTree)
           : findParentId(albumTree, item.id)
         : undefined;
+
+      // An album is exported and published from its own Library view, so the grid and the Publish bar show it.
+      const showAlbum = async (album: Album) => {
+        if (useEditorStore.getState().selectedImage) props.handleBackToLibrary();
+        if (useLibraryStore.getState().activeAlbumId !== album.id) {
+          await props.handleSelectAlbum(album.id, album.name, album.images);
+        }
+      };
+
+      // The album's Publish entries (Plan item 123, owner 2026-12-10), greyed while an export or Publish runs:
+      // Set Up Publishing… for an album not yet published; Publish, Republish All and Stop Publishing… otherwise.
+      const publishOptions = (album: Album): Option[] => {
+        const isBusy =
+          usePublishStore.getState().publishingAlbumId !== null ||
+          [Status.Exporting, Status.Cancelling].includes(useProcessStore.getState().exportState.status);
+        if (!publishSettings) {
+          return [
+            {
+              label: t('export.publish.setUp'),
+              icon: Upload,
+              disabled: isBusy || album.images.length === 0,
+              onClick: async () => {
+                await showAlbum(album);
+                setUI({ publishSetupAlbumId: album.id });
+                openAlbumExport(album.id);
+              },
+            },
+          ];
+        }
+        // The open album's state is known; another album's would need its photos read, so its count shows once open.
+        const status = getOpenAlbumPublishStatus();
+        const plan = status?.albumId === album.id ? status.plan : null;
+        const waiting = plan ? plan.new.length + plan.changed.length : 0;
+        const isUpToDate = plan !== null && waiting === 0 && plan.toDelete.length === 0;
+        const publish = async (republishAll: boolean) => {
+          await showAlbum(album);
+          void publishAlbum(album.id, republishAll);
+        };
+        return [
+          {
+            label: isUpToDate
+              ? t('export.publish.published')
+              : waiting > 0
+                ? t('export.publish.publishCount', { count: waiting })
+                : t('export.publish.publish'),
+            icon: Upload,
+            disabled: isBusy || isUpToDate,
+            onClick: () => publish(false),
+          },
+          {
+            label: t('export.publish.republishAll'),
+            icon: RefreshCw,
+            disabled: isBusy,
+            onClick: () => publish(true),
+          },
+          {
+            label: t('export.publish.stopPublishing'),
+            icon: CircleStop,
+            isDestructive: true,
+            disabled: isBusy,
+            onClick: () => void stopPublishing(album.id),
+          },
+        ];
+      };
 
       const handleMove = (targetId: string | null) => {
         if (!item) return;
@@ -1383,7 +1473,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
         const photoCount = getSmartAlbumPaths(item)?.length ?? 0;
         const saveOrToast = (next: SmartAlbum[], failure: 'failedDelete' | 'failedDuplicateSmartAlbum') =>
           saveSmartAlbums(next).catch((err) => toast.error(t(`contextMenus.toasts.${failure}`, { err })));
-        showContextMenu(event.clientX, event.clientY, [
+        showContextMenu(clientX, clientY, [
           ...createOptions,
           { type: OPTION_SEPARATOR },
           {
@@ -1504,15 +1594,12 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
                       icon: FileInput,
                       disabled: (item as Album).images.length === 0,
                       onClick: async () => {
-                        // The album is exported from its own Library view, so the grid shows what is exported.
-                        if (useEditorStore.getState().selectedImage) props.handleBackToLibrary();
-                        const album = item as Album;
-                        if (useLibraryStore.getState().activeAlbumId !== album.id) {
-                          await props.handleSelectAlbum(album.id, album.name, album.images);
-                        }
-                        openAlbumExport(album.id);
+                        await showAlbum(item as Album);
+                        openAlbumExport(item.id);
                       },
                     },
+                    { type: OPTION_SEPARATOR },
+                    ...publishOptions(item as Album),
                   ]
                 : []),
               { type: OPTION_SEPARATOR },
@@ -1558,7 +1645,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
           : []),
       ];
 
-      showContextMenu(event.clientX, event.clientY, options);
+      showContextMenu(clientX, clientY, options);
     },
     [props.handleBackToLibrary, props.handleSelectAlbum, props.handleSelectSmartAlbum, showContextMenu, albumIcons, t],
   );

@@ -125,9 +125,10 @@ item 77.
   panel layout (`1.167.0`, owner-checked 2026-12-11); 2 Publish bar,
   Publish moved out of the panel (`utils/albumPublish.ts`,
   `PublishDialogs`) so the bar and right-click can run it (built
-  `1.168.0`, owner check open); 3 right-click entries, plus Mark as Up-to-Date for photos in
-  the Modified section only (owner 2026-12-11: records the current
-  fingerprint, writes no file); 4 cost check, then album-list icon and
+  `1.168.0`, owner-checked 2026-12-11); 3 right-click entries, plus
+  Mark as Up-to-Date for photos in the Modified section only (owner
+  2026-12-11: records the current fingerprint, writes no file; built
+  `1.169.0`, owner check open); 4 cost check, then album-list icon and
   count.
 - **Publish layout (decided, owner 2026-12-10): Publish block on top.**
   Under the Album | Selection switch, one Publish section: destination

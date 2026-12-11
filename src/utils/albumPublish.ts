@@ -57,7 +57,8 @@ const reachDestination = async <T>(
   return withSftpAccess(server, command, access);
 };
 
-const readPublishing = async (albumId: string) => {
+/** An album's publish settings (`null`: it does not publish), with the SFTP servers that name its destination. */
+export const readPublishing = async (albumId: string) => {
   const settings = await invoke<PublishSettings | null>(Invokes.GetAlbumPublishing, { albumId });
   if (settings?.sftp) await refreshSftpServers();
   return settings;
@@ -161,6 +162,26 @@ export async function stopPublishing(albumId: string) {
     if (!confirmed) return;
     await invoke(Invokes.SetAlbumPublishing, { albumId, settings: null });
     await refreshAlbumPublishStatus();
+  } catch (error) {
+    toast.error(String(error));
+  }
+}
+
+/**
+ * Mark as Up-to-Date (LrC, owner 2026-12-11): the open published album's modified photos among `paths` count as
+ * published as they are now, without writing anything. A renamed photo still needs a Publish.
+ */
+export async function markPhotosUpToDate(albumId: string, paths: string[]) {
+  const t = i18n.t.bind(i18n);
+  try {
+    const marked = await invoke<number>(Invokes.MarkAlbumPhotosUpToDate, {
+      albumId,
+      paths,
+      baseOriginFolders: useLibraryStore.getState().rootPaths,
+    });
+    await refreshAlbumPublishStatus();
+    if (marked > 0) toast.success(t('export.publish.markedUpToDate', { count: marked }));
+    if (marked < paths.length) toast.info(t('export.publish.notMarkedUpToDate', { count: paths.length - marked }));
   } catch (error) {
     toast.error(String(error));
   }

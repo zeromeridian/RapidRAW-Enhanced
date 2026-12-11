@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { CircleStop, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +8,7 @@ import Text from '../../ui/Text';
 import { TextColors, TextVariants } from '../../../types/typography';
 import type { AlbumPublishing } from '../../../hooks/useAlbumPublishing';
 import { useContextMenu } from '../../../context/ContextMenuContext';
+import { useUIStore } from '../../../store/useUIStore';
 import { publishStatusText } from '../../../utils/albums';
 
 interface AlbumPublishSectionProps {
@@ -26,10 +27,18 @@ interface AlbumPublishSectionProps {
 export default function AlbumPublishSection({ publishing, isExporting, settingsProblem }: AlbumPublishSectionProps) {
   const { t } = useTranslation();
   const { showContextMenu } = useContextMenu();
-  const { settings, plan } = publishing;
+  const { albumId, settings, plan } = publishing;
   // Set Up Publishing… asks where to: a folder or an SFTP server.
   const [isChoosingKind, setIsChoosingKind] = useState(false);
   const [isSftpDialogOpen, setIsSftpDialogOpen] = useState(false);
+
+  // The album menu's Set Up Publishing… opens the panel on that choice.
+  const publishSetupAlbumId = useUIStore((state) => state.publishSetupAlbumId);
+  useEffect(() => {
+    if (!albumId || publishSetupAlbumId !== albumId) return;
+    useUIStore.getState().setUI({ publishSetupAlbumId: null });
+    if (!settings) setIsChoosingKind(true);
+  }, [albumId, publishSetupAlbumId, settings]);
 
   const sectionButton = (label: string, onClick: () => void, disabled = isExporting) => (
     <button

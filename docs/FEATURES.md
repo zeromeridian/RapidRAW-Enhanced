@@ -280,6 +280,13 @@ details are in `RELEASE_NOTES.MD`.
   destination, "N waiting · M published", Publish N Photos (with its
   progress while it runs) and Settings… (opens the album's Export
   panel).
+- Album right-click Publish entries: Set Up Publishing… (unpublished
+  album; opens the panel on the Folder / SFTP choice), Publish N Photos,
+  Republish All (both open the album first) and Stop Publishing…;
+  greyed while an export or Publish runs.
+- Mark as Up-to-Date (LrC) on photos in a published album's Modified
+  section: records them as published as they are, writing nothing;
+  photos that would get a new file name are left for a Publish.
 - Publish albums to an SFTP server: Set Up Publishing… asks Folder or
   SFTP server; reusable servers (name, host, port, user; SSH Key as
   `ssh` finds them (ssh-agent, then `~/.ssh/id_ed25519`, `id_ecdsa`,

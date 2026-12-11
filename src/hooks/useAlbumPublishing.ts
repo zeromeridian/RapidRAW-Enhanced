@@ -152,6 +152,7 @@ export function useAlbumPublishing({ album, currentSettings, isShown, canSaveSet
   };
 
   return {
+    albumId,
     settings,
     plan,
     destinationLabel,

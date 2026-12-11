@@ -5,6 +5,22 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.169.0-dev-album-publish — 2026-12-11
+
+### Library
+
+- Right-clicking an album now offers publishing: Set Up Publishing…
+  for an album that is not published yet (it opens the album's Export
+  panel on the Folder or SFTP choice), and Publish, Republish All and
+  Stop Publishing… for a published one. Publish and Republish All open
+  the album, so its Publish bar shows the progress. The entries are
+  greyed while an export or Publish runs.
+- New Mark as Up-to-Date, as in Lightroom Classic: right-click photos
+  in a published album's Modified Photos to Re-Publish section to keep
+  their published files as they are. They move back to Published
+  Photos and are not written again until they change. Photos that
+  would get a new file name still need a Publish.
+
 ## 1.168.0-dev-album-publish — 2026-12-11
 
 ### Library

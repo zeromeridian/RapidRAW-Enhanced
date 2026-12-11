@@ -355,6 +355,34 @@ fn plan(
     result
 }
 
+/// Mark as Up-to-Date (LrC): records the current fingerprint of the changed
+/// photos among `paths`, so Publish no longer writes them; nothing is
+/// written. Only photos already published under the file name they would
+/// get now: a new photo was never written, and a renamed photo's file is not
+/// where the record would then say. Returns how many were marked.
+fn mark_up_to_date(
+    record: &mut PublishRecord,
+    photos: &[PhotoState],
+    paths: &HashSet<&str>,
+) -> usize {
+    let mut marked = 0;
+    for photo in photos
+        .iter()
+        .filter(|photo| paths.contains(photo.path.as_str()))
+    {
+        let (Some(fingerprint), Some(recorded)) =
+            (&photo.fingerprint, record.photos.get_mut(&photo.path))
+        else {
+            continue;
+        };
+        if recorded.file == photo.file && recorded.fingerprint != *fingerprint {
+            recorded.fingerprint = fingerprint.clone();
+            marked += 1;
+        }
+    }
+    marked
+}
+
 /// Moves a record's entries to the photos' new paths. All moved entries are
 /// taken out before any is put back, so photos that swap paths keep their
 /// own files. Returns whether anything moved.
@@ -861,6 +889,34 @@ pub async fn plan_album_publish(
     Ok(prepared.plan)
 }
 
+/// Marks album photos as up to date (`mark_up_to_date`) in the album's
+/// record; resolves to how many were marked. The destination is not touched.
+#[tauri::command]
+pub async fn mark_album_photos_up_to_date(
+    album_id: String,
+    paths: Vec<String>,
+    base_origin_folders: Vec<String>,
+    app_handle: AppHandle,
+) -> Result<usize, String> {
+    run_blocking(move || {
+        let loaded = load(&app_handle, &album_id, &base_origin_folders)?;
+        let _guard = lock_records();
+        let mut record = read_existing_record(&loaded.record_path)?;
+        // The fingerprints were taken with the settings loaded; a change since
+        // would record fingerprints of other settings.
+        if settings_digest(&record.settings)? != settings_digest(&loaded.record.settings)? {
+            return Err("The album's publish settings changed; try again".to_string());
+        }
+        let paths: HashSet<&str> = paths.iter().map(String::as_str).collect();
+        let marked = mark_up_to_date(&mut record, &loaded.photos, &paths);
+        if marked > 0 {
+            write_record(&loaded.record_path, &record)?;
+        }
+        Ok(marked)
+    })
+    .await
+}
+
 /// Publishes an album: renders its new and changed photos through export
 /// (its progress, cancel and completion events), writes them to the folder
 /// or uploads them over SFTP (`album-upload-progress`), deletes
@@ -1104,6 +1160,36 @@ mod tests {
         assert_eq!(result.changed, strings(&["/b.arw"]));
         assert_eq!(result.unchanged, 1);
         assert!(result.to_delete.is_empty());
+    }
+
+    #[test]
+    fn marks_only_changed_photos_published_under_the_same_file_as_up_to_date() {
+        let mut record = record(
+            &[
+                ("/changed.arw", "changed.jpg", "1"),
+                ("/renamed.arw", "old.jpg", "1"),
+                ("/missing.arw", "missing.jpg", "1"),
+                ("/other.arw", "other.jpg", "1"),
+            ],
+            &[],
+        );
+        let photos = [
+            state("/changed.arw", "changed.jpg", Some("2")),
+            state("/renamed.arw", "new.jpg", Some("2")),
+            state("/missing.arw", "missing.jpg", None),
+            state("/new.arw", "new-photo.jpg", Some("1")),
+            state("/other.arw", "other.jpg", Some("2")),
+        ];
+        let paths: HashSet<&str> = ["/changed.arw", "/renamed.arw", "/missing.arw", "/new.arw"]
+            .into_iter()
+            .collect();
+        assert_eq!(mark_up_to_date(&mut record, &photos, &paths), 1);
+        let result = plan(&photos, &record, false, |_| false);
+        assert_eq!(result.unchanged, 1);
+        // The renamed photo, the unselected one and the new one still wait.
+        assert_eq!(result.changed, strings(&["/renamed.arw", "/other.arw"]));
+        assert_eq!(result.new, strings(&["/new.arw"]));
+        assert_eq!(record.photos["/renamed.arw"].file, "old.jpg");
     }
 
     #[test]
