@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { SftpServer } from '../components/ui/ExportImportProperties';
+import { PublishedAlbum, SftpServer } from '../components/ui/ExportImportProperties';
 
 /** A question a Publish asks before it writes or deletes anything. */
 export interface PublishQuestion {
@@ -42,6 +42,8 @@ interface PublishStoreState {
   servers: SftpServer[];
   /** The album a Publish runs for, from its start until its `album-published` event. */
   publishingAlbumId: string | null;
+  /** Every published album by id, for the album list (`refreshPublishedAlbums`). */
+  publishedAlbums: ReadonlyMap<string, PublishedAlbum>;
 }
 
 export const usePublishStore = create<PublishStoreState>(() => ({
@@ -51,6 +53,7 @@ export const usePublishStore = create<PublishStoreState>(() => ({
   isSecretPromptOpen: false,
   servers: [],
   publishingAlbumId: null,
+  publishedAlbums: new Map(),
 }));
 
 /** Asks `request` in `PublishDialogs` and resolves to the answer. */

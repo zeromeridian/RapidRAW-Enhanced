@@ -434,7 +434,10 @@ pub fn follow_sidecar_writes(app_handle: &AppHandle) {
                 {
                     sidecars.insert(sidecar);
                 }
-                let _ = app_handle.emit(EDITS_SAVED_EVENT, edited_photos(&sidecars));
+                let edited = edited_photos(&sidecars);
+                // Before the event, so the album list reads the new counts.
+                crate::album_publish::note_edited_photos(&app_handle, &edited);
+                let _ = app_handle.emit(EDITS_SAVED_EVENT, edited);
                 index_written_sidecars(&app_handle, &sidecars);
             }
         });

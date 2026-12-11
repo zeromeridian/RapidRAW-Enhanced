@@ -1542,6 +1542,7 @@
       "addedToAlbum_one": "{{count}} photo added to {{album}}",
       "addedToAlbum_other": "{{count}} photos added to {{album}}",
       "alreadyInAlbum": "Already in {{album}}",
+      "published": "Published album",
       "noTargetAlbum": "No target album. Right-click an album and choose Set as Target Album.",
       "removedFromAlbum_one": "{{count}} photo removed from {{album}}",
       "removedFromAlbum_other": "{{count}} photos removed from {{album}}",

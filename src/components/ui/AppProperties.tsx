@@ -95,6 +95,7 @@ export enum Invokes {
   SetAlbumPublishing = 'set_album_publishing',
   PlanAlbumPublish = 'plan_album_publish',
   MarkAlbumPhotosUpToDate = 'mark_album_photos_up_to_date',
+  ListPublishedAlbums = 'list_published_albums',
   PublishAlbum = 'publish_album',
   GetSftpServers = 'get_sftp_servers',
   SaveSftpServer = 'save_sftp_server',

@@ -286,6 +286,11 @@ details are in `RELEASE_NOTES.MD`.
   album; opens the panel on the Folder / SFTP choice), Publish N Photos,
   Republish All (both open the album first) and Stop Publishing…;
   greyed while an export or Publish runs.
+- The Albums list marks published albums with the destination icon
+  and their waiting count (accent). The count is remembered in the
+  album's publish record: updated after a Publish, while the album is
+  open, per edited photo and for added photos; no photo is read for it.
+  Changes made outside the app show once the album is opened.
 - Mark as Up-to-Date (LrC) on photos in a published album's Modified
   section: records them as published as they are, writing nothing;
   photos that would get a new file name are left for a Publish.

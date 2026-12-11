@@ -194,6 +194,14 @@ export interface AlbumPublishStatus {
   plan: PublishPlan;
 }
 
+/** Rust `PublishedAlbum`: a published album as the album list shows it, read from its record alone. */
+export interface PublishedAlbum {
+  albumId: string;
+  isSftp: boolean;
+  /** The photos a Publish would write, as last known (Plan item 123 step 4); `null` until the album is opened. */
+  waiting: number | null;
+}
+
 /** Rust `AlbumPublished`, sent once a Publish has updated its record. */
 export interface AlbumPublished {
   albumId: string;

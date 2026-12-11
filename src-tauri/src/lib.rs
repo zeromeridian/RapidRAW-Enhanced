@@ -2963,6 +2963,7 @@ pub fn run() {
             album_publish::set_album_publishing,
             album_publish::plan_album_publish,
             album_publish::mark_album_photos_up_to_date,
+            album_publish::list_published_albums,
             album_publish::publish_album,
             album_publish::remove_sftp_server,
             sftp::get_sftp_servers,

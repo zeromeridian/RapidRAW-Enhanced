@@ -1275,10 +1275,12 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
             },
           ];
         }
-        // The open album's state is known; another album's would need its photos read, so its count shows once open.
+        // The open album's plan is known; another album has only its remembered count (no files to delete known).
         const status = getOpenAlbumPublishStatus();
         const plan = status?.albumId === album.id ? status.plan : null;
-        const waiting = plan ? plan.new.length + plan.changed.length : 0;
+        const waiting = plan
+          ? plan.new.length + plan.changed.length
+          : (usePublishStore.getState().publishedAlbums.get(album.id)?.waiting ?? 0);
         const isUpToDate = plan !== null && waiting === 0 && plan.toDelete.length === 0;
         const publish = async (republishAll: boolean) => {
           await showAlbum(album);

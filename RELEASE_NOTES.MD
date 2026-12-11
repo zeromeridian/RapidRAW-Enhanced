@@ -5,6 +5,20 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.170.0-dev-album-publish — 2026-12-11
+
+### Library
+
+- Published albums are now marked in the Albums list with their
+  destination's icon (a folder, or a cloud for an SFTP server) and, in
+  the accent colour, how many photos wait to be published. The count is
+  remembered: it updates after a Publish, while the album is open, when
+  you edit one of its photos and when you add photos to it, without
+  reading any other photo or waking the drives. Changes made outside
+  ThisIsRAW show once the album is opened.
+- Right-clicking a published album that is not open now shows its
+  remembered count too, as in "Publish 3 Photos".
+
 ## 1.169.1-dev-album-publish — 2026-12-11
 
 ### Library

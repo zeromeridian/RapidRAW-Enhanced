@@ -128,14 +128,23 @@ item 77.
   `1.168.0`, owner-checked 2026-12-11); 3 right-click entries, plus
   Mark as Up-to-Date for photos in the Modified section only (owner
   2026-12-11: records the current fingerprint, writes no file; built
-  `1.169.0`, owner check open); fix `1.169.1`: missing originals
+  `1.169.0`, owner-checked 2026-12-11); fix `1.169.1` (owner-checked
+  2026-12-11): missing originals
   (owner 2026-12-11: "I do not see which one is missing"; the album
   list drops photos whose file is gone, so the grid's Missing
   Originals section of `1.166.0` could never fill): the status
   line's "N originals missing" opens a list of their paths with
   Remove from Album (owner chose this over grid placeholders); the
-  empty section is dropped; 4 cost check, then album-list icon and
-  count.
+  empty section is dropped; 4 cost check (done 2026-12-11: a live
+  count for every album reads every photo's edit file, next to the
+  originals, at startup and after changes; owner chose a **remembered
+  count**: each album's record keeps its waiting photos, refreshed
+  after a Publish, whenever the album is open, and per edited photo;
+  changes made outside the app show once the album is opened); album
+  list destination icon and accent count (built `1.170.0`: record
+  field `waiting`, `list_published_albums`; also counts photos added
+  to the album and feeds the right-click Publish N Photos of a closed
+  album).
 - **Publish layout (decided, owner 2026-12-10): Publish block on top.**
   Under the Album | Selection switch, one Publish section: destination
   (icon, server or folder, Change…), status line ("3 waiting · 45

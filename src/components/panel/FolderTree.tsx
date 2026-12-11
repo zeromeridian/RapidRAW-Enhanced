@@ -35,8 +35,10 @@ import Text from '../ui/Text';
 import { TEXT_COLOR_KEYS, TextColors, TextVariants, TextWeights } from '../../types/typography';
 import { useShallow } from 'zustand/react/shallow';
 import { useLibraryStore } from '../../store/useLibraryStore';
+import { usePublishStore } from '../../store/usePublishStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { AlbumItem, Invokes, FolderTreeSort, SortDirection } from '../ui/AppProperties';
+import PublishDestinationIcon from '../ui/PublishDestinationIcon';
 import { toast } from 'react-toastify';
 import { addPhotosToAlbum, forgetMissingAlbums, toastAddedToAlbum } from '../../utils/albums';
 import { AlbumTreeItem, countSmartAlbums, mergeSmartAlbums } from '../../utils/smartAlbums';
@@ -380,6 +382,7 @@ function AlbumTreeNode({
   const isExpanded = expandedGroups.has(item.id);
   const isSelected = item.id === selectedAlbumId;
   const imageCount = isSmart ? (smartAlbumCounts?.get(item.id) ?? 0) : getAlbumImageCount(item);
+  const published = usePublishStore((state) => state.publishedAlbums.get(item.id));
   const [isDropTarget, setIsDropTarget] = useState(false);
   // Photos dropped on an album join it; groups, smart albums and folder drags are refused, so no drop mark shows.
   const acceptsDrag = (dataTransfer: DataTransfer) => item.type === 'album' && isLibraryFilesDrag(dataTransfer);
@@ -462,6 +465,24 @@ function AlbumTreeNode({
             </Text>
           )}
         </span>
+
+        {published && (
+          <span
+            className="flex items-center gap-1 text-text-secondary shrink-0"
+            data-tooltip={
+              published.waiting
+                ? `${t('library.albums.published')} · ${t('export.publish.waiting', { count: published.waiting })}`
+                : t('library.albums.published')
+            }
+          >
+            {!!published.waiting && (
+              <Text as="span" variant={TextVariants.small} color={TextColors.accent}>
+                {published.waiting}
+              </Text>
+            )}
+            <PublishDestinationIcon isSftp={published.isSftp} size={14} />
+          </span>
+        )}
 
         {item.id === targetAlbumId && (
           <span className="text-text-secondary shrink-0" data-tooltip={t('library.albums.targetAlbum')}>

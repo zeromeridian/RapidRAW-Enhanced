@@ -121,6 +121,12 @@ struct PublishRecord {
     /// not let it delete yet: offered for deletion again on every Publish.
     #[serde(default)]
     stale_files: BTreeSet<String>,
+    /// The photos a Publish would write (new and changed) when the album was
+    /// last compared, kept current for saved edits and added photos, so the
+    /// album list shows their count without reading any photo (owner
+    /// 2026-12-11). `None` until first compared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    waiting: Option<BTreeSet<String>>,
 }
 
 impl PublishRecord {
@@ -196,6 +202,21 @@ fn record_path(app_handle: &AppHandle, album_id: &str) -> Result<PathBuf, String
     Ok(albums_dir(app_handle)?
         .join(PUBLISH_FOLDER)
         .join(format!("{album_id}.json")))
+}
+
+/// Every album's publish record file.
+fn record_files(app_handle: &AppHandle) -> Result<Vec<PathBuf>, String> {
+    let Ok(entries) = fs::read_dir(albums_dir(app_handle)?.join(PUBLISH_FOLDER)) else {
+        return Ok(Vec::new());
+    };
+    Ok(entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .collect())
 }
 
 fn read_record(path: &Path) -> Result<Option<PublishRecord>, String> {
@@ -355,6 +376,23 @@ fn plan(
     result
 }
 
+/// The photos a Publish would write now: the plan's new and changed photos.
+fn waiting_photos(photos: &[PhotoState], record: &PublishRecord) -> BTreeSet<String> {
+    let plan = plan(photos, record, false, |_| false);
+    plan.new.into_iter().chain(plan.changed).collect()
+}
+
+/// Whether a photo whose edit was saved now waits to be published, as `plan`
+/// would say, except that its file name is checked only when the album is
+/// compared. `fingerprint`: `None` when the original is missing.
+fn edited_photo_waits(recorded: Option<&PublishedPhoto>, fingerprint: Option<&str>) -> bool {
+    match (recorded, fingerprint) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(recorded), Some(fingerprint)) => recorded.fingerprint != fingerprint,
+    }
+}
+
 /// Mark as Up-to-Date (LrC): records the current fingerprint of the changed
 /// photos among `paths`, so Publish no longer writes them; nothing is
 /// written. Only photos already published under the file name they would
@@ -407,17 +445,11 @@ fn follow_moves(
 /// moved, as the albums themselves follow them (`sync_album_path_changes`),
 /// so a moved photo is not published again unless its file name changes.
 pub(crate) fn follow_moved_photos(app_handle: &AppHandle, moved: impl Fn(&str) -> Option<String>) {
-    let Ok(folder) = albums_dir(app_handle).map(|dir| dir.join(PUBLISH_FOLDER)) else {
-        return;
-    };
-    let Ok(entries) = fs::read_dir(&folder) else {
+    let Ok(record_files) = record_files(app_handle) else {
         return;
     };
     let _guard = lock_records();
-    for path in entries.flatten().map(|entry| entry.path()) {
-        if path.extension().is_none_or(|extension| extension != "json") {
-            continue;
-        }
+    for path in record_files {
         let result = read_record(&path).and_then(|record| {
             let Some(mut record) = record else {
                 return Ok(());
@@ -432,6 +464,116 @@ pub(crate) fn follow_moved_photos(app_handle: &AppHandle, moved: impl Fn(&str) -
             log::warn!("Could not update {}: {error}", path.display());
         }
     }
+}
+
+/// Updates one album's remembered waiting photos (`PublishRecord::waiting`)
+/// with `update`, which says whether it changed anything. A record not yet
+/// compared is left alone: its count shows once the album is opened.
+fn update_waiting(
+    path: &Path,
+    update: impl FnOnce(&PublishRecord, &mut BTreeSet<String>) -> Result<bool, String>,
+) {
+    let _guard = lock_records();
+    let result = read_record(path).and_then(|record| {
+        let Some(mut record) = record else {
+            return Ok(());
+        };
+        let Some(mut waiting) = record.waiting.take() else {
+            return Ok(());
+        };
+        let changed = update(&record, &mut waiting)?;
+        record.waiting = Some(waiting);
+        if changed {
+            write_record(path, &record)
+        } else {
+            Ok(())
+        }
+    });
+    if let Err(error) = result {
+        log::warn!("Could not update {}: {error}", path.display());
+    }
+}
+
+/// Keeps every published album's remembered waiting photos current after
+/// edits were saved, checking only the edited photos (the album file is read
+/// before the records are locked, as everywhere).
+pub(crate) fn note_edited_photos(app_handle: &AppHandle, edited: &[String]) {
+    let Ok(record_files) = record_files(app_handle) else {
+        return;
+    };
+    let edited: HashSet<&str> = edited.iter().map(String::as_str).collect();
+    for path in record_files {
+        let Some(album_id) = path.file_stem().and_then(|stem| stem.to_str()) else {
+            continue;
+        };
+        let Ok(Some(album)) = album_images(app_handle, album_id) else {
+            continue;
+        };
+        let photos: Vec<String> = album
+            .into_iter()
+            .filter(|photo| edited.contains(photo.as_str()))
+            .collect();
+        if photos.is_empty() {
+            continue;
+        }
+        update_waiting(&path, |record, waiting| {
+            let digest = settings_digest(&record.settings)?;
+            let mut changed = false;
+            for photo in photos {
+                let fingerprint = photo_fingerprint(&photo, &digest);
+                changed |= if edited_photo_waits(record.photos.get(&photo), fingerprint.as_deref())
+                {
+                    waiting.insert(photo)
+                } else {
+                    waiting.remove(&photo)
+                };
+            }
+            Ok(changed)
+        });
+    }
+}
+
+/// Counts photos just added to a published album as waiting, unless the
+/// album already published them. Nothing is read: a missing original is
+/// found when the album is opened.
+pub(crate) fn note_added_photos(app_handle: &AppHandle, album_id: &str, added: &[String]) {
+    let Ok(path) = record_path(app_handle, album_id) else {
+        return;
+    };
+    update_waiting(&path, |record, waiting| {
+        let mut changed = false;
+        for photo in added
+            .iter()
+            .filter(|photo| !record.photos.contains_key(*photo))
+        {
+            changed |= waiting.insert(photo.clone());
+        }
+        Ok(changed)
+    });
+}
+
+/// Remembers a compared album's waiting photos, if its record still has the
+/// settings the photos were compared with.
+fn remember_waiting(
+    record_path: &Path,
+    settings: &PublishSettings,
+    photos: &[PhotoState],
+) -> Result<(), String> {
+    let _guard = lock_records();
+    let Some(mut record) = read_record(record_path)? else {
+        return Ok(());
+    };
+    if record.settings.destination != settings.destination
+        || settings_digest(&record.settings)? != settings_digest(settings)?
+    {
+        return Ok(());
+    }
+    let waiting = Some(waiting_photos(photos, &record));
+    if record.waiting == waiting {
+        return Ok(());
+    }
+    record.waiting = waiting;
+    write_record(record_path, &record)
 }
 
 /// The record after a Publish: the photos written take their new files, the
@@ -649,6 +791,7 @@ fn finish_publish(
         .map(|photo| photo.path.as_str())
         .collect();
     update_record(&mut record, &album, written, deleted);
+    record.waiting = Some(waiting_photos(&prepared.photos, &record));
     write_record(&prepared.record_path, &record)
 }
 
@@ -774,6 +917,8 @@ pub fn set_album_publishing(
     app_handle: AppHandle,
 ) -> Result<(), String> {
     let path = record_path(&app_handle, &album_id)?;
+    // Read before the records are locked, as everywhere.
+    let album = album_images(&app_handle, &album_id)?;
     let _guard = lock_records();
     let Some(mut settings) = settings else {
         return match fs::remove_file(&path) {
@@ -797,10 +942,21 @@ pub fn set_album_publishing(
     // mask files would not be tracked.
     settings.export_settings.export_to_source_folder = false;
     settings.export_settings.export_masks = false;
-    let (photos, stale_files) = read_record(&path)?
-        .filter(|record| record.settings.destination == settings.destination)
-        .map(|record| (record.photos, record.stale_files))
+    let previous =
+        read_record(&path)?.filter(|record| record.settings.destination == settings.destination);
+    let same_files = match &previous {
+        Some(record) => settings_digest(&record.settings)? == settings_digest(&settings)?,
+        None => false,
+    };
+    let (photos, stale_files, waiting) = previous
+        .map(|record| (record.photos, record.stale_files, record.waiting))
         .unwrap_or_default();
+    // New settings or a new destination: every photo waits to be written.
+    let waiting = if same_files {
+        waiting
+    } else {
+        album.map(|photos| photos.into_iter().collect())
+    };
     write_record(
         &path,
         &PublishRecord {
@@ -811,6 +967,7 @@ pub fn set_album_publishing(
             settings,
             photos,
             stale_files,
+            waiting,
         },
     )
 }
@@ -833,18 +990,10 @@ pub async fn remove_sftp_server(server_id: String, app_handle: AppHandle) -> Res
 
 /// How many albums publish to the server.
 fn albums_publishing_to(app_handle: &AppHandle, server_id: &str) -> Result<usize, String> {
-    let folder = albums_dir(app_handle)?.join(PUBLISH_FOLDER);
-    let Ok(entries) = fs::read_dir(&folder) else {
-        return Ok(0);
-    };
+    let record_files = record_files(app_handle)?;
     let _guard = lock_records();
-    Ok(entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "json")
-        })
+    Ok(record_files
+        .into_iter()
         .filter_map(|path| read_record(&path).ok().flatten())
         .filter(|record| {
             record
@@ -886,7 +1035,51 @@ pub async fn plan_album_publish(
     if let Some(connection) = connection {
         connection.close().await;
     }
-    Ok(prepared.plan)
+    let Prepared {
+        record_path,
+        settings,
+        photos,
+        plan,
+    } = prepared;
+    // Only the album list's count depends on it: a failure leaves it as it was.
+    let remembered = run_blocking(move || remember_waiting(&record_path, &settings, &photos)).await;
+    if let Err(error) = remembered {
+        log::warn!("Could not remember album {album_id}'s waiting photos: {error}");
+    }
+    Ok(plan)
+}
+
+/// A published album as the album list shows it, from its record alone.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishedAlbum {
+    album_id: String,
+    is_sftp: bool,
+    /// The remembered waiting photos (`None`: not compared yet).
+    waiting: Option<usize>,
+}
+
+/// Every published album, with its remembered count of waiting photos. Reads
+/// only the publish records, never a photo.
+#[tauri::command]
+pub async fn list_published_albums(app_handle: AppHandle) -> Result<Vec<PublishedAlbum>, String> {
+    run_blocking(move || {
+        let record_files = record_files(&app_handle)?;
+        let _guard = lock_records();
+        Ok(record_files
+            .into_iter()
+            .filter_map(|path| {
+                let album_id = path.file_stem()?.to_str()?.to_string();
+                let record = read_record(&path).ok().flatten()?;
+                Some(PublishedAlbum {
+                    album_id,
+                    is_sftp: record.settings.sftp.is_some(),
+                    waiting: record.waiting.as_ref().map(BTreeSet::len),
+                })
+            })
+            .collect())
+    })
+    .await
 }
 
 /// Marks album photos as up to date (`mark_up_to_date`) in the album's
@@ -909,7 +1102,9 @@ pub async fn mark_album_photos_up_to_date(
         }
         let paths: HashSet<&str> = paths.iter().map(String::as_str).collect();
         let marked = mark_up_to_date(&mut record, &loaded.photos, &paths);
-        if marked > 0 {
+        let waiting = Some(waiting_photos(&loaded.photos, &record));
+        if marked > 0 || record.waiting != waiting {
+            record.waiting = waiting;
             write_record(&loaded.record_path, &record)?;
         }
         Ok(marked)
@@ -1123,6 +1318,7 @@ mod tests {
                 .map(|(path, file, fingerprint)| (path.to_string(), photo(file, fingerprint)))
                 .collect(),
             stale_files: stale_files.iter().map(|file| file.to_string()).collect(),
+            waiting: None,
         }
     }
 
@@ -1190,6 +1386,41 @@ mod tests {
         assert_eq!(result.changed, strings(&["/renamed.arw", "/other.arw"]));
         assert_eq!(result.new, strings(&["/new.arw"]));
         assert_eq!(record.photos["/renamed.arw"].file, "old.jpg");
+    }
+
+    #[test]
+    fn remembers_new_and_changed_photos_as_waiting() {
+        let record = record(
+            &[
+                ("/same.arw", "same.jpg", "1"),
+                ("/edited.arw", "edited.jpg", "1"),
+                ("/renamed.arw", "old.jpg", "1"),
+                ("/missing.arw", "missing.jpg", "1"),
+            ],
+            &[],
+        );
+        let photos = [
+            state("/same.arw", "same.jpg", Some("1")),
+            state("/edited.arw", "edited.jpg", Some("2")),
+            state("/renamed.arw", "new.jpg", Some("1")),
+            state("/missing.arw", "missing.jpg", None),
+            state("/new.arw", "new-photo.jpg", Some("1")),
+        ];
+        let waiting: Vec<String> = waiting_photos(&photos, &record).into_iter().collect();
+        assert_eq!(
+            waiting,
+            strings(&["/edited.arw", "/new.arw", "/renamed.arw"])
+        );
+    }
+
+    #[test]
+    fn an_edited_photo_waits_when_new_or_changed_and_its_original_is_there() {
+        let published = photo("a.jpg", "1");
+        assert!(edited_photo_waits(None, Some("1")));
+        assert!(edited_photo_waits(Some(&published), Some("2")));
+        assert!(!edited_photo_waits(Some(&published), Some("1")));
+        assert!(!edited_photo_waits(Some(&published), None));
+        assert!(!edited_photo_waits(None, None));
     }
 
     #[test]

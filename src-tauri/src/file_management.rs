@@ -2778,7 +2778,7 @@ pub fn add_to_album(
     app_handle: AppHandle,
 ) -> Result<(), String> {
     let albums_path = get_albums_path(&app_handle)?;
-    let _guard = lock_albums();
+    let guard = lock_albums();
     let mut tree = read_albums(&albums_path)?;
 
     fn add_recursive(items: &mut [AlbumItem], target_id: &str, paths_to_add: &Vec<String>) -> bool {
@@ -2804,9 +2804,13 @@ pub fn add_to_album(
         false
     }
 
-    if add_recursive(&mut tree, &album_id, &paths) {
-        write_albums(&albums_path, tree)?;
+    if !add_recursive(&mut tree, &album_id, &paths) {
+        return Ok(());
     }
+    write_albums(&albums_path, tree)?;
+    drop(guard);
+    // The publish record counts the new photos, after the album file is free.
+    crate::album_publish::note_added_photos(&app_handle, &album_id, &paths);
     Ok(())
 }
 
