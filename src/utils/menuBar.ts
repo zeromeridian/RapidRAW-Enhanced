@@ -24,6 +24,7 @@ export type MenuCommand =
   | 'displayList'
   | 'exportAlbum'
   | 'filmstrip'
+  | 'focusPoint'
   | 'keyboardShortcuts'
   | 'leftPanel'
   | 'lensGeometry'
@@ -338,6 +339,7 @@ export const MENU_BAR: MenuDefinition[] = [
       action('cycle_lights_out', 'menuBar.items.lightsOut'),
       action('cycle_lights_out_reverse', 'menuBar.items.lightsOutBack'),
       action('toggle_analytics', 'menuBar.items.analytics'),
+      command('focusPoint', 'menuBar.items.showFocusPoint'),
     ],
   },
   {

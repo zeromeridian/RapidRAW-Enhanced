@@ -1249,6 +1249,9 @@
       "splitHorizontal": "Compare Split Top/Bottom",
       "splitVertical": "Compare Split Left/Right"
     },
+    "focusPoint": {
+      "none": "No focus point recorded for this photo"
+    },
     "autoSync": {
       "chooseSettings": "Choose which settings sync",
       "off": "Edits apply only to this image",
@@ -1946,6 +1949,7 @@
       "settings": "Settings…",
       "showOriginal": "Show Original",
       "compare": "Compare Before and After",
+      "showFocusPoint": "Show Focus Point",
       "showSubfolders": "Show Photos in Subfolders",
       "stackSelected": "Stack Selected Photos",
       "straighten": "Straighten",
@@ -2855,6 +2859,7 @@
         "toggle_filmstrip": "Show or hide the filmstrip",
         "toggle_toolbar": "Show or hide the toolbar",
         "toggle_clipping": "Show or hide clipping warnings",
+        "toggle_focus_point": "Show or hide the focus point",
         "toggle_tagging": "Toggle Tagging panel",
         "auto_adjust": "Auto adjust",
         "toggle_black_and_white": "Black & White on or off",

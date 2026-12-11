@@ -34,6 +34,7 @@ mod embedded_xmp;
 mod exif_processing;
 mod export_processing;
 mod file_management;
+mod focus_point;
 mod fog;
 mod formats;
 mod geometry_analysis;
@@ -2886,6 +2887,8 @@ pub fn run() {
             geometry_analysis::analyze_geometry,
             auto_straighten::calculate_auto_straighten,
             guided_perspective::get_guided_perspective_frame,
+            focus_point::get_focus_areas,
+            image_processing::warp_photo_points,
             get_log_file_path,
             frontend_log,
             save_collage,

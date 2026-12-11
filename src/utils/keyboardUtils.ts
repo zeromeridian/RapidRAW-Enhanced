@@ -295,6 +295,13 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     section: 'view',
   },
   {
+    action: 'toggle_focus_point',
+    description: 'settings.keybinds.actions.toggle_focus_point',
+    defaultCombo: [],
+    section: 'view',
+    command: 'focusPoint',
+  },
+  {
     action: 'show_original',
     description: 'settings.keybinds.actions.show_original',
     defaultCombo: ['KeyB'],

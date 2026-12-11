@@ -498,6 +498,15 @@ details are in `RELEASE_NOTES.MD`.
   every setting reset but its crop, rotation, flips, transform and lens
   corrections; **B** (Show Original) shows the same Before over the whole
   photo, and turns Compare off.
+- **Show Focus Point** (View menu, like Lightroom Classic): the AF area
+  the camera recorded, drawn over the photo in Develop where the edit
+  shows it (lens corrections, Transform, quarter turns, flips,
+  straightening, crop). OM System/Olympus (the area that focused),
+  Fujifilm (the focus point) and Canon (the points in focus), RAW and
+  JPEG; read from the maker notes only for the photo on screen while
+  it is on. Manual focus or other cameras: nothing, with a brief note.
+  Remembered between sessions; rebindable, no default key. Hidden while
+  cropping or drawing perspective guides.
 - **A mask's adjustments are marked as such**: in the Masks panel every
   section header has a faint accent tint and the mask icon ("Edits the
   selected mask only"), so they are not mistaken for the photo's.

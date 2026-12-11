@@ -26,6 +26,7 @@ import { stripSentMaskData, stripSentSubMasks } from '../../utils/maskUtils';
 import { isCtrlKeyDown } from '../../utils/keyboardUtils';
 import EditorToolbar from './editor/EditorToolbar';
 import GuidedPerspectiveOverlay from './editor/GuidedPerspectiveOverlay';
+import FocusPointOverlay from './editor/FocusPointOverlay';
 import ImageCanvas from './editor/ImageCanvas';
 import CompareLabels from './editor/overlays/CompareLabels';
 import CompareSplitDivider from './editor/overlays/CompareSplitDivider';
@@ -199,6 +200,7 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
   const appSettings = useSettingsStore((s) => s.appSettings);
   const osPlatform = useSettingsStore((s) => s.osPlatform);
   const isFullScreen = useUIStore((s) => s.isFullScreen);
+  const isFocusPointOn = useUIStore((s) => Boolean(s.uiVisibility.focusPoint));
   const activeRightPanel = useUIStore((s) => s.activeRightPanel);
   const isInstantTransition = useUIStore((s) => s.isInstantTransition);
   const lightsOutMode = useUIStore((s) => s.lightsOutMode);
@@ -2616,6 +2618,9 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
               hasRenderedFirstFrame={hasRenderedFirstFrame}
             />
             {isGuidedPerspectiveActive && <GuidedPerspectiveOverlay imageRenderSize={imageRenderSize} />}
+            {isFocusPointOn && !isCropping && !isGuidedPerspectiveActive && (
+              <FocusPointOverlay imageRenderSize={imageRenderSize} />
+            )}
           </div>
 
           {originalPreview?.url && (isOriginalShown || isSplit) && (

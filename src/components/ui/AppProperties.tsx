@@ -109,6 +109,8 @@ export enum Invokes {
   StartLayeredRoundTrip = 'start_layered_round_trip',
   StartEditingOriginal = 'start_editing_original',
   GetGuidedPerspectiveFrame = 'get_guided_perspective_frame',
+  GetFocusAreas = 'get_focus_areas',
+  WarpPhotoPoints = 'warp_photo_points',
   DetectExternalEditors = 'detect_external_editors',
   GetAiDenoiseCacheSize = 'get_ai_denoise_cache_size',
   GetAiUpscaleCacheSize = 'get_ai_upscale_cache_size',
@@ -770,6 +772,8 @@ export interface UiVisibility {
   libraryTagging?: boolean;
   /** The metadata filter bar above the Library grid. */
   metadataFilterBar?: boolean;
+  /** View → Show Focus Point: the camera's AF area over the photo in Develop. */
+  focusPoint?: boolean;
 }
 
 export interface WaveformData {

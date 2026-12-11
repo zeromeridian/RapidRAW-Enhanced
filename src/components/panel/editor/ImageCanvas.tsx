@@ -36,7 +36,13 @@ import { CENTER_MARKERS, CENTER_MARKER_CONTROLS_ATTRIBUTE } from '../../../utils
 import { useEditorStore } from '../../../store/useEditorStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useUIStore } from '../../../store/useUIStore';
-import { getCropViewSize, orientNormalizedPoint, rotatePoint, unorientNormalizedPoint } from '../../../utils/cropUtils';
+import {
+  getCropOrigin,
+  getCropViewSize,
+  photoPointToCropFrame,
+  rotatePoint,
+  unorientNormalizedPoint,
+} from '../../../utils/cropUtils';
 import { lightsOutTarget } from '../../../utils/lightsOut';
 import { applyCrop } from '../../../hooks/useEditorActions';
 import { stripSentMaskData } from '../../../utils/maskUtils';
@@ -1571,18 +1577,11 @@ const ImageCanvas = memo(
       return { width: w, height: h };
     }, [selectedImage.width, selectedImage.height, adjustments.orientationSteps]);
 
-    const activeCrop = adjustments.crop;
-    const isPercentCrop = activeCrop?.unit === '%';
-    const cropX = activeCrop
-      ? isPercentCrop
-        ? (activeCrop.x / 100) * effectiveImageDimensions.width
-        : activeCrop.x
-      : 0;
-    const cropY = activeCrop
-      ? isPercentCrop
-        ? (activeCrop.y / 100) * effectiveImageDimensions.height
-        : activeCrop.y
-      : 0;
+    const { x: cropX, y: cropY } = getCropOrigin(
+      adjustments.crop,
+      effectiveImageDimensions.width,
+      effectiveImageDimensions.height,
+    );
 
     const effectiveZoomScale = transformState.scale > 0 ? transformState.scale : 1;
     // Point Color and Zone Color Grading pick on a click or a rectangle; the other pipettes drag.
@@ -1631,10 +1630,9 @@ const ImageCanvas = memo(
       (uv: Coord): Coord => {
         const { width, height } = effectiveImageDimensions;
         if (!width || !height) return { x: 0, y: 0 };
-        const [displayX, displayY] = orientNormalizedPoint(uv.x, uv.y, adjustments);
-        const [x, y] = rotatePoint(displayX * width, displayY * height, width / 2, height / 2, activeRotation);
+        const [x, y] = photoPointToCropFrame(uv.x, uv.y, adjustments, width, height, activeRotation, cropX, cropY);
         const scale = imageRenderSize.scale || 1;
-        return { x: (x - cropX) * scale, y: (y - cropY) * scale };
+        return { x: x * scale, y: y * scale };
       },
       [effectiveImageDimensions, adjustments, activeRotation, imageRenderSize.scale, cropX, cropY],
     );

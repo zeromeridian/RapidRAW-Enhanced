@@ -537,18 +537,16 @@ function RuleValues({
   if (field === RuleField.Album || (field === RuleField.Folder && operator === Is)) {
     const isFolder = field === RuleField.Folder;
     const options = isFolder ? choices.folders.map((folder) => ({ value: folder, label: folder })) : choices.albums;
-    // A long folder path is cut off in the field: the tooltip shows all of it.
     return (
-      <div className="flex min-w-0 flex-1" data-tooltip={isFolder && first ? first : undefined}>
-        <Dropdown
-          className="min-w-0 flex-1"
-          onChange={(value: string) => onChange([value])}
-          options={options}
-          placeholder={t(isFolder ? 'modals.smartAlbum.pickFolder' : 'modals.smartAlbum.pickAlbum')}
-          triggerClassName="bg-bg-primary"
-          value={first || null}
-        />
-      </div>
+      <Dropdown
+        className="min-w-0 flex-1"
+        onChange={(value: string) => onChange([value])}
+        options={options}
+        placeholder={t(isFolder ? 'modals.smartAlbum.pickFolder' : 'modals.smartAlbum.pickAlbum')}
+        triggerClassName="bg-bg-primary"
+        value={first || null}
+        wrapLabels={isFolder}
+      />
     );
   }
 

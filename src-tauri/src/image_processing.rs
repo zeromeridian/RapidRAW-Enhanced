@@ -627,6 +627,60 @@ fn transform_point(matrix: &NaMatrix3<f32>, x: f32, y: f32) -> Option<(f32, f32)
     (mapped.0.is_finite() && mapped.1.is_finite()).then_some(mapped)
 }
 
+/// Where source points (pixels of a `width` × `height` photo) show after the lens
+/// corrections and Transform, in the same pixels, as the warp renders them. The coarse
+/// rotation, flips, straightening and crop come after this. `None` for a point that shows
+/// nowhere: sent off the plane, or past where strong distortion folds back (the lens auto
+/// crop cuts that part off), found as a point the warp's own sampling ([`unwarp_point`])
+/// does not bring back.
+pub fn warp_points(
+    params: &GeometryParams,
+    width: u32,
+    height: u32,
+    points: &[(f32, f32)],
+) -> Vec<Option<(f32, f32)>> {
+    let (forward, ..) = build_transform_matrices(params, width as f32, height as f32);
+    let model = WarpModel::new(params, width, height);
+    let (w, h) = (f64::from(width), f64::from(height));
+    let tolerance = 1e-3 * w.hypot(h);
+    points
+        .iter()
+        .map(|&(x, y)| {
+            let (lens_x, lens_y) = model.lens_output_point(x, y);
+            let warped = transform_point(&forward, lens_x, lens_y)?;
+            let (back_x, back_y) =
+                unwarp_point(f64::from(warped.0), f64::from(warped.1), w, h, params);
+            let error = (back_x - f64::from(x)).hypot(back_y - f64::from(y));
+            (error <= tolerance).then_some(warped)
+        })
+        .collect()
+}
+
+/// [`warp_points`] for the frontend's overlays (Show Focus Point): points as fractions of the
+/// photo at `path` in and out, `null` for one that shows nowhere. A version 2 edit gets the
+/// photo's lens profile, as its render does.
+#[tauri::command]
+pub async fn warp_photo_points(
+    path: String,
+    points: Vec<[f32; 2]>,
+    width: u32,
+    height: u32,
+    js_adjustments: serde_json::Value,
+) -> Vec<Option<[f32; 2]>> {
+    let (w, h) = (width.max(1) as f32, height.max(1) as f32);
+    let pixels: Vec<(f32, f32)> = points.iter().map(|[x, y]| (x * w, y * h)).collect();
+    let adjustments = crate::lens_correction::with_lens_profile(&path, &js_adjustments);
+    warp_points(
+        &get_geometry_params_from_json(&adjustments),
+        width.max(1),
+        height.max(1),
+        &pixels,
+    )
+    .into_iter()
+    .map(|point| point.map(|(x, y)| [x / w, y / h]))
+    .collect()
+}
+
 fn transform_covers_output(matrix: &NaMatrix3<f32>, width: f32, height: f32) -> bool {
     let Some(inverse) = matrix.try_inverse() else {
         return false;
@@ -1130,6 +1184,99 @@ impl WarpModel {
         (cx + dx * scale, cy + dy * scale)
     }
 
+    /// Where the source point `(x, y)` lands before the perspective matrix: manual
+    /// distortion and the lens profile undone, then the auto crop. The inverse of the warp's
+    /// sampling, used per pixel by `unwarp_image_geometry` and for single points by
+    /// `warp_points`.
+    pub(crate) fn lens_output_point(&self, x: f32, y: f32) -> (f32, f32) {
+        if let Some(lens) = &self.v2 {
+            let (x, y) = self.v2_output_point(lens, x as f64, y as f64);
+            return (x as f32, y as f32);
+        }
+        let (cx, cy) = (self.cx, self.cy);
+        let (mut current_x, mut current_y) = (x, y);
+
+        if self.k_distortion.abs() > 1e-5 {
+            let dx = (current_x - cx) as f64;
+            let dy = (current_y - cy) as f64;
+            let r_distorted = (dx * dx + dy * dy).sqrt();
+
+            if r_distorted > 1e-6 {
+                let k_effective = self.k_distortion * self.max_radius_sq_inv;
+                let r_straight = solve_generic_distortion_inv(r_distorted, k_effective);
+
+                let scale = r_straight / r_distorted;
+                current_x = cx + (dx * scale) as f32;
+                current_y = cy + (dy * scale) as f32;
+            }
+        }
+
+        if self.has_lens_correction {
+            let [lk1, lk2, lk3] = self.lens_k;
+            let hd = self.half_diagonal;
+            let dx = (current_x - cx) as f64;
+            let dy = (current_y - cy) as f64;
+            let rd = (dx * dx + dy * dy).sqrt();
+
+            if rd > 1e-6 {
+                let mut ru = rd;
+
+                for _ in 0..8 {
+                    let ru_norm = ru / hd;
+                    let ru_norm2 = ru_norm * ru_norm;
+
+                    let (f_val, f_prime) = if self.is_ptlens {
+                        let a = lk1;
+                        let b = lk2;
+                        let c = lk3;
+                        let d = 1.0 - a - b - c;
+                        let poly = a * ru_norm2 * ru_norm + b * ru_norm2 + c * ru_norm + d;
+
+                        let val = ru * poly;
+                        let prime = 4.0 * a * ru_norm2 * ru_norm
+                            + 3.0 * b * ru_norm2
+                            + 2.0 * c * ru_norm
+                            + d;
+                        (val, prime)
+                    } else {
+                        let poly = 1.0
+                            + lk1 * ru_norm2
+                            + lk2 * (ru_norm2 * ru_norm2)
+                            + lk3 * (ru_norm2 * ru_norm2 * ru_norm2);
+                        let val = ru * poly;
+                        let poly_prime = 2.0 * lk1 * ru_norm
+                            + 4.0 * lk2 * ru_norm2 * ru_norm
+                            + 6.0 * lk3 * (ru_norm2 * ru_norm2) * ru_norm;
+                        let prime = poly + ru_norm * poly_prime;
+                        (val, prime)
+                    };
+
+                    let g_val = ru + (f_val - ru) * self.lens_amount - rd;
+                    let g_prime = 1.0 + (f_prime - 1.0) * self.lens_amount;
+
+                    if g_prime.abs() < 1e-7 {
+                        break;
+                    }
+                    let delta = g_val / g_prime;
+                    ru -= delta;
+                    if delta.abs() < 1e-4 {
+                        break;
+                    }
+                }
+
+                let scale = ru / rd;
+                current_x = cx + (dx * scale) as f32;
+                current_y = cy + (dy * scale) as f32;
+            }
+        }
+
+        if self.auto_crop_scale > 1.0 {
+            current_x = cx + (current_x - cx) * self.auto_crop_scale;
+            current_y = cy + (current_y - cy) * self.auto_crop_scale;
+        }
+        (current_x, current_y)
+    }
+
     fn v1(params: &GeometryParams, width: u32, height: u32) -> Self {
         let (forward_transform, cx, cy, half_diagonal) =
             build_transform_matrices(params, width as f32, height as f32);
@@ -1362,27 +1509,8 @@ pub fn unwarp_image_geometry(warped_image: &DynamicImage, params: GeometryParams
     let (width, height) = src_img.dimensions();
     let mut out_buffer = vec![0.0f32; (width * height * 3) as usize];
 
-    let (forward_transform, cx, cy, half_diagonal) =
-        build_transform_matrices(&params, width as f32, height as f32);
+    let (forward_transform, ..) = build_transform_matrices(&params, width as f32, height as f32);
     let model = WarpModel::new(&params, width, height);
-    let max_radius_sq_inv = 1.0 / ((cx * cx + cy * cy) as f64);
-    let hd = half_diagonal;
-
-    let k_distortion = (params.distortion as f64 / 100.0) * 2.5;
-    let lk1 = params.lens_dist_k1 as f64;
-    let lk2 = params.lens_dist_k2 as f64;
-    let lk3 = params.lens_dist_k3 as f64;
-    let lens_dist_amt = (params.lens_distortion_amount as f64) * 2.5;
-
-    let has_lens_correction = params.lens_distortion_enabled
-        && (lk1.abs() > 1e-6 || lk2.abs() > 1e-6 || lk3.abs() > 1e-6);
-    let is_ptlens = params.lens_model == 1;
-
-    let auto_crop_scale = if has_lens_correction || k_distortion.abs() > 1e-5 {
-        compute_lens_auto_crop_scale(&params, width as f32, height as f32) as f32
-    } else {
-        1.0
-    };
 
     let src_raw = src_img.as_raw();
     let width_usize = width as usize;
@@ -1395,93 +1523,7 @@ pub fn unwarp_image_geometry(warped_image: &DynamicImage, params: GeometryParams
             let y_f = y as f32;
 
             for (x, pixel) in row_pixel_data.chunks_exact_mut(3).enumerate() {
-                let x_f = x as f32;
-                let mut current_x = x_f;
-                let mut current_y = y_f;
-
-                if let Some(lens) = &model.v2 {
-                    let (x, y) = model.v2_output_point(lens, x_f as f64, y_f as f64);
-                    (current_x, current_y) = (x as f32, y as f32);
-                } else {
-                    if k_distortion.abs() > 1e-5 {
-                        let dx = (current_x - cx) as f64;
-                        let dy = (current_y - cy) as f64;
-                        let r_distorted = (dx * dx + dy * dy).sqrt();
-
-                        if r_distorted > 1e-6 {
-                            let k_effective = k_distortion * max_radius_sq_inv;
-                            let r_straight = solve_generic_distortion_inv(r_distorted, k_effective);
-
-                            let scale = r_straight / r_distorted;
-                            current_x = cx + (dx * scale) as f32;
-                            current_y = cy + (dy * scale) as f32;
-                        }
-                    }
-
-                    if has_lens_correction {
-                        let dx = (current_x - cx) as f64;
-                        let dy = (current_y - cy) as f64;
-                        let rd = (dx * dx + dy * dy).sqrt();
-
-                        if rd > 1e-6 {
-                            let mut ru = rd;
-
-                            for _ in 0..8 {
-                                let ru_norm = ru / hd;
-                                let ru_norm2 = ru_norm * ru_norm;
-
-                                let (f_val, f_prime) = if is_ptlens {
-                                    let a = lk1;
-                                    let b = lk2;
-                                    let c = lk3;
-                                    let d = 1.0 - a - b - c;
-                                    let poly =
-                                        a * ru_norm2 * ru_norm + b * ru_norm2 + c * ru_norm + d;
-
-                                    let val = ru * poly;
-                                    let prime = 4.0 * a * ru_norm2 * ru_norm
-                                        + 3.0 * b * ru_norm2
-                                        + 2.0 * c * ru_norm
-                                        + d;
-                                    (val, prime)
-                                } else {
-                                    let poly = 1.0
-                                        + lk1 * ru_norm2
-                                        + lk2 * (ru_norm2 * ru_norm2)
-                                        + lk3 * (ru_norm2 * ru_norm2 * ru_norm2);
-                                    let val = ru * poly;
-                                    let poly_prime = 2.0 * lk1 * ru_norm
-                                        + 4.0 * lk2 * ru_norm2 * ru_norm
-                                        + 6.0 * lk3 * (ru_norm2 * ru_norm2) * ru_norm;
-                                    let prime = poly + ru_norm * poly_prime;
-                                    (val, prime)
-                                };
-
-                                let g_val = ru + (f_val - ru) * lens_dist_amt - rd;
-                                let g_prime = 1.0 + (f_prime - 1.0) * lens_dist_amt;
-
-                                if g_prime.abs() < 1e-7 {
-                                    break;
-                                }
-                                let delta = g_val / g_prime;
-                                ru -= delta;
-                                if delta.abs() < 1e-4 {
-                                    break;
-                                }
-                            }
-
-                            let scale = ru / rd;
-                            current_x = cx + (dx * scale) as f32;
-                            current_y = cy + (dy * scale) as f32;
-                        }
-                    }
-
-                    if auto_crop_scale > 1.0 {
-                        current_x = cx + (current_x - cx) * auto_crop_scale;
-                        current_y = cy + (current_y - cy) * auto_crop_scale;
-                    }
-                }
-
+                let (current_x, current_y) = model.lens_output_point(x as f32, y_f);
                 let target_vec = forward_transform * NaVector3::new(current_x, current_y, 1.0);
 
                 if target_vec.z.abs() > 1e-6 {
@@ -1589,11 +1631,29 @@ pub fn inverse_transform_point(
         std::mem::swap(&mut curr_w, &mut curr_h);
     }
 
-    let params = get_geometry_params_from_json(adjustments);
+    unwarp_point(
+        x,
+        y,
+        curr_w,
+        curr_h,
+        &get_geometry_params_from_json(adjustments),
+    )
+}
+
+/// The source of the warped point `(x, y)` (pixels of a `curr_w` × `curr_h` photo), as the
+/// warp samples it: the perspective matrix's inverse, then the auto crop, the lens profile
+/// and manual distortion. The inverse of [`warp_points`].
+pub fn unwarp_point(
+    x: f64,
+    y: f64,
+    curr_w: f64,
+    curr_h: f64,
+    params: &GeometryParams,
+) -> (f64, f64) {
     let width = curr_w as f32;
     let height = curr_h as f32;
 
-    let (forward_transform, cx_f32, cy_f32, hd) = build_transform_matrices(&params, width, height);
+    let (forward_transform, cx_f32, cy_f32, hd) = build_transform_matrices(params, width, height);
     let cx = cx_f32 as f64;
     let cy = cy_f32 as f64;
     let inv = forward_transform
@@ -1607,7 +1667,7 @@ pub fn inverse_transform_point(
         let mut src_y = (vec.y as f64) * inv_z;
 
         if params.lens_version == LensCorrectionVersion::V2 {
-            let model = WarpModel::new(&params, curr_w as u32, curr_h as u32);
+            let model = WarpModel::new(params, curr_w as u32, curr_h as u32);
             if let Some(lens) = &model.v2 {
                 return model.v2_source_point(lens, src_x, src_y);
             }
@@ -1624,7 +1684,7 @@ pub fn inverse_transform_point(
         let is_ptlens = params.lens_model == 1;
 
         let auto_crop_scale = if has_lens_correction || k_distortion.abs() > 1e-5 {
-            compute_lens_auto_crop_scale(&params, width, height)
+            compute_lens_auto_crop_scale(params, width, height)
         } else {
             1.0
         };
@@ -5407,5 +5467,58 @@ mod lens_v1_golden {
             checksum.0, 863_762_071_807_900_332,
             "checksum of the version 1 renders"
         );
+    }
+}
+
+#[cfg(test)]
+mod warp_points_tests {
+    use super::{get_geometry_params_from_json, inverse_transform_point, warp_points};
+    use serde_json::json;
+
+    /// A source point through `warp_points` and back through `inverse_transform_point` (which
+    /// the app uses for clicks on the photo) lands where it started.
+    #[test]
+    fn warp_points_inverts_inverse_transform_point() {
+        let (width, height) = (1200u32, 800u32);
+        for adjustments in [
+            json!({}),
+            json!({ "transformVertical": 25.0, "transformRotate": 4.0, "transformScale": 110.0 }),
+            json!({ "transformDistortion": -12.0, "transformHorizontal": -15.0 }),
+            json!({
+                "lensDistortionParams": { "k1": -0.08, "k2": 0.02, "k3": 0.0, "model": 0 },
+                "transformXOffset": 5.0,
+            }),
+        ] {
+            let params = get_geometry_params_from_json(&adjustments);
+            let points = [(600.0, 400.0), (420.0, 290.0), (850.0, 520.0)];
+            for (source, warped) in points
+                .iter()
+                .zip(warp_points(&params, width, height, &points))
+            {
+                let (x, y) = warped.expect("point stays on the plane");
+                let (back_x, back_y) = inverse_transform_point(
+                    f64::from(x),
+                    f64::from(y),
+                    f64::from(width),
+                    f64::from(height),
+                    &adjustments,
+                );
+                assert!(
+                    (back_x - f64::from(source.0)).abs() < 0.05
+                        && (back_y - f64::from(source.1)).abs() < 0.05,
+                    "{source:?} -> ({x}, {y}) -> ({back_x}, {back_y}) for {adjustments}"
+                );
+            }
+        }
+    }
+
+    /// Strong manual distortion folds back near the corners: no output pixel shows those
+    /// sources (the lens auto crop cuts them off), so they give no point.
+    #[test]
+    fn warp_points_drops_sources_past_the_fold() {
+        let params = get_geometry_params_from_json(&json!({ "transformDistortion": -12.0 }));
+        let warped = warp_points(&params, 1200, 800, &[(600.0, 400.0), (150.0, 120.0)]);
+        assert!(warped[0].is_some());
+        assert!(warped[1].is_none());
     }
 }

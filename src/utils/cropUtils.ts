@@ -34,6 +34,20 @@ export function getOrientedDimensions(
   };
 }
 
+/** The crop's top-left corner in pixels of the oriented photo; a crop may be saved in percent. */
+export function getCropOrigin(
+  crop: Crop | null | undefined,
+  orientedWidth: number,
+  orientedHeight: number,
+): { x: number; y: number } {
+  if (!crop) return { x: 0, y: 0 };
+  const isPercent = crop.unit === '%';
+  return {
+    x: isPercent ? (crop.x / 100) * orientedWidth : crop.x,
+    y: isPercent ? (crop.y / 100) * orientedHeight : crop.y,
+  };
+}
+
 export function calculateCenteredCrop(
   imageWidth: number,
   imageHeight: number,
@@ -160,6 +174,32 @@ export function orientNormalizedPoint(x: number, y: number, transform: Orientati
     transform.flipHorizontal ? 1 - oriented[0] : oriented[0],
     transform.flipVertical ? 1 - oriented[1] : oriented[1],
   ];
+}
+
+/**
+ * Where the edit shows a point of the photo before its quarter turns (fractions, after Transform and lens
+ * corrections): quarter turns and flips, straightening about the centre, then the crop. In pixels of the
+ * oriented photo (`orientedWidth` × `orientedHeight`), measured from the crop's corner.
+ */
+export function photoPointToCropFrame(
+  x: number,
+  y: number,
+  transform: OrientationTransform,
+  orientedWidth: number,
+  orientedHeight: number,
+  rotation: number,
+  cropX: number,
+  cropY: number,
+): [number, number] {
+  const [displayX, displayY] = orientNormalizedPoint(x, y, transform);
+  const [rotatedX, rotatedY] = rotatePoint(
+    displayX * orientedWidth,
+    displayY * orientedHeight,
+    orientedWidth / 2,
+    orientedHeight / 2,
+    rotation,
+  );
+  return [rotatedX - cropX, rotatedY - cropY];
 }
 
 /** Inverse of {@link orientNormalizedPoint}. */

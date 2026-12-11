@@ -55,6 +55,8 @@ interface DropdownProps<T extends React.Key> {
   disabled?: boolean;
   triggerClassName?: string;
   selectedSuffix?: React.ReactNode;
+  /** Long labels (folder paths) wrap onto more lines instead of being cut off. */
+  wrapLabels?: boolean;
 }
 
 const Dropdown = <T extends React.Key>({
@@ -67,7 +69,9 @@ const Dropdown = <T extends React.Key>({
   disabled = false,
   triggerClassName = '',
   selectedSuffix,
+  wrapLabels = false,
 }: DropdownProps<T>) => {
+  const labelClassName = wrapLabels ? 'wrap-anywhere' : 'truncate';
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -180,7 +184,12 @@ const Dropdown = <T extends React.Key>({
         type="button"
       >
         <span className="flex min-w-0 items-center gap-1">
-          <Text as="span" variant={TextVariants.label} color={TextColors.primary} className="truncate compact:text-xs">
+          <Text
+            as="span"
+            variant={TextVariants.label}
+            color={TextColors.primary}
+            className={clsx(labelClassName, 'compact:text-xs')}
+          >
             {selectedOption ? selectedOption.label : placeholder}
           </Text>
           {selectedOption && selectedSuffix}
@@ -245,7 +254,7 @@ const Dropdown = <T extends React.Key>({
                       aria-selected={isSelected}
                     >
                       <Text
-                        className="truncate"
+                        className={labelClassName}
                         color={TextColors.primary}
                         weight={isSelected ? TextWeights.semibold : TextWeights.normal}
                       >

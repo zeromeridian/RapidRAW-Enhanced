@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.173.0-dev-focus-point — 2026-12-11
+
+### Develop
+
+- **View → Show Focus Point** draws the autofocus area the camera
+  recorded over the photo, for OM System/Olympus, Fujifilm and Canon
+  photos (RAW and JPEG). The area follows the edit: lens correction,
+  Transform, rotation, flips and crop. Manual-focus photos and other
+  cameras show nothing, with a brief note. It is remembered between
+  sessions and can get a shortcut under Settings → Shortcuts.
+
+### Library
+
+- The folder list of a smart album's Folder "is" rule shows long folder
+  paths in full, wrapped onto more lines, in the list and in the field,
+  instead of cutting them off so that many folders looked the same.
+
 ## 1.172.0-dev-focus-point — 2026-12-11
 
 ### Library
