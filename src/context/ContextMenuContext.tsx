@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronRight } from 'lucide-react';
 import { Option as AppOption, OPTION_SEPARATOR } from '../components/ui/AppProperties';
+import { MENU_MAX_WIDTH } from '../components/ui/menuWidth';
 import clsx from 'clsx';
 
 interface ContextMenuProviderProps {
@@ -143,8 +144,12 @@ function SubMenu({ cancelCloseSubmenu, closeSubmenu, hideContextMenu, options, p
         transition={{ duration: 0.1, ease: 'easeOut' }}
       >
         <div
-          className={clsx('backdrop-blur-md rounded-lg shadow-xl', !CustomComponent && 'bg-surface/95 p-2 w-56')}
+          className={clsx(
+            'backdrop-blur-md rounded-lg shadow-xl',
+            !CustomComponent && 'bg-surface/95 p-2 min-w-56 w-max',
+          )}
           role="menu"
+          style={CustomComponent ? undefined : { maxWidth: MENU_MAX_WIDTH }}
         >
           {CustomComponent && customOption ? (
             <CustomComponent {...customOption.customProps} hideContextMenu={hideContextMenu} />
@@ -281,7 +286,11 @@ function ContextMenu() {
           style={{ top: y, left: x }}
           transition={{ duration: 0.1, ease: 'easeOut' }}
         >
-          <div className="bg-surface/95 backdrop-blur-md rounded-lg shadow-xl p-2 w-64" role="menu">
+          <div
+            className="bg-surface/95 backdrop-blur-md rounded-lg shadow-xl p-2 min-w-64 w-max"
+            role="menu"
+            style={{ maxWidth: MENU_MAX_WIDTH }}
+          >
             {options.map((option: any, index: number) => (
               <MenuItem hideContextMenu={hideContextMenu} key={index} option={option} path={[index]} />
             ))}
@@ -338,16 +347,13 @@ export function ContextMenuProvider({ children }: ContextMenuProviderProps) {
   }, []);
 
   useEffect(() => {
-    const handleClickOutside = (event: any) => {
-      const menuElements = document.querySelectorAll('[role="menu"]');
-      let isClickInside = false;
-      menuElements.forEach((menuEl) => {
-        if (menuEl.contains(event.target)) {
-          isClickInside = true;
-        }
-      });
+    const isInsideMenu = (target: EventTarget | null) =>
+      target instanceof Node &&
+      Array.from(document.querySelectorAll('[role="menu"]')).some((menuEl) => menuEl.contains(target));
 
-      if (!isClickInside) {
+    // Clicks and scrolls outside every open menu close it; scrolling a long menu itself does not.
+    const hideUnlessInsideMenu = (event: Event) => {
+      if (!isInsideMenu(event.target)) {
         hideContextMenu();
       }
     };
@@ -359,14 +365,14 @@ export function ContextMenuProvider({ children }: ContextMenuProviderProps) {
     };
 
     if (menuState.isVisible) {
-      document.addEventListener('mousedown', handleClickOutside);
-      window.addEventListener('scroll', hideContextMenu, true);
+      document.addEventListener('mousedown', hideUnlessInsideMenu);
+      window.addEventListener('scroll', hideUnlessInsideMenu, true);
       document.addEventListener('keydown', handleKeyDown);
     }
 
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      window.removeEventListener('scroll', hideContextMenu, true);
+      document.removeEventListener('mousedown', hideUnlessInsideMenu);
+      window.removeEventListener('scroll', hideUnlessInsideMenu, true);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [menuState.isVisible, hideContextMenu]);

@@ -1,6 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import Text from '../../ui/Text';
 import SettingsPage, { SettingsPageProps } from './SettingsPage';
+import { SettingSwitch } from './SettingControls';
+import { useSettingsContext } from './SettingsContext';
 
 /** The projects ThisIsRAW builds on, each with its `settings.thanks.list` key. */
 const CREDITS = [
@@ -23,12 +25,31 @@ const CREDITS = [
 
 export default function AboutSettings({ query }: SettingsPageProps) {
   const { t } = useTranslation();
+  const { appSettings, updateSetting } = useSettingsContext();
 
   return (
     <SettingsPage
       query={query}
       title={t('settings.categories.about')}
       sections={[
+        {
+          id: 'updates',
+          rows: [
+            {
+              id: 'check-for-updates',
+              label: t('settings.updates.checkForUpdates'),
+              description: t('settings.updates.checkForUpdatesDesc'),
+              control: (
+                <SettingSwitch
+                  checked={appSettings?.checkForUpdates ?? true}
+                  id="check-for-updates-toggle"
+                  label={t('settings.updates.checkForUpdates')}
+                  onChange={(checked) => updateSetting('checkForUpdates', checked)}
+                />
+              ),
+            },
+          ],
+        },
         {
           id: 'thanks',
           rows: [

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { AdjustmentLayout } from '../../ui/AppProperties';
+import { MENU_MAX_WIDTH } from '../../ui/menuWidth';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useReorderableList } from '../../../hooks/useReorderableList';
 import {
@@ -156,7 +157,8 @@ function AdjustmentSectionsSubMenu() {
 
   return (
     <div
-      className="bg-surface/95 p-2 w-64 flex flex-col rounded-lg"
+      className="bg-surface/95 p-2 min-w-64 w-max flex flex-col rounded-lg"
+      style={{ maxWidth: MENU_MAX_WIDTH }}
       onClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
     >

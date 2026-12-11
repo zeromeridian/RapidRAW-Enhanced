@@ -225,6 +225,18 @@ export default function CropPanel() {
     return W > 0 && H > 0 ? W / H : null;
   }, [selectedImage, orientationSteps]);
 
+  /** Original covers the photo's own ratio in either orientation (the orientation switch flips it). */
+  const isOriginalRatio = useCallback(
+    (ratio: number) => {
+      const originalRatio = getEffectiveOriginalRatio();
+      return (
+        originalRatio !== null &&
+        (Math.abs(ratio - originalRatio) < RATIO_TOLERANCE || Math.abs(ratio - 1 / originalRatio) < RATIO_TOLERANCE)
+      );
+    },
+    [getEffectiveOriginalRatio],
+  );
+
   const activePreset = useMemo(() => {
     if (aspectRatio === null) {
       return PRESETS.find((p: CropPreset) => p.value === null);
@@ -241,24 +253,14 @@ export default function CropPanel() {
       return numericPresetMatch;
     }
 
-    const originalRatio = getEffectiveOriginalRatio();
-    if (originalRatio && Math.abs(aspectRatio - originalRatio) < RATIO_TOLERANCE) {
+    if (isOriginalRatio(aspectRatio)) {
       return PRESETS.find((p: CropPreset) => p.value === ORIGINAL_RATIO);
     }
 
     return null;
-  }, [aspectRatio, getEffectiveOriginalRatio, PRESETS, ALL_PRESETS]);
+  }, [aspectRatio, isOriginalRatio, PRESETS, ALL_PRESETS]);
 
-  let orientation = Orientation.Horizontal;
-  if (activePreset && activePreset.value && activePreset.value !== 1) {
-    let baseRatio: number | null = activePreset.value;
-    if (activePreset.value === ORIGINAL_RATIO) {
-      baseRatio = getEffectiveOriginalRatio();
-    }
-    if (baseRatio && aspectRatio && Math.abs(aspectRatio - baseRatio) > RATIO_TOLERANCE) {
-      orientation = Orientation.Vertical;
-    }
-  }
+  const orientation = aspectRatio !== null && aspectRatio < 1 ? Orientation.Vertical : Orientation.Horizontal;
 
   const isCustomActive = aspectRatio !== null && (isCustomMode || !activePreset);
   const selectedPreset = isCustomActive ? null : activePreset;
@@ -316,11 +318,11 @@ export default function CropPanel() {
   useEffect(() => {
     if (selectedPreset?.value === ORIGINAL_RATIO) {
       const newOriginalRatio = getEffectiveOriginalRatio();
-      if (newOriginalRatio !== null && aspectRatio && Math.abs(aspectRatio - newOriginalRatio) > RATIO_TOLERANCE) {
+      if (newOriginalRatio !== null && aspectRatio && !isOriginalRatio(aspectRatio)) {
         applyAspectRatio(newOriginalRatio);
       }
     }
-  }, [orientationSteps, selectedPreset, aspectRatio, getEffectiveOriginalRatio, applyAspectRatio]);
+  }, [orientationSteps, selectedPreset, aspectRatio, getEffectiveOriginalRatio, isOriginalRatio, applyAspectRatio]);
 
   const handleCustomInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -457,7 +459,7 @@ export default function CropPanel() {
   };
 
   const isPresetActive = (preset: CropPreset) => preset === selectedPreset;
-  const isOrientationToggleDisabled = !aspectRatio || aspectRatio === 1 || selectedPreset?.value === ORIGINAL_RATIO;
+  const isOrientationToggleDisabled = !aspectRatio || aspectRatio === 1;
 
   const fineRotation = useMemo(() => {
     return rotation || 0;

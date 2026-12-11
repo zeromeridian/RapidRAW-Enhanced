@@ -3111,6 +3111,10 @@
       "light": "Light"
     },
     "title": "Settings",
+    "updates": {
+      "checkForUpdates": "Check for Updates",
+      "checkForUpdatesDesc": "Ask GitHub for the latest ThisIsRAW release at start-up and mark the version number on the start screen when a newer one is out."
+    },
     "tooltips": {
       "goHome": "Go to Home"
     }

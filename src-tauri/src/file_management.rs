@@ -960,6 +960,9 @@ mod output_naming_tests {
 
         assert!(ensure_transfer_destination_free(&destination, &[]).is_ok());
         assert!(ensure_transfer_destination_free(&destination, &planned).is_err());
+        let other_case = folder.path().join("img_1.cr2");
+        let error = ensure_transfer_destination_free(&other_case, &planned).unwrap_err();
+        assert!(error.contains("same name as IMG_1.CR2"));
 
         let existing = folder.path().join("IMG_2.CR2");
         fs::write(&existing, []).unwrap();
@@ -5266,15 +5269,31 @@ fn copy_files_blocking(
 }
 
 /// Rejects a destination that exists on disk or that an earlier planned transfer already targets,
-/// so same-named files from different folders cannot overwrite each other.
+/// so same-named files from different folders cannot overwrite each other. Names that differ only
+/// in case count as the same: they are one file on case-insensitive volumes (APFS and NTFS by
+/// default, exFAT), and the transfer is stopped before any file is touched.
 fn ensure_transfer_destination_free(
     dest_file_path: &Path,
     planned: &[(PathBuf, PathBuf)],
 ) -> Result<(), String> {
-    if dest_file_path.exists() || planned.iter().any(|(_, dest)| dest == dest_file_path) {
+    let folded = |path: &Path| path.to_string_lossy().to_lowercase();
+    let dest_key = folded(dest_file_path);
+    let clash = planned
+        .iter()
+        .map(|(_, dest)| dest)
+        .find(|dest| folded(dest) == dest_key);
+    if dest_file_path.exists() || clash.is_some() {
+        let case_note = match clash {
+            Some(dest) if dest != dest_file_path => format!(
+                " (same name as {} apart from upper and lower case)",
+                dest.file_name().unwrap_or_default().to_string_lossy()
+            ),
+            _ => String::new(),
+        };
         return Err(format!(
-            "File already exists at destination: {}",
-            dest_file_path.display()
+            "File already exists at destination: {}{}",
+            dest_file_path.display(),
+            case_note
         ));
     }
     Ok(())

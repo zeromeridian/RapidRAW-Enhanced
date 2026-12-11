@@ -3,14 +3,13 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown } from 'lucide-react';
 import Input from './Input';
+import { MENU_MAX_WIDTH } from './menuWidth';
 import Text from './Text';
 import { TEXT_COLOR_KEYS, TextColors, TextVariants, TextWeights } from '../../types/typography';
 import clsx from 'clsx';
 
 /** Gap between the trigger and the list, and between the list and the window edge. */
 const MENU_GAP = 8;
-/** How wide a list may grow past a narrower trigger, so long options show in full. */
-const MENU_MAX_WIDTH = 360;
 
 interface MenuPosition {
   left?: number;

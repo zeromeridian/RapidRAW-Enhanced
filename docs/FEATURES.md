@@ -1014,7 +1014,10 @@ details are in `RELEASE_NOTES.MD`.
   their EXIF and GPS blocks while encoding, with UTF-8 text), and EXIF in
   JPEG XL and WebP exports, with ThisIsRAW recorded as the exporting
   software. Denoised, negative-converted, panorama and HDR images embed
-  their source's EXIF too.
+  their source's EXIF too. Exports keep the capture, digitized and
+  modified dates with their time-zone offsets and fractions of a second
+  (EXIF date form), and the comment with its character code (upstream
+  `98580422`, `797cf542`, widened).
 - A RAW the decoder cannot read opens with its embedded JPEG preview and a
   notice saying so.
 - XMP synchronization for ratings, color labels, keywords, physical-image
@@ -1051,6 +1054,12 @@ details are in `RELEASE_NOTES.MD`.
 ## Application identity and data continuity
 
 - Uses `io.github.ColrBent.ThisIsRAW` consistently across supported packaging.
+- Privacy: the Poppins font ships with the app (nothing fetched from Google
+  Fonts), ONNX Runtime telemetry is off, and Settings → About → Check for
+  Updates (on by default) can stop the start-up request to GitHub
+  (upstream `1dafb833`, `a6518de2`).
+- Sidecars keep top-level fields written by a newer ThisIsRAW when an older
+  one saves them (upstream `e41833b6`).
 - Automatically preserves settings, catalogs, and cached thumbnails from the
   previous application identifier without blocking the UI on large caches.
 - Downloaded AI models live outside the user-data folder (default: a sibling

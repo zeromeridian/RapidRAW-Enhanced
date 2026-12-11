@@ -659,13 +659,13 @@ fn extract_metadata_fields(file_bytes: &[u8]) -> Option<HashMap<String, String>>
                 }
                 exif::Tag::DateTime => {
                     map.insert(
-                        "CreateDate".to_string(),
+                        "ModifyDate".to_string(),
                         fmt_date_str(field.display_value().to_string()),
                     );
                 }
                 exif::Tag::DateTimeDigitized => {
                     map.insert(
-                        "ModifyDate".to_string(),
+                        "CreateDate".to_string(),
                         fmt_date_str(field.display_value().to_string()),
                     );
                 }
@@ -1071,6 +1071,116 @@ pub fn get_creation_date_from_bytes(path_hint: &str, file_bytes: &[u8]) -> Naive
     Local::now().naive_local()
 }
 
+/// A date and time tag an export keeps.
+struct ExportTimeTag {
+    /// Keys of the cached EXIF holding it: RAW EXIF is cached under ExifTool's
+    /// CreateDate/ModifyDate names, other files' EXIF under the EXIF tag names.
+    cache_keys: &'static [&'static str],
+    file_tag: exif::Tag,
+    write: fn(String) -> ExifTag,
+}
+
+/// The date and time tags every export keeps: the capture, digitized and modified times with
+/// their time-zone offsets and fractions of a second.
+const EXPORT_TIME_TAGS: [ExportTimeTag; 9] = [
+    ExportTimeTag {
+        cache_keys: &["DateTimeOriginal"],
+        file_tag: exif::Tag::DateTimeOriginal,
+        write: ExifTag::DateTimeOriginal,
+    },
+    ExportTimeTag {
+        cache_keys: &["CreateDate", "DateTimeDigitized"],
+        file_tag: exif::Tag::DateTimeDigitized,
+        write: ExifTag::CreateDate,
+    },
+    ExportTimeTag {
+        cache_keys: &["ModifyDate", "DateTime"],
+        file_tag: exif::Tag::DateTime,
+        write: ExifTag::ModifyDate,
+    },
+    ExportTimeTag {
+        cache_keys: &["OffsetTime"],
+        file_tag: exif::Tag::OffsetTime,
+        write: ExifTag::OffsetTime,
+    },
+    ExportTimeTag {
+        cache_keys: &["OffsetTimeOriginal"],
+        file_tag: exif::Tag::OffsetTimeOriginal,
+        write: ExifTag::OffsetTimeOriginal,
+    },
+    ExportTimeTag {
+        cache_keys: &["OffsetTimeDigitized"],
+        file_tag: exif::Tag::OffsetTimeDigitized,
+        write: ExifTag::OffsetTimeDigitized,
+    },
+    ExportTimeTag {
+        cache_keys: &["SubSecTime"],
+        file_tag: exif::Tag::SubSecTime,
+        write: ExifTag::SubSecTime,
+    },
+    ExportTimeTag {
+        cache_keys: &["SubSecTimeOriginal"],
+        file_tag: exif::Tag::SubSecTimeOriginal,
+        write: ExifTag::SubSecTimeOriginal,
+    },
+    ExportTimeTag {
+        cache_keys: &["SubSecTimeDigitized"],
+        file_tag: exif::Tag::SubSecTimeDigitized,
+        write: ExifTag::SubSecTimeDigitized,
+    },
+];
+
+/// Sets each of [`EXPORT_TIME_TAGS`] that `value_of` finds. Dates are written in EXIF's own
+/// `YYYY:MM:DD HH:MM:SS` form, whatever form they were cached in.
+fn set_export_time_tags(
+    metadata: &mut Metadata,
+    value_of: impl Fn(&ExportTimeTag) -> Option<String>,
+) {
+    for tag in &EXPORT_TIME_TAGS {
+        let Some(value) = value_of(tag) else {
+            continue;
+        };
+        let value = clean_creation_datetime_str(&value);
+        if value.is_empty() {
+            continue;
+        }
+        let value = parse_creation_datetime(value)
+            .map(|date| date.format("%Y:%m:%d %H:%M:%S").to_string())
+            .unwrap_or_else(|| value.to_string());
+        metadata.set_tag((tag.write)(value));
+    }
+}
+
+/// The EXIF UserComment bytes for a cached comment. Non-text EXIF values are cached as hex
+/// (`0x…`), so such a comment is the source's own bytes, character code header included; any
+/// other text gets the 8-byte header the tag requires: ASCII, or UTF-16 in the little-endian
+/// byte order of the EXIF block written here (`Metadata::new`). `None` for an empty comment.
+fn user_comment_bytes(cached: &str) -> Option<Vec<u8>> {
+    let text = cached.replace('"', "");
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if let Some(hex) = text.strip_prefix("0x")
+        && hex.len() % 2 == 0
+        && let Some(bytes) = (0..hex.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok())
+            .collect::<Option<Vec<u8>>>()
+    {
+        return Some(bytes);
+    }
+    let mut bytes;
+    if text.is_ascii() {
+        bytes = b"ASCII\0\0\0".to_vec();
+        bytes.extend_from_slice(text.as_bytes());
+    } else {
+        bytes = b"UNICODE\0".to_vec();
+        bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+    }
+    Some(bytes)
+}
+
 /// The EXIF an exported or converted image carries: with `inherit_all_exif` the source's
 /// complete EXIF (for a TIFF output only from a non-RAW source, so no RAW- or DNG-only tags
 /// reach it), otherwise the supported fields from the sidecar, the RAW decoder or the file.
@@ -1153,18 +1263,18 @@ pub fn collect_export_metadata(
         if let Some(val) = map.get("Copyright") {
             metadata.set_tag(ExifTag::Copyright(clean_s(val)));
         }
-        if let Some(val) = map.get("UserComment") {
-            metadata.set_tag(ExifTag::UserComment(clean_s(val).into_bytes()));
+        if let Some(bytes) = map
+            .get("UserComment")
+            .and_then(|val| user_comment_bytes(val))
+        {
+            metadata.set_tag(ExifTag::UserComment(bytes));
         }
         if let Some(val) = map.get("ImageDescription") {
             metadata.set_tag(ExifTag::ImageDescription(clean_s(val)));
         }
-        if let Some(val) = map.get("DateTimeOriginal") {
-            metadata.set_tag(ExifTag::DateTimeOriginal(clean_s(val)));
-        }
-        if let Some(val) = map.get("CreateDate") {
-            metadata.set_tag(ExifTag::CreateDate(clean_s(val)));
-        }
+        set_export_time_tags(&mut metadata, |tag| {
+            tag.cache_keys.iter().find_map(|key| map.get(*key).cloned())
+        });
         if let Some(val) = map.get("FNumber")
             && let Some(ur) = parse_ur64(val)
         {
@@ -1235,12 +1345,11 @@ pub fn collect_export_metadata(
         if let Some(f) = exif_obj.get_field(exif::Tag::Copyright, exif::In::PRIMARY) {
             metadata.set_tag(ExifTag::Copyright(get_string_val(f)));
         }
-        if let Some(f) = exif_obj.get_field(exif::Tag::DateTimeOriginal, exif::In::PRIMARY) {
-            metadata.set_tag(ExifTag::DateTimeOriginal(get_string_val(f)));
-        }
-        if let Some(f) = exif_obj.get_field(exif::Tag::DateTime, exif::In::PRIMARY) {
-            metadata.set_tag(ExifTag::CreateDate(get_string_val(f)));
-        }
+        set_export_time_tags(&mut metadata, |tag| {
+            exif_obj
+                .get_field(tag.file_tag, exif::In::PRIMARY)
+                .map(get_string_val)
+        });
         if let Some(f) = exif_obj.get_field(exif::Tag::FNumber, exif::In::PRIMARY)
             && let exif::Value::Rational(v) = &f.value
             && !v.is_empty()
@@ -1344,12 +1453,21 @@ pub fn collect_export_metadata(
         if let Some(copyright) = exif.copyright {
             metadata.set_tag(ExifTag::Copyright(copyright));
         }
-        if let Some(dt) = exif.date_time_original {
-            metadata.set_tag(ExifTag::DateTimeOriginal(dt));
-        }
-        if let Some(dt) = exif.create_date {
-            metadata.set_tag(ExifTag::CreateDate(dt));
-        }
+        set_export_time_tags(&mut metadata, |tag| {
+            match tag.file_tag {
+                exif::Tag::DateTimeOriginal => &exif.date_time_original,
+                exif::Tag::DateTimeDigitized => &exif.create_date,
+                exif::Tag::DateTime => &exif.modify_date,
+                exif::Tag::OffsetTime => &exif.offset_time,
+                exif::Tag::OffsetTimeOriginal => &exif.offset_time_original,
+                exif::Tag::OffsetTimeDigitized => &exif.offset_time_digitized,
+                exif::Tag::SubSecTime => &exif.sub_sec_time,
+                exif::Tag::SubSecTimeOriginal => &exif.sub_sec_time_original,
+                exif::Tag::SubSecTimeDigitized => &exif.sub_sec_time_digitized,
+                _ => &None,
+            }
+            .clone()
+        });
         if let Some(lens_make) = exif.lens_make {
             metadata.set_tag(ExifTag::LensMake(lens_make));
         }
@@ -1811,6 +1929,76 @@ mod tests {
 
     fn exif_make(exif: &Exif) -> Option<String> {
         clean_ascii_value(&exif.get_field(exif::Tag::Make, In::PRIMARY)?.value)
+    }
+
+    #[test]
+    fn exports_keep_every_time_tag_in_exif_form() {
+        let cached: HashMap<&str, &str> = HashMap::from([
+            ("DateTimeOriginal", "2026-12-01 10:20:30"),
+            ("DateTimeDigitized", "2026:12:01 10:20:31"),
+            ("ModifyDate", "2026-12-02 08:00:00"),
+            ("OffsetTimeOriginal", "+01:00"),
+            ("SubSecTimeOriginal", "123"),
+        ]);
+        let mut metadata = Metadata::new();
+        set_export_time_tags(&mut metadata, |tag| {
+            tag.cache_keys
+                .iter()
+                .find_map(|key| cached.get(key).map(|value| value.to_string()))
+        });
+        let written = |tag: ExifTag| match metadata.get_tag(&tag).next() {
+            Some(
+                ExifTag::DateTimeOriginal(value)
+                | ExifTag::CreateDate(value)
+                | ExifTag::ModifyDate(value)
+                | ExifTag::OffsetTimeOriginal(value)
+                | ExifTag::SubSecTimeOriginal(value),
+            ) => Some(value.clone()),
+            _ => None,
+        };
+        let none = String::new;
+        assert_eq!(
+            written(ExifTag::DateTimeOriginal(none())).as_deref(),
+            Some("2026:12:01 10:20:30")
+        );
+        assert_eq!(
+            written(ExifTag::CreateDate(none())).as_deref(),
+            Some("2026:12:01 10:20:31")
+        );
+        assert_eq!(
+            written(ExifTag::ModifyDate(none())).as_deref(),
+            Some("2026:12:02 08:00:00")
+        );
+        assert_eq!(
+            written(ExifTag::OffsetTimeOriginal(none())).as_deref(),
+            Some("+01:00")
+        );
+        assert_eq!(
+            written(ExifTag::SubSecTimeOriginal(none())).as_deref(),
+            Some("123")
+        );
+        assert_eq!(written(ExifTag::SubSecTime(none())), None);
+    }
+
+    #[test]
+    fn a_user_comment_carries_its_character_code_header() {
+        assert_eq!(
+            user_comment_bytes(" \"Hello\" ").unwrap(),
+            b"ASCII\0\0\0Hello".to_vec()
+        );
+        let mut unicode = b"UNICODE\0".to_vec();
+        unicode.extend([0xE9, 0x00, 0x74, 0x00, 0xE9, 0x00]);
+        assert_eq!(user_comment_bytes("été").unwrap(), unicode);
+        // A comment cached as hex is the source's own bytes, header included.
+        assert_eq!(
+            user_comment_bytes("0x41534349490000004869").unwrap(),
+            b"ASCII\0\0\0Hi".to_vec()
+        );
+        assert_eq!(
+            user_comment_bytes("0xZZ").unwrap(),
+            [b"ASCII\0\0\0".as_slice(), b"0xZZ"].concat()
+        );
+        assert_eq!(user_comment_bytes("  "), None);
     }
 
     #[test]

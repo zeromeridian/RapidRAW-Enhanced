@@ -497,6 +497,13 @@ enum SessionKind {
     Persistent,
 }
 
+/// Sets up ONNX Runtime's process-wide environment; the first call wins, later ones change
+/// nothing. Telemetry is off: Microsoft's Windows builds of ONNX Runtime otherwise send usage
+/// data (other builds send none).
+pub(crate) fn init_onnx_runtime(name: &str) {
+    let _ = ort::init().with_name(name).with_telemetry(false).commit();
+}
+
 #[cfg(target_os = "macos")]
 fn gpu_execution_provider() -> Option<ExecutionProviderDispatch> {
     use ort::execution_providers::coreml::{CoreMLComputeUnits, CoreMLModelFormat};
@@ -1186,7 +1193,7 @@ pub async fn get_or_init_ai_models(
     let models = match cached_ai_state(ai_state_mutex, |state| state.models.clone()) {
         Some(models) => models,
         None => {
-            let _ = ort::init().with_name("AI").commit();
+            init_onnx_runtime("AI");
             crate::register_exit_handler();
 
             let models = Arc::new(AiModels::new(
@@ -1235,7 +1242,7 @@ pub async fn get_or_init_denoise_model(
     let models_dir = get_models_dir(app_handle)?;
     download_and_verify_model(app_handle, &models_dir, &DENOISE_ASSET).await?;
 
-    let _ = ort::init().with_name("AI-Denoise").commit();
+    init_onnx_runtime("AI-Denoise");
     let model_path = models_dir.join(DENOISE_FILENAME);
     let session = build_session(
         &model_path,
@@ -1278,7 +1285,7 @@ pub async fn get_or_init_upscale_model(
     let models_dir = get_models_dir(app_handle)?;
     download_and_verify_model(app_handle, &models_dir, &UPSCALE_ASSET).await?;
 
-    let _ = ort::init().with_name("AI-Upscale").commit();
+    init_onnx_runtime("AI-Upscale");
     let tile = UPSCALE_TILE.cs as i64;
     let session = build_session_with_dims(
         &models_dir.join(UPSCALE_FILENAME),
@@ -1321,7 +1328,7 @@ pub async fn get_or_init_clip_models(
     download_and_verify_model(app_handle, &models_dir, &CLIP_TOKENIZER_ASSET).await?;
     let clip_tokenizer_path = models_dir.join(CLIP_TOKENIZER_FILENAME);
 
-    let _ = ort::init().with_name("AI-Tagging").commit();
+    init_onnx_runtime("AI-Tagging");
     let clip_model_path = models_dir.join(CLIP_MODEL_FILENAME);
     let model = Mutex::new(build_session(
         &clip_model_path,
@@ -1363,7 +1370,7 @@ pub async fn get_or_init_lama_model(
     let models_dir = get_models_dir(app_handle)?;
     download_and_verify_model(app_handle, &models_dir, &LAMA_ASSET).await?;
 
-    let _ = ort::init().with_name("AI-Inpainting").commit();
+    init_onnx_runtime("AI-Inpainting");
     let model_path = models_dir.join(LAMA_FILENAME);
     let session = build_session(&model_path, SessionKind::OneShot, false, None)?;
     let lama_model = Arc::new(Mutex::new(session));
@@ -1399,7 +1406,7 @@ pub async fn get_or_init_normal_model(
     let models_dir = get_models_dir(app_handle)?;
     download_and_verify_model(app_handle, &models_dir, &NORMAL_ASSET).await?;
 
-    let _ = ort::init().with_name("AI-Normal").commit();
+    init_onnx_runtime("AI-Normal");
     let model_path = models_dir.join(NORMAL_FILENAME);
     let session = build_session(
         &model_path,

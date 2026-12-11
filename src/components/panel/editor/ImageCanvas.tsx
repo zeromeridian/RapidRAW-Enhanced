@@ -1237,6 +1237,21 @@ const TARGETED_ADJUSTMENT_CURSOR = (() => {
   return `url('data:image/svg+xml;utf8,${encodeURIComponent(svg)}') 11 11, crosshair`;
 })();
 
+/**
+ * The cursor of every tool that samples the photo with a click (White Balance, Point Color, Zone
+ * Editor, Color and Luminance range masks, depth pick): the pipette the panels show, sampling at
+ * its tip, drawn like the targeted adjustment cursor. Tools that draw or place keep the crosshair.
+ */
+const EYEDROPPER_CURSOR = (() => {
+  const shapes = `<path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/>
+    <path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="rgba(0,0,0,0.75)" stroke-width="3.5">${shapes}</g>
+    <g stroke="white" stroke-width="1.5">${shapes}</g>
+  </svg>`;
+  return `url('data:image/svg+xml;utf8,${encodeURIComponent(svg)}') 2 22, crosshair`;
+})();
+
 const ImageCanvas = memo(
   ({
     appSettings,
@@ -2922,9 +2937,8 @@ const ImageCanvas = memo(
     };
 
     const effectiveCursor = useMemo(() => {
-      if (isTargetedAdjustmentActive) return isClickPicking ? 'crosshair' : TARGETED_ADJUSTMENT_CURSOR;
-      if (isWbPickerActive) return 'crosshair';
-      if (isParametricActive) return 'crosshair';
+      if (isTargetedAdjustmentActive) return isClickPicking ? EYEDROPPER_CURSOR : TARGETED_ADJUSTMENT_CURSOR;
+      if (isWbPickerActive || isParametricActive) return EYEDROPPER_CURSOR;
       if (isInitialDrawing) return 'crosshair';
 
       if (isBrushActive && !isManualCleanupActive) return 'none';

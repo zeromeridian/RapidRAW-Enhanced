@@ -5,6 +5,97 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.165.12-fix-upstream-small — 2026-12-10
+
+### Develop
+
+- Color pickers now show an eyedropper cursor over the photo instead of
+  a cross: the white balance picker, Point Color and Zone Editor
+  pickers, and the color, luminance and depth mask pickers. Tools that
+  draw or place something keep the cross.
+
+## 1.165.11-fix-upstream-small — 2026-12-10
+
+### Interface
+
+- Menus now grow to fit their longest entry, so entries such as
+  "Auto-Stack by Capture Time" are no longer cut off.
+- Long keyword names in the keyword menu now wrap instead of running
+  out of their chip.
+
+## 1.165.10-fix-upstream-small — 2026-12-10
+
+### Under the hood
+
+- If a newer version of ThisIsRAW saved settings for a photo that this
+  version does not know, they are now kept when this version saves the
+  photo again, instead of being dropped.
+
+## 1.165.9-fix-upstream-small — 2026-12-10
+
+### Develop
+
+- Crop: the orientation switch now also works when Original is
+  selected, so you can crop to the photo's own ratio in portrait or
+  landscape.
+- Crop: saved custom ratios taller than wide now show the portrait
+  icon.
+
+## 1.165.8-fix-upstream-small — 2026-12-10
+
+### Interface
+
+- New setting, Settings → About → Check for Updates: turn it off and
+  ThisIsRAW no longer asks GitHub for the latest release at start-up.
+
+## 1.165.7-fix-upstream-small — 2026-12-10
+
+### Interface
+
+- The Poppins font now ships with the app instead of being downloaded
+  from Google Fonts at every start, so the interface looks the same
+  offline and nothing is requested from Google.
+
+## 1.165.6-fix-upstream-small — 2026-12-10
+
+### Under the hood
+
+- AI features no longer send usage data to Microsoft: ONNX Runtime's
+  telemetry, which its Windows builds enable, is now turned off.
+
+## 1.165.5-fix-upstream-small — 2026-12-10
+
+### Interface
+
+- Right-click menus no longer close when you scroll inside a long
+  menu.
+
+## 1.165.4-fix-upstream-small — 2026-12-10
+
+### Library
+
+- Moving or copying photos from several folders into one folder now
+  stops before touching any file when two names differ only in upper
+  and lower case (such as `IMG_1.JPG` and `img_1.jpg`), instead of one
+  overwriting the other on drives that ignore case.
+
+## 1.165.3-fix-upstream-small — 2026-12-10
+
+### Export
+
+- Exported files keep the camera's time-zone offsets and fractions of
+  a second, and the original modification date, alongside the capture
+  date.
+- Dates in exports from RAW files are written in the standard EXIF
+  form, and the digitized and modified dates are no longer swapped.
+
+## 1.165.2-fix-upstream-small — 2026-12-10
+
+### Export
+
+- Exported files carry the photo's comment correctly: other apps no
+  longer show it garbled or as a row of hexadecimal digits.
+
 ## 1.165.1-fix-point-color-tweaks — 2026-12-10
 
 ### Develop

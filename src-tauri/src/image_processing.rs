@@ -85,6 +85,10 @@ pub struct ImageMetadata {
     /// newer edit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xmp_adjustments_digest: Option<String>,
+    /// Top-level fields this version does not know (written by a newer ThisIsRAW), kept as they
+    /// are when the sidecar is rewritten.
+    #[serde(flatten)]
+    pub unknown_fields: serde_json::Map<String, Value>,
 }
 
 impl Default for ImageMetadata {
@@ -100,6 +104,7 @@ impl Default for ImageMetadata {
             embedded_xmp_modified: None,
             preserved_file_name: None,
             xmp_adjustments_digest: None,
+            unknown_fields: serde_json::Map::new(),
         }
     }
 }
@@ -4483,6 +4488,26 @@ mod tests {
     use serde_json::json;
     use std::borrow::Cow;
     use std::mem::size_of;
+
+    #[test]
+    fn sidecar_fields_from_a_newer_version_survive_a_rewrite() {
+        let sidecar = json!({
+            "version": 1,
+            "rating": 3,
+            "adjustments": { "exposure": 0.5 },
+            "futureFeature": { "enabled": true },
+        });
+        let mut metadata: super::ImageMetadata = serde_json::from_value(sidecar).unwrap();
+        assert_eq!(metadata.unknown_fields.len(), 1);
+        metadata.rating = 4;
+        let rewritten = serde_json::to_value(&metadata).unwrap();
+        assert_eq!(rewritten["futureFeature"], json!({ "enabled": true }));
+        assert_eq!(rewritten["rating"], 4);
+        assert!(
+            serde_json::to_value(super::ImageMetadata::default()).unwrap()["futureFeature"]
+                .is_null()
+        );
+    }
 
     #[test]
     fn crops_move_onto_a_larger_base_and_nothing_else_changes() {

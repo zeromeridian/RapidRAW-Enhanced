@@ -458,6 +458,8 @@ export interface AppSettings {
   /** Folder and album counts stay shown, not only while the sidebar is hovered. */
   alwaysShowFolderImageCounts?: boolean;
   hideEmptyFolders?: boolean;
+  /** The start screen asks GitHub for the latest release; off makes no request. Default on. */
+  checkForUpdates?: boolean;
   displayEditIcon?: boolean;
   linearRawMode?: string;
   enableXmpSync?: boolean;

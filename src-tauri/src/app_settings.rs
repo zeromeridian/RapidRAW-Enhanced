@@ -925,6 +925,9 @@ pub struct AppSettings {
     pub always_show_folder_image_counts: Option<bool>,
     #[serde(default)]
     pub hide_empty_folders: Option<bool>,
+    /// The start screen asks GitHub for the latest release (off: no request is made).
+    #[serde(default)]
+    pub check_for_updates: Option<bool>,
     #[serde(default)]
     pub display_edit_icon: Option<bool>,
     #[serde(default = "default_linear_raw_mode")]
@@ -1205,6 +1208,7 @@ impl Default for AppSettings {
             enable_folder_image_counts: Some(false),
             always_show_folder_image_counts: Some(false),
             hide_empty_folders: Some(false),
+            check_for_updates: Some(true),
             display_edit_icon: Some(true),
             linear_raw_mode: default_linear_raw_mode(),
             enable_xmp_sync: Some(true),
