@@ -4,12 +4,12 @@ import { CircleStop, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import SftpDestinationModal from '../../modals/SftpDestinationModal';
 import PublishDestinationIcon from '../../ui/PublishDestinationIcon';
+import PublishStatusLine from '../../ui/PublishStatusLine';
 import Text from '../../ui/Text';
 import { TextColors, TextVariants } from '../../../types/typography';
 import type { AlbumPublishing } from '../../../hooks/useAlbumPublishing';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 import { useUIStore } from '../../../store/useUIStore';
-import { publishStatusText } from '../../../utils/albums';
 
 interface AlbumPublishSectionProps {
   publishing: AlbumPublishing;
@@ -93,11 +93,7 @@ export default function AlbumPublishSection({ publishing, isExporting, settingsP
               <MoreHorizontal size={16} />
             </button>
           </div>
-          {plan && (
-            <Text variant={TextVariants.small} color={TextColors.secondary}>
-              {publishStatusText(t, plan)}
-            </Text>
-          )}
+          {albumId && plan && <PublishStatusLine albumId={albumId} plan={plan} />}
           <Text variant={TextVariants.small} color={TextColors.secondary}>
             {settingsProblem ?? t('export.publish.albumSettingsHint')}
           </Text>

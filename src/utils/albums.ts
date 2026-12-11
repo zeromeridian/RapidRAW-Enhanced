@@ -83,9 +83,10 @@ export const getOpenAlbumPublishStatus = (
 
 /**
  * The sections of a published album's grid, in their order, after Lightroom Classic's published collections:
- * new photos, changed photos to republish, photos whose original is missing (Publish skips them), published photos.
+ * new photos, changed photos to republish, published photos. Photos whose original is missing are not listed in
+ * an album (`get_album_images`); the status line names them instead (`PublishStatusLine`).
  */
-export const PUBLISH_SECTIONS = ['new', 'changed', 'missing', 'published'] as const;
+export const PUBLISH_SECTIONS = ['new', 'changed', 'published'] as const;
 export type PublishSection = (typeof PUBLISH_SECTIONS)[number];
 
 export interface PublishSectionGroup {
@@ -93,28 +94,13 @@ export interface PublishSectionGroup {
   count: number;
 }
 
-/**
- * A published album's state in one line, "3 waiting · 45 published", plus files to delete and missing originals when
- * there are any: the Export panel's Publish block and the Publish bar show the same facts (Plan items 123, 133).
- */
-export const publishStatusText = (t: TFunction, plan: PublishPlan) =>
-  [
-    t('export.publish.waiting', { count: plan.new.length + plan.changed.length }),
-    t('export.publish.publishedCount', { count: plan.unchanged }),
-    plan.toDelete.length > 0 && t('export.publish.toDelete', { count: plan.toDelete.length }),
-    plan.missing.length > 0 && t('export.publish.missingCount', { count: plan.missing.length }),
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
 /** Orders photos by publish section, each keeping the sort order; empty sections are left out. */
 export const splitByPublishSection = (images: ImageFile[], plan: PublishPlan) => {
   const sectionOf = new Map<string, PublishSection>([
     ...plan.new.map((path): [string, PublishSection] => [path, 'new']),
     ...plan.changed.map((path): [string, PublishSection] => [path, 'changed']),
-    ...plan.missing.map((path): [string, PublishSection] => [path, 'missing']),
   ]);
-  const bySection: Record<PublishSection, ImageFile[]> = { new: [], changed: [], missing: [], published: [] };
+  const bySection: Record<PublishSection, ImageFile[]> = { new: [], changed: [], published: [] };
   images.forEach((image) => bySection[sectionOf.get(image.path) ?? 'published'].push(image));
   const filled = PUBLISH_SECTIONS.filter((section) => bySection[section].length > 0);
   return {

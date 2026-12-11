@@ -266,8 +266,8 @@ details are in `RELEASE_NOTES.MD`.
   chosen. The destination is never listed; records follow renamed and
   moved photos and go with settings backups. Not on Android.
 - A published album's grid is split into LrC's sections: New Photos to
-  Publish, Modified Photos to Re-Publish, Photos with Missing Originals,
-  Published Photos (empty ones hidden, collapsible, sort kept inside
+  Publish, Modified Photos to Re-Publish, Published Photos (empty ones
+  hidden, collapsible, sort kept inside
   each; the filmstrip, selection and editor navigation follow the same
   order).
 - A published album's Export panel shows and edits the album's own
@@ -279,7 +279,9 @@ details are in `RELEASE_NOTES.MD`.
 - A Publish bar above a published album's grid (Library only):
   destination, "N waiting · M published", Publish N Photos (with its
   progress while it runs) and Settings… (opens the album's Export
-  panel).
+  panel). In the bar and the panel, "N originals missing" lists those
+  photos' paths (an album cannot show a photo without its file) and
+  offers Remove from Album.
 - Album right-click Publish entries: Set Up Publishing… (unpublished
   album; opens the panel on the Folder / SFTP choice), Publish N Photos,
   Republish All (both open the album first) and Stop Publishing…;

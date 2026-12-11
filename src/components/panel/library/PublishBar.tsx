@@ -2,13 +2,14 @@ import { useEffect } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import PublishDestinationIcon from '../../ui/PublishDestinationIcon';
+import PublishStatusLine from '../../ui/PublishStatusLine';
 import Text from '../../ui/Text';
 import { Status } from '../../ui/ExportImportProperties';
 import { TextColors, TextVariants } from '../../../types/typography';
 import { useLibraryStore } from '../../../store/useLibraryStore';
 import { useProcessStore } from '../../../store/useProcessStore';
 import { usePublishStore } from '../../../store/usePublishStore';
-import { getOpenAlbumPublishStatus, openAlbumExport, publishStatusText } from '../../../utils/albums';
+import { getOpenAlbumPublishStatus, openAlbumExport } from '../../../utils/albums';
 import { publishAlbum, publishDestinationLabel, refreshSftpServers } from '../../../utils/albumPublish';
 
 const BAR_BUTTON = 'shrink-0 px-3 py-1 rounded-md transition-colors disabled:opacity-50 disabled:pointer-events-none';
@@ -46,9 +47,7 @@ export default function PublishBar() {
       <Text variant={TextVariants.small} className="min-w-0 max-w-[40%] truncate font-mono" title={destination}>
         {destination}
       </Text>
-      <Text variant={TextVariants.small} color={TextColors.secondary} className="min-w-0 flex-1 truncate">
-        {publishStatusText(t, plan)}
-      </Text>
+      <PublishStatusLine albumId={albumId} plan={plan} className="min-w-0 flex-1 truncate" />
       <button
         className={clsx(BAR_BUTTON, 'bg-accent hover:bg-accent/90')}
         disabled={isBusy || !hasWork}

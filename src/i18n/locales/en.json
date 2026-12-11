@@ -1305,6 +1305,13 @@
       "markedUpToDate_other": "{{count}} photos marked as up to date: Publish skips them until they change again.",
       "notMarkedUpToDate_one": "{{count}} photo would get a new file name and needs a Publish.",
       "notMarkedUpToDate_other": "{{count}} photos would get new file names and need a Publish.",
+      "missingTitle_one": "{{count}} Photo's Original Is Missing",
+      "missingTitle_other": "{{count}} Photos' Originals Are Missing",
+      "missingMessage_one": "This file is no longer where the album expects it: its drive may not be connected, or it was moved, renamed or deleted outside ThisIsRAW. Publish skips it and keeps its published file.",
+      "missingMessage_other": "These files are no longer where the album expects them: their drive may not be connected, or they were moved, renamed or deleted outside ThisIsRAW. Publish skips them and keeps their published files.",
+      "removeMissing_one": "Remove from Album",
+      "removeMissing_other": "Remove {{count}} from Album",
+      "close": "Close",
       "andMore": "…and {{count}} more",
       "deleteTitle_one": "Delete {{count}} Published File?",
       "deleteTitle_other": "Delete {{count}} Published Files?",
@@ -1766,7 +1773,6 @@
       "imagesCount_other": "{{count}} images",
       "publishSection": {
         "changed": "Modified Photos to Re-Publish",
-        "missing": "Photos with Missing Originals",
         "new": "New Photos to Publish",
         "published": "Published Photos"
       },

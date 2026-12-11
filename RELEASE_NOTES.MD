@@ -5,6 +5,17 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.169.1-dev-album-publish — 2026-12-11
+
+### Library
+
+- A published album's "N originals missing" now shows which photos
+  they are: click it in the Publish bar or the Export panel to see their
+  file paths, and remove them from the album if they are gone for good.
+  Before, the count gave no way to find them: an album cannot show a
+  photo whose file is missing, so the Photos with Missing Originals
+  section always stayed empty. That section has been removed.
+
 ## 1.169.0-dev-album-publish — 2026-12-11
 
 ### Library

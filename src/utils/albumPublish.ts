@@ -8,6 +8,7 @@ import { refreshAlbumPublishStatus } from '../hooks/useAlbumPublishStatus';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useProcessStore } from '../store/useProcessStore';
 import { askPublishQuestion, SftpAccess, usePublishStore } from '../store/usePublishStore';
+import { removePhotosFromAlbum } from './albums';
 import { errorText, NO_ACCESS, withSftpAccess } from './sftpAccess';
 
 /**
@@ -162,6 +163,29 @@ export async function stopPublishing(albumId: string) {
     if (!confirmed) return;
     await invoke(Invokes.SetAlbumPublishing, { albumId, settings: null });
     await refreshAlbumPublishStatus();
+  } catch (error) {
+    toast.error(String(error));
+  }
+}
+
+/**
+ * Lists a published album's photos whose original is missing (owner 2026-12-11: the album's grid cannot show them,
+ * having no file) and offers to remove them from the album; the next Publish then offers to delete their files.
+ */
+export async function showMissingOriginals(albumId: string, missing: string[]) {
+  const t = i18n.t.bind(i18n);
+  // A virtual copy's original is the file that is missing.
+  const originals = [...new Set(missing.map((path) => path.split('?vc=')[0]))];
+  const remove = await askPublishQuestion({
+    title: t('export.publish.missingTitle', { count: missing.length }),
+    message: `${t('export.publish.missingMessage', { count: missing.length })}\n\n${fileList(originals)}`,
+    confirmText: t('export.publish.removeMissing', { count: missing.length }),
+    cancelText: t('export.publish.close'),
+    confirmVariant: 'destructive',
+  });
+  if (!remove) return;
+  try {
+    await removePhotosFromAlbum(albumId, missing);
   } catch (error) {
     toast.error(String(error));
   }
