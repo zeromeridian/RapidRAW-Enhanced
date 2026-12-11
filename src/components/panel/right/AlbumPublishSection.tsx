@@ -16,8 +16,8 @@ interface AlbumPublishSectionProps {
 
 /**
  * The export panel's Publish section for an album: Set Up Publishing… (to a folder or an SFTP
- * server), or the published album's destination, what a Publish would do, and Republish All and
- * its settings. Publish itself is the panel's main button.
+ * server), or the published album's destination, what a Publish would do, and Republish All.
+ * The panel's settings below are the published album's own. Publish itself is the panel's main button.
  */
 export default function AlbumPublishSection({ publishing, isExporting, settingsProblem }: AlbumPublishSectionProps) {
   const { t } = useTranslation();
@@ -57,13 +57,11 @@ export default function AlbumPublishSection({ publishing, isExporting, settingsP
             {summary}
             {plan && plan.missing.length > 0 && ` ${t('export.publish.missing', { count: plan.missing.length })}`}
           </Text>
+          <Text variant={TextVariants.small} color={TextColors.secondary}>
+            {settingsProblem ?? t('export.publish.albumSettingsHint')}
+          </Text>
           <div className="flex flex-wrap gap-2">
             {sectionButton(t('export.publish.republishAll'), () => void publishing.publish(true))}
-            {sectionButton(
-              t('export.publish.useCurrentSettings'),
-              () => void publishing.adoptCurrentSettings(),
-              isExporting || settingsProblem !== null,
-            )}
             {settings.sftp
               ? sectionButton(t('export.publish.sftp.changeServer'), () => setIsSftpDialogOpen(true))
               : sectionButton(t('export.publish.changeFolder'), () => void publishing.chooseDestination())}

@@ -1277,7 +1277,7 @@
       "publishingProgress": "Publishing… ({{current}}/{{total}})",
       "published": "Published",
       "republishAll": "Republish All",
-      "useCurrentSettings": "Use Current Settings",
+      "albumSettingsHint": "The settings below are this album's own: changes are saved to it and apply from its next Publish.",
       "changeFolder": "Change Folder…",
       "stop": "Stop Publishing",
       "stopTitle": "Stop Publishing?",

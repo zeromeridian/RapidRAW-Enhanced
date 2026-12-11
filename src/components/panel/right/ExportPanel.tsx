@@ -736,6 +736,15 @@ export default function ExportPanel({
   });
 
   const publishedAlbum = album && canPublishAlbum && !isAndroid ? album : null;
+  const isLut = fileFormat === FileFormats.Cube;
+  // A photo is rendered (sizing, watermark, metadata, masks apply); a LUT or an Original is not.
+  const rendersImage = !isLut && fileFormat !== FileFormats.Original;
+  // Why the panel's settings cannot be published, or `null`.
+  const publishSettingsProblem = !rendersImage
+    ? t('export.publish.needsRenderedFormat')
+    : !isPadValid || !isBorderValid
+      ? t('export.publish.invalidSettings')
+      : null;
   const publishing = useAlbumPublishing({
     album: publishedAlbum,
     rootPaths,
@@ -743,6 +752,8 @@ export default function ExportPanel({
       exportSettings: buildExportSettings(filenameTemplate.trim()),
       outputFormat: FILE_FORMATS.find((format) => format.id === fileFormat)?.extensions[0] ?? 'jpeg',
     }),
+    isShown: isVisible,
+    canSaveSettings: publishSettingsProblem === null,
     setExportState,
   });
   // A published album's main button publishes it (one-off exports go through a selection, as in LrC).
@@ -870,9 +881,6 @@ export default function ExportPanel({
   // Android offers no Original (a preset from another device may still set it).
   const isFormatAvailable = fileFormat !== FileFormats.Original || !isAndroid;
   const canExport = numImages > 0 && isFormatAvailable && (isCopyingOriginals || (isPadValid && isBorderValid));
-  const isLut = fileFormat === FileFormats.Cube;
-  // A photo is rendered (sizing, watermark, metadata, masks apply); a LUT or an Original is not.
-  const rendersImage = !isLut && fileFormat !== FileFormats.Original;
   const formatChoices = isAndroid ? FILE_FORMATS.filter((format) => format.id !== FileFormats.Original) : FILE_FORMATS;
   const itemLabel = isLut ? t('export.labels.lut') : t('export.labels.image');
   const itemLabelPlural = isLut ? t('export.labels.lut_plural') : t('export.labels.image_plural');
@@ -1014,13 +1022,7 @@ export default function ExportPanel({
                 <AlbumPublishSection
                   publishing={publishing}
                   isExporting={isExporting}
-                  settingsProblem={
-                    !rendersImage
-                      ? t('export.publish.needsRenderedFormat')
-                      : !isPadValid || !isBorderValid
-                        ? t('export.publish.invalidSettings')
-                        : null
-                  }
+                  settingsProblem={publishSettingsProblem}
                 />
               </Section>
             )}

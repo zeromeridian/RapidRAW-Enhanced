@@ -114,6 +114,14 @@ item 77.
   Published Photos, as LrC does. The open album's Publish state is now
   read whenever it opens (before: only once its Export panel opened),
   which also gives the album-list count above one source to build on.
+- **The panel shows the album's own settings (owner 2026-12-11, built
+  `1.166.1`, Plan item 132):** found when an SFTP album published full
+  size after quality and size were changed in the panel. Changes save
+  to the album; Use Current Settings is gone.
+- **Next: wave 10a `dev/album-publish` (owner 2026-12-11):** the four
+  points below (Plan item 123, moved from wave 13) plus a Publish bar
+  above a published album's grid (Plan item 133), so opening the album
+  shows its publishing without opening Export.
 - **Publish layout (decided, owner 2026-12-10): Publish block on top.**
   Under the Album | Selection switch, one Publish section: destination
   (icon, server or folder, Change…), status line ("3 waiting · 45

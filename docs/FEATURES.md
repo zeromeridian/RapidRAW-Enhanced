@@ -266,6 +266,9 @@ details are in `RELEASE_NOTES.MD`.
   Published Photos (empty ones hidden, collapsible, sort kept inside
   each; the filmstrip, selection and editor navigation follow the same
   order).
+- A published album's Export panel shows and edits the album's own
+  settings (saved to it as they change); the panel's other settings
+  return when it leaves the album.
 - Publish albums to an SFTP server: Set Up Publishing… asks Folder or
   SFTP server; reusable servers (name, host, port, user; SSH Key as
   `ssh` finds them (ssh-agent, then `~/.ssh/id_ed25519`, `id_ecdsa`,

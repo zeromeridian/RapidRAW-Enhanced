@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { useTranslation } from 'react-i18next';
@@ -8,10 +8,12 @@ import {
   ExportSettings,
   ExportState,
   PublishPlan,
+  PublishSettings,
   SftpDestination,
   SftpServer,
   Status,
 } from '../components/ui/ExportImportProperties';
+import { pickExportSettings, panelSettingsOfExport, useExportStore } from '../store/useExportStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { refreshAlbumPublishStatus } from './useAlbumPublishStatus';
 import { errorText, NO_ACCESS, SftpAccess, useSftpAccess } from './useSftpAccess';
@@ -35,18 +37,43 @@ interface UseAlbumPublishingOptions {
   rootPaths: string[];
   /** The panel's settings, as an album would publish with them. */
   currentSettings(): { exportSettings: ExportSettings; outputFormat: string };
+  /** Whether the panel is shown: only then are its controls the published album's settings. */
+  isShown: boolean;
+  /** Whether the panel's settings can be published (a rendered format, valid values). */
+  canSaveSettings: boolean;
   setExportState(state: Partial<ExportState>): void;
 }
+
+/** How long the panel's settings stay unchanged before they are saved to the published album. */
+const SETTINGS_SAVE_DELAY_MS = 500;
+
+/** The part of an album's publish settings the panel shows, comparable between the panel and the album's record. */
+const publishedSettingsKey = ({
+  exportSettings,
+  outputFormat,
+}: Pick<PublishSettings, 'exportSettings' | 'outputFormat'>) =>
+  JSON.stringify({
+    ...panelSettingsOfExport(exportSettings, outputFormat),
+    filenameTexts: exportSettings.filenameTexts ?? [],
+    filenameSuffix: exportSettings.filenameSuffix ?? null,
+  });
 
 export type AlbumPublishing = ReturnType<typeof useAlbumPublishing>;
 
 /**
  * Publish (Plan item 77, like LrC's publish services): an album bound to a destination folder and
- * the panel's settings at setup. Publish writes only new and changed photos and, once confirmed,
+ * its own export settings. Publish writes only new and changed photos and, once confirmed,
  * deletes the files of photos that left the album; Republish All writes every photo again.
  * The album's setup and summary come from `useAlbumPublishStatus`, shared with the Library's sections.
  */
-export function useAlbumPublishing({ album, rootPaths, currentSettings, setExportState }: UseAlbumPublishingOptions) {
+export function useAlbumPublishing({
+  album,
+  rootPaths,
+  currentSettings,
+  isShown,
+  canSaveSettings,
+  setExportState,
+}: UseAlbumPublishingOptions) {
   const { t } = useTranslation();
   const albumId = album?.id ?? null;
   // The panel's album is the open album, or none for a selection export.
@@ -143,9 +170,49 @@ export function useAlbumPublishing({ album, rootPaths, currentSettings, setExpor
     await savePublishing(destination);
   };
 
-  const adoptCurrentSettings = async () => {
+  /** Saves the panel's settings as the album's, keeping where it publishes. */
+  const saveSettings = async () => {
     if (settings) await savePublishing(settings.sftp ?? settings.destination);
   };
+
+  // While the panel shows a published album, its controls are the album's own settings (Plan item 132): they are
+  // loaded into the shared export settings, each change is saved to the album, and the panel's previous settings
+  // come back once it closes or leaves the album (Develop's Export tab shares them).
+  const shownAlbumId = isShown && settings ? albumId : null;
+  useEffect(() => {
+    if (!shownAlbumId) return;
+    const exportStore = useExportStore.getState();
+    const previous = {
+      settings: pickExportSettings(exportStore),
+      customTexts: exportStore.customTexts,
+      selectedPresetId: exportStore.selectedPresetId,
+    };
+    const saved = useLibraryStore.getState().albumPublishStatus?.settings;
+    if (saved) {
+      exportStore.setExportSettings(panelSettingsOfExport(saved.exportSettings, saved.outputFormat));
+      exportStore.setCustomTexts(saved.exportSettings.filenameTexts ?? null);
+      exportStore.setSelectedPresetId('');
+    }
+    return () => {
+      const { setExportSettings, setCustomTexts, setSelectedPresetId } = useExportStore.getState();
+      setExportSettings(previous.settings);
+      setCustomTexts(previous.customTexts);
+      setSelectedPresetId(previous.selectedPresetId);
+    };
+  }, [shownAlbumId]);
+
+  const panelSettingsKey = shownAlbumId && canSaveSettings ? publishedSettingsKey(currentSettings()) : null;
+  const hasUnsavedSettings =
+    panelSettingsKey !== null && settings !== null && panelSettingsKey !== publishedSettingsKey(settings);
+  const saveSettingsRef = useRef(saveSettings);
+  useEffect(() => {
+    saveSettingsRef.current = saveSettings;
+  });
+  useEffect(() => {
+    if (!hasUnsavedSettings) return;
+    const timer = setTimeout(() => void saveSettingsRef.current(), SETTINGS_SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [hasUnsavedSettings, panelSettingsKey]);
 
   const stopPublishing = async () => {
     const confirmed = await ask({
@@ -173,6 +240,8 @@ export function useAlbumPublishing({ album, rootPaths, currentSettings, setExpor
 
   const publish = async (republishAll: boolean) => {
     try {
+      // A change made just before is saved first, so Publish writes with what the panel shows.
+      if (hasUnsavedSettings) await saveSettings();
       // An SFTP album connects here, to find files in the way (and ask for a password once).
       const planned = await reachDestination((access) =>
         invoke<PublishPlan>(Invokes.PlanAlbumPublish, {
@@ -244,7 +313,6 @@ export function useAlbumPublishing({ album, rootPaths, currentSettings, setExpor
     publish,
     chooseDestination,
     chooseSftpDestination,
-    adoptCurrentSettings,
     stopPublishing,
   };
 }

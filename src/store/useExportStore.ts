@@ -3,6 +3,8 @@ import {
   BorderBasis,
   DEFAULT_EXPORT_DPI,
   ExportPreset,
+  ExportSettings,
+  FILE_FORMATS,
   TiffBitDepth,
   WatermarkAnchor,
 } from '../components/ui/ExportImportProperties';
@@ -68,6 +70,45 @@ export const exportSettingsOfPreset = (preset: ExportPreset) => ({
 /** What the Export panel is set to, in Develop and the Library alike. */
 export type ExportPanelSettings = ReturnType<typeof exportSettingsOfPreset>;
 
+/**
+ * The panel settings an export is made with (a published album's saved settings, `outputFormat` its extension).
+ * A resize, pad, border or watermark it does not use is only switched off, keeping the panel's values for it.
+ */
+export const panelSettingsOfExport = (settings: ExportSettings, outputFormat: string): Partial<ExportPanelSettings> => {
+  const { resize, pad, border, watermark } = settings;
+  const format = FILE_FORMATS.find((candidate) => candidate.extensions.includes(outputFormat));
+  return {
+    ...(format && { fileFormat: format.id }),
+    jpegQuality: settings.jpegQuality,
+    tiffBitDepth: settings.tiffBitDepth,
+    dpi: settings.dpi ?? DEFAULT_EXPORT_DPI,
+    keepMetadata: settings.keepMetadata,
+    preserveTimestamps: settings.preserveTimestamps,
+    stripGps: settings.stripGps,
+    preserveFolders: settings.preserveFolders ?? false,
+    filenameTemplate: settings.filenameTemplate ?? DEFAULT_EXPORT_TEMPLATE,
+    enableResize: resize !== null,
+    ...(resize && { resizeMode: resize.mode, resizeValue: resize.value, dontEnlarge: resize.dontEnlarge }),
+    enablePad: pad !== null,
+    ...(pad && { padRatioWidth: pad.ratioWidth, padRatioHeight: pad.ratioHeight, padColor: pad.color }),
+    enableBorder: border !== null,
+    ...(border && {
+      borderBasis: border.basis,
+      borderHorizontalPercent: border.horizontalPercent,
+      borderVerticalPercent: border.verticalPercent,
+      borderColor: border.color,
+    }),
+    enableWatermark: watermark !== null,
+    ...(watermark && {
+      watermarkPath: watermark.path,
+      watermarkAnchor: watermark.anchor,
+      watermarkScale: watermark.scale,
+      watermarkSpacing: watermark.spacing,
+      watermarkOpacity: watermark.opacity,
+    }),
+  };
+};
+
 /** Whether the panel's settings differ from what the preset gives (its unsaved changes). */
 export const differsFromPreset = (current: ExportPanelSettings, preset: ExportPreset) => {
   const saved = exportSettingsOfPreset(preset);
@@ -109,7 +150,11 @@ const DEFAULT_EXPORT_SETTINGS: ExportPanelSettings = {
   watermarkOpacity: 75,
 };
 
-export const EXPORT_SETTING_KEYS = Object.keys(DEFAULT_EXPORT_SETTINGS) as Array<keyof ExportPanelSettings>;
+const EXPORT_SETTING_KEYS = Object.keys(DEFAULT_EXPORT_SETTINGS) as Array<keyof ExportPanelSettings>;
+
+/** The export settings out of the store's state. */
+export const pickExportSettings = (state: ExportPanelSettings) =>
+  Object.fromEntries(EXPORT_SETTING_KEYS.map((key) => [key, state[key]])) as ExportPanelSettings;
 
 interface ExportStoreState extends ExportPanelSettings {
   /** The export preset picked in the panel, whose unsaved changes show as a red *; '' for none. */

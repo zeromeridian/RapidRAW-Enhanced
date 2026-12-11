@@ -5,6 +5,18 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.166.1-fix-upstream-small — 2026-12-11
+
+### Export
+
+- A published album's Export panel now shows the album's own settings,
+  and every change you make there is saved to the album. Before, the
+  panel showed your last export settings while Publish kept using the
+  ones saved when the album was set up, so a new size or quality could
+  be silently ignored. Your other export settings come back when you
+  leave the album. The Use Current Settings button is no longer needed
+  and has been removed.
+
 ## 1.166.0-fix-upstream-small — 2026-12-11
 
 ### Library

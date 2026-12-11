@@ -1,5 +1,5 @@
 import { useShallow } from 'zustand/react/shallow';
-import { EXPORT_SETTING_KEYS, ExportPanelSettings, useExportStore } from '../store/useExportStore';
+import { ExportPanelSettings, pickExportSettings, useExportStore } from '../store/useExportStore';
 
 /** A stable setter for one export setting. */
 const setterFor =
@@ -42,12 +42,9 @@ const SETTERS = {
   setWatermarkOpacity: setterFor('watermarkOpacity'),
 };
 
-const pickSettings = (state: ExportPanelSettings) =>
-  Object.fromEntries(EXPORT_SETTING_KEYS.map((key) => [key, state[key]])) as ExportPanelSettings;
-
 /** The shared export settings (`useExportStore`), each with its setter, as the Export panel uses them. */
 export function useExportSettings() {
-  const currentSettingsObject = useExportStore(useShallow(pickSettings));
+  const currentSettingsObject = useExportStore(useShallow(pickExportSettings));
   const handleApplyPreset = useExportStore((state) => state.applyPreset);
   return { ...currentSettingsObject, ...SETTERS, handleApplyPreset, currentSettingsObject };
 }
