@@ -255,6 +255,12 @@ details are in `RELEASE_NOTES.MD`.
   Shift+B, the photo right-click menu or Library → Albums, New Album
   (Cmd/Ctrl+N or the Albums header "+") that can include the selected
   photos and become the target, and a toast with the number added.
+- Go to Folder (LrC's Go to Folder in Library; photo right-click inside
+  an album or smart album, Library → Albums, rebindable key without a
+  default): opens the photo's folder in the current view mode, unfolds
+  the folder tree to it and selects the photo (a virtual copy: its
+  original's folder); Back returns to the album; in Develop the photo
+  stays open and the filmstrip lists the folder.
 - Export Album (album right-click or Library → Albums while it is open):
   opens the album and the Library export panel with all its photos, the
   selection untouched (from Develop it returns to the Library first);

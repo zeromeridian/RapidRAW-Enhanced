@@ -229,8 +229,8 @@ nothing new is added here.
     compiled or run there yet) and keyboard navigation (Alt / F10 to
     reach the bar, arrow keys, Enter, Alt+letter mnemonics; the shared
     right-click menu has no arrow keys either). Restart: owner request.
-- **`1.175.0` (2026-12-12, `dev/library-albums`, Plan item 125, not
-  committed): entries for features since `1.119.0`.** Library → Albums:
+- **`1.175.0` (2026-12-12, `dev/library-albums`, Plan item 125,
+  `b90b455c`): entries for features since `1.119.0`.** Library → Albums:
   Mark as Up-to-Date, New Smart Album…, and the open album's Set Up
   Publishing…, Publish, Republish All, Stop Publishing… (commands in
   `useMenuBar.ts`, `publishCommand`; greyed by the shared
@@ -242,3 +242,7 @@ nothing new is added here.
   Point, Toolbar, Compare splits, Auto Straighten. Left out on purpose:
   the culling slot −/+ (no keybind, the view's own controls), zoom steps
   (plain arrows).
+- **`1.176.0` (2026-12-12, Plan item 136, not committed):** Library →
+  Albums → Go to Folder, the photo command `goToFolder` (keybind
+  `go_to_folder`, no default), shared with the thumbnail right-click
+  menu.

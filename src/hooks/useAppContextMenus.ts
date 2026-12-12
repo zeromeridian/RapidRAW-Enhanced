@@ -16,6 +16,7 @@ import {
   Flag,
   Folder,
   FolderInput,
+  FolderOpen,
   FolderPlus,
   Images,
   LayoutTemplate,
@@ -124,6 +125,7 @@ export interface UseAppContextMenusProps {
   handleBackToLibrary: () => void;
   handleSelectAlbum: (albumId: string, albumName: string, imagePaths: string[]) => Promise<void>;
   handleSelectSmartAlbum: (smartAlbumId: string) => Promise<void>;
+  handleGoToFolder: (path: string) => Promise<void>;
   handleRenameFiles: (paths: string[]) => void;
   handleImportClick: (path: string) => void;
   handleLibraryRefresh: () => Promise<void>;
@@ -140,6 +142,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
 
   const { handleResetAdjustments, handleResetEdit, handleCopyAdjustments, handlePasteAdjustments } = useEditorActions();
   const { commands: photoCommands, readXmpFromFolder } = usePhotoCommands({
+    handleGoToFolder: props.handleGoToFolder,
     refreshImageList: props.refreshImageList,
   });
   // A right-click entry for a shared photo command on `paths`.
@@ -895,6 +898,15 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
             ]
           : []),
         { type: OPTION_SEPARATOR },
+        // Only inside an album or smart album; it goes to the clicked photo's folder.
+        ...(photoCommands.goToFolder.canRun([path])
+          ? [
+              photoCommandOption('goToFolder', [path], {
+                label: t('contextMenus.thumbnail.goToFolder'),
+                icon: FolderOpen,
+              }),
+            ]
+          : []),
         {
           disabled: !isSingleSelection,
           icon: Folder,

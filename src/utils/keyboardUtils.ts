@@ -166,6 +166,13 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     command: 'stackByName',
   },
   {
+    action: 'go_to_folder',
+    description: 'settings.keybinds.actions.go_to_folder',
+    defaultCombo: [],
+    section: 'library',
+    command: 'goToFolder',
+  },
+  {
     action: 'create_virtual_copy',
     description: 'settings.keybinds.actions.create_virtual_copy',
     defaultCombo: ['ctrl', 'Quote'],

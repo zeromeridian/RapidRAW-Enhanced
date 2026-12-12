@@ -889,6 +889,25 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     [handleSelectSubfolder],
   );
 
+  /**
+   * Go to Folder (Plan item 136, Lightroom Classic's Go to Folder in Library): leaves the album for the photo's
+   * folder, listed in the current view mode, and selects the photo there (a virtual copy is in its original's
+   * folder). In Develop the photo stays open and the filmstrip lists the folder. Back returns to the album.
+   */
+  const handleGoToFolder = useCallback(
+    async (path: string) => {
+      const folderPath = await dirname(path.split('?vc=')[0]);
+      if (!folderPath) return;
+      const isEditing = !!useEditorStore.getState().selectedImage;
+      await handleSelectSubfolder(folderPath, false, undefined, true, isEditing);
+      const { currentFolderPath, imageList, setLibrary } = useLibraryStore.getState();
+      if (currentFolderPath === folderPath && imageList.some((image) => image.path === path)) {
+        setLibrary({ multiSelectedPaths: [path], libraryActivePath: path });
+      }
+    },
+    [handleSelectSubfolder],
+  );
+
   const handleOpenFolder = async () => {
     const { osPlatform, appSettings, handleSettingsChange } = useSettingsStore.getState();
     const { rootPaths, setLibrary } = useLibraryStore.getState();
@@ -1113,6 +1132,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     handleLeaveCollectionView,
     handleOpenFolder,
     handleOpenContainingFolder,
+    handleGoToFolder,
     handleNavBack,
     handleNavForward,
     handleContinueSession,

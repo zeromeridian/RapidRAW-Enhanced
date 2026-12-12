@@ -205,6 +205,7 @@ export const MENU_BAR: MenuDefinition[] = [
         action('toggle_target_album', 'contextMenus.thumbnail.addToTargetAlbum'),
         command('removeFromAlbum', 'menuBar.items.removeFromAlbum'),
         command('markUpToDate', 'menuBar.items.markUpToDate'),
+        command('goToFolder', 'contextMenus.thumbnail.goToFolder'),
         SEPARATOR,
         action('new_album', 'menuBar.items.newAlbum'),
         command('newSmartAlbum', 'menuBar.items.newSmartAlbum'),

@@ -23,7 +23,12 @@ import { unstackImagePaths } from '../utils/imageStacks';
 import { getEnabledCopySuffix } from '../utils/outputNaming';
 import { showProgressToast } from '../utils/progressToast';
 import { applyBatchEditToPaths, debouncedSave, useEditorActions } from './useEditorActions';
-import { openCaptureTimeStackModal, openStackByNameModal, saveImageStacks } from './useLibraryActions';
+import {
+  getStackTargetPath,
+  openCaptureTimeStackModal,
+  openStackByNameModal,
+  saveImageStacks,
+} from './useLibraryActions';
 
 /**
  * The photo commands shared by the right-click menus and the menu bar (Plan item 69): each tells whether it
@@ -43,6 +48,7 @@ export type PhotoCommand =
   | 'cullSimilar'
   | 'denoise'
   | 'duplicateFile'
+  | 'goToFolder'
   | 'hdr'
   | 'importLightroomEdits'
   | 'panorama'
@@ -100,7 +106,13 @@ const isEditedPhotoOnly = (paths: string[]) =>
 const canEdit = (paths: string[]) =>
   hasPhotos(paths) && (!isEditedPhotoOnly(paths) || !!useEditorStore.getState().selectedImage?.isReady);
 
-export function usePhotoCommands({ refreshImageList }: { refreshImageList(): Promise<void> }) {
+export function usePhotoCommands({
+  handleGoToFolder,
+  refreshImageList,
+}: {
+  handleGoToFolder(path: string): Promise<void>;
+  refreshImageList(): Promise<void>;
+}) {
   const { t } = useTranslation();
   const { handleAutoAdjustments, handleAutoStraighten, applyAdjustmentsToPaths } = useEditorActions();
 
@@ -280,6 +292,18 @@ export function usePhotoCommands({ refreshImageList }: { refreshImageList(): Pro
             toast.error(t('contextMenus.toasts.failedDuplicate', { err }));
           }),
       },
+      // Inside an album or smart album (Plan item 136): the active photo among `paths`, so a right-click passes
+      // the clicked photo and the menu bar and key the active one.
+      goToFolder: {
+        canRun: (paths) => {
+          const { activeAlbumId, activeSmartAlbumId } = useLibraryStore.getState();
+          return hasPhotos(paths) && !!(activeAlbumId || activeSmartAlbumId);
+        },
+        run: (paths) => {
+          const path = getStackTargetPath(paths);
+          if (path) void handleGoToFolder(path);
+        },
+      },
       hdr: {
         canRun: (paths) => hasCount(paths, HDR_PHOTOS),
         run: (stitchingSourcePaths) =>
@@ -368,5 +392,5 @@ export function usePhotoCommands({ refreshImageList }: { refreshImageList(): Pro
     };
 
     return { commands, readXmpFromFolder };
-  }, [applyAdjustmentsToPaths, handleAutoAdjustments, handleAutoStraighten, refreshImageList, t]);
+  }, [applyAdjustmentsToPaths, handleAutoAdjustments, handleAutoStraighten, handleGoToFolder, refreshImageList, t]);
 }

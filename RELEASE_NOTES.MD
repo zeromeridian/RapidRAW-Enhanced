@@ -5,6 +5,21 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.176.0-dev-library-albums — 2026-12-12
+
+### Library
+
+- **Go to Folder**, as in Lightroom Classic: right-click a photo in an
+  album or smart album and choose Go to Folder to jump to the folder
+  where the photo is stored. The folder opens in the Library, the
+  folder tree unfolds to it and the photo is selected; a virtual copy
+  goes to its original's folder. Back returns to the album. In Develop
+  the photo stays open and the filmstrip shows its folder.
+- Also in the menu bar under Library → Albums, and it can get a key in
+  Settings → Shortcuts. With several photos selected, the right-click
+  entry uses the photo you clicked; the menu and the key use the active
+  photo.
+
 ## 1.175.0-dev-library-albums — 2026-12-12
 
 ### Menu bar
