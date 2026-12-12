@@ -4,7 +4,8 @@ Port of upstream's shared merge backend (`src-tauri/src/merge/`,
 `MergeModal.tsx`), which replaces the fork's HDR merge and panorama
 stitcher. Plan entry: `UPSTREAM_FEATURE_GAP.md` item 108 (numbered
 2026-11-30; 75 went to the albums), flagged until the open decisions
-below are answered; wave 9 of the Plan order. Branch (when it starts):
+below are answered; wave 18 of the Plan order (owner 2026-12-12,
+swapped with the snapshots' wave 15). Branch (when it starts):
 `dev/photo-merge` from the latest `develop`.
 
 **Status (2026-11-22):** plan written, **no owner decisions yet**. Do not
