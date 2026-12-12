@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.177.0-dev-foreground-edges — 2026-12-12
+
+### Masks
+
+- **Crisper Foreground masks:** new Foreground masks follow the photo's
+  own edges, like Subject, Sky and Text masks already do: sharp where
+  the photo is sharp (a hard outline against the background) and still
+  soft where it is soft (hair, fur, blur). Foreground masks made before
+  keep their look.
+
 ## 1.176.2-dev-library-albums — 2026-12-12
 
 ### Presets

@@ -43,6 +43,11 @@ const BIREFNET_FP32_SHA256: &str =
     "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333";
 const BIREFNET_INPUT_SIZE: u32 = 1024;
 const BIREFNET_ZOOM_MIN_IOU: f32 = 0.75;
+/// How closely a new Foreground mask follows the photo's colour edges, as Sky (Plan item 126).
+const BIREFNET_REFINE_EPS: f32 = 0.001;
+/// How far the photo fit may move BiRefNet's outline: two cells of its mask, as
+/// [`SAM_OUTLINE_TOLERANCE`] is for SAM.
+const BIREFNET_OUTLINE_TOLERANCE: f32 = 2.0 / BIREFNET_INPUT_SIZE as f32;
 
 const ZOOM_MARGIN: f32 = 0.15;
 const ZOOM_MAX_FRACTION: f32 = 0.6;
@@ -81,11 +86,11 @@ pub const ESAM3_TEXT_SCORE_THRESHOLD: f32 = 0.3;
 const ESAM3_SUPPORT_SCORE_THRESHOLD: f32 = 0.3;
 const ESAM3_MASK_LOW: f32 = 0.3;
 const ESAM3_MASK_HIGH: f32 = 0.7;
-/// The long side Sky and Text masks are fitted to the photo at. The fit's radius spans
-/// `ESAM3_REFINE_RADIUS × long side / this` photo pixels, so 1024 (before `1.132.0`) left a
-/// wide soft border on large photos (Plan item 41).
-const ESAM3_REFINE_SIZE: u32 = 2048;
-const ESAM3_REFINE_RADIUS: usize = 16;
+/// The long side Sky, Text and Foreground masks are fitted to the photo's colour edges at. The
+/// fit's radius spans `PHOTO_FIT_RADIUS × long side / this` photo pixels, so 1024 (before
+/// `1.132.0`) left a wide soft border on large photos (Plan items 41 and 126).
+const PHOTO_FIT_SIZE: u32 = 2048;
+const PHOTO_FIT_RADIUS: usize = 16;
 pub const ESAM3_SKY_REFINE_EPS: f32 = 0.001;
 pub const ESAM3_TEXT_REFINE_EPS: f32 = 0.01;
 const ESAM3_ZOOM_MIN_IOU: f32 = 0.3;
@@ -1940,10 +1945,18 @@ fn clip_mask_to_box(mask: &mut GrayImage, corners: &[(f64, f64); 4]) {
     });
 }
 
-/// Keeps a photo-fitted Subject mask near SAM's outline in `outline` (Plan item 41, owner
-/// 2026-12-04): more than `band` pixels inside it the mask is solid and more than `band` outside
-/// it empty, so texture inside the subject (windows, stonework) cannot pull streaks into it while
-/// the edge still follows the photo. The limits ramp over `band`, so the hold leaves no ring.
+/// The [`hold_to_outline`] band for a model outline drawn over `seen_long_side` photo pixels:
+/// `tolerance` of it, 4–48 px.
+fn outline_band(seen_long_side: f32, tolerance: f32) -> usize {
+    (seen_long_side * tolerance).round().clamp(4.0, 48.0) as usize
+}
+
+/// Keeps a photo-fitted Subject or Foreground mask near the model's outline in `outline` (Plan
+/// items 41 and 126, owner 2026-12-04): where the outline is solid for more than `band` pixels
+/// around, the mask is solid, and where it is empty, empty, so texture inside the subject
+/// (windows, stonework) cannot pull streaks into it while the edge still follows the photo. A soft
+/// outline (hair) bounds the mask by its own lowest and highest values nearby. The limits ramp
+/// over `band`, so the hold leaves no ring.
 fn hold_to_outline(mask: &mut GrayImage, outline: &GrayImage, band: usize) {
     let (w, h) = (outline.width() as usize, outline.height() as usize);
     if w == 0 || h == 0 || band == 0 || mask.dimensions() != outline.dimensions() {
@@ -2033,10 +2046,11 @@ pub fn run_sam_decoder(
             p[0] = (((v - 0.03) / 0.94).clamp(0.0, 1.0) * 255.0).round() as u8;
         }
 
-        let band = (seen_long_side * SAM_OUTLINE_TOLERANCE)
-            .round()
-            .clamp(4.0, 48.0);
-        hold_to_outline(&mut refined_mask, &outline, band as usize);
+        hold_to_outline(
+            &mut refined_mask,
+            &outline,
+            outline_band(seen_long_side, SAM_OUTLINE_TOLERANCE),
+        );
 
         refined_mask
     } else {
@@ -2497,18 +2511,23 @@ pub fn run_esam3_decoder(
     )
     .to_image();
 
-    let (orig_width, orig_height) = image.dimensions();
-    let scale = (ESAM3_REFINE_SIZE as f32 / orig_width.max(orig_height) as f32).min(1.0);
-    let refine_w = ((orig_width as f32 * scale).round() as u32).max(1);
-    let refine_h = ((orig_height as f32 * scale).round() as u32).max(1);
-    let refine_mask = imageops::resize(&image_mask, refine_w, refine_h, FilterType::Triangle);
-
-    Ok(Some(fast_color_guided_filter(
-        &image.to_rgb8(),
-        &refine_mask,
-        ESAM3_REFINE_RADIUS,
+    Ok(Some(fit_to_photo_colour_edges(
+        image,
+        &image_mask,
         refine_eps,
     )))
+}
+
+/// Fits a model's `mask` (any size, covering the whole photo) to the photo's colour edges at
+/// [`PHOTO_FIT_SIZE`], so the edge is as sharp or soft as the photo is there; the result has the
+/// photo's size.
+fn fit_to_photo_colour_edges(image: &DynamicImage, mask: &GrayImage, eps: f32) -> GrayImage {
+    let (width, height) = image.dimensions();
+    let scale = (PHOTO_FIT_SIZE as f32 / width.max(height) as f32).min(1.0);
+    let fit_width = ((width as f32 * scale).round() as u32).max(1);
+    let fit_height = ((height as f32 * scale).round() as u32).max(1);
+    let fit_mask = imageops::resize(mask, fit_width, fit_height, FilterType::Triangle);
+    fast_color_guided_filter(&image.to_rgb8(), &fit_mask, PHOTO_FIT_RADIUS, eps)
 }
 
 pub fn run_esam3_zoomed_decoder(
@@ -2554,6 +2573,8 @@ pub fn run_esam3_zoomed_decoder(
     Ok(Some(mask))
 }
 
+/// A Foreground mask: BiRefNet on the photo, a close-up pass when the subject is small enough,
+/// then fitted to the photo's edges (Plan item 126).
 pub fn run_birefnet_model(
     image: &DynamicImage,
     birefnet_session: &Mutex<Session>,
@@ -2561,18 +2582,38 @@ pub fn run_birefnet_model(
     let (width, height) = image.dimensions();
     let mut session = birefnet_session.lock().unwrap();
     let coarse = run_birefnet_pass(image, &mut session)?;
-    let mut mask = imageops::resize(&coarse, width, height, FilterType::Triangle);
+    let mut outline = imageops::resize(&coarse, width, height, FilterType::Triangle);
+    let mut seen_long_side = width.max(height) as f32;
 
     if let Some((x, y, crop_width, crop_height)) = zoom_region(&coarse, width, height) {
         let detail =
             run_birefnet_pass(&image.crop_imm(x, y, crop_width, crop_height), &mut session)?;
         let detail = imageops::resize(&detail, crop_width, crop_height, FilterType::Triangle);
-        if mask_iou(&mask, &detail, x, y) >= BIREFNET_ZOOM_MIN_IOU {
-            blend_feathered(&mut mask, &detail, x, y);
+        if mask_iou(&outline, &detail, x, y) >= BIREFNET_ZOOM_MIN_IOU {
+            blend_feathered(&mut outline, &detail, x, y);
+            seen_long_side = crop_width.max(crop_height) as f32;
         }
     }
+    drop(session);
 
-    Ok(mask)
+    Ok(fit_foreground_to_photo(image, &outline, seen_long_side))
+}
+
+/// Fits BiRefNet's `outline` (photo size, drawn over `seen_long_side` photo pixels) to the photo's
+/// colour edges, as Sky masks are, and holds it near the outline, as Subject masks are, so new
+/// Foreground masks are crisp only where the photo's edge is (Plan item 126, owner 2026-12-10).
+fn fit_foreground_to_photo(
+    image: &DynamicImage,
+    outline: &GrayImage,
+    seen_long_side: f32,
+) -> GrayImage {
+    let mut mask = fit_to_photo_colour_edges(image, outline, BIREFNET_REFINE_EPS);
+    hold_to_outline(
+        &mut mask,
+        outline,
+        outline_band(seen_long_side, BIREFNET_OUTLINE_TOLERANCE),
+    );
+    mask
 }
 
 fn mask_iou(mask: &GrayImage, detail: &GrayImage, x0: u32, y0: u32) -> f32 {
@@ -3086,11 +3127,48 @@ pub struct AiDepthMaskParameters {
 #[cfg(test)]
 mod tests {
     use super::{
-        ESAM3_SKY_SCORE_THRESHOLD, ESAM3_TEXT_SCORE_THRESHOLD, clip_mask_to_box, hold_to_outline,
-        sam_close_up_region, select_esam3_queries, sliding_min_max, snap_depth_edges,
-        window_min_max,
+        ESAM3_SKY_SCORE_THRESHOLD, ESAM3_TEXT_SCORE_THRESHOLD, clip_mask_to_box,
+        fit_foreground_to_photo, hold_to_outline, sam_close_up_region, select_esam3_queries,
+        sliding_min_max, snap_depth_edges, window_min_max,
     };
-    use image::GrayImage;
+    use image::{DynamicImage, GrayImage, RgbImage};
+
+    #[test]
+    fn foreground_mask_snaps_to_a_hard_photo_edge_and_stays_solid_inside() {
+        // An orange subject left of x = 100 on a blue background; BiRefNet's upscaled outline
+        // fades over 24 px around the edge, from x = 88 (solid) to x = 112 (empty).
+        let photo = DynamicImage::ImageRgb8(RgbImage::from_fn(200, 200, |x, _| {
+            image::Rgb(if x < 100 {
+                [200, 120, 40]
+            } else {
+                [40, 80, 200]
+            })
+        }));
+        let outline = GrayImage::from_fn(200, 200, |x, _| {
+            let t = ((112.0 - x as f32) / 24.0).clamp(0.0, 1.0);
+            image::Luma([(t * 255.0).round() as u8])
+        });
+        let fitted = fit_foreground_to_photo(&photo, &outline, 200.0);
+        let at = |image: &GrayImage, x: u32| i32::from(image.get_pixel(x, 100)[0]);
+        assert_eq!(at(&fitted, 20), 255, "inside solid");
+        assert_eq!(at(&fitted, 180), 0, "outside empty");
+        assert!(
+            at(&fitted, 95) > at(&outline, 95),
+            "subject side of the edge firmer: {} vs {}",
+            at(&fitted, 95),
+            at(&outline, 95)
+        );
+        assert!(
+            at(&fitted, 105) < at(&outline, 105),
+            "background side of the edge weaker: {} vs {}",
+            at(&fitted, 105),
+            at(&outline, 105)
+        );
+        assert!(
+            at(&fitted, 99) - at(&fitted, 100) > at(&outline, 99) - at(&outline, 100),
+            "the step sits on the photo's edge"
+        );
+    }
 
     #[test]
     fn subject_mask_is_clipped_to_the_drawn_box_with_a_soft_margin() {
