@@ -16,6 +16,8 @@ import {
   Plus,
   SlidersHorizontal,
   Info,
+  Minus,
+  Undo,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
@@ -25,7 +27,11 @@ import Text from '../../ui/Text';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
 import { useProcessStore } from '../../../store/useProcessStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
+import { useLibraryStore } from '../../../store/useLibraryStore';
 import { useLibraryActions } from '../../../hooks/useLibraryActions';
+import { setCullingCommands } from '../../../hooks/useKeyboardShortcuts';
+import { TOOLBAR_ICON_SIZE, ToolbarDivider, toolbarButtonClass } from '../../ui/Toolbar';
+import { UI_STATE_RANGES, clampUiState, currentUiState, rememberUiState } from '../../../utils/uiState';
 import { COLOR_LABELS, Color } from '../../../utils/adjustments';
 import { getImageFlag, isImageFlagTag } from '../../../utils/imageFlags';
 import { RejectedDim, thumbnailStateClass } from '../../ui/ThumbnailCell';
@@ -39,6 +45,54 @@ import { CLOUD_THUMBNAIL_RETRY_MS } from '../../../hooks/useThumbnails';
 // Corner radius of a compared photo (`rounded-lg`), so Lights Out lights exactly its shape.
 const CULLING_PREVIEW_RADIUS = 8;
 
+/** How many photos are compared side by side until the user picks another number (Plan item 124). */
+const DEFAULT_CULLING_SLOTS = 6;
+/** Photos per row for each number of compared photos (the index), so the rows come out even. */
+const ROW_LENGTHS = [1, 1, 2, 2, 2, 3, 3, 4, 4, 3, 4, 4, 4];
+
+/**
+ * Which selected photos fill the comparison slots after the selection changed. A frame that stays
+ * selected keeps its slot. One newly selected photo takes a free slot, else the slot of the photo
+ * selected longest ago; a freed slot takes the next selected photo in list order. Several photos
+ * selected at once (a range, Select All) start over with the first ones in list order.
+ */
+function arrangeSlots(
+  slots: string[],
+  previousSelection: string[],
+  selection: string[],
+  listOrder: Map<string, number>,
+  slotCount: number,
+): string[] {
+  const byListOrder = (a: string, b: string) => (listOrder.get(a) ?? 0) - (listOrder.get(b) ?? 0);
+  const before = new Set(previousSelection);
+  const fresh = selection.filter((p) => !before.has(p) && listOrder.has(p));
+  if (fresh.length > 1) {
+    return selection
+      .filter((p) => listOrder.has(p))
+      .sort(byListOrder)
+      .slice(0, slotCount);
+  }
+
+  const selected = new Set(selection);
+  const next: Array<string | null> = slots.slice(0, slotCount).map((p) => (selected.has(p) ? p : null));
+
+  const [added] = fresh;
+  if (added && !next.includes(added)) {
+    let index = next.indexOf(null);
+    if (index === -1 && next.length < slotCount) index = next.length;
+    if (index === -1) {
+      const oldest = next.reduce((a, b) => (selection.indexOf(a!) <= selection.indexOf(b!) ? a : b));
+      index = next.indexOf(oldest);
+    }
+    next[index] = added;
+  }
+
+  const queue = selection.filter((p) => listOrder.has(p) && !next.includes(p)).sort(byListOrder);
+  const filled = next.map((p) => p ?? queue.shift() ?? null);
+  while (filled.length < slotCount && queue.length > 0) filled.push(queue.shift()!);
+  return filled.filter((p): p is string => !!p);
+}
+
 interface SyncViewport {
   isActive: boolean;
   zoom: number;
@@ -51,7 +105,6 @@ function CullingPreview({
   rating,
   isActive,
   isSelected,
-  isFullWidth,
   syncViewport,
   setSyncViewport,
   onContextMenu,
@@ -62,12 +115,12 @@ function CullingPreview({
   setShowRateBar,
   showInfoBar,
   setShowInfoBar,
+  onRemove,
 }: {
   image: ImageFile;
   rating: number;
   isActive: boolean;
   isSelected: boolean;
-  isFullWidth?: boolean;
   syncViewport: SyncViewport;
   setSyncViewport: React.Dispatch<React.SetStateAction<SyncViewport>>;
   onContextMenu: (e: React.MouseEvent, path: string, forceSingleSelection?: boolean) => void;
@@ -78,6 +131,8 @@ function CullingPreview({
   setShowRateBar: React.Dispatch<React.SetStateAction<boolean>>;
   showInfoBar: boolean;
   setShowInfoBar: React.Dispatch<React.SetStateAction<boolean>>;
+  /** Takes the photo out of the comparison; missing while it is the only one left. */
+  onRemove?: () => void;
 }) {
   const { t } = useTranslation();
   const thumbUrl = useProcessStore((s) => s.thumbnails[image.path]);
@@ -450,10 +505,8 @@ function CullingPreview({
       onMouseEnter={() => setHoveredCullingPath(image.path)}
       onMouseLeave={() => setHoveredCullingPath(null)}
       {...lightsOutTarget(true, CULLING_PREVIEW_RADIUS)}
-      className={clsx(
-        'relative flex items-center justify-center w-full h-full overflow-hidden group bg-bg-primary rounded-lg shadow-sm border border-border-color/10 cursor-grab active:cursor-grabbing select-none',
-        isFullWidth && 'col-span-2',
-      )}
+      data-culling-path={image.path}
+      className="@container relative flex items-center justify-center w-full h-full overflow-hidden group bg-bg-primary rounded-lg shadow-sm border border-border-color/10 cursor-grab active:cursor-grabbing select-none"
     >
       <div
         className="absolute inset-0 opacity-20 pointer-events-none z-0"
@@ -463,7 +516,11 @@ function CullingPreview({
         }}
       />
 
-      <div
+      {/* Fades in, so a photo moving into a freed slot is noticed. */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.2 }}
         className="absolute inset-0 flex items-center justify-center pointer-events-none z-10"
         style={{ isolation: 'isolate' }}
       >
@@ -491,10 +548,26 @@ function CullingPreview({
             />
           )}
         </div>
-      </div>
+      </motion.div>
 
       {/* Over the photo and its background, below the rating and info bars, which stay usable. */}
       <RejectedDim flag={getImageFlag(image.tags)} className="z-10 rounded-lg" />
+
+      {onRemove && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            // A double click removes one photo, not also the one moving into its slot.
+            if (e.detail < 2) onRemove();
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="absolute top-2 right-2 z-20 p-1.5 rounded-full bg-bg-primary/70 backdrop-blur-md border border-white/10 text-white/60 hover:text-white transition-opacity duration-200 opacity-0 group-hover:opacity-100 pointer-events-auto"
+          aria-label={t('library.culling.removeFromComparison')}
+          data-tooltip={t('library.culling.removeFromComparison')}
+        >
+          <X size={14} />
+        </button>
+      )}
 
       <AnimatePresence>
         {isInfoMenuVisible && (
@@ -740,7 +813,7 @@ function CullingPreview({
 
       <div
         className={clsx(
-          'absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 bg-bg-primary/70 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/10 shadow-xl z-20 pointer-events-auto transition-opacity duration-200 max-w-[calc(100%-1.5rem)]',
+          'absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 @max-[8rem]:gap-1 bg-bg-primary/70 backdrop-blur-md px-3 @max-[8rem]:px-2 py-1.5 rounded-full border border-white/10 shadow-xl z-20 pointer-events-auto transition-opacity duration-200 max-w-[calc(100%-1.5rem)]',
           isRateMenuVisible || isInfoMenuVisible ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
         )}
         onMouseDown={(e) => e.stopPropagation()}
@@ -761,14 +834,14 @@ function CullingPreview({
 
         <Text
           variant={TextVariants.small}
-          className="text-white truncate shrink min-w-0 max-w-20 sm:max-w-28 md:max-w-37.5"
+          className="hidden @[20rem]:block text-white truncate shrink min-w-0 max-w-20 sm:max-w-28 md:max-w-37.5"
           data-tooltip={baseName}
         >
           {baseName}
         </Text>
 
         {isVirtualCopy && (
-          <div className="bg-white/20 text-white px-1.5 py-0.5 rounded-sm shrink-0 ml-1">
+          <div className="hidden @[20rem]:block bg-white/20 text-white px-1.5 py-0.5 rounded-sm shrink-0 ml-1">
             <Text variant={TextVariants.small} weight={TextWeights.bold} className="text-[9px] leading-none">
               {t('library.culling.vc')}
             </Text>
@@ -776,7 +849,7 @@ function CullingPreview({
         )}
 
         {hasAnyOverlay && (
-          <div className="rounded-full h-5 px-1.5 flex items-center justify-center gap-0 shadow-md bg-surface/30 pointer-events-auto shrink-0 ml-1">
+          <div className="rounded-full h-5 px-1.5 hidden @[24rem]:flex items-center justify-center gap-0 shadow-md bg-surface/30 pointer-events-auto shrink-0 ml-1">
             {showEditIcon && (
               <div className="text-white flex items-center shrink-0">
                 <SlidersHorizontal size={12} />
@@ -803,7 +876,7 @@ function CullingPreview({
           </div>
         )}
 
-        <div className="w-px h-5 bg-white/20 mx-1 shrink-0"></div>
+        <div className="hidden @[20rem]:block w-px h-5 bg-white/20 mx-1 shrink-0"></div>
 
         <button
           onClick={(e) => {
@@ -850,12 +923,12 @@ function CullingPreview({
           <Tag size={14} />
         </button>
 
-        <div className="w-px h-5 bg-white/20 mx-1 shrink-0"></div>
+        <div className="hidden @[20rem]:block w-px h-5 bg-white/20 mx-1 shrink-0"></div>
 
         <button
           onClick={toggleSync}
           className={clsx(
-            'p-1.5 rounded-full transition-colors shrink-0',
+            'hidden @[15rem]:block p-1.5 rounded-full transition-colors shrink-0',
             syncViewport.isActive ? 'bg-accent text-button-text' : 'text-white/60 hover:bg-white/10 hover:text-white',
           )}
           data-tooltip={t('library.culling.syncZoomAndPan')}
@@ -865,14 +938,14 @@ function CullingPreview({
 
         <button
           onClick={handleZoomOut}
-          className="p-1.5 text-white/60 hover:bg-white/10 hover:text-white rounded-full transition-colors shrink-0"
+          className="hidden @[15rem]:block p-1.5 text-white/60 hover:bg-white/10 hover:text-white rounded-full transition-colors shrink-0"
         >
           <ZoomOut size={16} />
         </button>
 
         <button
           onClick={handleToggle1to1}
-          className="text-xs font-mono text-white/90 w-8 text-center select-none shrink-0 hover:bg-white/10 hover:text-white rounded-md py-1 transition-colors cursor-pointer"
+          className="hidden @[18rem]:block text-xs font-mono text-white/90 w-8 text-center select-none shrink-0 hover:bg-white/10 hover:text-white rounded-md py-1 transition-colors cursor-pointer"
           data-tooltip={t('library.culling.toggleFit')}
         >
           {fitScale ? Math.round(zoom * fitScale * 100) : Math.round(zoom * 100)}%
@@ -880,7 +953,7 @@ function CullingPreview({
 
         <button
           onClick={handleZoomIn}
-          className="p-1.5 text-white/60 hover:bg-white/10 hover:text-white rounded-full transition-colors shrink-0"
+          className="hidden @[15rem]:block p-1.5 text-white/60 hover:bg-white/10 hover:text-white rounded-full transition-colors shrink-0"
         >
           <ZoomIn size={16} />
         </button>
@@ -1079,11 +1152,117 @@ export default function CullingView(props: any) {
     ],
   );
 
-  const displayPaths = multiSelectedPaths.slice(-6);
-  const displayImages = displayPaths
-    .map((p: string) => imageList.find((img: ImageFile) => img.path === p))
-    .filter(Boolean);
+  const [slotCount, setSlotCount] = useState(() => currentUiState('cullingSlots') ?? DEFAULT_CULLING_SLOTS);
+  const changeSlotCount = (delta: number) => {
+    const next = clampUiState('cullingSlots', slotCount + delta);
+    setSlotCount(next);
+    rememberUiState({ cullingSlots: next });
+  };
+
+  // Removed frames, newest last, each with the slot it had, for undo.
+  const [removedFrames, setRemovedFrames] = useState<Array<{ path: string; slot: number }>>([]);
+  const previousSelection = useRef<string[]>([]);
+
+  const listOrder = useMemo(
+    () => new Map<string, number>(imageList.map((img: ImageFile, index: number) => [img.path, index])),
+    [imageList],
+  );
+  // A removed photo no longer in the list (filtered out, deleted) cannot come back.
+  const restorableFrames = useMemo(
+    () => removedFrames.filter((frame) => listOrder.has(frame.path)),
+    [removedFrames, listOrder],
+  );
+  const visibleSelection: string[] = useMemo(
+    () => multiSelectedPaths.filter((p: string) => listOrder.has(p)),
+    [multiSelectedPaths, listOrder],
+  );
+  const selectedCount = visibleSelection.length;
+  const [slots, setSlots] = useState<string[]>(() => arrangeSlots([], [], multiSelectedPaths, listOrder, slotCount));
+
+  useEffect(() => {
+    const before = previousSelection.current;
+    const known = new Set(before);
+    // Selecting another photo starts a new round, so undo no longer brings back the old one's frames.
+    if (multiSelectedPaths.some((p: string) => !known.has(p))) setRemovedFrames([]);
+    setSlots((prev) => arrangeSlots(prev, before, multiSelectedPaths, listOrder, slotCount));
+    previousSelection.current = multiSelectedPaths;
+  }, [multiSelectedPaths, listOrder, slotCount]);
+
+  const shownSlots = useMemo(
+    () => arrangeSlots(slots, multiSelectedPaths, visibleSelection, listOrder, slotCount),
+    [slots, multiSelectedPaths, visibleSelection, listOrder, slotCount],
+  );
+
+  const removeFrame = useCallback(
+    (path: string) => {
+      const slot = shownSlots.indexOf(path);
+      if (slot === -1 || selectedCount < 2) return;
+      const { multiSelectedPaths: selection, libraryActivePath, setLibrary } = useLibraryStore.getState();
+      const nextSelection = selection.filter((p) => p !== path);
+      const nextSlots = arrangeSlots(shownSlots, selection, nextSelection, listOrder, slotCount);
+      previousSelection.current = nextSelection;
+      setSlots(nextSlots);
+      setRemovedFrames((prev) => [...prev, { path, slot }]);
+      const successor = nextSlots.length === shownSlots.length ? nextSlots[slot] : null;
+      setHoveredCullingPath((hovered) => (hovered === path ? successor : hovered));
+      setLibrary({
+        multiSelectedPaths: nextSelection,
+        libraryActivePath:
+          libraryActivePath === path
+            ? (successor ?? nextSlots[Math.min(slot, nextSlots.length - 1)] ?? null)
+            : libraryActivePath,
+      });
+    },
+    [shownSlots, selectedCount, listOrder, slotCount],
+  );
+
+  const undoRemove = useCallback(() => {
+    const last = restorableFrames[restorableFrames.length - 1];
+    if (!last) return;
+    setRemovedFrames(restorableFrames.slice(0, -1));
+    const { multiSelectedPaths: selection, setLibrary } = useLibraryStore.getState();
+    const nextSelection = selection.includes(last.path) ? selection : [...selection, last.path];
+    const nextSlots = shownSlots.filter((p) => p !== last.path);
+    if (nextSlots.length < slotCount) nextSlots.splice(Math.min(last.slot, nextSlots.length), 0, last.path);
+    else nextSlots[Math.min(last.slot, slotCount - 1)] = last.path;
+    previousSelection.current = nextSelection;
+    setSlots(nextSlots);
+    setLibrary({ multiSelectedPaths: nextSelection, libraryActivePath: last.path });
+  }, [restorableFrames, shownSlots, slotCount]);
+
+  // The remove key acts on the photo under the pointer, else on the active one.
+  useEffect(() => {
+    const removeTarget = () => {
+      const path = hoveredCullingPath ?? activePath;
+      return selectedCount > 1 && path && shownSlots.includes(path) ? path : null;
+    };
+    setCullingCommands({
+      canRemove: () => removeTarget() !== null,
+      remove: () => {
+        const path = removeTarget();
+        if (path) removeFrame(path);
+      },
+      canUndo: () => restorableFrames.length > 0,
+      undo: undoRemove,
+    });
+    return () => setCullingCommands(null);
+  }, [hoveredCullingPath, activePath, selectedCount, shownSlots, restorableFrames, removeFrame, undoRemove]);
+
+  const displayImages: ImageFile[] = shownSlots
+    .map((p) => imageList[listOrder.get(p) ?? -1])
+    .filter((img): img is ImageFile => !!img);
   const displayCount = displayImages.length;
+  // Even rows (they differ by one photo at most), each photo spanning as many grid columns as its
+  // row needs to fill the width.
+  const rowCount = Math.ceil(displayCount / (ROW_LENGTHS[displayCount] ?? 4));
+  const rowLength = (row: number) =>
+    Math.ceil(((row + 1) * displayCount) / rowCount) - Math.ceil((row * displayCount) / rowCount);
+  const longRow = rowLength(0);
+  const shortRow = rowLength(rowCount - 1);
+  const gridColumns = longRow === shortRow ? longRow : longRow * shortRow;
+  const columnSpans = Array.from({ length: rowCount }, (_, row) =>
+    Array<number>(rowLength(row)).fill(gridColumns / rowLength(row)),
+  ).flat();
 
   const handleSidebarEmptyClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
@@ -1101,7 +1280,48 @@ export default function CullingView(props: any) {
 
   return (
     <div className="flex w-full h-full min-h-0 bg-transparent">
-      <div className="flex-1 flex overflow-hidden relative bg-transparent">
+      <div className="flex-1 flex flex-col overflow-hidden relative bg-transparent">
+        {(displayCount > 0 || restorableFrames.length > 0) && (
+          <div className="flex items-center justify-between gap-3 px-2 pt-2 shrink-0 select-none">
+            <Text variant={TextVariants.small} color={TextColors.secondary}>
+              {displayCount < selectedCount &&
+                t('library.culling.shownOfSelected', { shown: displayCount, total: selectedCount })}
+            </Text>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={undoRemove}
+                disabled={restorableFrames.length === 0}
+                className={toolbarButtonClass()}
+                aria-label={t('library.culling.undoRemove')}
+                data-tooltip={t('library.culling.undoRemove')}
+              >
+                <Undo size={TOOLBAR_ICON_SIZE} />
+              </button>
+              <ToolbarDivider className="mx-1" />
+              <button
+                onClick={() => changeSlotCount(-1)}
+                disabled={slotCount <= UI_STATE_RANGES.cullingSlots.min}
+                className={toolbarButtonClass()}
+                aria-label={t('library.culling.fewerSideBySide')}
+                data-tooltip={t('library.culling.fewerSideBySide')}
+              >
+                <Minus size={TOOLBAR_ICON_SIZE} />
+              </button>
+              <Text variant={TextVariants.small} color={TextColors.primary} className="w-6 text-center tabular-nums">
+                {slotCount}
+              </Text>
+              <button
+                onClick={() => changeSlotCount(1)}
+                disabled={slotCount >= UI_STATE_RANGES.cullingSlots.max}
+                className={toolbarButtonClass()}
+                aria-label={t('library.culling.moreSideBySide')}
+                data-tooltip={t('library.culling.moreSideBySide')}
+              >
+                <Plus size={TOOLBAR_ICON_SIZE} />
+              </button>
+            </div>
+          </div>
+        )}
         {displayCount === 0 ? (
           <div className="m-auto text-center">
             <Text variant={TextVariants.heading} color={TextColors.secondary}>
@@ -1111,35 +1331,37 @@ export default function CullingView(props: any) {
           </div>
         ) : (
           <div
-            className={clsx(
-              'grid gap-2 w-full h-full p-2',
-              displayCount === 1 && 'grid-cols-1 grid-rows-1',
-              displayCount === 2 && 'grid-cols-2 grid-rows-1',
-              displayCount === 3 && 'grid-cols-2 grid-rows-2',
-              displayCount === 4 && 'grid-cols-2 grid-rows-2',
-              displayCount === 5 && 'grid-cols-3 grid-rows-2',
-              displayCount === 6 && 'grid-cols-3 grid-rows-2',
-            )}
+            className="grid gap-2 w-full flex-1 min-h-0 p-2"
+            style={{
+              gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))`,
+              gridTemplateRows: `repeat(${rowCount}, minmax(0, 1fr))`,
+            }}
+            // A photo moving into the slot under a still pointer gets no mouseenter; this catches it.
+            onMouseOver={(e) => {
+              const path = (e.target as HTMLElement).closest<HTMLElement>('[data-culling-path]')?.dataset.cullingPath;
+              if (path && path !== hoveredCullingPath) setHoveredCullingPath(path);
+            }}
           >
-            {displayImages.map((img: ImageFile, index: number) => (
-              <CullingPreview
-                key={img.path}
-                image={img}
-                rating={imageRatings?.[img.path] || 0}
-                onContextMenu={onContextMenu}
-                onImageDoubleClick={onImageDoubleClick}
-                isActive={activePath === img.path}
-                isSelected={true}
-                isFullWidth={(displayCount === 3 && index === 2) || (displayCount === 5 && index === 4)}
-                syncViewport={syncViewport}
-                setSyncViewport={setSyncViewport}
-                hoveredPath={hoveredCullingPath}
-                setHoveredCullingPath={setHoveredCullingPath}
-                showRateBar={showRateBar}
-                setShowRateBar={setShowRateBar}
-                showInfoBar={showInfoBar}
-                setShowInfoBar={setShowInfoBar}
-              />
+            {displayImages.map((img, index) => (
+              <div key={img.path} className="min-w-0 min-h-0" style={{ gridColumn: `span ${columnSpans[index]}` }}>
+                <CullingPreview
+                  image={img}
+                  rating={imageRatings?.[img.path] || 0}
+                  onContextMenu={onContextMenu}
+                  onImageDoubleClick={onImageDoubleClick}
+                  isActive={activePath === img.path}
+                  isSelected={true}
+                  onRemove={selectedCount > 1 ? () => removeFrame(img.path) : undefined}
+                  syncViewport={syncViewport}
+                  setSyncViewport={setSyncViewport}
+                  hoveredPath={hoveredCullingPath}
+                  setHoveredCullingPath={setHoveredCullingPath}
+                  showRateBar={showRateBar}
+                  setShowRateBar={setShowRateBar}
+                  showInfoBar={showInfoBar}
+                  setShowInfoBar={setShowInfoBar}
+                />
+              </div>
             ))}
           </div>
         )}

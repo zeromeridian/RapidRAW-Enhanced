@@ -54,6 +54,19 @@ export const setMenuCommandSource = (source: typeof menuCommandSource) => {
   menuCommandSource = source;
 };
 const getMenuCommand = (command: MenuCommand) => menuCommandSource?.()[command];
+
+/** What the Culling view's keys act on while it is open (Plan item 124): removing a frame and undoing that. */
+export interface CullingCommands {
+  canRemove(): boolean;
+  remove(): void;
+  canUndo(): boolean;
+  undo(): void;
+}
+let cullingCommands: CullingCommands | null = null;
+/** Set by `CullingView` while it is open, cleared when it closes. */
+export const setCullingCommands = (commands: CullingCommands | null) => {
+  cullingCommands = commands;
+};
 let lastKeyAction: { action: string; time: number } | null = null;
 let lastKeyDownTime = 0;
 
@@ -361,6 +374,13 @@ export const useKeyboardShortcuts = ({
           handleDeleteSelected();
         },
       },
+      cull_remove: {
+        shouldFire: (s: ReturnType<typeof getStoreState>) => !s.editor.selectedImage && !!cullingCommands?.canRemove(),
+        execute: (e: KeyboardEvent) => {
+          e.preventDefault();
+          if (!e.repeat) cullingCommands?.remove();
+        },
+      },
       rename_photos: {
         shouldFire: () => getActionPaths().length > 0,
         execute: (e: KeyboardEvent) => {
@@ -488,11 +508,13 @@ export const useKeyboardShortcuts = ({
           handleRotate(90);
         },
       },
+      // In Develop it undoes an edit; in the Library's Culling view, the last removed frame.
       undo: {
-        shouldFire: (s: any) => !!s.editor.selectedImage && canUndoEdit(s.editor),
+        shouldFire: (s: any) => (s.editor.selectedImage ? canUndoEdit(s.editor) : !!cullingCommands?.canUndo()),
         execute: (e: any, s: any) => {
           e.preventDefault();
-          s.editor.undo();
+          if (s.editor.selectedImage) s.editor.undo();
+          else cullingCommands?.undo();
         },
       },
       redo: {

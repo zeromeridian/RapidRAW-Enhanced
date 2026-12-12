@@ -175,6 +175,14 @@ details are in `RELEASE_NOTES.MD`.
   deletion for the currently loaded folder view (bottom-bar button and
   **Delete Rejected Files** in the photo, Library background and Develop
   right-click menus).
+- **Elimination culling** in the Library's Culling view (ported from
+  upstream): up to 12 selected photos side by side in even rows (− and +,
+  remembered; "Showing X of Y selected" when more are selected). Backspace
+  (rebindable) or a frame's × removes the photo under the pointer (else the
+  active one) and deselects it; the next selected photo in list order takes
+  its slot while the others stay put. Cmd/Ctrl+Z, Edit → Undo or the undo
+  button brings removed photos back into their slots; the last photo cannot
+  be removed. Small frames hide less important bar controls.
 - **Refine Photos** (Lightroom Classic's Library → Refine Photos,
   Cmd/Ctrl+Alt+R, Library menu and the grid background's right-click
   menu): after one confirmation with both counts, every unflagged photo the

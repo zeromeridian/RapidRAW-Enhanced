@@ -5,6 +5,21 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.174.0-dev-library-albums — 2026-12-11
+
+### Library
+
+- **Elimination culling** in the Culling view: compare up to 12 photos
+  side by side (− and + above the photos; the number is remembered).
+  Press **Backspace** or click a photo's **×** to drop the weakest frame:
+  it is deselected and the next selected photo of the series moves into
+  its place while the others stay where they are, so a long burst can be
+  narrowed down to the best shots. **Cmd/Ctrl+Z**, Edit → Undo or the
+  undo button brings dropped photos back. The key can be changed under
+  Settings → Shortcuts.
+- When more photos are selected than fit, the Culling view shows how
+  many are on screen ("Showing 6 of 23 selected").
+
 ## 1.173.0-dev-focus-point — 2026-12-11
 
 ### Develop

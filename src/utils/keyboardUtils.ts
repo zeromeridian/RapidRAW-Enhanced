@@ -113,6 +113,12 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     section: 'library',
   },
   {
+    action: 'cull_remove',
+    description: 'settings.keybinds.actions.cull_remove',
+    defaultCombo: ['Backspace'],
+    section: 'library',
+  },
+  {
     action: 'rename_photos',
     description: 'settings.keybinds.actions.rename_photos',
     defaultCombo: ['F2'],

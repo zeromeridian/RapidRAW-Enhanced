@@ -21,6 +21,8 @@ export const UI_STATE_RANGES = {
   aiBrushFeather: BRUSH_FEATHER_RANGE,
   /** Where Compare's split line sits across the photo, in percent. */
   compareSplit: { min: 0, max: 100 },
+  /** How many selected photos the Culling view shows side by side (Plan item 124). */
+  cullingSlots: { min: 1, max: 12 },
 } as const;
 
 /** Entries that hold one of a fixed list of names; add new ones here. */
