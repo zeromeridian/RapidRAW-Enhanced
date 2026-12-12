@@ -760,6 +760,15 @@ details are in `RELEASE_NOTES.MD`.
   values, Configure keeps the preset's). Each preset shows how many
   settings it holds; replaces the Tool/Style choice, and older presets
   apply as before.
+- **Presets listed A–Z** (natural numbers, case ignored) in Looks →
+  Presets (groups, their presets, Favorites), Apply Preset… and every
+  preset dropdown (export, import, Library filter, file naming, Blend
+  Pad, Zone Editor, Tone Curve); presets that ship with the app stay
+  first (Tone Curve built-ins flat to strong), set off from the user's by
+  a thin divider. A header button in Looks
+  → Presets switches to the user's own drag order (remembered; Apply
+  Preset… follows it); in A–Z dragging still moves presets between
+  groups; Sort All saves A–Z as the own order.
 - **Masks in presets and copied settings fit each photo:** they carry no
   mask images; Subject, Sky, Foreground, Text and Depth parts are made
   again for every photo they are applied to (in Develop at once; Library

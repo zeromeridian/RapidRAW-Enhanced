@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
+import { Fragment, useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown } from 'lucide-react';
@@ -43,6 +43,8 @@ const getMenuPosition = (trigger: DOMRect): MenuPosition => {
 export interface OptionItem<T extends React.Key> {
   label: string;
   value: T;
+  /** A thin line above this option, as the menus' separators (the first of the user's presets after built-ins). */
+  dividerAbove?: boolean;
 }
 
 interface DropdownProps<T extends React.Key> {
@@ -237,33 +239,35 @@ const Dropdown = <T extends React.Key>({
                   />
                 )}
 
-                {filteredOptions.map((option: OptionItem<T>) => {
+                {filteredOptions.map((option: OptionItem<T>, index) => {
                   const isSelected = value === option.value;
                   return (
-                    <button
-                      key={option.value}
-                      onClick={() => handleSelect(option)}
-                      className={clsx(
-                        'w-full text-left px-3 py-2 rounded-md flex items-center justify-between gap-2',
-                        'transition-colors duration-150 hover:bg-bg-primary',
-                        {
-                          'bg-bg-primary': isSelected,
-                        },
-                      )}
-                      role="option"
-                      aria-selected={isSelected}
-                    >
-                      <Text
-                        className={labelClassName}
-                        color={TextColors.primary}
-                        weight={isSelected ? TextWeights.semibold : TextWeights.normal}
+                    <Fragment key={option.value}>
+                      {option.dividerAbove && index > 0 && <div className="h-px bg-text-secondary/20 my-1 mx-2" />}
+                      <button
+                        onClick={() => handleSelect(option)}
+                        className={clsx(
+                          'w-full text-left px-3 py-2 rounded-md flex items-center justify-between gap-2',
+                          'transition-colors duration-150 hover:bg-bg-primary',
+                          {
+                            'bg-bg-primary': isSelected,
+                          },
+                        )}
+                        role="option"
+                        aria-selected={isSelected}
                       >
-                        {option.label}
-                      </Text>
-                      {isSelected && (
-                        <Check size={16} className={clsx('shrink-0', TEXT_COLOR_KEYS[TextColors.primary])} />
-                      )}
-                    </button>
+                        <Text
+                          className={labelClassName}
+                          color={TextColors.primary}
+                          weight={isSelected ? TextWeights.semibold : TextWeights.normal}
+                        >
+                          {option.label}
+                        </Text>
+                        {isSelected && (
+                          <Check size={16} className={clsx('shrink-0', TEXT_COLOR_KEYS[TextColors.primary])} />
+                        )}
+                      </button>
+                    </Fragment>
                   );
                 })}
               </div>

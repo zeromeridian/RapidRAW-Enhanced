@@ -242,7 +242,7 @@ nothing new is added here.
   Point, Toolbar, Compare splits, Auto Straighten. Left out on purpose:
   the culling slot −/+ (no keybind, the view's own controls), zoom steps
   (plain arrows).
-- **`1.176.0` (2026-12-12, Plan item 136, not committed):** Library →
+- **`1.176.0` (2026-12-12, Plan item 136, `ede3ecff`):** Library →
   Albums → Go to Folder, the photo command `goToFolder` (keybind
   `go_to_folder`, no default), shared with the thumbnail right-click
   menu.

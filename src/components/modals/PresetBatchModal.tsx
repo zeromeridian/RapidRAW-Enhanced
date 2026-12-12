@@ -9,7 +9,7 @@ import Button from '../ui/Button';
 import { Invokes, Preset } from '../ui/AppProperties';
 import Text from '../ui/Text';
 import { TextColors, TextVariants } from '../../types/typography';
-import { UserPreset } from '../../hooks/usePresets';
+import { presetTreeInShownOrder, UserPreset } from '../../hooks/usePresets';
 import { PresetBatchTarget } from '../../store/useUIStore';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
@@ -94,7 +94,8 @@ export default function PresetBatchModal({ isOpen, onClose, target }: PresetBatc
     invoke<UserPreset[]>(Invokes.LoadPresets)
       .then((items) => {
         const flattened: DisplayPreset[] = [];
-        for (const item of items) {
+        // In the order Looks → Presets shows them (Plan item 135).
+        for (const item of presetTreeInShownOrder(items)) {
           if (item.preset) {
             flattened.push({ folderName: null, preset: item.preset });
           } else if (item.folder) {

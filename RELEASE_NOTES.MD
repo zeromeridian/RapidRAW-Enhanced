@@ -5,6 +5,31 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.176.2-dev-library-albums — 2026-12-12
+
+### Presets
+
+- Preset lists with presets that come with the app (export presets and
+  Tone Curve presets) show a thin line between those and your own.
+
+## 1.176.1-dev-library-albums — 2026-12-12
+
+### Presets
+
+- **Presets are listed A–Z**, with natural numbers ("Preset 2" before
+  "Preset 10") and upper and lower case treated alike: in Looks →
+  Presets (groups and the presets inside them, and Favorites), in Apply
+  Preset…, and in the preset lists for export, import, Library filters,
+  file naming, the Blend Pad, the Zone Editor and the Tone Curve. The
+  presets that come with the app stay at the top (the Tone Curve's
+  Linear, Medium Contrast and High Contrast in that order).
+- **Your own order is still there:** the new button at the top of Looks
+  → Presets switches between A–Z and your own order, which you arrange
+  by dragging. The choice is remembered, and Apply Preset… follows it.
+  In A–Z you can still drag a preset into or out of a group. Sort All
+  (right-click the empty space) is offered in your own order, where it
+  saves A–Z as that order.
+
 ## 1.176.0-dev-library-albums — 2026-12-12
 
 ### Library
@@ -13,8 +38,10 @@ description.
   album or smart album and choose Go to Folder to jump to the folder
   where the photo is stored. The folder opens in the Library, the
   folder tree unfolds to it and the photo is selected; a virtual copy
-  goes to its original's folder. Back returns to the album. In Develop
-  the photo stays open and the filmstrip shows its folder.
+  goes to its original's folder. Go Back (the ← arrow above the folder
+  tree, shown while the pointer is over the left panel) returns to the
+  album. In Develop the photo stays open and the filmstrip shows its
+  folder.
 - Also in the menu bar under Library → Albums, and it can get a key in
   Settings → Shortcuts. With several photos selected, the right-click
   entry uses the photo you clicked; the menu and the key use the active

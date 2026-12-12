@@ -14,14 +14,19 @@ import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
 import {
   findPresetFolderId,
+  isCustomPresetOrder,
   PresetFolder,
   PresetImportFailure,
   PresetListType,
+  sortPresetTree,
   usePresets,
   UserPreset,
 } from '../../../hooks/usePresets';
+import { comparePresetNames } from '../../../utils/namedPresets';
+import { rememberUiState } from '../../../utils/uiState';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 import {
+  ArrowDownAZ,
   CopyPlus,
   Crop,
   Edit,
@@ -31,6 +36,7 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
+  GripVertical,
   Layers,
   Loader2,
   Plus,
@@ -159,6 +165,8 @@ function DraggablePreset({ preset, children }: { preset: Preset; children: React
 
 interface FolderSectionProps {
   folder: PresetFolder;
+  /** Groups are dragged only in the custom order; A–Z places them itself. */
+  isDraggable: boolean;
   isOpen: boolean;
   onToggle(): void;
   onContextMenu(event: React.MouseEvent): void;
@@ -166,12 +174,12 @@ interface FolderSectionProps {
 }
 
 /** A folder's section: a drop target for presets, dragged by its folder icon. */
-function FolderSection({ folder, isOpen, onToggle, onContextMenu, children }: FolderSectionProps) {
+function FolderSection({ folder, isDraggable, isOpen, onToggle, onContextMenu, children }: FolderSectionProps) {
   const {
     attributes,
     listeners,
     setNodeRef: setDraggableNodeRef,
-  } = useDraggable({ id: folder.id, data: { type: PresetListType.Folder, folder } });
+  } = useDraggable({ id: folder.id, data: { type: PresetListType.Folder, folder }, disabled: !isDraggable });
   const { setNodeRef: setDroppableNodeRef, isOver } = useDroppable({
     id: folder.id,
     data: { type: PresetListType.Folder, folder },
@@ -183,7 +191,12 @@ function FolderSection({ folder, isOpen, onToggle, onContextMenu, children }: Fo
       containerRef={setDroppableNodeRef}
       count={folder.children.length}
       icon={
-        <span className="cursor-grab" ref={setDraggableNodeRef} {...listeners} {...attributes}>
+        <span
+          className={isDraggable ? 'cursor-grab' : undefined}
+          ref={setDraggableNodeRef}
+          {...listeners}
+          {...attributes}
+        >
           <Icon size={14} className={isOpen ? 'text-primary' : undefined} />
         </span>
       }
@@ -229,6 +242,13 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
   const [newGroupState, setNewGroupState] = useState<NewGroupState>({ isOpen: false, presetId: null });
   const [renameFolder, setRenameFolder] = useState<PresetFolder | null>(null);
   const [activeItem, setActiveItem] = useState<any>(null);
+  // A–Z by default; the custom order is the saved drag order (Plan item 135), remembered per computer.
+  const [isCustomOrder, setIsCustomOrder] = useState(isCustomPresetOrder);
+  const toggleCustomOrder = () => {
+    const next = !isCustomOrder;
+    setIsCustomOrder(next);
+    rememberUiState({ presetOrder: next ? 'custom' : 'name' });
+  };
 
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [presetIntensity, setPresetIntensity] = useState<number>(100);
@@ -249,10 +269,14 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
     [setEditor],
   );
 
-  const folders = useMemo(() => presets.flatMap((item: UserPreset) => (item.folder ? [item.folder] : [])), [presets]);
+  const shownPresets = useMemo(() => (isCustomOrder ? presets : sortPresetTree(presets)), [isCustomOrder, presets]);
+  const folders = useMemo(
+    () => shownPresets.flatMap((item: UserPreset) => (item.folder ? [item.folder] : [])),
+    [shownPresets],
+  );
   const rootPresets = useMemo(
-    () => presets.flatMap((item: UserPreset) => (item.preset ? [item.preset] : [])),
-    [presets],
+    () => shownPresets.flatMap((item: UserPreset) => (item.preset ? [item.preset] : [])),
+    [shownPresets],
   );
   const allPresets = useMemo(
     () => [...folders.flatMap((folder) => folder.children), ...rootPresets],
@@ -292,6 +316,8 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
   const sections = useMemo<Array<PresetSection>>(() => {
     const matches = (preset: Preset) => matchesQuery(preset.name, query);
     const favoritePresets = allPresets.filter((preset) => favorites.has(preset.id) && matches(preset));
+    // A–Z across groups too; the custom order keeps them in the order of their groups.
+    if (!isCustomOrder) favoritePresets.sort((a, b) => comparePresetNames(a.name, b.name));
     const folderSections = folders
       .map((folder) => ({
         key: folder.id,
@@ -318,7 +344,7 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
         ? [{ key: UNGROUPED_SECTION, title: t('editor.looks.noGroup'), presets: ungrouped, defaultOpen: true }]
         : []),
     ];
-  }, [allPresets, favorites, folders, isSearching, query, rootPresets, t]);
+  }, [allPresets, favorites, folders, isCustomOrder, isSearching, query, rootPresets, t]);
 
   const isOpen = useCallback(
     (section: PresetSection) => isSearching || isSectionOpen(section.key, section.defaultOpen),
@@ -556,11 +582,12 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
 
     const targetFolderId = overType === PresetListType.Folder ? overId : overParentId;
 
+    // In A–Z a drop still moves a preset into or out of a group, but does not reorder.
     if (activeType === PresetListType.Preset && targetFolderId) {
       if (activeParentId !== targetFolderId) {
         movePreset(activeId, targetFolderId);
         openFolder(targetFolderId);
-      } else {
+      } else if (isCustomOrder) {
         reorderItems(activeId, overId);
       }
       return;
@@ -571,7 +598,7 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
       return;
     }
 
-    if (activeParentId === null && !targetFolderId) {
+    if (activeParentId === null && !targetFolderId && isCustomOrder) {
       reorderItems(activeId, overId);
       return;
     }
@@ -752,13 +779,18 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
         label: t('editor.looks.newGroup'),
         onClick: () => setNewGroupState({ isOpen: true, presetId: null }),
       },
-      { type: OPTION_SEPARATOR },
-      {
-        disabled: presets.length === 0,
-        icon: SortAsc,
-        label: t('editor.presets.menu.sortAll'),
-        onClick: sortAllPresetsAlphabetically,
-      },
+      // Saves A–Z as the custom order, so it is offered only there.
+      ...(isCustomOrder
+        ? [
+            { type: OPTION_SEPARATOR },
+            {
+              disabled: presets.length === 0,
+              icon: SortAsc,
+              label: t('editor.presets.menu.sortAll'),
+              onClick: sortAllPresetsAlphabetically,
+            },
+          ]
+        : []),
     ]);
   };
 
@@ -830,6 +862,15 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
         <LooksHeader
           actions={
             <>
+              <button
+                className="p-2 rounded-full hover:bg-surface transition-colors"
+                onClick={toggleCustomOrder}
+                data-tooltip={t(
+                  isCustomOrder ? 'editor.presets.tooltips.customOrder' : 'editor.presets.tooltips.sortedByName',
+                )}
+              >
+                {isCustomOrder ? <GripVertical size={18} /> : <ArrowDownAZ size={18} />}
+              </button>
               <button
                 className="p-2 rounded-full hover:bg-surface transition-colors"
                 onClick={onNavigateToCommunity}
@@ -917,6 +958,7 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
                   <FolderSection
                     key={section.key}
                     folder={section.folder}
+                    isDraggable={isCustomOrder}
                     isOpen={sectionIsOpen}
                     onToggle={onToggle}
                     onContextMenu={(event) => handleFolderContextMenu(event, section.folder!)}

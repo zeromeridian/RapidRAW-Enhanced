@@ -29,6 +29,8 @@ export const UI_STATE_RANGES = {
 export const UI_STATE_CHOICES = {
   /** The layout Compare opens in. */
   compareMode: COMPARE_MODES,
+  /** Looks → Presets: A–Z (the default) or the user's own drag order (Plan item 135). */
+  presetOrder: ['name', 'custom'],
 } as const;
 
 export type UiStateRangeKey = keyof typeof UI_STATE_RANGES;

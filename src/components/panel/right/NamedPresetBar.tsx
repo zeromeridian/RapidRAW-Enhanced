@@ -10,7 +10,7 @@ import ConfirmModal from '../../modals/ConfirmModal';
 import PresetNameModal from '../../modals/PresetNameModal';
 import { Invokes, OPTION_SEPARATOR } from '../../ui/AppProperties';
 import { useContextMenu } from '../../../context/ContextMenuContext';
-import type { NamedPreset } from '../../../utils/namedPresets';
+import { NamedPreset, presetDropdownOptions, sortPresetsByName } from '../../../utils/namedPresets';
 
 const JSON_FILTERS = [{ name: 'JSON', extensions: ['json'] }];
 
@@ -111,7 +111,8 @@ export default function NamedPresetBar<P extends NamedPreset>({
   const { showContextMenu } = useContextMenu();
   const [nameModal, setNameModal] = useState<NameModal<P>>(null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const options = presets.map((preset) => ({ label: preset.name, value: preset.id }));
+  // Listed A–Z with the read-only ones first, then a divider (Plan item 135); the saved order is left as it is.
+  const options = presetDropdownOptions(sortPresetsByName(presets, isReadOnly), isReadOnly);
   const editable = selected && !isReadOnly?.(selected) ? selected : null;
   // Changes to a read-only preset can only be saved as a new one.
   const canUpdate = isDirty && editable !== null;

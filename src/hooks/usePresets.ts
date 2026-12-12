@@ -4,6 +4,8 @@ import debounce from 'lodash.debounce';
 import { create } from 'zustand';
 import { Adjustments } from '../utils/adjustments';
 import { toPortableMasks } from '../utils/maskUtils';
+import { comparePresetNames } from '../utils/namedPresets';
+import { currentUiState } from '../utils/uiState';
 import { openPhotoMaskSize } from './useEditorActions';
 import { getUnlistedAdjustments, pickPresetAdjustments } from '../utils/presetSettings';
 import { Invokes, Preset } from '../components/ui/AppProperties';
@@ -76,6 +78,29 @@ export const findPresetFolderId = (tree: Array<UserPreset>, id: string): string 
   }
   return undefined;
 };
+
+const byPresetName = (a: { name: string }, b: { name: string }) => comparePresetNames(a.name, b.name);
+
+/** The groups A–Z, then the presets in no group A–Z, each group's presets A–Z too (Plan item 135). */
+export const sortPresetTree = (tree: Array<UserPreset>): Array<UserPreset> => {
+  const folders = tree.flatMap((item) =>
+    item.folder
+      ? [{ ...item, folder: { ...item.folder, children: [...item.folder.children].sort(byPresetName) } }]
+      : [],
+  );
+  const rootPresets = tree.flatMap((item) => (item.preset ? [{ ...item, preset: item.preset }] : []));
+  return [
+    ...folders.sort((a, b) => byPresetName(a.folder, b.folder)),
+    ...rootPresets.sort((a, b) => byPresetName(a.preset, b.preset)),
+  ];
+};
+
+/** Whether Looks → Presets shows the user's own (drag) order instead of A–Z, as last chosen. */
+export const isCustomPresetOrder = () => currentUiState('presetOrder') === 'custom';
+
+/** The groups and presets in the order Looks → Presets shows them. */
+export const presetTreeInShownOrder = (tree: Array<UserPreset>) =>
+  isCustomPresetOrder() ? tree : sortPresetTree(tree);
 
 /**
  * The tree with `preset` in the chosen group (a new group is created first): replaced where it
@@ -470,25 +495,10 @@ export function usePresets(currentAdjustments: Adjustments) {
     });
   }, []);
 
+  // Saves the A–Z order as the user's own order (offered while Looks → Presets shows the custom order).
   const sortAllPresetsAlphabetically = useCallback(() => {
     setPresets((currentPresets) => {
-      const newPresets: Array<UserPreset> = JSON.parse(JSON.stringify(currentPresets));
-      const sortOptions = { numeric: true, sensitivity: 'base' };
-
-      newPresets.forEach((item: UserPreset) => {
-        if (item.folder && item.folder.children) {
-          item.folder.children.sort((a: any, b: any) => a.name.localeCompare(b.name, undefined, sortOptions));
-        }
-      });
-
-      const folders = newPresets.filter((item: UserPreset) => item.folder);
-      const rootPresets = newPresets.filter((item: UserPreset) => item.preset);
-
-      folders.sort((a: any, b: any) => a.folder.name.localeCompare(b.folder.name, undefined, sortOptions));
-      rootPresets.sort((a: any, b: any) => a.preset.name.localeCompare(b.preset.name, undefined, sortOptions));
-
-      const sortedPresets = [...folders, ...rootPresets];
-
+      const sortedPresets = sortPresetTree(currentPresets);
       savePresetsToBackend(sortedPresets);
       return sortedPresets;
     });

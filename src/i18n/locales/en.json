@@ -1131,10 +1131,12 @@
       },
       "title": "Presets",
       "tooltips": {
+        "customOrder": "Your own order (drag to arrange). Click to sort A–Z",
         "explore": "Explore Community Presets",
         "export": "Export all presets to .rrpreset file",
         "import": "Import presets from .rrpreset file",
-        "saveNew": "Save as new preset"
+        "saveNew": "Save as new preset",
+        "sortedByName": "Sorted A–Z. Click to use your own order"
       },
       "types": {
         "group": "Group",

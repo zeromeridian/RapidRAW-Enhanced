@@ -32,6 +32,7 @@ import {
   normalizeToneCurvePresets,
   updateToneCurvePreset,
 } from '../../utils/toneCurvePresets';
+import { presetDropdownOptions, sortPresetsByName } from '../../utils/namedPresets';
 
 let curveClipboard: Array<Coord> | null = null;
 let parametricClipboard: any = null;
@@ -229,14 +230,15 @@ export default function CurveGraph({
     () => normalizeToneCurvePresets(appSettings?.toneCurvePresets),
     [appSettings?.toneCurvePresets],
   );
+  // The built-ins keep their flat-to-strong order; the user's curves follow A–Z (Plan item 135).
   const toneCurvePresets = useMemo(
-    () => [...BUILT_IN_TONE_CURVE_PRESETS, ...userToneCurvePresets],
+    () => [...BUILT_IN_TONE_CURVE_PRESETS, ...sortPresetsByName(userToneCurvePresets)],
     [userToneCurvePresets],
   );
   const selectedPreset = toneCurvePresets.find((preset) => preset.id === selectedPresetId) || null;
   const isSelectedPresetDirty = !!selectedPreset && isToneCurvePresetDirty(selectedPreset, adjustments);
   const presetOptions = useMemo(
-    () => toneCurvePresets.map((preset) => ({ label: preset.name, value: preset.id })),
+    () => presetDropdownOptions(toneCurvePresets, (preset) => !!preset.builtIn),
     [toneCurvePresets],
   );
 
