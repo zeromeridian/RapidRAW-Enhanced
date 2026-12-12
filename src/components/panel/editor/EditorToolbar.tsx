@@ -33,7 +33,7 @@ import { getShotDetails, hasShotDetails } from '../../../utils/exifValues';
 import { useUIStore } from '../../../store/useUIStore';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { getUpscaleFactor } from '../../../utils/adjustments';
-import { historyLabelText } from '../../../utils/editHistory';
+import HistoryList, { hasHistoryToList } from './HistoryList';
 import { TOOLBAR_ICON_SIZE, ToolbarDivider, toolbarButtonClass } from '../../ui/Toolbar';
 
 /**
@@ -76,9 +76,6 @@ interface EditorToolbarProps {
   onUndo(): void;
   selectedImage: SelectedImage;
   showOriginal: boolean;
-  adjustmentsHistoryLabels: string[];
-  adjustmentsHistoryIndex: number;
-  goToAdjustmentsHistoryIndex(index: number): void;
 }
 
 const EditorToolbar = memo(
@@ -95,9 +92,6 @@ const EditorToolbar = memo(
     onUndo,
     selectedImage,
     showOriginal,
-    adjustmentsHistoryLabels,
-    adjustmentsHistoryIndex,
-    goToAdjustmentsHistoryIndex,
   }: EditorToolbarProps) => {
     const { t } = useTranslation();
     const isAnyLoading = isLoading;
@@ -115,6 +109,7 @@ const EditorToolbar = memo(
     const [displayedResolution, setDisplayedResolution] = useState('');
     // The size the photo is edited and exported at: doubled while Super Resolution is on.
     const upscaleFactor = useEditorStore((state) => getUpscaleFactor(state.adjustments));
+    const hasHistory = useEditorStore((state) => hasHistoryToList(state.historyLabels));
 
     const imageList = useLibraryStore((s) => s.imageList);
     const groupingMode: GroupingMode = useSettingsStore((s) => s.appSettings?.grouping) ?? 'off';
@@ -201,18 +196,6 @@ const EditorToolbar = memo(
       document.addEventListener('mousedown', handleClickOutside);
       return () => document.removeEventListener('mousedown', handleClickOutside);
     }, [isHistoryVisible]);
-
-    useEffect(() => {
-      if (isHistoryVisible && historyContainerRef.current) {
-        const timer = setTimeout(() => {
-          const activeEl = historyContainerRef.current?.querySelector('[data-active="true"]');
-          if (activeEl) {
-            activeEl.scrollIntoView({ block: 'nearest', behavior: 'auto' });
-          }
-        }, 10);
-        return () => clearTimeout(timer);
-      }
-    }, [isHistoryVisible, adjustmentsHistoryIndex]);
 
     const handleButtonKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
       if (e.key === 'Tab') return;
@@ -460,7 +443,7 @@ const EditorToolbar = memo(
             </button>
 
             <AnimatePresence>
-              {isHistoryVisible && (adjustmentsHistoryLabels.length > 1 || adjustmentsHistoryLabels[0]) && (
+              {isHistoryVisible && hasHistory && (
                 <motion.div
                   ref={historyContainerRef}
                   initial={{ opacity: 0, y: -10 }}
@@ -469,56 +452,7 @@ const EditorToolbar = memo(
                   transition={{ duration: 0.15, ease: 'easeOut' }}
                   className="absolute top-full right-0 mt-3 w-96 max-w-[calc(100vw-1.5rem)] max-h-[min(20rem,calc(100vh-8rem))] bg-surface/90 backdrop-blur-md border border-text-secondary/10 shadow-xl rounded-lg overflow-y-auto custom-scrollbar z-50 flex flex-col py-1.5 px-0.5"
                 >
-                  {adjustmentsHistoryLabels.map((recordedLabel, i) => {
-                    const label = historyLabelText(recordedLabel, t);
-                    const isCurrent = i === adjustmentsHistoryIndex;
-                    const isFuture = i > adjustmentsHistoryIndex;
-
-                    const textColor = isCurrent
-                      ? TextColors.button
-                      : isFuture
-                        ? TextColors.secondary
-                        : TextColors.primary;
-                    const textWeight = isCurrent ? TextWeights.medium : TextWeights.normal;
-
-                    return (
-                      <button
-                        key={i}
-                        data-active={isCurrent}
-                        onClick={() => goToAdjustmentsHistoryIndex(i)}
-                        onKeyDown={handleButtonKeyDown}
-                        data-tooltip={recordedLabel ? label : undefined}
-                        className={clsx(
-                          'text-left px-3 py-2 transition-colors mx-1 my-0.5 rounded-md',
-                          isCurrent
-                            ? 'bg-accent'
-                            : isFuture
-                              ? 'opacity-50 hover:bg-bg-primary hover:opacity-100'
-                              : 'hover:bg-bg-primary',
-                        )}
-                      >
-                        <div className="flex justify-between items-center gap-2">
-                          <Text
-                            as="span"
-                            color={textColor}
-                            weight={textWeight}
-                            className="flex-1 line-clamp-2 wrap-break-word"
-                          >
-                            {label}
-                          </Text>
-                          <Text
-                            as="span"
-                            variant={TextVariants.small}
-                            color={textColor}
-                            weight={textWeight}
-                            className="opacity-50 shrink-0"
-                          >
-                            {i === 0 ? '' : i}
-                          </Text>
-                        </div>
-                      </button>
-                    );
-                  })}
+                  <HistoryList />
                 </motion.div>
               )}
             </AnimatePresence>

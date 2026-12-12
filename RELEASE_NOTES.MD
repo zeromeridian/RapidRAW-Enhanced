@@ -5,6 +5,18 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.180.0-dev-snapshots-history — 2026-12-12
+
+### Develop
+
+- **History tab:** a new History tab in Develop's tool switcher (next
+  to Looks, shortcut H, also in the Tools menu) lists the photo's
+  history steps; click a step to go back to it. The Undo/Redo
+  right-click list shows the same steps.
+- **Clear History:** the History tab's button, the Develop menu and an
+  assignable shortcut remove every step of the photo's history except
+  the edit it shows, after asking. The edit itself stays.
+
 ## 1.179.1-dev-snapshots-history — 2026-12-12
 
 ### Develop

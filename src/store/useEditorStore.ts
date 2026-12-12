@@ -411,3 +411,8 @@ export const getZoomPixelSize = (state: Pick<EditorState, 'adjustments' | 'origi
 /** Whether undo has something to restore: an earlier entry, or an edit not yet recorded. */
 export const canUndoEdit = (state: Pick<EditorState, 'adjustments' | 'history' | 'historyIndex'>) =>
   state.historyIndex > 0 || state.adjustments !== state.history[state.historyIndex];
+
+/** Whether Clear History has steps to drop: more than one, or an edit not yet recorded. */
+export const canClearHistory = (
+  state: Pick<EditorState, 'selectedImage' | 'adjustments' | 'history' | 'historyIndex'>,
+) => Boolean(state.selectedImage) && (state.history.length > 1 || canUndoEdit(state));

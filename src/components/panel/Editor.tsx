@@ -210,7 +210,6 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
   const adjustments = useEditorStore((s) => s.adjustments);
   const isGuidedPerspectiveActive = useEditorStore((s) => s.isGuidedPerspectiveActive);
   const adjustmentsHistory = useEditorStore((s) => s.history);
-  const adjustmentsHistoryLabels = useEditorStore((s) => s.historyLabels);
   const adjustmentsHistoryIndex = useEditorStore((s) => s.historyIndex);
   const finalPreviewUrl = useEditorStore((s) => s.finalPreviewUrl);
   const uncroppedAdjustedPreviewUrl = useEditorStore((s) => s.uncroppedAdjustedPreviewUrl);
@@ -248,7 +247,6 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
   const setEditor = useEditorStore((s) => s.setEditor);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
-  const goToHistoryIndex = useEditorStore((s) => s.goToHistoryIndex);
   const canUndo = useEditorStore(canUndoEdit);
   const canRedo = adjustmentsHistoryIndex < adjustmentsHistory.length - 1;
 
@@ -2485,9 +2483,6 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
           onUndo={undo}
           selectedImage={selectedImage}
           showOriginal={showOriginal}
-          adjustmentsHistoryLabels={adjustmentsHistoryLabels}
-          adjustmentsHistoryIndex={adjustmentsHistoryIndex}
-          goToAdjustmentsHistoryIndex={goToHistoryIndex}
         />
       </div>
 

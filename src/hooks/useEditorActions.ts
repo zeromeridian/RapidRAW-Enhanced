@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import {
   useEditorStore,
   debouncedSetHistory,
+  canClearHistory,
   getZoomPixelSize,
   HistoryStepRef,
   RecordedHistory,
@@ -165,6 +166,41 @@ export const applyBatchEditToPaths = async (command: BatchEditCommand, paths: st
   paths.forEach((p) => globalImageCache.delete(p));
   await invoke(command, { paths, historyLabel: i18n.t(BATCH_EDIT_LABELS[command]) });
   await reloadSavedEdits(paths);
+};
+
+/**
+ * Clear History, after asking: the open photo's shown edit stays as its only step, and every
+ * other step (earlier ones and redo) is dropped from its recorded history.
+ */
+export const clearHistory = () => {
+  const { selectedImage } = useEditorStore.getState();
+  if (!canClearHistory(useEditorStore.getState()) || !selectedImage) return;
+  const { path } = selectedImage;
+  useUIStore.getState().setUI({
+    confirmModalState: {
+      confirmText: i18n.t('editor.history.clear'),
+      confirmVariant: 'destructive',
+      isOpen: true,
+      message: i18n.t('editor.history.clearConfirm'),
+      onConfirm: async () => {
+        // The pending edit is saved first, so the state that stays is the one shown.
+        debouncedSetHistory.flush();
+        await debouncedSave.flush();
+        if (useEditorStore.getState().selectedImage?.path !== path) return;
+        try {
+          const recorded = await invoke<RecordedHistory>(Invokes.ClearHistory, {
+            path,
+            historyLabel: i18n.t('editor.history.cleared'),
+          });
+          const { selectedImage: shown, adjustments, resetHistory } = useEditorStore.getState();
+          if (shown?.path === path) resetHistory(adjustments, recorded);
+        } catch (err) {
+          toast.error(i18n.t('editor.history.clearFailed', { error: String(err) }));
+        }
+      },
+      title: i18n.t('editor.history.clear'),
+    },
+  });
 };
 
 export function useEditorActions() {

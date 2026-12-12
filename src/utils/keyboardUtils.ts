@@ -453,6 +453,12 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     section: 'panels',
   },
   {
+    action: 'toggle_history',
+    description: 'settings.keybinds.actions.toggle_history',
+    defaultCombo: ['KeyH'],
+    section: 'panels',
+  },
+  {
     action: 'toggle_metadata',
     description: 'settings.keybinds.actions.toggle_metadata',
     defaultCombo: ['KeyI'],
@@ -532,6 +538,12 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     action: 'reset_adjustments',
     description: 'settings.keybinds.actions.reset_adjustments',
     defaultCombo: ['ctrl', 'shift', 'KeyR'],
+    section: 'editing',
+  },
+  {
+    action: 'clear_history',
+    description: 'settings.keybinds.actions.clear_history',
+    defaultCombo: [],
     section: 'editing',
   },
   {

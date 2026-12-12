@@ -409,7 +409,8 @@ pub fn record_change(metadata: &mut ImageMetadata, label: &str) {
 }
 
 /// Starts a new history at the photo's adjustments, its first state named `label`: a virtual
-/// copy or a duplicate keeps the edit it was made from but none of its history.
+/// copy or a duplicate keeps the edit it was made from but none of its history, and Clear
+/// History keeps the edit and drops every other state.
 pub fn start_fresh(metadata: &mut ImageMetadata, label: String) {
     metadata.history = None;
     metadata.mask_bitmaps.clear();
@@ -766,6 +767,35 @@ mod tests {
         assert_eq!(shown.steps[0].label, "Created from IMG_1.ORF");
         assert_eq!(state_of(&mut metadata, &shown.steps[0].id), Some(masked));
         assert_eq!(metadata.mask_bitmaps.len(), 1);
+    }
+
+    #[test]
+    fn clearing_after_undo_keeps_the_shown_edit_and_drops_the_images_of_the_rest() {
+        let mut metadata = metadata_with(json!({ "exposure": 0 }));
+        let masked = json!({ "exposure": 1, "masks": [{ "subMasks": [{ "parameters": { "maskDataBase64": "D".repeat(4096) } }] }] });
+        record_editor_save(
+            &mut metadata,
+            json!({ "exposure": 1 }),
+            &step("a", Some("base"), "Exposure"),
+        );
+        record_editor_save(&mut metadata, masked, &step("b", Some("a"), "Mask"));
+        // Undo to the exposure step, which the editor saves under its known id.
+        record_editor_save(
+            &mut metadata,
+            json!({ "exposure": 1 }),
+            &step("a", Some("base"), "Exposure"),
+        );
+
+        start_fresh(&mut metadata, "History cleared".to_string());
+        let shown = summary(&mut metadata);
+        assert_eq!(shown.position, 0);
+        assert_eq!(shown.steps.len(), 1);
+        assert_eq!(shown.steps[0].label, "History cleared");
+        assert_eq!(
+            state_of(&mut metadata, &shown.steps[0].id),
+            Some(json!({ "exposure": 1 }))
+        );
+        assert!(metadata.mask_bitmaps.is_empty());
     }
 
     #[test]

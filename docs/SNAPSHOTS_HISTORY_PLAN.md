@@ -193,7 +193,10 @@ unchanged.
   - Cost: the `.tirdata` holds each mask image twice (inline in the live
     adjustments and once in `mask_bitmaps`); each save hashes the
     adjustments twice and rebuilds one state.
-- Phase 2 built as `1.179.0` (2026-12-12, not committed). As built:
+- Phase 2 done: `1.179.0`–`1.179.1`, owner "all checks ok", commit
+  `69593ace` (2026-12-12; `1.179.1`: the Undo/Redo right-click opens the
+  history while both are disabled and shows a single named entry). As
+  built:
   - `edit_history::start_change` (right after loading the sidecar) and
     `record_change(label)` (before saving) around every command that
     changes an edit: `apply_adjustments_to_paths` (paste, Auto Sync, AI
@@ -217,3 +220,18 @@ unchanged.
     ThisIsRAW history" instead of a "Read from XMP" step: naming them
     would hash every photo's edit on each folder listing (the import runs
     there); the safety net already shows them as one step.
+- Phase 3 built: `1.180.0` (2026-12-12), awaiting owner checks. As
+  built:
+  - `Panel.History` (`HistoryPanel.tsx`), in the switcher's last group
+    after Looks; shortcut `toggle_history` (H, unused before), Tools
+    menu entry. The list is one component, `HistoryList.tsx`, shown by
+    the tab and the Undo/Redo dropdown (moved out of `EditorToolbar`).
+  - Clear History: `clearHistory` in `useEditorActions.ts` asks first,
+    records and saves the pending edit, then the Rust command
+    `clear_history` runs `start_fresh` (base = the saved edit, steps
+    and unused images dropped) and returns the summary for
+    `resetHistory`. The single state is named "History cleared". Entry
+    points: the tab's button, the Develop menu, keybind
+    `clear_history` (unassigned by default, as in LrC). Enabled with
+    more than one step or an unrecorded edit (`canClearHistory`).
+  - The Snapshots area joins the tab in phase 4.

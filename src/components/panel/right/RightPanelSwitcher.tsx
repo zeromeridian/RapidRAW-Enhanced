@@ -11,6 +11,7 @@ import {
   Tag,
   Orbit,
   Blend,
+  History,
   type LucideIcon,
 } from 'lucide-react';
 import clsx from 'clsx';
@@ -33,7 +34,7 @@ interface RightPanelSwitcherProps {
   isInstantTransition: boolean;
 }
 
-/** Develop's tools: adjust and frame the photo, grade it, local work, then presets (owner's order). */
+/** Develop's tools: adjust and frame the photo, grade it, local work, then presets and history (owner's order). */
 const editingPanelGroups: Array<Array<PanelOptions>> = [
   [
     { id: Panel.Adjustments, icon: SlidersHorizontal, title: 'editor.switcher.tooltips.adjust' },
@@ -48,7 +49,10 @@ const editingPanelGroups: Array<Array<PanelOptions>> = [
     { id: Panel.Masks, icon: Layers, title: 'editor.switcher.tooltips.masks' },
     { id: Panel.Ai, icon: Paintbrush, title: 'editor.switcher.tooltips.inpaint' },
   ],
-  [{ id: Panel.Presets, icon: SwatchBook, title: 'editor.switcher.tooltips.looks' }],
+  [
+    { id: Panel.Presets, icon: SwatchBook, title: 'editor.switcher.tooltips.looks' },
+    { id: Panel.History, icon: History, title: 'editor.history.title' },
+  ],
 ];
 
 // Info, Tagging, and Export are top-bar switches; only without the top bar (Android) are they here.

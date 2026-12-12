@@ -636,7 +636,8 @@ details are in `RELEASE_NOTES.MD`.
 - **Focus Mode** (Lightroom Classic's Solo Mode) on the same section
   right-click menus (photo and masks), with a check mark when on, as well
   as in Settings → Interface: opening a section closes the others.
-- Readable **edit history** (right-click Undo/Redo): each step is named when
+- Readable **edit history** (Develop's History tab, shortcut H, and
+  right-click Undo/Redo; click a step to go there): each step is named when
   it is made, with the changed controls and their values, mask, HSL, curve,
   and crop details; presets, Paste, Reset, and Auto Adjust are separate,
   named steps. Each photo keeps its last 500 steps in its `.tirdata`
@@ -648,7 +649,8 @@ details are in `RELEASE_NOTES.MD`.
   duplicate keeps the edit and starts its own history ("Created from
   …"). An edit made outside the history (an XMP written elsewhere, an
   older version) shows as one step, "Changed outside ThisIsRAW
-  history".
+  history". **Clear History** (History tab, Develop menu, assignable
+  shortcut) keeps only the shown edit, as "History cleared".
 - Optional neutral grey editor canvas and click-to-100% zoom.
 - Single-row photo information bar in Develop (file name, resolution, and
   capture details); clicking it hides or shows the capture details, and the

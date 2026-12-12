@@ -6511,6 +6511,25 @@ pub async fn load_history_state(
     .await
 }
 
+/// Clears the photo's recorded history (Clear History): its saved edit becomes the only state,
+/// named `history_label`. Returns the new history for the editor's undo list.
+#[tauri::command]
+pub async fn clear_history(
+    path: String,
+    history_label: String,
+    app_handle: AppHandle,
+) -> Result<crate::edit_history::HistorySummary, String> {
+    crate::blocking_command::run_in_file_order(&app_handle, move || {
+        let (_, sidecar_path) = parse_virtual_path(&path);
+        let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+        crate::edit_history::start_fresh(&mut metadata, history_label);
+        let json = serde_json::to_string_pretty(&metadata).map_err(|e| e.to_string())?;
+        write_metadata_file(&sidecar_path, &json)?;
+        Ok(crate::edit_history::summary(&mut metadata))
+    })
+    .await
+}
+
 fn get_presets_path(app_handle: &AppHandle) -> Result<std::path::PathBuf, String> {
     let presets_dir = app_handle
         .path()

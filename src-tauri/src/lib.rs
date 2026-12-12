@@ -3039,6 +3039,7 @@ pub fn run() {
             file_management::apply_adjustments_to_paths,
             file_management::load_metadata,
             file_management::load_history_state,
+            file_management::clear_history,
             file_management::load_presets,
             file_management::save_presets,
             file_management::get_or_create_internal_library_root,

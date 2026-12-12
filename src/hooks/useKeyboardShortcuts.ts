@@ -4,12 +4,12 @@ import { ImageFile, Panel, ExifOverlay, LibraryDisplayMode, stepBrushSize } from
 import { brushKindForPanel, updateBrushSettings } from '../utils/brushSettings';
 import i18n from 'i18next';
 import { KEYBIND_DEFINITIONS, getEffectiveCombo, isTextEntryTarget, normalizeCombo } from '../utils/keyboardUtils';
-import { EditorState, canUndoEdit, getZoomPixelSize, useEditorStore } from '../store/useEditorStore';
+import { EditorState, canClearHistory, canUndoEdit, getZoomPixelSize, useEditorStore } from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { canToggleLibraryPanel, isModalOpen, useUIStore } from '../store/useUIStore';
 import { useProcessStore } from '../store/useProcessStore';
-import { applyCrop, cancelCrop, toggleAutoSync, useEditorActions } from './useEditorActions';
+import { applyCrop, cancelCrop, clearHistory, toggleAutoSync, useEditorActions } from './useEditorActions';
 import {
   canRefinePhotos,
   getActionPaths,
@@ -291,6 +291,13 @@ export const useKeyboardShortcuts = ({
         execute: (e: KeyboardEvent) => {
           e.preventDefault();
           handleResetEdit();
+        },
+      },
+      clear_history: {
+        shouldFire: (s: ReturnType<typeof getStoreState>) => canClearHistory(s.editor),
+        execute: (e: KeyboardEvent) => {
+          e.preventDefault();
+          clearHistory();
         },
       },
       copy_image_path: {
@@ -622,6 +629,13 @@ export const useKeyboardShortcuts = ({
         execute: (e: any, s: any) => {
           e.preventDefault();
           s.ui.setRightPanel(Panel.Presets);
+        },
+      },
+      toggle_history: {
+        shouldFire: (s: ReturnType<typeof getStoreState>) => !!s.editor.selectedImage,
+        execute: (e: KeyboardEvent, s: ReturnType<typeof getStoreState>) => {
+          e.preventDefault();
+          s.ui.setRightPanel(Panel.History);
         },
       },
       // Metadata and Export also work in the Library, as the top bar's Info and Export switches (owner 2026-11-27).
