@@ -1,3 +1,4 @@
+import type { ParseKeys, TFunction } from 'i18next';
 import type { Adjustments, AiPatch, MaskContainer } from './adjustments';
 
 type Values = Record<string, unknown>;
@@ -253,3 +254,15 @@ export function describeHistoryChange(before: Adjustments, after: Adjustments): 
   const extra = unique.length - MAX_CHANGES;
   return unique.slice(0, MAX_CHANGES).join(', ') + (extra > 0 ? ` (+${extra} more)` : '');
 }
+
+/** The labels of the steps the backend records (`edit_history.rs`), and their translations. */
+const RECORDED_LABELS: Record<string, ParseKeys> = {
+  '@changedOutside': 'editor.history.changedOutside',
+};
+
+/** A history step's label as shown: the backend's own steps translated; the first state has no label. */
+export const historyLabelText = (label: string, t: TFunction): string => {
+  const recorded = RECORDED_LABELS[label];
+  if (recorded) return t(recorded);
+  return label || t('editor.history.initialState');
+};

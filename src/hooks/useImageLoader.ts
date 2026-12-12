@@ -68,7 +68,7 @@ export function useImageLoader(
           }
 
           setEditor({ adjustments: initialAdjusts });
-          resetHistory(initialAdjusts);
+          resetHistory(initialAdjusts, metadata.edit_history);
           prevAdjustmentsRef.current = { path: selectedImage.path, adjustments: initialAdjusts };
         } catch (err) {
           console.error('Failed to load metadata early:', err);

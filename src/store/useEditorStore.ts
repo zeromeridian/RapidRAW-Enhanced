@@ -1,6 +1,7 @@
 import { RefObject } from 'react';
 import { create } from 'zustand';
 import debounce from 'lodash.debounce';
+import { invoke } from '@tauri-apps/api/core';
 import {
   Adjustments,
   INITIAL_ADJUSTMENTS,
@@ -8,10 +9,12 @@ import {
   AiPatch,
   CropGeometry,
   getUpscaleFactor,
+  normalizeLoadedAdjustments,
   pickCropGeometry,
   SliderPreview,
 } from '../utils/adjustments';
 import {
+  Invokes,
   SelectedImage,
   WaveformData,
   BrushKind,
@@ -29,8 +32,30 @@ import type { TargetedAdjustment } from '../utils/targetedAdjustment';
 import { INITIAL_ZONE_SELECTION, ZoneHover, ZoneSelection } from '../utils/zoneTint';
 import type { CenterMarker } from '../utils/centerMarkers';
 
-/** Undo history keeps at most this many steps; the oldest is dropped first. */
-const MAX_HISTORY_STEPS = 50;
+/**
+ * Undo history keeps at most this many steps after its first state; the oldest is dropped first.
+ * The photo's recorded history keeps as many (`MAX_HISTORY_STEPS` in `edit_history.rs`).
+ */
+const MAX_HISTORY_STEPS = 500;
+
+/** A photo's recorded history as `load_metadata` returns it (`edit_history.rs` `HistorySummary`). */
+export interface RecordedHistory {
+  /** Every kept state, its first state first (label ''). */
+  steps: { id: string; label: string }[];
+  /** The state the photo shows. */
+  position: number;
+}
+
+/** The history step a save shows (`edit_history.rs` `HistoryStepRef`). */
+export interface HistoryStepRef {
+  /** '' for a state without a recorded id, saved without changing history. */
+  id: string;
+  /** The step `id` follows. */
+  parentId: string | null;
+  label: string;
+}
+
+const newHistoryId = () => crypto.randomUUID();
 
 export interface InteractivePatch {
   url: string;
@@ -56,9 +81,14 @@ export interface EditorState {
   isGuidedPerspectiveActive: boolean;
 
   // History State
-  history: Adjustments[];
+  /** The adjustments of each history step; null for a recorded step not loaded yet (`goToHistoryIndex` loads it). */
+  history: (Adjustments | null)[];
   /** One readable name per history step, recorded when it is pushed; the initial step is ''. */
   historyLabels: string[];
+  /** Each step's id in the photo's recorded history ('' when it has none yet). */
+  historyIds: string[];
+  /** The id the next pushed step gets; a save of an edit not pushed yet records it under this id. */
+  nextHistoryId: string;
   historyIndex: number;
 
   // Previews & Overlays
@@ -157,7 +187,8 @@ export interface EditorState {
   pushHistory: (newAdjustments: Adjustments, label?: string) => void;
   undo: () => void;
   redo: () => void;
-  resetHistory: (initialState: Adjustments) => void;
+  /** Starts the undo history at `initialState`, the photo's `recorded` history when given. */
+  resetHistory: (initialState: Adjustments, recorded?: RecordedHistory) => void;
   goToHistoryIndex: (index: number) => void;
 }
 
@@ -171,13 +202,15 @@ export const canvasToolState = (activeTool: Partial<CanvasToolState> = {}): Canv
   ...activeTool,
 });
 
-export const useEditorStore = create<EditorState>((set) => ({
+export const useEditorStore = create<EditorState>((set, get) => ({
   selectedImage: null,
   adjustments: INITIAL_ADJUSTMENTS,
   previewOverride: null,
   isGuidedPerspectiveActive: false,
   history: [INITIAL_ADJUSTMENTS],
   historyLabels: [''],
+  historyIds: [''],
+  nextHistoryId: newHistoryId(),
   historyIndex: 0,
 
   finalPreviewUrl: null,
@@ -250,64 +283,87 @@ export const useEditorStore = create<EditorState>((set) => ({
 
   pushHistory: (newAdj, label) =>
     set((state) => {
-      const newHistory = state.history.slice(0, state.historyIndex + 1);
-      const newLabels = state.historyLabels.slice(0, state.historyIndex + 1);
-      newLabels.push(label || describeHistoryChange(state.history[state.historyIndex], newAdj));
+      const keep = state.historyIndex + 1;
+      const newHistory = state.history.slice(0, keep);
+      const newLabels = state.historyLabels.slice(0, keep);
+      const newIds = state.historyIds.slice(0, keep);
+      newLabels.push(label || describeHistoryChange(state.history[state.historyIndex] ?? newAdj, newAdj));
       newHistory.push(newAdj);
-      if (newHistory.length > MAX_HISTORY_STEPS) {
+      newIds.push(state.nextHistoryId);
+      if (newHistory.length > MAX_HISTORY_STEPS + 1) {
         newHistory.shift();
         newLabels.shift();
+        newIds.shift();
       }
-      return { history: newHistory, historyLabels: newLabels, historyIndex: newHistory.length - 1 };
+      return {
+        history: newHistory,
+        historyLabels: newLabels,
+        historyIds: newIds,
+        nextHistoryId: newHistoryId(),
+        historyIndex: newHistory.length - 1,
+      };
     }),
 
   undo: () => {
     debouncedSetHistory.flush();
-    set((state) => {
-      if (state.historyIndex > 0) {
-        const newIndex = state.historyIndex - 1;
-        return { historyIndex: newIndex, adjustments: state.history[newIndex] };
-      }
-      return state;
-    });
+    const { historyIndex, goToHistoryIndex } = get();
+    if (historyIndex > 0) goToHistoryIndex(historyIndex - 1);
   },
 
   redo: () => {
     debouncedSetHistory.flush();
-    set((state) => {
-      if (state.historyIndex < state.history.length - 1) {
-        const newIndex = state.historyIndex + 1;
-        return { historyIndex: newIndex, adjustments: state.history[newIndex] };
-      }
-      return state;
-    });
+    const { historyIndex, history, goToHistoryIndex } = get();
+    if (historyIndex < history.length - 1) goToHistoryIndex(historyIndex + 1);
   },
 
-  resetHistory: (initialState) =>
-    set((state) => ({
-      history: [initialState],
-      historyLabels: [''],
-      historyIndex: 0,
-      adjustments: initialState,
-      // A photo loaded while Crop is open starts a new crop session from its own values.
-      ...(state.cropSessionSnapshot
-        ? {
-            cropSessionSnapshot: {
-              path: state.selectedImage?.path ?? null,
-              geometry: pickCropGeometry(initialState),
-            },
-          }
-        : {}),
-    })),
+  resetHistory: (initialState, recorded) =>
+    set((state) => {
+      const steps = recorded?.steps.length ? recorded.steps : [{ id: '', label: '' }];
+      const position = Math.min(recorded?.position ?? 0, steps.length - 1);
+      return {
+        history: steps.map((_, i) => (i === position ? initialState : null)),
+        historyLabels: steps.map((step) => step.label),
+        historyIds: steps.map((step) => step.id),
+        nextHistoryId: newHistoryId(),
+        historyIndex: position,
+        adjustments: initialState,
+        // A photo loaded while Crop is open starts a new crop session from its own values.
+        ...(state.cropSessionSnapshot
+          ? {
+              cropSessionSnapshot: {
+                path: state.selectedImage?.path ?? null,
+                geometry: pickCropGeometry(initialState),
+              },
+            }
+          : {}),
+      };
+    }),
 
   goToHistoryIndex: (index) => {
     debouncedSetHistory.flush();
-    set((state) => {
-      if (index >= 0 && index < state.history.length) {
-        return { historyIndex: index, adjustments: state.history[index] };
-      }
-      return state;
-    });
+    const { history, historyIds, selectedImage } = get();
+    if (index < 0 || index >= history.length) return;
+    const loaded = history[index];
+    if (loaded) {
+      set({ historyIndex: index, adjustments: loaded });
+      return;
+    }
+    // A step recorded before the photo was opened is loaded from its sidecar.
+    const path = selectedImage?.path;
+    const id = historyIds[index];
+    if (!path || !id) return;
+    invoke<Adjustments | null>(Invokes.LoadHistoryState, { path, id })
+      .then((state) => {
+        const current = get();
+        if (!state || current.selectedImage?.path !== path || current.historyIds[index] !== id) return;
+        const adjustments: Adjustments = normalizeLoadedAdjustments(state);
+        set({
+          history: current.history.map((step, i) => (i === index ? adjustments : step)),
+          historyIndex: index,
+          adjustments,
+        });
+      })
+      .catch((err) => console.error('Failed to load a history step:', err));
   },
 }));
 
@@ -319,7 +375,30 @@ export const debouncedSetHistory = debounce((newAdj: Adjustments, label?: string
   useEditorStore.getState().pushHistory(newAdj, label);
 }, 500);
 
-/** Whether undo has something to restore: an earlier entry, or an edit not yet recorded. */
+/**
+ * The history step a save of `adjustments` records: the shown step when they are its adjustments
+ * (after undo, redo or a push), otherwise the edit not pushed yet, under `nextHistoryId`.
+ */
+export const historyStepToSave = (
+  state: Pick<EditorState, 'history' | 'historyIds' | 'historyLabels' | 'historyIndex' | 'nextHistoryId'>,
+  adjustments: Adjustments,
+): HistoryStepRef => {
+  const { history, historyIds, historyLabels, historyIndex } = state;
+  const shown = history[historyIndex];
+  if (adjustments === shown) {
+    return {
+      id: historyIds[historyIndex],
+      parentId: historyIds[historyIndex - 1] || null,
+      label: historyLabels[historyIndex],
+    };
+  }
+  return {
+    id: state.nextHistoryId,
+    parentId: historyIds[historyIndex] || null,
+    label: shown ? describeHistoryChange(shown, adjustments) : '',
+  };
+};
+
 /**
  * The size zoom percentages count in: the photo's, doubled while Super Resolution is on, so 100 %
  * shows one rendered pixel per screen pixel. Crops, masks and `imageRenderSize` stay in photo pixels.
@@ -329,5 +408,6 @@ export const getZoomPixelSize = (state: Pick<EditorState, 'adjustments' | 'origi
   return { width: state.originalSize.width * factor, height: state.originalSize.height * factor };
 };
 
+/** Whether undo has something to restore: an earlier entry, or an edit not yet recorded. */
 export const canUndoEdit = (state: Pick<EditorState, 'adjustments' | 'history' | 'historyIndex'>) =>
   state.historyIndex > 0 || state.adjustments !== state.history[state.historyIndex];

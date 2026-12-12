@@ -5,6 +5,20 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.178.0-dev-snapshots-history — 2026-12-12
+
+### Develop
+
+- **Edit history that stays with the photo:** each photo now keeps the
+  history of its edits, up to the last 500 steps, like Lightroom
+  Classic. Switch to another photo or restart ThisIsRAW, come back, and
+  Undo, Redo and the history list (right-click Undo or Redo) still go
+  back through every step. Virtual copies keep their own history.
+- An edit made outside ThisIsRAW's history (for example in another
+  ThisIsRAW through the XMP, or by a Library command) appears as one
+  step, "Changed outside ThisIsRAW history", so the list always matches
+  the photo.
+
 ## 1.177.0-dev-foreground-edges — 2026-12-12
 
 ### Masks

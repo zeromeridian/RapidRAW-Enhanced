@@ -639,7 +639,12 @@ details are in `RELEASE_NOTES.MD`.
 - Readable **edit history** (right-click Undo/Redo): each step is named when
   it is made, with the changed controls and their values, mask, HSL, curve,
   and crop details; presets, Paste, Reset, and Auto Adjust are separate,
-  named steps.
+  named steps. Each photo keeps its last 500 steps in its `.tirdata`
+  (a virtual copy in its own), so history survives switching photos and
+  restarting; mask images are stored once however many steps use them.
+  An edit made outside the history (another computer's XMP, an older
+  version, a Library batch command for now) shows as one step,
+  "Changed outside ThisIsRAW history".
 - Optional neutral grey editor canvas and click-to-100% zoom.
 - Single-row photo information bar in Develop (file name, resolution, and
   capture details); clicking it hides or shows the capture details, and the

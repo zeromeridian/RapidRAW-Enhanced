@@ -1019,7 +1019,7 @@ pub async fn load_image(
     Ok(LoadImageResult {
         width: orig_width,
         height: orig_height,
-        metadata,
+        metadata: crate::edit_history::without_history(metadata),
         exif: decoded.exif,
         is_raw,
         decode_notice: decoded.notice,

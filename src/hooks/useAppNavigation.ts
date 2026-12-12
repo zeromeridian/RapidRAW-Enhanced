@@ -383,9 +383,14 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
             }
             if (!isSliderDragging && JSON.stringify(cached.adjustments) !== JSON.stringify(freshAdjustments)) {
               setEditor({ adjustments: freshAdjustments });
-              resetHistory(freshAdjustments);
+              resetHistory(freshAdjustments, metadata.edit_history);
               prevAdjustmentsRef.current = { path, adjustments: freshAdjustments };
               globalImageCache.set(path, { ...cached, adjustments: freshAdjustments });
+            } else {
+              // The cached edit is still the saved one: take the photo's recorded history unless
+              // an edit was made meanwhile.
+              const { history, adjustments: current } = useEditorStore.getState();
+              if (history.length === 1 && current === history[0]) resetHistory(current, metadata.edit_history);
             }
           })
           .catch((err) => console.error('Failed background metadata sync on cache hit:', err));

@@ -5391,10 +5391,13 @@ pub fn move_files(
     Ok(())
 }
 
+/// Saves the editor's adjustments for `path` and records them as the history step
+/// `history_step` names (`edit_history::record_editor_save`).
 #[tauri::command]
 pub async fn save_metadata_and_update_thumbnail(
     path: String,
     adjustments: Value,
+    history_step: Option<crate::edit_history::HistoryStepRef>,
     app_handle: AppHandle,
 ) -> Result<(), String> {
     let order_handle = app_handle.clone();
@@ -5403,6 +5406,7 @@ pub async fn save_metadata_and_update_thumbnail(
         save_metadata_and_update_thumbnail_blocking(
             path,
             adjustments,
+            history_step.unwrap_or_default(),
             app_handle,
             state_handle.state(),
         )
@@ -5413,6 +5417,7 @@ pub async fn save_metadata_and_update_thumbnail(
 fn save_metadata_and_update_thumbnail_blocking(
     path: String,
     adjustments: Value,
+    history_step: crate::edit_history::HistoryStepRef,
     app_handle: AppHandle,
     state: tauri::State<AppState>,
 ) -> Result<(), String> {
@@ -5429,7 +5434,7 @@ fn save_metadata_and_update_thumbnail_blocking(
         );
     }
 
-    metadata.adjustments = final_adjustments;
+    crate::edit_history::record_editor_save(&mut metadata, final_adjustments, &history_step);
 
     let xmp = load_settings(app_handle.clone())
         .ok()
@@ -5628,6 +5633,10 @@ pub async fn apply_adjustments_to_paths(
             }
 
             existing_metadata.adjustments = new_adjustments;
+            if editor_path.as_ref() == Some(path) {
+                // The editor records this paste as its own step with its next save.
+                crate::edit_history::adopt_editor_write(&mut existing_metadata);
+            }
 
             let _ = save_metadata(
                 &source_path,
@@ -6370,8 +6379,17 @@ fn set_rating_for_paths_blocking(
     Ok(())
 }
 
+/// A photo's metadata as `load_metadata` returns it: the sidecar without its recorded history,
+/// and the summary of that history for the editor's undo list.
+#[derive(Serialize)]
+pub struct LoadedMetadata {
+    #[serde(flatten)]
+    metadata: ImageMetadata,
+    edit_history: crate::edit_history::HistorySummary,
+}
+
 #[tauri::command]
-pub async fn load_metadata(path: String, app_handle: AppHandle) -> Result<ImageMetadata, String> {
+pub async fn load_metadata(path: String, app_handle: AppHandle) -> Result<LoadedMetadata, String> {
     let order_handle = app_handle.clone();
     crate::blocking_command::run_in_file_order(&order_handle, move || {
         load_metadata_blocking(path, app_handle)
@@ -6379,7 +6397,7 @@ pub async fn load_metadata(path: String, app_handle: AppHandle) -> Result<ImageM
     .await
 }
 
-fn load_metadata_blocking(path: String, app_handle: AppHandle) -> Result<ImageMetadata, String> {
+fn load_metadata_blocking(path: String, app_handle: AppHandle) -> Result<LoadedMetadata, String> {
     let settings = load_settings(app_handle.clone()).unwrap_or_default();
     let enable_xmp_sync = settings.enable_xmp_sync.unwrap_or(false);
 
@@ -6394,18 +6412,53 @@ fn load_metadata_blocking(path: String, app_handle: AppHandle) -> Result<ImageMe
         let _ = write_metadata_file(&sidecar_path, &json);
     }
 
-    crate::tone_mapping::apply_default_tone_mapper(
-        &mut metadata.adjustments,
-        is_raw_file(&source_path),
-    );
-    apply_default_lens_profile(
+    let edit_history = crate::edit_history::summary(&mut metadata);
+    let mut metadata = crate::edit_history::without_history(metadata);
+    apply_loaded_defaults(
         &mut metadata.adjustments,
         &metadata.exif,
         &source_path,
         &settings,
     );
 
-    Ok(metadata)
+    Ok(LoadedMetadata {
+        metadata,
+        edit_history,
+    })
+}
+
+/// Adds what Develop shows for a photo without saving it: the default tone mapper and lens
+/// profile.
+fn apply_loaded_defaults(
+    adjustments: &mut Value,
+    sidecar_exif: &Option<HashMap<String, String>>,
+    source_path: &Path,
+    settings: &AppSettings,
+) {
+    crate::tone_mapping::apply_default_tone_mapper(adjustments, is_raw_file(source_path));
+    apply_default_lens_profile(adjustments, sidecar_exif, source_path, settings);
+}
+
+/// The adjustments of the photo's recorded history step `id`, as `load_metadata` returns them,
+/// or `None` when the photo no longer keeps that step.
+#[tauri::command]
+pub async fn load_history_state(
+    path: String,
+    id: String,
+    app_handle: AppHandle,
+) -> Result<Option<Value>, String> {
+    let order_handle = app_handle.clone();
+    crate::blocking_command::run_in_file_order(&order_handle, move || {
+        let settings = load_settings(app_handle).unwrap_or_default();
+        let (source_path, sidecar_path) = parse_virtual_path(&path);
+        let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+        let Some(mut state) = crate::edit_history::state_of(&mut metadata, &id) else {
+            return Ok(None);
+        };
+        apply_loaded_defaults(&mut state, &metadata.exif, &source_path, &settings);
+        Ok(Some(state))
+    })
+    .await
 }
 
 fn get_presets_path(app_handle: &AppHandle) -> Result<std::path::PathBuf, String> {

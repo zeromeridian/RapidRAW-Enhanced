@@ -11,7 +11,7 @@ import Text from '../ui/Text';
 import { TextColors, TextVariants } from '../../types/typography';
 import { presetTreeInShownOrder, UserPreset } from '../../hooks/usePresets';
 import { PresetBatchTarget } from '../../store/useUIStore';
-import { useEditorStore } from '../../store/useEditorStore';
+import { RecordedHistory, useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { normalizeLoadedAdjustments } from '../../utils/adjustments';
 import { masksForApplying, withMasks } from '../../utils/maskUtils';
@@ -134,11 +134,14 @@ export default function PresetBatchModal({ isOpen, onClose, target }: PresetBatc
     );
     for (const path of paths) {
       try {
-        const metadata = await invoke<{ adjustments?: Record<string, unknown> }>(Invokes.LoadMetadata, { path });
+        const metadata = await invoke<{ adjustments?: Record<string, unknown>; edit_history: RecordedHistory }>(
+          Invokes.LoadMetadata,
+          { path },
+        );
         if (!metadata.adjustments || metadata.adjustments.is_null) continue;
         const normalized = normalizeLoadedAdjustments(metadata.adjustments);
         if (selectedImage?.path === path) {
-          useEditorStore.getState().resetHistory(normalized);
+          useEditorStore.getState().resetHistory(normalized, metadata.edit_history);
         }
         if (libraryActivePath === path) {
           useLibraryStore.getState().setLibrary({ libraryActiveAdjustments: normalized });

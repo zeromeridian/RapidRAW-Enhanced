@@ -85,6 +85,13 @@ pub struct ImageMetadata {
     /// newer edit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xmp_adjustments_digest: Option<String>,
+    /// The recorded edit history (`edit_history`, Plan item 130); `None` until it is first
+    /// recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<crate::edit_history::EditHistory>,
+    /// The images `history` refers to by hash, each stored once (`edit_history`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub mask_bitmaps: std::collections::BTreeMap<String, Value>,
     /// Top-level fields this version does not know (written by a newer ThisIsRAW), kept as they
     /// are when the sidecar is rewritten.
     #[serde(flatten)]
@@ -104,6 +111,8 @@ impl Default for ImageMetadata {
             embedded_xmp_modified: None,
             preserved_file_name: None,
             xmp_adjustments_digest: None,
+            history: None,
+            mask_bitmaps: std::collections::BTreeMap::new(),
             unknown_fields: serde_json::Map::new(),
         }
     }

@@ -33,6 +33,7 @@ import { getShotDetails, hasShotDetails } from '../../../utils/exifValues';
 import { useUIStore } from '../../../store/useUIStore';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { getUpscaleFactor } from '../../../utils/adjustments';
+import { historyLabelText } from '../../../utils/editHistory';
 import { TOOLBAR_ICON_SIZE, ToolbarDivider, toolbarButtonClass } from '../../ui/Toolbar';
 
 /**
@@ -466,7 +467,8 @@ const EditorToolbar = memo(
                   transition={{ duration: 0.15, ease: 'easeOut' }}
                   className="absolute top-full right-0 mt-3 w-96 max-w-[calc(100vw-1.5rem)] max-h-[min(20rem,calc(100vh-8rem))] bg-surface/90 backdrop-blur-md border border-text-secondary/10 shadow-xl rounded-lg overflow-y-auto custom-scrollbar z-50 flex flex-col py-1.5 px-0.5"
                 >
-                  {adjustmentsHistoryLabels.map((label, i) => {
+                  {adjustmentsHistoryLabels.map((recordedLabel, i) => {
+                    const label = historyLabelText(recordedLabel, t);
                     const isCurrent = i === adjustmentsHistoryIndex;
                     const isFuture = i > adjustmentsHistoryIndex;
 
@@ -483,7 +485,7 @@ const EditorToolbar = memo(
                         data-active={isCurrent}
                         onClick={() => goToAdjustmentsHistoryIndex(i)}
                         onKeyDown={handleButtonKeyDown}
-                        data-tooltip={label || undefined}
+                        data-tooltip={recordedLabel ? label : undefined}
                         className={clsx(
                           'text-left px-3 py-2 transition-colors mx-1 my-0.5 rounded-md',
                           isCurrent
@@ -500,7 +502,7 @@ const EditorToolbar = memo(
                             weight={textWeight}
                             className="flex-1 line-clamp-2 wrap-break-word"
                           >
-                            {label || 'Initial State'}
+                            {label}
                           </Text>
                           <Text
                             as="span"

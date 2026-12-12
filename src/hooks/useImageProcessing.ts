@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useMemo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import debounce from 'lodash.debounce';
-import { useEditorStore } from '../store/useEditorStore';
+import { historyStepToSave, useEditorStore } from '../store/useEditorStore';
 import { useUIStore } from '../store/useUIStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useLibraryStore } from '../store/useLibraryStore';
@@ -482,7 +482,11 @@ export function useImageProcessing(
         const prev = prevAdjustmentsRef.current;
         const isSamePhoto = prev?.path === selectedImage.path;
         if (isSamePhoto && prev.adjustments !== storedAdjustments) {
-          debouncedSave(selectedImage.path, storedAdjustments);
+          debouncedSave(
+            selectedImage.path,
+            storedAdjustments,
+            historyStepToSave(useEditorStore.getState(), storedAdjustments),
+          );
         }
 
         const otherPaths = multiSelectedPaths.filter((p) => p !== selectedImage.path);

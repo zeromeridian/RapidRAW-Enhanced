@@ -3,7 +3,13 @@ import { invoke } from '@tauri-apps/api/core';
 import debounce from 'lodash.debounce';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
-import { useEditorStore, debouncedSetHistory, getZoomPixelSize } from '../store/useEditorStore';
+import {
+  useEditorStore,
+  debouncedSetHistory,
+  getZoomPixelSize,
+  HistoryStepRef,
+  RecordedHistory,
+} from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useUIStore } from '../store/useUIStore';
 import { useSettingsStore } from '../store/useSettingsStore';
@@ -33,8 +39,9 @@ import { globalImageCache } from '../utils/ImageLRUCache';
 
 export { debouncedSetHistory };
 
-export const debouncedSave = debounce((path: string, adjustmentsToSave: Adjustments) => {
-  invoke(Invokes.SaveMetadataAndUpdateThumbnail, { path, adjustments: adjustmentsToSave }).catch((err) => {
+/** Saves the open photo's adjustments as the history step `historyStep` (`historyStepToSave`). */
+export const debouncedSave = debounce((path: string, adjustmentsToSave: Adjustments, historyStep: HistoryStepRef) => {
+  invoke(Invokes.SaveMetadataAndUpdateThumbnail, { path, adjustments: adjustmentsToSave, historyStep }).catch((err) => {
     console.error('Auto-save failed:', err);
     toast.error(`Failed to save changes: ${err}`);
   });
@@ -115,23 +122,26 @@ export const applyBatchEditToPaths = async (
   const { selectedImage, setEditor, resetHistory } = useEditorStore.getState();
   const { libraryActivePath, setLibrary } = useLibraryStore.getState();
   const loadAdjustments = async (path: string) => {
-    const metadata = await invoke<{ adjustments?: Adjustments & { is_null?: boolean } }>(Invokes.LoadMetadata, {
-      path,
-    });
-    return metadata.adjustments && !metadata.adjustments.is_null
-      ? (normalizeLoadedAdjustments(metadata.adjustments) as Adjustments)
-      : null;
+    const metadata = await invoke<{
+      adjustments?: Adjustments & { is_null?: boolean };
+      edit_history: RecordedHistory;
+    }>(Invokes.LoadMetadata, { path });
+    const adjustments =
+      metadata.adjustments && !metadata.adjustments.is_null
+        ? (normalizeLoadedAdjustments(metadata.adjustments) as Adjustments)
+        : null;
+    return { adjustments, recorded: metadata.edit_history };
   };
 
   if (selectedImage && paths.includes(selectedImage.path)) {
-    const adjustments = await loadAdjustments(selectedImage.path);
+    const { adjustments, recorded } = await loadAdjustments(selectedImage.path);
     if (adjustments) {
       setEditor({ adjustments });
-      resetHistory(adjustments);
+      resetHistory(adjustments, recorded);
     }
   }
   if (libraryActivePath && paths.includes(libraryActivePath)) {
-    const adjustments = await loadAdjustments(libraryActivePath);
+    const { adjustments } = await loadAdjustments(libraryActivePath);
     if (adjustments) setLibrary({ libraryActiveAdjustments: adjustments });
   }
 };
@@ -142,8 +152,12 @@ export function useEditorActions() {
 
   const setAdjustments = useCallback(
     (value: Partial<Adjustments> | ((prev: Adjustments) => Adjustments), label?: string) => {
-      // A labelled action gets its own history step instead of merging with pending slider edits.
-      if (label) debouncedSetHistory.flush();
+      // A labelled action gets its own history step instead of merging with pending slider edits,
+      // which are saved first so the photo's recorded history keeps them as their own step.
+      if (label) {
+        debouncedSetHistory.flush();
+        debouncedSave.flush();
+      }
       setEditor((state) => {
         const prev = state.adjustments;
         const newAdjustments = typeof value === 'function' ? value(prev) : { ...prev, ...value };

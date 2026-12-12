@@ -9,7 +9,7 @@ import { Invokes } from '../ui/AppProperties';
 import { TextVariants } from '../../types/typography';
 import { globalImageCache } from '../../utils/ImageLRUCache';
 import { Adjustments, INITIAL_ADJUSTMENTS, normalizeLoadedAdjustments } from '../../utils/adjustments';
-import { useEditorStore } from '../../store/useEditorStore';
+import { RecordedHistory, useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 
 interface LightroomAdjustmentChange {
@@ -135,12 +135,13 @@ export default function LightroomImportModal({ isOpen, targetPaths, onClose }: L
   const refreshOpenAdjustments = useCallback(async (approvedPaths: string[]) => {
     const editorState = useEditorStore.getState();
     if (editorState.selectedImage && approvedPaths.includes(editorState.selectedImage.path)) {
-      const metadata = await invoke<{ adjustments?: Adjustments }>(Invokes.LoadMetadata, {
-        path: editorState.selectedImage.path,
-      });
+      const metadata = await invoke<{ adjustments?: Adjustments; edit_history: RecordedHistory }>(
+        Invokes.LoadMetadata,
+        { path: editorState.selectedImage.path },
+      );
       const adjustments = normalizeLoadedAdjustments(metadata.adjustments || INITIAL_ADJUSTMENTS);
       editorState.setEditor({ adjustments });
-      editorState.resetHistory(adjustments);
+      editorState.resetHistory(adjustments, metadata.edit_history);
     }
 
     const libraryState = useLibraryStore.getState();

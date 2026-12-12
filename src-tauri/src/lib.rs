@@ -28,6 +28,7 @@ mod culling;
 mod custom_profile;
 mod demosaic;
 mod denoising;
+mod edit_history;
 mod editor_round_trip;
 mod effect_maps;
 mod embedded_xmp;
@@ -3037,6 +3038,7 @@ pub fn run() {
             file_management::save_metadata_and_update_thumbnail,
             file_management::apply_adjustments_to_paths,
             file_management::load_metadata,
+            file_management::load_history_state,
             file_management::load_presets,
             file_management::save_presets,
             file_management::get_or_create_internal_library_root,
