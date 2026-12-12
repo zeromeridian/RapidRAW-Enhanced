@@ -651,6 +651,14 @@ details are in `RELEASE_NOTES.MD`.
   older version) shows as one step, "Changed outside ThisIsRAW
   history". **Clear History** (History tab, Develop menu, assignable
   shortcut) keeps only the shown edit, as "History cleared".
+- **Snapshots** (top of the History tab, as in Lightroom Classic): + saves
+  the edit under the date and time, ready to rename; click to show one
+  (a history step "Snapshot: name"); right-click to rename, update with
+  current settings, delete or Create Virtual Copy with its edit. Kept in
+  the `.tirdata` (images shared with history) and, with XMP sync, in the
+  XMP (`rr:Snapshots`, zstd-compressed), merged by id on another
+  computer. Clear History keeps them; copies, presets and Copy/Paste
+  never carry them.
 - Optional neutral grey editor canvas and click-to-100% zoom.
 - Single-row photo information bar in Develop (file name, resolution, and
   capture details); clicking it hides or shows the capture details, and the

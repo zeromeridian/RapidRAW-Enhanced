@@ -44,6 +44,14 @@ export interface RecordedHistory {
   steps: { id: string; label: string }[];
   /** The state the photo shows. */
   position: number;
+  /** The photo's snapshots, oldest first. */
+  snapshots: SnapshotSummary[];
+}
+
+/** A snapshot as the History tab lists it; `label` is its name. */
+export interface SnapshotSummary {
+  id: string;
+  label: string;
 }
 
 /** The history step a save shows (`edit_history.rs` `HistoryStepRef`). */
@@ -90,6 +98,8 @@ export interface EditorState {
   /** The id the next pushed step gets; a save of an edit not pushed yet records it under this id. */
   nextHistoryId: string;
   historyIndex: number;
+  /** The open photo's snapshots (History tab). */
+  snapshots: SnapshotSummary[];
 
   // Previews & Overlays
   finalPreviewUrl: string | null;
@@ -210,6 +220,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   history: [INITIAL_ADJUSTMENTS],
   historyLabels: [''],
   historyIds: [''],
+  snapshots: [],
   nextHistoryId: newHistoryId(),
   historyIndex: 0,
 
@@ -326,6 +337,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         historyIds: steps.map((step) => step.id),
         nextHistoryId: newHistoryId(),
         historyIndex: position,
+        snapshots: recorded?.snapshots ?? [],
         adjustments: initialState,
         // A photo loaded while Crop is open starts a new crop session from its own values.
         ...(state.cropSessionSnapshot

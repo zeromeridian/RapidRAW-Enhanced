@@ -6,6 +6,9 @@ import { TextColors, TextVariants, TextWeights } from '../../../types/typography
 import { useEditorStore } from '../../../store/useEditorStore';
 import { historyLabelText } from '../../../utils/editHistory';
 
+/** A row of the History tab's lists (history steps, snapshots). */
+export const HISTORY_ROW_CLASS = 'text-left px-3 py-2 transition-colors mx-1 my-0.5 rounded-md';
+
 /** Whether the open photo has history to list: more than one step, or a named first one (a copy's "Created from …"). */
 export const hasHistoryToList = (labels: string[]) => labels.length > 1 || Boolean(labels[0]);
 
@@ -52,7 +55,7 @@ const HistoryList = () => {
             onKeyDown={handleKeyDown}
             data-tooltip={recordedLabel ? label : undefined}
             className={clsx(
-              'text-left px-3 py-2 transition-colors mx-1 my-0.5 rounded-md',
+              HISTORY_ROW_CLASS,
               isCurrent
                 ? 'bg-accent'
                 : isFuture

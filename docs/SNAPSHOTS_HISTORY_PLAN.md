@@ -1,7 +1,8 @@
 # Snapshots and Recorded History (Plan item 130)
 
 Wave 15, branch `dev/snapshots-history` (from develop `86a9c78c`).
-Status: **design for owner review, no code yet** (2026-12-12).
+Status: phases 1–3 done (`1.178.0`–`1.180.0`); phase 4 built
+(`1.181.0`), awaiting owner checks (2026-12-12).
 
 ## Owner decisions (2026-12-12)
 
@@ -155,9 +156,9 @@ unchanged.
   starts fresh like a virtual copy (edit copied, no history or
   snapshots, first step "Created from <original>"); done in phase 2
   with virtual copies.
-- Phase 4: AI mask images can make snapshots in the XMP large (several
-  MB). Store them as the current edit does, or compress the
-  `rr:Snapshots` payload?
+- ~~Phase 4: compress `rr:Snapshots`?~~ **decided (owner 2026-12-12):**
+  zstd-compress it: base64 of zstd-compressed JSON, as custom profiles
+  do, with a version field (`rr:SnapshotsVersion`).
 
 ## Progress
 
@@ -220,8 +221,8 @@ unchanged.
     ThisIsRAW history" instead of a "Read from XMP" step: naming them
     would hash every photo's edit on each folder listing (the import runs
     there); the safety net already shows them as one step.
-- Phase 3 built: `1.180.0` (2026-12-12), awaiting owner checks. As
-  built:
+- Phase 3 done: `1.180.0`, owner "all checks ok", commit `be383185`
+  (2026-12-12). As built:
   - `Panel.History` (`HistoryPanel.tsx`), in the switcher's last group
     after Looks; shortcut `toggle_history` (H, unused before), Tools
     menu entry. The list is one component, `HistoryList.tsx`, shown by
@@ -235,3 +236,30 @@ unchanged.
     `clear_history` (unassigned by default, as in LrC). Enabled with
     more than one step or an unrecorded edit (`canClearHistory`).
   - The Snapshots area joins the tab in phase 4.
+- Phase 4 built: `1.181.0` (2026-12-12), awaiting owner checks. As
+  built:
+  - `.tirdata`: `snapshots` (`id`, `name`, `time`, `adjustments` with
+    images by reference in the shared `mask_bitmaps`) and
+    `xmp_snapshots_digest`. `drop_unused_bitmaps` counts snapshot
+    images, so Clear History (`edit_history::clear_history`, now apart
+    from `start_fresh`) keeps them; `start_fresh` (copies) and
+    `without_history` (what the frontend gets) drop snapshots.
+  - Commands: `change_snapshots(path, change)` (`SnapshotChange`:
+    create, rename, update, delete; writes the XMP while sync is on)
+    and `load_snapshot_state`; both return/use the `HistorySummary`,
+    which now lists snapshots (`load_metadata`'s `edit_history` too).
+    `create_virtual_copy` takes an optional `snapshot_id`.
+  - XMP: `rr:SnapshotsVersion` `1` and `rr:Snapshots` = base64 of zstd
+    (level 3, not 19: written on every save) JSON `{ snapshots,
+    maskBitmaps }`, local-only depth maps left out; removed when the
+    photo has none. Reading merges only when the value's digest differs
+    from `xmp_snapshots_digest` (so a snapshot deleted here does not
+    return from an unchanged XMP); new ids are added, a same id takes
+    the newer `time`; nothing is removed by a read.
+  - UI (`HistoryPanel.tsx`): Snapshots above History; + names the new
+    snapshot with the local date and time and opens its inline rename;
+    click applies it as one step `Snapshot: name` (`applySnapshot`);
+    right-click: Rename, Update with Current Settings, Create Virtual
+    Copy (`createSnapshotCopy` in `usePhotoCommands`, first step
+    "Created from snapshot "…" of …"), Delete. Snapshots are listed in
+    creation order (Lightroom Classic sorts by name).

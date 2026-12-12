@@ -141,7 +141,11 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
   const { showContextMenu } = useContextMenu();
 
   const { handleResetAdjustments, handleResetEdit, handleCopyAdjustments, handlePasteAdjustments } = useEditorActions();
-  const { commands: photoCommands, readXmpFromFolder } = usePhotoCommands({
+  const {
+    commands: photoCommands,
+    readXmpFromFolder,
+    createSnapshotCopy,
+  } = usePhotoCommands({
     handleGoToFolder: props.handleGoToFolder,
     refreshImageList: props.refreshImageList,
   });
@@ -1779,5 +1783,6 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
     menuOptions,
     photoCommands,
     readXmpFromFolder,
+    createSnapshotCopy,
   };
 }

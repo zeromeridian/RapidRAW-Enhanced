@@ -5,6 +5,21 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.181.0-dev-snapshots-history — 2026-12-12
+
+### Develop
+
+- **Snapshots:** the History tab now starts with the photo's snapshots.
+  + saves the current edit as a snapshot, named with the date and time
+  and ready to rename; click a snapshot to show it (one history step,
+  "Snapshot: name"). Right-click a snapshot to rename it, update it
+  with the current settings, delete it, or create a virtual copy with
+  its edit.
+- Snapshots are kept with the photo and, with XMP sync on, written to
+  its XMP (compressed), so another computer reading the XMP gets them
+  too. Clear History keeps them; a new virtual copy or duplicate, a
+  preset and Copy/Paste Settings never take them along.
+
 ## 1.180.0-dev-snapshots-history — 2026-12-12
 
 ### Develop

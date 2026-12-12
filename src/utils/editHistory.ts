@@ -259,9 +259,19 @@ export function describeHistoryChange(before: Adjustments, after: Adjustments): 
 /** The history step applying the preset `name` records, in Develop and from the Library. */
 export const presetHistoryLabel = (name: string, t: TFunction) => `${t('editor.presets.types.preset')}: ${name}`;
 
-/** The first history step of a virtual copy or duplicate of the photo at `sourcePath`. */
-export const createdFromHistoryLabel = (sourcePath: string, t: TFunction) =>
-  t('editor.history.createdFrom', { name: getDisplayFilename(sourcePath).baseName });
+/** The history step applying the snapshot `name` records. */
+export const snapshotHistoryLabel = (name: string, t: TFunction) => t('editor.snapshots.applied', { name });
+
+/**
+ * The first history step of a virtual copy or duplicate of the photo at `sourcePath`, or of a
+ * virtual copy made from its snapshot `snapshotName`.
+ */
+export const createdFromHistoryLabel = (sourcePath: string, t: TFunction, snapshotName?: string) => {
+  const name = getDisplayFilename(sourcePath).baseName;
+  return snapshotName
+    ? t('editor.history.createdFromSnapshot', { name, snapshot: snapshotName })
+    : t('editor.history.createdFrom', { name });
+};
 
 /** The labels of the steps the backend records (`edit_history.rs`), and their translations. */
 const RECORDED_LABELS: Record<string, ParseKeys> = {

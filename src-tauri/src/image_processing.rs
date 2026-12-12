@@ -89,7 +89,14 @@ pub struct ImageMetadata {
     /// recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history: Option<crate::edit_history::EditHistory>,
-    /// The images `history` refers to by hash, each stored once (`edit_history`).
+    /// The photo's saved snapshots of its edit (`edit_history`, Plan item 130).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snapshots: Vec<crate::edit_history::Snapshot>,
+    /// Digest of the snapshots (`rr:Snapshots`) in the image's XMP when ThisIsRAW last wrote or
+    /// read them, so they are merged in only when they changed elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xmp_snapshots_digest: Option<String>,
+    /// The images `history` and `snapshots` refer to by hash, each stored once (`edit_history`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub mask_bitmaps: std::collections::BTreeMap<String, Value>,
     /// Top-level fields this version does not know (written by a newer ThisIsRAW), kept as they
@@ -112,6 +119,8 @@ impl Default for ImageMetadata {
             preserved_file_name: None,
             xmp_adjustments_digest: None,
             history: None,
+            snapshots: Vec::new(),
+            xmp_snapshots_digest: None,
             mask_bitmaps: std::collections::BTreeMap::new(),
             unknown_fields: serde_json::Map::new(),
         }

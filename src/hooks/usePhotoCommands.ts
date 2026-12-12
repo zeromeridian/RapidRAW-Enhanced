@@ -6,7 +6,7 @@ import { Maximize2, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { AlbumItem, Invokes } from '../components/ui/AppProperties';
-import { useEditorStore } from '../store/useEditorStore';
+import { type SnapshotSummary, useEditorStore } from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
@@ -131,14 +131,21 @@ export function usePhotoCommands({
         toast.error(t(failedKey, { err }));
       });
 
-    // A new copy beside the photo, added to the open album and stacked with its source when that is on.
-    const createCopy = async (command: Invokes, pathArg: 'path' | 'sourceVirtualPath', sourcePath: string) => {
+    // A new copy beside the photo, added to the open album and stacked with its source when that is
+    // on; a virtual copy made from a snapshot takes that snapshot's edit.
+    const createCopy = async (
+      command: Invokes,
+      pathArg: 'path' | 'sourceVirtualPath',
+      sourcePath: string,
+      snapshot?: SnapshotSummary,
+    ) => {
       const { activeAlbumId } = useLibraryStore.getState();
       const outputPath = await invoke<string>(command, {
         [pathArg]: sourcePath,
         targetAlbumId: activeAlbumId || null,
         copyNameSuffix: getEnabledCopySuffix(useSettingsStore.getState().appSettings),
-        historyLabel: createdFromHistoryLabel(sourcePath, t),
+        historyLabel: createdFromHistoryLabel(sourcePath, t, snapshot?.label),
+        snapshotId: snapshot?.id ?? null,
       });
       autoStackCreatedImages([{ sourcePath, outputPath }]);
       if (activeAlbumId) await refreshAlbumTree();
@@ -393,6 +400,15 @@ export function usePhotoCommands({
       }
     };
 
-    return { commands, readXmpFromFolder };
+    /** Create Virtual Copy from a snapshot of the photo open in Develop (History tab). */
+    const createSnapshotCopy = (snapshot: SnapshotSummary) => {
+      const sourcePath = useEditorStore.getState().selectedImage?.path;
+      if (!sourcePath) return;
+      void createCopy(Invokes.CreateVirtualCopy, 'sourceVirtualPath', sourcePath, snapshot).catch((err) =>
+        toast.error(t('contextMenus.toasts.failedCreateVirtualCopy', { err })),
+      );
+    };
+
+    return { commands, readXmpFromFolder, createSnapshotCopy };
   }, [applyAdjustmentsToPaths, handleAutoAdjustments, handleAutoStraighten, handleGoToFolder, refreshImageList, t]);
 }

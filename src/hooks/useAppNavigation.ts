@@ -391,6 +391,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
               // an edit was made meanwhile.
               const { history, adjustments: current } = useEditorStore.getState();
               if (history.length === 1 && current === history[0]) resetHistory(current, metadata.edit_history);
+              else setEditor({ snapshots: metadata.edit_history.snapshots });
             }
           })
           .catch((err) => console.error('Failed background metadata sync on cache hit:', err));

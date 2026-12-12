@@ -169,6 +169,8 @@ export enum Invokes {
   PreloadImages = 'preload_images',
   LoadHistoryState = 'load_history_state',
   ClearHistory = 'clear_history',
+  ChangeSnapshots = 'change_snapshots',
+  LoadSnapshotState = 'load_snapshot_state',
   LoadMetadata = 'load_metadata',
   LoadPresets = 'load_presets',
   LoadSettings = 'load_settings',

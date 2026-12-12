@@ -11,7 +11,9 @@ import {
   getZoomPixelSize,
   HistoryStepRef,
   RecordedHistory,
+  type SnapshotSummary,
 } from '../store/useEditorStore';
+import { snapshotHistoryLabel } from '../utils/editHistory';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useUIStore } from '../store/useUIStore';
 import { useSettingsStore } from '../store/useSettingsStore';
@@ -201,6 +203,36 @@ export const clearHistory = () => {
       title: i18n.t('editor.history.clear'),
     },
   });
+};
+
+/** A change to the open photo's snapshots (`edit_history.rs` `SnapshotChange`). */
+export type SnapshotChange =
+  | { kind: 'create'; name: string }
+  | { kind: 'rename'; id: string; name: string }
+  | { kind: 'update'; id: string }
+  | { kind: 'delete'; id: string };
+
+/**
+ * Makes, renames, updates or deletes one of the open photo's snapshots and returns its snapshots
+ * after the change (none when the photo changed meanwhile or the change failed). A snapshot made
+ * or updated takes the shown edit, so the pending edit is saved first.
+ */
+export const changeSnapshots = async (change: SnapshotChange): Promise<SnapshotSummary[] | null> => {
+  const path = useEditorStore.getState().selectedImage?.path;
+  if (!path) return null;
+  if (change.kind === 'create' || change.kind === 'update') {
+    debouncedSetHistory.flush();
+    await debouncedSave.flush();
+  }
+  try {
+    const { snapshots } = await invoke<RecordedHistory>(Invokes.ChangeSnapshots, { path, change });
+    if (useEditorStore.getState().selectedImage?.path !== path) return null;
+    useEditorStore.getState().setEditor({ snapshots });
+    return snapshots;
+  } catch (err) {
+    toast.error(i18n.t('editor.snapshots.changeFailed', { error: String(err) }));
+    return null;
+  }
 };
 
 export function useEditorActions() {
@@ -620,8 +652,26 @@ export function useEditorActions() {
     useEditorStore.getState().setEditor({ zoom: transformZoom });
   }, []);
 
+  /** Shows the open photo's snapshot as one history step ("Snapshot: name"), as in Lightroom Classic. */
+  const applySnapshot = useCallback(
+    async (snapshot: SnapshotSummary) => {
+      const path = useEditorStore.getState().selectedImage?.path;
+      if (!path) return;
+      try {
+        const state = await invoke<Adjustments | null>(Invokes.LoadSnapshotState, { path, id: snapshot.id });
+        if (!state || useEditorStore.getState().selectedImage?.path !== path) return;
+        const adjustments: Adjustments = normalizeLoadedAdjustments(state);
+        setAdjustments(adjustments, snapshotHistoryLabel(snapshot.label, t));
+      } catch (err) {
+        toast.error(t('editor.snapshots.applyFailed', { error: String(err) }));
+      }
+    },
+    [setAdjustments, t],
+  );
+
   return {
     setAdjustments,
+    applySnapshot,
     handleRotate,
     handleAutoAdjustments,
     handleAutoStraighten,

@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -77,18 +78,69 @@ pub struct HistoryStep {
     pub removed: Vec<String>,
 }
 
-/// What the editor's undo list shows: every kept state, the base first, and the one shown now.
+/// A saved state of the photo's edit (Snapshots), images by reference in `mask_bitmaps`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    pub id: String,
+    pub name: String,
+    /// When the snapshot was made, renamed or updated (RFC 3339); of two with the same id, read
+    /// from another computer's XMP, the newer is kept.
+    pub time: String,
+    pub adjustments: Value,
+}
+
+/// What the History tab shows: every kept state, the base first, the one shown now, and the
+/// photo's snapshots.
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct HistorySummary {
     pub steps: Vec<StepSummary>,
     pub position: usize,
+    pub snapshots: Vec<StepSummary>,
 }
 
+/// A history step or snapshot as the History tab lists it (a snapshot's `label` is its name).
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct StepSummary {
     pub id: String,
     pub label: String,
 }
+
+/// A change to the photo's snapshots, from the History tab.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SnapshotChange {
+    /// Saves the photo's edit as a new snapshot.
+    Create {
+        name: String,
+    },
+    Rename {
+        id: String,
+        name: String,
+    },
+    /// Replaces the snapshot's state with the photo's edit.
+    Update {
+        id: String,
+    },
+    Delete {
+        id: String,
+    },
+}
+
+/// The XMP's `rr:Snapshots`: the photo's snapshots and the images they refer to.
+#[derive(Serialize, Deserialize, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+struct PortableSnapshots {
+    snapshots: Vec<Snapshot>,
+    #[serde(default)]
+    mask_bitmaps: BTreeMap<String, Value>,
+}
+
+/// The version `rr:SnapshotsVersion` names: base64 of zstd-compressed `PortableSnapshots` JSON.
+pub const SNAPSHOTS_XMP_VERSION: &str = "1";
+
+/// zstd's default level: an XMP is written on every save while XMP sync is on, and the mask
+/// images (PNG) gain little from a slower one.
+const SNAPSHOTS_ZSTD_LEVEL: i32 = 3;
 
 /// The editor's step a save shows (`useEditorStore.ts` `historyStepToSave`). An empty `id`
 /// means a state the editor has no recorded id for; it is saved without changing history.
@@ -221,8 +273,8 @@ impl EditHistory {
         state
     }
 
-    fn summary(&self) -> HistorySummary {
-        let steps = std::iter::once(StepSummary {
+    fn step_summaries(&self) -> Vec<StepSummary> {
+        std::iter::once(StepSummary {
             id: self.base_id.clone(),
             label: self.base_label.clone(),
         })
@@ -230,11 +282,7 @@ impl EditHistory {
             id: step.id.clone(),
             label: step.label.clone(),
         }))
-        .collect();
-        HistorySummary {
-            steps,
-            position: self.position,
-        }
+        .collect()
     }
 
     /// Adds a step for `state` (images by reference) after the state at `parent`, dropping the
@@ -318,7 +366,7 @@ fn reconcile(metadata: &mut ImageMetadata) -> &mut EditHistory {
     history
 }
 
-/// Removes images no step refers to any more.
+/// Removes images no step or snapshot refers to any more.
 fn drop_unused_bitmaps(metadata: &mut ImageMetadata) {
     let mut refs = BTreeSet::new();
     if let Some(history) = &metadata.history {
@@ -327,13 +375,42 @@ fn drop_unused_bitmaps(metadata: &mut ImageMetadata) {
             collect_bitmap_refs(&Value::Object(step.changes.clone()), &mut refs);
         }
     }
+    for snapshot in &metadata.snapshots {
+        collect_bitmap_refs(&snapshot.adjustments, &mut refs);
+    }
     metadata.mask_bitmaps.retain(|hash, _| refs.contains(hash));
 }
 
-/// The photo's history for the editor's undo list, with a step for adjustments changed
-/// without one. Nothing is written: the next save records the same step.
+/// What the History tab shows for the photo, with a step for adjustments changed without one.
+/// Nothing is written: the next save records the same step.
 pub fn summary(metadata: &mut ImageMetadata) -> HistorySummary {
-    reconcile(metadata).summary()
+    let steps = reconcile(metadata).step_summaries();
+    let position = metadata
+        .history
+        .as_ref()
+        .map_or(0, |history| history.position);
+    HistorySummary {
+        steps,
+        position,
+        snapshots: metadata
+            .snapshots
+            .iter()
+            .map(|snapshot| StepSummary {
+                id: snapshot.id.clone(),
+                label: snapshot.name.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// A stored state (images by reference) as Develop opens it: with its images, and a photo never
+/// edited (no adjustments) as an empty edit, which Develop opens with its defaults.
+fn with_images(mut state: Value, bitmaps: &BTreeMap<String, Value>) -> Value {
+    if state.is_null() {
+        state = Value::Object(Map::new());
+    }
+    restore_bitmaps(&mut state, bitmaps);
+    state
 }
 
 /// The adjustments of the state with `id`, with their images, or `None` when the photo no
@@ -341,13 +418,152 @@ pub fn summary(metadata: &mut ImageMetadata) -> HistorySummary {
 pub fn state_of(metadata: &mut ImageMetadata, id: &str) -> Option<Value> {
     let history = reconcile(metadata);
     let index = history.index_of(id)?;
-    let mut state = history.state_at(index);
-    // A photo never edited starts from no adjustments, which Develop opens with its defaults.
-    if state.is_null() {
-        state = Value::Object(Map::new());
+    let state = history.state_at(index);
+    Some(with_images(state, &metadata.mask_bitmaps))
+}
+
+/// The adjustments of the snapshot with `id`, with their images, or `None` when the photo has
+/// no such snapshot.
+pub fn snapshot_state(metadata: &ImageMetadata, id: &str) -> Option<Value> {
+    let snapshot = metadata
+        .snapshots
+        .iter()
+        .find(|snapshot| snapshot.id == id)?;
+    Some(with_images(
+        snapshot.adjustments.clone(),
+        &metadata.mask_bitmaps,
+    ))
+}
+
+/// Applies `change` to the photo's snapshots; a snapshot made or updated takes the photo's
+/// saved edit. Returns an error for a snapshot the photo no longer has.
+pub fn change_snapshots(
+    metadata: &mut ImageMetadata,
+    change: SnapshotChange,
+) -> Result<(), String> {
+    let now = chrono::Local::now().to_rfc3339();
+    match change {
+        SnapshotChange::Create { name } => {
+            let adjustments = with_bitmap_refs(&metadata.adjustments, &mut metadata.mask_bitmaps);
+            metadata.snapshots.push(Snapshot {
+                id: uuid::Uuid::new_v4().to_string(),
+                name,
+                time: now,
+                adjustments,
+            });
+        }
+        SnapshotChange::Rename { id, name } => {
+            let snapshot = find_snapshot(&mut metadata.snapshots, &id)?;
+            snapshot.name = name;
+            snapshot.time = now;
+        }
+        SnapshotChange::Update { id } => {
+            let adjustments = with_bitmap_refs(&metadata.adjustments, &mut metadata.mask_bitmaps);
+            let snapshot = find_snapshot(&mut metadata.snapshots, &id)?;
+            snapshot.adjustments = adjustments;
+            snapshot.time = now;
+        }
+        SnapshotChange::Delete { id } => {
+            find_snapshot(&mut metadata.snapshots, &id)?;
+            metadata.snapshots.retain(|snapshot| snapshot.id != id);
+        }
     }
-    restore_bitmaps(&mut state, &metadata.mask_bitmaps);
-    Some(state)
+    drop_unused_bitmaps(metadata);
+    Ok(())
+}
+
+fn find_snapshot<'a>(snapshots: &'a mut [Snapshot], id: &str) -> Result<&'a mut Snapshot, String> {
+    snapshots
+        .iter_mut()
+        .find(|snapshot| snapshot.id == id)
+        .ok_or_else(|| format!("The photo has no snapshot {id}"))
+}
+
+/// The photo's snapshots as the XMP's `rr:Snapshots` holds them (`SNAPSHOTS_XMP_VERSION`), or
+/// `None` without snapshots. Images generated from the photo (`local_only_keys`, such as depth
+/// maps) are left out, as from `rr:Adjustments`; they are made again where needed.
+pub fn encode_snapshots_for_xmp(
+    metadata: &ImageMetadata,
+    local_only_keys: &[&str],
+) -> Option<String> {
+    if metadata.snapshots.is_empty() {
+        return None;
+    }
+    let snapshots: Vec<Snapshot> = metadata
+        .snapshots
+        .iter()
+        .map(|snapshot| {
+            let mut snapshot = snapshot.clone();
+            if let Some(adjustments) = snapshot.adjustments.as_object_mut() {
+                for key in local_only_keys {
+                    adjustments.remove(*key);
+                }
+            }
+            snapshot
+        })
+        .collect();
+    let mut refs = BTreeSet::new();
+    for snapshot in &snapshots {
+        collect_bitmap_refs(&snapshot.adjustments, &mut refs);
+    }
+    let portable = PortableSnapshots {
+        mask_bitmaps: metadata
+            .mask_bitmaps
+            .iter()
+            .filter(|(hash, _)| refs.contains(*hash))
+            .map(|(hash, image)| (hash.clone(), image.clone()))
+            .collect(),
+        snapshots,
+    };
+    let json = serde_json::to_vec(&portable).ok()?;
+    let compressed = zstd::encode_all(json.as_slice(), SNAPSHOTS_ZSTD_LEVEL).ok()?;
+    Some(base64::engine::general_purpose::STANDARD.encode(compressed))
+}
+
+/// Adds the snapshots of an XMP's `rr:Snapshots` (`encode_snapshots_for_xmp`) the photo does
+/// not have, by id; of two with the same id the newer is kept. Snapshots are never removed
+/// here. Returns whether the photo's snapshots changed; an unreadable value changes nothing.
+pub fn merge_snapshots_from_xmp(metadata: &mut ImageMetadata, encoded: &str) -> bool {
+    let Some(portable) = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .ok()
+        .and_then(|compressed| zstd::decode_all(compressed.as_slice()).ok())
+        .and_then(|json| serde_json::from_slice::<PortableSnapshots>(&json).ok())
+    else {
+        return false;
+    };
+    let is_newer = |incoming: &str, local: &str| match (
+        chrono::DateTime::parse_from_rfc3339(incoming),
+        chrono::DateTime::parse_from_rfc3339(local),
+    ) {
+        (Ok(incoming), Ok(local)) => incoming > local,
+        _ => false,
+    };
+    let mut changed = false;
+    for incoming in portable.snapshots {
+        match metadata
+            .snapshots
+            .iter_mut()
+            .find(|snapshot| snapshot.id == incoming.id)
+        {
+            Some(local) if local == &incoming || !is_newer(&incoming.time, &local.time) => {}
+            Some(local) => {
+                *local = incoming;
+                changed = true;
+            }
+            None => {
+                metadata.snapshots.push(incoming);
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        for (hash, image) in portable.mask_bitmaps {
+            metadata.mask_bitmaps.entry(hash).or_insert(image);
+        }
+        drop_unused_bitmaps(metadata);
+    }
+    changed
 }
 
 /// Sets the photo's adjustments to the editor's `adjustments` (already resolved) and records
@@ -408,19 +624,26 @@ pub fn record_change(metadata: &mut ImageMetadata, label: &str) {
     drop_unused_bitmaps(metadata);
 }
 
-/// Starts a new history at the photo's adjustments, its first state named `label`: a virtual
-/// copy or a duplicate keeps the edit it was made from but none of its history, and Clear
-/// History keeps the edit and drops every other state.
-pub fn start_fresh(metadata: &mut ImageMetadata, label: String) {
+/// Clear History: the photo's adjustments become its only state, named `label`; its snapshots
+/// stay.
+pub fn clear_history(metadata: &mut ImageMetadata, label: String) {
     metadata.history = None;
-    metadata.mask_bitmaps.clear();
-    let history = reconcile(metadata);
-    history.base_label = label;
+    reconcile(metadata).base_label = label;
+    drop_unused_bitmaps(metadata);
 }
 
-/// `metadata` without its recorded history and images, as the frontend receives a sidecar.
+/// Starts a new history at the photo's adjustments, its first state named `label`: a virtual
+/// copy or a duplicate keeps the edit it was made from but none of its history or snapshots.
+pub fn start_fresh(metadata: &mut ImageMetadata, label: String) {
+    metadata.snapshots.clear();
+    clear_history(metadata, label);
+}
+
+/// `metadata` without its recorded history, snapshots and images, as the frontend receives a
+/// sidecar.
 pub fn without_history(mut metadata: ImageMetadata) -> ImageMetadata {
     metadata.history = None;
+    metadata.snapshots.clear();
     metadata.mask_bitmaps.clear();
     metadata
 }
@@ -813,5 +1036,95 @@ mod tests {
             parent = id;
         }
         assert_eq!(summary(&mut metadata).steps[0].label, "Step 1");
+    }
+
+    fn masked(image: &str, exposure: i32) -> Value {
+        json!({ "exposure": exposure, "masks": [{ "subMasks": [{ "parameters": { "maskDataBase64": image } }] }] })
+    }
+
+    fn create(metadata: &mut ImageMetadata, name: &str) -> String {
+        change_snapshots(
+            metadata,
+            SnapshotChange::Create {
+                name: name.to_string(),
+            },
+        )
+        .unwrap();
+        metadata.snapshots.last().unwrap().id.clone()
+    }
+
+    #[test]
+    fn snapshots_keep_their_state_and_images_until_deleted() {
+        let image = "E".repeat(4096);
+        let mut metadata = metadata_with(masked(&image, 1));
+        let id = create(&mut metadata, "Warm");
+        assert_eq!(summary(&mut metadata).snapshots[0].label, "Warm");
+
+        // The edit moves on without the mask; the snapshot keeps it and its image.
+        record_editor_save(
+            &mut metadata,
+            json!({ "exposure": 2 }),
+            &step("a", Some("base"), "Exposure"),
+        );
+        clear_history(&mut metadata, "History cleared".to_string());
+        assert_eq!(snapshot_state(&metadata, &id), Some(masked(&image, 1)));
+        assert_eq!(metadata.mask_bitmaps.len(), 1);
+
+        change_snapshots(
+            &mut metadata,
+            SnapshotChange::Rename {
+                id: id.clone(),
+                name: "Cool".to_string(),
+            },
+        )
+        .unwrap();
+        change_snapshots(&mut metadata, SnapshotChange::Update { id: id.clone() }).unwrap();
+        assert_eq!(metadata.snapshots[0].name, "Cool");
+        assert_eq!(
+            snapshot_state(&metadata, &id),
+            Some(json!({ "exposure": 2 }))
+        );
+        assert!(metadata.mask_bitmaps.is_empty());
+
+        change_snapshots(&mut metadata, SnapshotChange::Delete { id: id.clone() }).unwrap();
+        assert!(metadata.snapshots.is_empty());
+        assert!(change_snapshots(&mut metadata, SnapshotChange::Delete { id }).is_err());
+    }
+
+    #[test]
+    fn a_copy_starts_without_the_snapshots_and_the_frontend_never_gets_them() {
+        let mut metadata = metadata_with(json!({ "exposure": 1 }));
+        create(&mut metadata, "Warm");
+        assert!(without_history(metadata.clone()).snapshots.is_empty());
+        start_fresh(&mut metadata, "Created from IMG_1.ORF".to_string());
+        assert!(metadata.snapshots.is_empty());
+    }
+
+    #[test]
+    fn xmp_snapshots_add_new_ones_and_take_the_newer_of_the_same_id() {
+        let image = "F".repeat(4096);
+        let mut here = metadata_with(masked(&image, 1));
+        let warm = create(&mut here, "Warm");
+        let mut elsewhere = here.clone();
+
+        // Elsewhere: Warm renamed later, a new snapshot with a depth map, which stays local.
+        elsewhere.snapshots[0].name = "Warm 2".to_string();
+        elsewhere.snapshots[0].time = "2099-01-01T00:00:00+00:00".to_string();
+        elsewhere.adjustments = json!({ "exposure": 3, "fogDepthMap": "G".repeat(64) });
+        let bright = create(&mut elsewhere, "Bright");
+        let encoded =
+            encode_snapshots_for_xmp(&elsewhere, &[crate::fog::FOG_DEPTH_MAP_KEY]).unwrap();
+
+        assert!(merge_snapshots_from_xmp(&mut here, &encoded));
+        let names: Vec<_> = here.snapshots.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["Warm 2", "Bright"]);
+        assert_eq!(snapshot_state(&here, &warm), Some(masked(&image, 1)));
+        assert_eq!(
+            snapshot_state(&here, &bright),
+            Some(json!({ "exposure": 3 }))
+        );
+        // Read again: nothing new.
+        assert!(!merge_snapshots_from_xmp(&mut here, &encoded));
+        assert!(!merge_snapshots_from_xmp(&mut here, "not base64"));
     }
 }

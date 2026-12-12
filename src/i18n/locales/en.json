@@ -1231,12 +1231,24 @@
     "history": {
       "changedOutside": "Changed outside ThisIsRAW history",
       "clear": "Clear History",
-      "clearConfirm": "Remove every history step of this photo except the edit it shows now? The edit stays; the removed steps cannot be brought back.",
+      "clearConfirm": "Remove every history step of this photo except the edit it shows now? The edit and the snapshots stay; the removed steps cannot be brought back.",
       "cleared": "History cleared",
       "clearFailed": "Failed to clear the history: {{error}}",
       "createdFrom": "Created from {{name}}",
+      "createdFromSnapshot": "Created from snapshot \"{{snapshot}}\" of {{name}}",
       "initialState": "Initial State",
       "title": "History"
+    },
+    "snapshots": {
+      "applied": "Snapshot: {{name}}",
+      "applyFailed": "Failed to show the snapshot: {{error}}",
+      "changeFailed": "Failed to change the snapshots: {{error}}",
+      "create": "Create Snapshot",
+      "delete": "Delete",
+      "empty": "No snapshots yet. + saves the current edit.",
+      "rename": "Rename",
+      "title": "Snapshots",
+      "update": "Update with Current Settings"
     },
     "toolbar": {
       "switchToVariant": "Switch to {{label}}",

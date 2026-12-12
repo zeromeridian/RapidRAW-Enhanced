@@ -204,7 +204,8 @@ Caps Lock, owner: leave it out.)
     drive detection covers it; cameras that connect only over PTP/MTP
     (not readable as folders on macOS and Windows) stay out of scope as
     in item 30 (restart: owner request), and so does tethering (item
-    22).
+    22). **Restart requested** (owner 2026-12-12, Fujifilm X-M5 not
+    found): Plan item 138.
 15. **Auto-open:** when a card or camera (a drive with `DCIM`) is
     connected while the app runs, the Import dialog opens with it as the
     source; a Settings → Library switch turns this off (default on).

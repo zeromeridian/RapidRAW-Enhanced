@@ -539,6 +539,7 @@ function App() {
     menuOptions,
     photoCommands,
     readXmpFromFolder,
+    createSnapshotCopy,
   } = useAppContextMenus({
     handleImageSelect,
     handleBackToLibrary,
@@ -926,6 +927,7 @@ function App() {
                   createResizeResetHandler={createResizeResetHandler}
                   handleBackToLibrary={handleBackToLibrary}
                   handleEditorContextMenu={handleEditorContextMenu}
+                  createSnapshotCopy={createSnapshotCopy}
                   handleThumbnailContextMenu={handleThumbnailContextMenu}
                   handleImageClick={handleImageClick}
                   handleLibraryRefresh={handleLibraryRefresh}

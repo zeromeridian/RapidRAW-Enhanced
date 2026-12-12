@@ -22,7 +22,7 @@ import LookDialogHost from '../modals/LookDialogHost';
 import ExportPanel from '../panel/right/ExportPanel';
 import AutoSyncFooter from '../panel/right/AutoSyncFooter';
 
-import { useEditorStore } from '../../store/useEditorStore';
+import { type SnapshotSummary, useEditorStore } from '../../store/useEditorStore';
 import { useUIStore } from '../../store/useUIStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useProcessStore } from '../../store/useProcessStore';
@@ -63,6 +63,7 @@ interface EditorViewProps {
   createResizeResetHandler: (stateKey: string) => () => void;
   handleBackToLibrary: () => void;
   handleEditorContextMenu: (...args: any) => void;
+  createSnapshotCopy: (snapshot: SnapshotSummary) => void;
   handleThumbnailContextMenu: (...args: any) => void;
   handleImageClick: (...args: any) => void;
   handleLibraryRefresh: () => Promise<void>;
@@ -93,6 +94,7 @@ export default function EditorView({
   createResizeResetHandler,
   handleBackToLibrary,
   handleEditorContextMenu,
+  createSnapshotCopy,
   handleThumbnailContextMenu,
   handleImageClick,
   handleLibraryRefresh,
@@ -264,7 +266,7 @@ export default function EditorView({
                 }}
               />
             )}
-            {renderedRightPanel === Panel.History && <HistoryPanel />}
+            {renderedRightPanel === Panel.History && <HistoryPanel onCreateSnapshotCopy={createSnapshotCopy} />}
             {renderedRightPanel === Panel.Export && (
               <ExportPanel
                 exportState={exportState}

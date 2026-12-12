@@ -1623,6 +1623,56 @@ mod output_naming_tests {
     /// Owner report 2026-11-27 (item 92): Read XMP from Folder replaced an edit with the older
     /// one an XMP kept from before XMP sync was turned off, losing the LUT applied since.
     #[test]
+    fn snapshots_travel_through_the_xmp_and_deleted_ones_stay_deleted() {
+        let folder = tempfile::tempdir().unwrap();
+        let image = folder.path().join("image.jpg");
+        let sidecar = folder.path().join("image.jpg.tirdata");
+        fs::write(&image, []).unwrap();
+
+        let mut here = ImageMetadata {
+            adjustments: serde_json::json!({ "exposure": 0.5 }),
+            ..ImageMetadata::default()
+        };
+        crate::edit_history::change_snapshots(
+            &mut here,
+            crate::edit_history::SnapshotChange::Create {
+                name: "Warm".to_string(),
+            },
+        )
+        .unwrap();
+        save_metadata(&image, &sidecar, &mut here, Some(true)).unwrap();
+        let xmp = fs::read_to_string(image.with_extension("xmp")).unwrap();
+        assert_eq!(
+            extract_app_xmp_value(&xmp, "SnapshotsVersion").as_deref(),
+            Some(crate::edit_history::SNAPSHOTS_XMP_VERSION)
+        );
+        assert!(here.xmp_snapshots_digest.is_some());
+
+        // Another installation reads the XMP: the snapshot arrives with its state.
+        let mut elsewhere = ImageMetadata::default();
+        assert!(sync_metadata_from_xmp(&image, &mut elsewhere, false));
+        assert_eq!(elsewhere.snapshots.len(), 1);
+        let id = elsewhere.snapshots[0].id.clone();
+        assert_eq!(
+            crate::edit_history::snapshot_state(&elsewhere, &id),
+            Some(serde_json::json!({ "exposure": 0.5 }))
+        );
+
+        // Deleted here with XMP sync on: the element goes, and a later read brings nothing back.
+        crate::edit_history::change_snapshots(
+            &mut here,
+            crate::edit_history::SnapshotChange::Delete { id },
+        )
+        .unwrap();
+        save_metadata(&image, &sidecar, &mut here, Some(true)).unwrap();
+        let xmp = fs::read_to_string(image.with_extension("xmp")).unwrap();
+        assert!(extract_app_xmp_value(&xmp, "Snapshots").is_none());
+        assert!(here.xmp_snapshots_digest.is_none());
+        sync_metadata_from_xmp(&image, &mut here, false);
+        assert!(here.snapshots.is_empty());
+    }
+
+    #[test]
     fn forced_xmp_read_never_replaces_a_newer_edit() {
         let folder = tempfile::tempdir().unwrap();
         let image = folder.path().join("image.jpg");
@@ -6512,7 +6562,7 @@ pub async fn load_history_state(
 }
 
 /// Clears the photo's recorded history (Clear History): its saved edit becomes the only state,
-/// named `history_label`. Returns the new history for the editor's undo list.
+/// named `history_label`; its snapshots stay. Returns what the History tab shows.
 #[tauri::command]
 pub async fn clear_history(
     path: String,
@@ -6522,10 +6572,58 @@ pub async fn clear_history(
     crate::blocking_command::run_in_file_order(&app_handle, move || {
         let (_, sidecar_path) = parse_virtual_path(&path);
         let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-        crate::edit_history::start_fresh(&mut metadata, history_label);
+        crate::edit_history::clear_history(&mut metadata, history_label);
         let json = serde_json::to_string_pretty(&metadata).map_err(|e| e.to_string())?;
         write_metadata_file(&sidecar_path, &json)?;
         Ok(crate::edit_history::summary(&mut metadata))
+    })
+    .await
+}
+
+/// Makes, renames, updates or deletes one of the photo's snapshots (`SnapshotChange`); made and
+/// updated snapshots take the photo's saved edit. The XMP gets the snapshots too while XMP sync
+/// is on. Returns what the History tab shows.
+#[tauri::command]
+pub async fn change_snapshots(
+    path: String,
+    change: crate::edit_history::SnapshotChange,
+    app_handle: AppHandle,
+) -> Result<crate::edit_history::HistorySummary, String> {
+    let order_handle = app_handle.clone();
+    crate::blocking_command::run_in_file_order(&order_handle, move || {
+        let settings = load_settings(app_handle).unwrap_or_default();
+        let (source_path, sidecar_path) = parse_virtual_path(&path);
+        let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+        crate::edit_history::change_snapshots(&mut metadata, change)?;
+        save_metadata(
+            &source_path,
+            &sidecar_path,
+            &mut metadata,
+            xmp_sync_for_path(&settings, &path),
+        )?;
+        Ok(crate::edit_history::summary(&mut metadata))
+    })
+    .await
+}
+
+/// The adjustments of the photo's snapshot `id`, as `load_metadata` returns them, or `None`
+/// when the photo no longer has it.
+#[tauri::command]
+pub async fn load_snapshot_state(
+    path: String,
+    id: String,
+    app_handle: AppHandle,
+) -> Result<Option<Value>, String> {
+    let order_handle = app_handle.clone();
+    crate::blocking_command::run_in_file_order(&order_handle, move || {
+        let settings = load_settings(app_handle).unwrap_or_default();
+        let (source_path, sidecar_path) = parse_virtual_path(&path);
+        let metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+        let Some(mut state) = crate::edit_history::snapshot_state(&metadata, &id) else {
+            return Ok(None);
+        };
+        apply_loaded_defaults(&mut state, &metadata.exif, &source_path, &settings);
+        Ok(Some(state))
     })
     .await
 }
@@ -7336,14 +7434,16 @@ pub fn generate_filename_from_template(
     naming::file_stem_from_template(template, &source)
 }
 
-/// Makes a virtual copy of `source_virtual_path` with its edit and none of its history; the
-/// copy's history starts with `history_label` ("Created from …").
+/// Makes a virtual copy of `source_virtual_path` with its edit, or with the edit of its snapshot
+/// `snapshot_id`, and none of its history or snapshots; the copy's history starts with
+/// `history_label` ("Created from …").
 #[tauri::command]
 pub async fn create_virtual_copy(
     source_virtual_path: String,
     target_album_id: Option<String>,
     copy_name_suffix: Option<String>,
     history_label: String,
+    snapshot_id: Option<String>,
     app_handle: AppHandle,
 ) -> Result<String, String> {
     let order_handle = app_handle.clone();
@@ -7353,6 +7453,7 @@ pub async fn create_virtual_copy(
             target_album_id,
             copy_name_suffix,
             history_label,
+            snapshot_id,
             app_handle,
         )
     })
@@ -7364,6 +7465,7 @@ fn create_virtual_copy_blocking(
     target_album_id: Option<String>,
     copy_name_suffix: Option<String>,
     history_label: String,
+    snapshot_id: Option<String>,
     app_handle: AppHandle,
 ) -> Result<String, String> {
     let (source_path, source_sidecar_path) = parse_virtual_path(&source_virtual_path);
@@ -7382,6 +7484,10 @@ fn create_virtual_copy_blocking(
         ImageMetadata::default()
     };
     metadata.copy_name_suffix = configured_suffix.clone();
+    if let Some(id) = snapshot_id {
+        metadata.adjustments = crate::edit_history::snapshot_state(&metadata, &id)
+            .ok_or_else(|| format!("The photo has no snapshot {id}"))?;
+    }
     crate::edit_history::start_fresh(&mut metadata, history_label);
     let json_string = serde_json::to_string_pretty(&metadata).map_err(|e| e.to_string())?;
     write_metadata_file(&new_sidecar_path, &json_string)?;
@@ -8058,6 +8164,7 @@ fn apply_xmp(content: &str, metadata: &mut ImageMetadata, force: bool) -> XmpApp
 
     let edit = apply_xmp_adjustments(content, metadata, has_edit, force, &mut changed);
     let edit_kept = matches!(edit, XmpEdit::Kept { .. });
+    changed |= apply_xmp_snapshots(content, metadata);
 
     // Only into EXIF already read from the image: a map holding just these would
     // count as read (`has_descriptive_exif`) and hide the camera's EXIF.
@@ -8175,7 +8282,7 @@ fn apply_xmp_adjustments(
     else {
         return XmpEdit::NotRead;
     };
-    let digest = xmp_adjustments_digest(&encoded);
+    let digest = xmp_value_digest(&encoded);
     let known = metadata.xmp_adjustments_digest.as_deref();
     let take = !has_edit || (force && known.is_some_and(|known| known != digest.as_str()));
     if !take && !force {
@@ -8199,6 +8306,26 @@ fn apply_xmp_adjustments(
         *changed = true;
     }
     edit
+}
+
+/// Merges the XMP's snapshots (`rr:Snapshots`) into the photo's when they changed since
+/// ThisIsRAW last wrote or read them (`xmp_snapshots_digest`), so snapshots made on another
+/// computer appear here and ones deleted here do not come back from an unchanged XMP. Returns
+/// whether the metadata changed.
+fn apply_xmp_snapshots(content: &str, metadata: &mut ImageMetadata) -> bool {
+    let Some(encoded) = extract_app_xmp_value(content, "Snapshots").filter(|_| {
+        extract_app_xmp_value(content, "SnapshotsVersion").as_deref()
+            == Some(crate::edit_history::SNAPSHOTS_XMP_VERSION)
+    }) else {
+        return false;
+    };
+    let digest = xmp_value_digest(&encoded);
+    if metadata.xmp_snapshots_digest.as_deref() == Some(digest.as_str()) {
+        return false;
+    }
+    crate::edit_history::merge_snapshots_from_xmp(metadata, &encoded);
+    metadata.xmp_snapshots_digest = Some(digest);
+    true
 }
 
 /// Last modification time in nanoseconds since the epoch, or 0 when unavailable.
@@ -8272,9 +8399,10 @@ pub(crate) fn copy_file_atomically(source: &Path, destination: &Path) -> Result<
 }
 
 /// Saves `metadata` as the `.tirdata` at `sidecar_path`. With `xmp`
-/// (`Some(create_if_missing)`) it first writes the XMP of `source_path` and records the digest
-/// of the edit written there, so a later forced XMP read knows that edit is not newer
-/// (`xmp_adjustments_digest`). Virtual copies pass `None` (see `sync_metadata_to_xmp`).
+/// (`Some(create_if_missing)`) it first writes the XMP of `source_path` and records the digests
+/// of the edit and snapshots written there, so a later XMP read knows they are not newer
+/// (`xmp_adjustments_digest`, `xmp_snapshots_digest`). Virtual copies pass `None` (see
+/// `sync_metadata_to_xmp`).
 pub(crate) fn save_metadata(
     source_path: &Path,
     sidecar_path: &Path,
@@ -8282,30 +8410,36 @@ pub(crate) fn save_metadata(
     xmp: Option<bool>,
 ) -> Result<(), String> {
     if let Some(create_if_missing) = xmp
-        && let Some(digest) = sync_metadata_to_xmp(source_path, metadata, create_if_missing)
+        && let Some(digests) = sync_metadata_to_xmp(source_path, metadata, create_if_missing)
     {
-        metadata.xmp_adjustments_digest = Some(digest);
+        metadata.xmp_adjustments_digest = Some(digests.adjustments);
+        metadata.xmp_snapshots_digest = digests.snapshots;
     }
     let json = serde_json::to_string_pretty(metadata).map_err(|error| error.to_string())?;
     write_metadata_file(sidecar_path, &json)
 }
 
-/// Digest of an XMP's ThisIsRAW edit (`rr:Adjustments`, as written).
-fn xmp_adjustments_digest(encoded_adjustments: &str) -> String {
-    blake3::hash(encoded_adjustments.as_bytes())
-        .to_hex()
-        .to_string()
+/// Digest of a ThisIsRAW value in an XMP (`rr:Adjustments`, `rr:Snapshots`), as written.
+fn xmp_value_digest(encoded: &str) -> String {
+    blake3::hash(encoded.as_bytes()).to_hex().to_string()
 }
 
-/// Writes an image's metadata to its XMP and returns the digest of the edit written
-/// (`xmp_adjustments_digest`), or `None` when no XMP was written. Use `save_metadata`, which
-/// records it in the `.tirdata`. The XMP belongs to the physical image, so a virtual copy must
-/// never overwrite it; callers skip paths containing `?vc=`.
+/// The digests of the edit and snapshots `sync_metadata_to_xmp` wrote (`xmp_value_digest`);
+/// `snapshots` is `None` when the photo has none.
+pub struct XmpDigests {
+    pub adjustments: String,
+    pub snapshots: Option<String>,
+}
+
+/// Writes an image's metadata to its XMP and returns the digests of the edit and snapshots
+/// written, or `None` when no XMP was written. Use `save_metadata`, which records them in the
+/// `.tirdata`. The XMP belongs to the physical image, so a virtual copy must never overwrite it;
+/// callers skip paths containing `?vc=`.
 pub fn sync_metadata_to_xmp(
     source_path: &Path,
     metadata: &ImageMetadata,
     create_if_missing: bool,
-) -> Option<String> {
+) -> Option<XmpDigests> {
     let xmp_path = source_path.with_extension("xmp");
     let xmp_path_upper = source_path.with_extension("XMP");
 
@@ -8406,9 +8540,21 @@ pub fn sync_metadata_to_xmp(
         let adjustments_json = serde_json::to_vec(&portable_xmp_adjustments(&metadata.adjustments))
             .unwrap_or_default();
         let encoded_adjustments = general_purpose::STANDARD.encode(adjustments_json);
-        let digest = xmp_adjustments_digest(&encoded_adjustments);
+        let digest = xmp_value_digest(&encoded_adjustments);
         set_app_xmp_value(&mut content, "AdjustmentsVersion", Some("1"));
         set_app_xmp_value(&mut content, "Adjustments", Some(&encoded_adjustments));
+
+        let encoded_snapshots =
+            crate::edit_history::encode_snapshots_for_xmp(metadata, LOCAL_ONLY_ADJUSTMENT_KEYS);
+        let snapshots_digest = encoded_snapshots.as_deref().map(xmp_value_digest);
+        set_app_xmp_value(
+            &mut content,
+            "SnapshotsVersion",
+            encoded_snapshots
+                .is_some()
+                .then_some(crate::edit_history::SNAPSHOTS_XMP_VERSION),
+        );
+        set_app_xmp_value(&mut content, "Snapshots", encoded_snapshots.as_deref());
 
         set_app_xmp_value(
             &mut content,
@@ -8503,7 +8649,10 @@ pub fn sync_metadata_to_xmp(
 
         write_metadata_file(&xmp_file, &content)
             .ok()
-            .map(|()| digest)
+            .map(|()| XmpDigests {
+                adjustments: digest,
+                snapshots: snapshots_digest,
+            })
     } else {
         None
     }
