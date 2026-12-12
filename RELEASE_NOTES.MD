@@ -5,6 +5,13 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.181.1-dev-snapshots-history — 2026-12-12
+
+### Develop
+
+- The History tab separates Snapshots and History with a thin line, so
+  the two lists no longer run into each other.
+
 ## 1.181.0-dev-snapshots-history — 2026-12-12
 
 ### Develop

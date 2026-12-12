@@ -150,7 +150,8 @@ const HistoryPanel = ({ onCreateSnapshotCopy }: HistoryPanelProps) => {
             ),
           )}
         </section>
-        <section className="flex flex-col gap-1">
+        {/* A thin rule keeps the two lists apart. */}
+        <section className="flex flex-col gap-1 border-t border-text-secondary/10 pt-4 compact:pt-3">
           <div className="pl-1">
             <SectionTitle>{t('editor.history.title')}</SectionTitle>
           </div>

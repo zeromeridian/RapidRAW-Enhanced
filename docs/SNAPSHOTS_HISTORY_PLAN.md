@@ -236,8 +236,9 @@ unchanged.
     `clear_history` (unassigned by default, as in LrC). Enabled with
     more than one step or an unrecorded edit (`canClearHistory`).
   - The Snapshots area joins the tab in phase 4.
-- Phase 4 built: `1.181.0` (2026-12-12), awaiting owner checks. As
-  built:
+- Phase 4 built: `1.181.0`–`1.181.1` (2026-12-12; owner on `1.181.0`
+  "works great"; `1.181.1`: a thin rule between Snapshots and
+  History). As built:
   - `.tirdata`: `snapshots` (`id`, `name`, `time`, `adjustments` with
     images by reference in the shared `mask_bitmaps`) and
     `xmp_snapshots_digest`. `drop_unused_bitmaps` counts snapshot
