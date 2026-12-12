@@ -21,6 +21,7 @@ import {
 import { autoStackCreatedImages } from '../utils/autoStacking';
 import { unstackImagePaths } from '../utils/imageStacks';
 import { getEnabledCopySuffix } from '../utils/outputNaming';
+import { createdFromHistoryLabel } from '../utils/editHistory';
 import { showProgressToast } from '../utils/progressToast';
 import { applyBatchEditToPaths, debouncedSave, useEditorActions } from './useEditorActions';
 import {
@@ -137,6 +138,7 @@ export function usePhotoCommands({
         [pathArg]: sourcePath,
         targetAlbumId: activeAlbumId || null,
         copyNameSuffix: getEnabledCopySuffix(useSettingsStore.getState().appSettings),
+        historyLabel: createdFromHistoryLabel(sourcePath, t),
       });
       autoStackCreatedImages([{ sourcePath, outputPath }]);
       if (activeAlbumId) await refreshAlbumTree();

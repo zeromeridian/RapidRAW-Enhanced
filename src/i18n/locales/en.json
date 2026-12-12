@@ -1230,6 +1230,7 @@
     },
     "history": {
       "changedOutside": "Changed outside ThisIsRAW history",
+      "createdFrom": "Created from {{name}}",
       "initialState": "Initial State"
     },
     "toolbar": {

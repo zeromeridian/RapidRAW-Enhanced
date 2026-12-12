@@ -810,6 +810,7 @@ mod output_naming_tests {
         apply_preset_adjustments_to_path(
             image.to_string_lossy().as_ref(),
             &serde_json::json!({ "exposure": 2.5, "saturation": 18.0 }),
+            "Preset: Test",
             &settings,
             None,
             &|_| Err("no AI models in tests".to_string()),
@@ -5072,11 +5073,14 @@ pub fn delete_folder(path: String, app_handle: AppHandle) -> Result<(), String> 
     Ok(())
 }
 
+/// Copies the photo file with its edit and none of its history (owner 2026-12-12); the copy's
+/// history starts with `history_label` ("Created from …").
 #[tauri::command]
 pub async fn duplicate_file(
     path: String,
     target_album_id: Option<String>,
     copy_name_suffix: Option<String>,
+    history_label: String,
     app_handle: AppHandle,
 ) -> Result<String, String> {
     let order_handle = app_handle.clone();
@@ -5086,7 +5090,13 @@ pub async fn duplicate_file(
         false,
     );
     crate::blocking_command::run_in_file_order(&order_handle, move || {
-        duplicate_file_blocking(path, target_album_id, copy_name_suffix, app_handle)
+        duplicate_file_blocking(
+            path,
+            target_album_id,
+            copy_name_suffix,
+            history_label,
+            app_handle,
+        )
     })
     .await
 }
@@ -5095,6 +5105,7 @@ fn duplicate_file_blocking(
     path: String,
     target_album_id: Option<String>,
     copy_name_suffix: Option<String>,
+    history_label: String,
     app_handle: AppHandle,
 ) -> Result<String, String> {
     let (source_path, source_sidecar_path) = parse_virtual_path(&path);
@@ -5144,7 +5155,10 @@ fn duplicate_file_blocking(
         && let Some(dest_str) = dest_path.to_str()
     {
         let (_, dest_sidecar_path) = parse_virtual_path(dest_str);
-        fs::copy(&source_sidecar_path, &dest_sidecar_path).map_err(|e| e.to_string())?;
+        let mut metadata = crate::exif_processing::load_sidecar(&source_sidecar_path);
+        crate::edit_history::start_fresh(&mut metadata, history_label);
+        let json = serde_json::to_string_pretty(&metadata).map_err(|e| e.to_string())?;
+        write_metadata_file(&dest_sidecar_path, &json)?;
     }
 
     let dest_path_str = dest_path.to_string_lossy().into_owned();
@@ -5563,7 +5577,9 @@ fn merge_adjustment_changes(target: &mut Value, changes: &Value, complete: &Valu
 /// are merged individually (see `merge_adjustment_changes`). Masks are
 /// prepared for each photo (`prepare_masks_for_photo`; Auto Sync makes AI
 /// parts only) except `editor_path`, the photo open in Develop, whose editor
-/// prepares them. Resolves once every sidecar is
+/// prepares them. Each photo records the change as the history step
+/// `history_label`, except `editor_path`, whose editor records it with its
+/// next save. Resolves once every sidecar is
 /// written; thumbnails regenerate afterwards, skipping images that a newer
 /// update superseded.
 #[tauri::command]
@@ -5572,6 +5588,7 @@ pub async fn apply_adjustments_to_paths(
     adjustments: Value,
     changes: Option<Value>,
     editor_path: Option<String>,
+    history_label: String,
     app_handle: AppHandle,
 ) -> Result<(), String> {
     let write_settings = load_settings(app_handle.clone()).unwrap_or_default();
@@ -5593,6 +5610,7 @@ pub async fn apply_adjustments_to_paths(
         let write = |path: &String| {
             let (source_path, sidecar_path) = parse_virtual_path(path);
             let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+            crate::edit_history::start_change(&mut existing_metadata);
 
             let is_raw = is_raw_file(&source_path);
             let mut new_adjustments = existing_metadata.adjustments;
@@ -5636,6 +5654,8 @@ pub async fn apply_adjustments_to_paths(
             if editor_path.as_ref() == Some(path) {
                 // The editor records this paste as its own step with its next save.
                 crate::edit_history::adopt_editor_write(&mut existing_metadata);
+            } else {
+                crate::edit_history::record_change(&mut existing_metadata, &history_label);
             }
 
             let _ = save_metadata(
@@ -5667,6 +5687,8 @@ pub struct ApplyPresetBatchRequest {
     folders: Vec<String>,
     include_subfolders: bool,
     adjustments: Value,
+    /// The history step each photo records, e.g. "Preset: Warm".
+    history_label: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -5765,6 +5787,7 @@ fn collect_preset_batch_folder_paths(
 fn apply_preset_adjustments_to_path(
     path: &str,
     adjustments: &Value,
+    history_label: &str,
     settings: &AppSettings,
     lens_db: Option<&crate::lens_correction::LensDatabase>,
     ai_models: &crate::ai_commands::AiModelLoader,
@@ -5777,6 +5800,7 @@ fn apply_preset_adjustments_to_path(
         ));
     }
     let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+    crate::edit_history::start_change(&mut existing_metadata);
     // A preset without a tone mapper keeps the one an unedited photo shows.
     crate::tone_mapping::apply_default_tone_mapper(
         &mut existing_metadata.adjustments,
@@ -5814,6 +5838,7 @@ fn apply_preset_adjustments_to_path(
             ai_models,
         );
     }
+    crate::edit_history::record_change(&mut existing_metadata, history_label);
     save_metadata(
         &source_path,
         &sidecar_path,
@@ -5880,6 +5905,7 @@ pub async fn apply_preset_batch(
             match apply_preset_adjustments_to_path(
                 &path,
                 &request.adjustments,
+                &request.history_label,
                 &settings,
                 lens_db,
                 &ai_models,
@@ -5963,9 +5989,12 @@ pub fn cancel_preset_batch(app_handle: AppHandle) -> bool {
     cancel_task(&app_handle.state::<AppState>().preset_batch_task_token)
 }
 
+/// Removes every edit of `paths`, recorded in each photo's history as `history_label`.
+/// Resolves once every sidecar is written, so the photo open in Develop reloads the reset edit.
 #[tauri::command]
 pub async fn reset_adjustments_for_paths(
     paths: Vec<String>,
+    history_label: String,
     app_handle: AppHandle,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -5975,6 +6004,7 @@ pub async fn reset_adjustments_for_paths(
             let (source_path, sidecar_path) = parse_virtual_path(path);
 
             let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+            crate::edit_history::start_change(&mut existing_metadata);
 
             // Reset unlinks the lens profile; the explicit manual mode keeps
             // `apply_default_lens_profile` from linking it again. The tone
@@ -5985,6 +6015,7 @@ pub async fn reset_adjustments_for_paths(
                 (LensCorrectionVersion::KEY): 2,
                 "toneMapper": crate::tone_mapping::default_tone_mapper(is_raw_file(&source_path)),
             });
+            crate::edit_history::record_change(&mut existing_metadata, &history_label);
 
             let _ = save_metadata(
                 &source_path,
@@ -5995,9 +6026,9 @@ pub async fn reset_adjustments_for_paths(
         });
 
         refresh_edited_thumbnails(&app_handle, paths);
-    });
-
-    Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Turns on automatic lens correction (profile from EXIF, distortion, TCA and
@@ -6006,9 +6037,10 @@ pub async fn reset_adjustments_for_paths(
 #[tauri::command]
 pub async fn apply_auto_lens_correction_to_paths(
     paths: Vec<String>,
+    history_label: String,
     app_handle: AppHandle,
 ) -> Result<(), String> {
-    edit_sidecars_for_paths(paths, app_handle, |metadata| {
+    edit_sidecars_for_paths(paths, history_label, app_handle, |metadata| {
         if !metadata.adjustments.is_object() {
             metadata.adjustments = serde_json::json!({});
         }
@@ -6029,9 +6061,10 @@ pub async fn apply_auto_lens_correction_to_paths(
 #[tauri::command]
 pub async fn upgrade_lens_correction_for_paths(
     paths: Vec<String>,
+    history_label: String,
     app_handle: AppHandle,
 ) -> Result<(), String> {
-    edit_sidecars_for_paths(paths, app_handle, |metadata| {
+    edit_sidecars_for_paths(paths, history_label, app_handle, |metadata| {
         let upgradable = metadata.adjustments.is_object()
             && LensCorrectionVersion::of(&metadata.adjustments) == LensCorrectionVersion::V1;
         if upgradable {
@@ -6042,9 +6075,11 @@ pub async fn upgrade_lens_correction_for_paths(
 }
 
 /// Changes every path's sidecar with `edit` (`false`: nothing to change, nothing written),
-/// syncs its XMP, then renders its thumbnail again, in the background.
+/// records the change as the history step `history_label`, syncs its XMP, then renders its
+/// thumbnail again, in the background.
 fn edit_sidecars_for_paths(
     paths: Vec<String>,
+    history_label: String,
     app_handle: AppHandle,
     edit: impl Fn(&mut ImageMetadata) -> bool + Send + Sync + 'static,
 ) -> Result<(), String> {
@@ -6056,10 +6091,12 @@ fn edit_sidecars_for_paths(
             .filter(|path| {
                 let (source_path, sidecar_path) = parse_virtual_path(path);
                 let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+                crate::edit_history::start_change(&mut existing_metadata);
 
                 if !edit(&mut existing_metadata) {
                     return false;
                 }
+                crate::edit_history::record_change(&mut existing_metadata, &history_label);
 
                 if let Err(e) = save_metadata(
                     &source_path,
@@ -6082,10 +6119,12 @@ fn edit_sidecars_for_paths(
 #[tauri::command]
 pub async fn apply_auto_adjustments_to_paths(
     paths: Vec<String>,
+    history_label: String,
     app_handle: AppHandle,
 ) -> Result<(), String> {
     edit_decoded_paths(
         paths,
+        history_label,
         app_handle,
         "auto adjustments",
         |decoded, metadata| {
@@ -6132,46 +6171,53 @@ pub async fn apply_auto_adjustments_to_paths(
 #[tauri::command]
 pub async fn apply_auto_straighten_to_paths(
     paths: Vec<String>,
+    history_label: String,
     app_handle: AppHandle,
 ) -> Result<(), String> {
-    edit_decoded_paths(paths, app_handle, "auto straighten", |decoded, metadata| {
-        let is_raw = is_raw_file(decoded.source_path);
-        // The defaults Develop shows an unedited photo with, so it is analysed
-        // and saved as it looks there.
-        crate::tone_mapping::apply_default_tone_mapper(&mut metadata.adjustments, is_raw);
-        apply_default_lens_profile(
-            &mut metadata.adjustments,
-            &metadata.exif,
-            decoded.source_path,
-            decoded.settings,
-        );
+    edit_decoded_paths(
+        paths,
+        history_label,
+        app_handle,
+        "auto straighten",
+        |decoded, metadata| {
+            let is_raw = is_raw_file(decoded.source_path);
+            // The defaults Develop shows an unedited photo with, so it is analysed
+            // and saved as it looks there.
+            crate::tone_mapping::apply_default_tone_mapper(&mut metadata.adjustments, is_raw);
+            apply_default_lens_profile(
+                &mut metadata.adjustments,
+                &metadata.exif,
+                decoded.source_path,
+                decoded.settings,
+            );
 
-        // The crop is in pixels of the full decode Develop works in; a fast RAW
-        // decode is smaller.
-        let (width, height) = decoded.image.dimensions();
-        let scale = if is_raw {
-            crate::raw_processing::get_fast_demosaic_scale_factor(decoded.bytes, width, height)
-        } else {
-            1.0
-        };
-        let full_size = (
-            (width as f32 / scale).round() as u32,
-            (height as f32 / scale).round() as u32,
-        );
+            // The crop is in pixels of the full decode Develop works in; a fast RAW
+            // decode is smaller.
+            let (width, height) = decoded.image.dimensions();
+            let scale = if is_raw {
+                crate::raw_processing::get_fast_demosaic_scale_factor(decoded.bytes, width, height)
+            } else {
+                1.0
+            };
+            let full_size = (
+                (width as f32 / scale).round() as u32,
+                (height as f32 / scale).round() as u32,
+            );
 
-        let analysis_adjustments = crate::lens_correction::with_lens_profile(
-            &decoded.source_path.to_string_lossy(),
-            &metadata.adjustments,
-        )
-        .into_owned();
-        crate::auto_straighten::straighten_adjustments(
-            decoded.image,
-            is_raw,
-            full_size,
-            &analysis_adjustments,
-            &mut metadata.adjustments,
-        )
-    })
+            let analysis_adjustments = crate::lens_correction::with_lens_profile(
+                &decoded.source_path.to_string_lossy(),
+                &metadata.adjustments,
+            )
+            .into_owned();
+            crate::auto_straighten::straighten_adjustments(
+                decoded.image,
+                is_raw,
+                full_size,
+                &analysis_adjustments,
+                &mut metadata.adjustments,
+            )
+        },
+    )
 }
 
 /// A photo decoded once for a batch edit.
@@ -6184,10 +6230,12 @@ struct DecodedForEdit<'a> {
 
 /// Decodes every path (fast RAW development) on the edit refresh pool, off Develop's
 /// global pool, lets `edit` change its sidecar (`false`: nothing to change, nothing
-/// written), saves it with its XMP and renders its thumbnail from the same decode, with
-/// the thumbnail progress. Runs in the background; `what` names the edit in the log.
+/// written), records the change as the history step `history_label`, saves it with its XMP
+/// and renders its thumbnail from the same decode, with the thumbnail progress. Runs in the
+/// background; `what` names the edit in the log.
 fn edit_decoded_paths(
     paths: Vec<String>,
+    history_label: String,
     app_handle: AppHandle,
     what: &'static str,
     edit: impl Fn(&DecodedForEdit, &mut ImageMetadata) -> bool + Send + Sync + 'static,
@@ -6233,6 +6281,7 @@ fn edit_decoded_paths(
                     .map_err(|e| e.to_string())?;
 
                     let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+                    crate::edit_history::start_change(&mut existing_metadata);
                     let decoded = DecodedForEdit {
                         image: &image,
                         bytes: &file_bytes,
@@ -6242,6 +6291,7 @@ fn edit_decoded_paths(
                     if !edit(&decoded, &mut existing_metadata) {
                         return Ok(None);
                     }
+                    crate::edit_history::record_change(&mut existing_metadata, &history_label);
 
                     let _ = save_metadata(
                         &source_path,
@@ -7267,11 +7317,14 @@ pub fn generate_filename_from_template(
     naming::file_stem_from_template(template, &source)
 }
 
+/// Makes a virtual copy of `source_virtual_path` with its edit and none of its history; the
+/// copy's history starts with `history_label` ("Created from …").
 #[tauri::command]
 pub async fn create_virtual_copy(
     source_virtual_path: String,
     target_album_id: Option<String>,
     copy_name_suffix: Option<String>,
+    history_label: String,
     app_handle: AppHandle,
 ) -> Result<String, String> {
     let order_handle = app_handle.clone();
@@ -7280,6 +7333,7 @@ pub async fn create_virtual_copy(
             source_virtual_path,
             target_album_id,
             copy_name_suffix,
+            history_label,
             app_handle,
         )
     })
@@ -7290,6 +7344,7 @@ fn create_virtual_copy_blocking(
     source_virtual_path: String,
     target_album_id: Option<String>,
     copy_name_suffix: Option<String>,
+    history_label: String,
     app_handle: AppHandle,
 ) -> Result<String, String> {
     let (source_path, source_sidecar_path) = parse_virtual_path(&source_virtual_path);
@@ -7308,6 +7363,7 @@ fn create_virtual_copy_blocking(
         ImageMetadata::default()
     };
     metadata.copy_name_suffix = configured_suffix.clone();
+    crate::edit_history::start_fresh(&mut metadata, history_label);
     let json_string = serde_json::to_string_pretty(&metadata).map_err(|e| e.to_string())?;
     write_metadata_file(&new_sidecar_path, &json_string)?;
 

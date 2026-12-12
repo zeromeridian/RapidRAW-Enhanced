@@ -805,9 +805,12 @@ pub fn preview_lightroom_xmp_edits(paths: Vec<String>) -> Vec<LightroomImportPre
     paths.into_iter().map(build_preview).collect()
 }
 
+/// Writes the approved Lightroom edits into the sidecars, each recorded in the photo's history
+/// as the step `history_label`.
 #[tauri::command]
 pub fn apply_approved_lightroom_xmp_edits(
     approvals: Vec<LightroomImportApproval>,
+    history_label: String,
 ) -> Result<LightroomApplyResult, String> {
     let mut applied = 0;
     let mut skipped = 0;
@@ -847,7 +850,9 @@ pub fn apply_approved_lightroom_xmp_edits(
             skipped += 1;
             continue;
         }
+        crate::edit_history::start_change(&mut metadata);
         merge_patch(&mut metadata.adjustments, &translation.patch);
+        crate::edit_history::record_change(&mut metadata, &history_label);
         let json = serde_json::to_vec_pretty(&metadata)
             .map_err(|error| format!("Could not serialize sidecar: {error}"))?;
         write_file_atomically(&sidecar_path, &json)?;
@@ -1032,19 +1037,27 @@ mod tests {
         assert_eq!(fs::read(&sidecar).unwrap(), original_sidecar);
         assert_eq!(fs::read(&xmp).unwrap(), original_xmp);
 
-        let result = apply_approved_lightroom_xmp_edits(vec![LightroomImportApproval {
-            path: image.to_string_lossy().into_owned(),
-            xmp_digest: preview.xmp_digest.unwrap(),
-            sidecar_digest: preview.sidecar_digest.unwrap(),
-        }])
+        let result = apply_approved_lightroom_xmp_edits(
+            vec![LightroomImportApproval {
+                path: image.to_string_lossy().into_owned(),
+                xmp_digest: preview.xmp_digest.unwrap(),
+                sidecar_digest: preview.sidecar_digest.unwrap(),
+            }],
+            "Lightroom import".to_string(),
+        )
         .unwrap();
         assert_eq!(result.applied, 1);
         assert_eq!(result.applied_paths, vec![image.to_string_lossy()]);
 
-        let updated: ImageMetadata = serde_json::from_slice(&fs::read(&sidecar).unwrap()).unwrap();
+        let mut updated: ImageMetadata =
+            serde_json::from_slice(&fs::read(&sidecar).unwrap()).unwrap();
         assert_eq!(updated.adjustments["exposure"], json!(1.0));
         assert_eq!(updated.adjustments["masks"][0]["id"], json!("preserved"));
         assert_eq!(updated.adjustments["toneMapper"], json!("natural"));
+        let history = crate::edit_history::summary(&mut updated);
+        assert_eq!(history.steps.len(), 2);
+        assert_eq!(history.steps[1].label, "Lightroom import");
+        assert_eq!(history.position, 1);
         assert_eq!(fs::read(&xmp).unwrap(), original_xmp);
     }
 }

@@ -16,6 +16,7 @@ import { Invokes, Panel } from '../components/ui/AppProperties';
 import { debouncedSave } from './useEditorActions';
 import { globalImageCache } from '../utils/ImageLRUCache';
 import { stripSentMaskData, withMasks, withoutAiBitmaps } from '../utils/maskUtils';
+import { describeHistoryChange } from '../utils/editHistory';
 
 const INTERACTIVE_ANALYTICS_MIN_INTERVAL_MS = 250;
 const INTERACTIVE_ANALYTICS_MAX_INTERVAL_MS = 1000;
@@ -505,6 +506,8 @@ export function useImageProcessing(
                     paths: otherPaths,
                     adjustments: withMasks(sync.complete, withoutAiBitmaps),
                     changes: withMasks(sync.changes, withoutAiBitmaps),
+                    // Each synced photo names the step as the open photo's history does.
+                    historyLabel: describeHistoryChange(prev.adjustments, storedAdjustments),
                   }),
                 )
                 .catch((err) => {

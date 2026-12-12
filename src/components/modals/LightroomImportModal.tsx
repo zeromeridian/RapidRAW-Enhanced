@@ -167,6 +167,7 @@ export default function LightroomImportModal({ isOpen, targetPaths, onClose }: L
           xmpDigest: preview.xmpDigest!,
           sidecarDigest: preview.sidecarDigest!,
         })),
+        historyLabel: t('contextMenus.thumbnail.importLightroomEdits', { count: 1 }),
       });
       result.appliedPaths.forEach((path) => globalImageCache.delete(path));
       await refreshOpenAdjustments(result.appliedPaths);

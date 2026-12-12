@@ -428,37 +428,39 @@ const EditorToolbar = memo(
         </div>
 
         <div className="flex items-center gap-2 shrink-0 z-40">
-          <div className="relative flex items-center gap-2" ref={historyButtonRef}>
+          {/* Right-clicking Undo or Redo opens the history, also while both are disabled (a photo
+              without steps yet, such as a new copy): disabled buttons let the click through. */}
+          <div
+            className="relative flex items-center gap-2"
+            ref={historyButtonRef}
+            onContextMenu={(e) => {
+              if (historyContainerRef.current?.contains(e.target as Node)) return;
+              e.preventDefault();
+              setIsHistoryVisible((prev) => !prev);
+            }}
+          >
             <button
-              className={toolbarButtonClass()}
+              className={clsx(toolbarButtonClass(), 'disabled:pointer-events-none')}
               disabled={!canUndo}
               onClick={onUndo}
               onKeyDown={handleButtonKeyDown}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setIsHistoryVisible((prev) => !prev);
-              }}
               data-tooltip={t('editor.toolbar.tooltips.undo')}
               data-bench-id="undo"
             >
               <Undo size={TOOLBAR_ICON_SIZE} />
             </button>
             <button
-              className={toolbarButtonClass()}
+              className={clsx(toolbarButtonClass(), 'disabled:pointer-events-none')}
               disabled={!canRedo}
               onClick={onRedo}
               onKeyDown={handleButtonKeyDown}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setIsHistoryVisible((prev) => !prev);
-              }}
               data-tooltip={t('editor.toolbar.tooltips.redo')}
             >
               <Redo size={TOOLBAR_ICON_SIZE} />
             </button>
 
             <AnimatePresence>
-              {isHistoryVisible && adjustmentsHistoryLabels.length > 1 && (
+              {isHistoryVisible && (adjustmentsHistoryLabels.length > 1 || adjustmentsHistoryLabels[0]) && (
                 <motion.div
                   ref={historyContainerRef}
                   initial={{ opacity: 0, y: -10 }}

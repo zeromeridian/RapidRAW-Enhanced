@@ -62,6 +62,7 @@ import { TextColors, TextVariants, TextWeights } from '../../../types/typography
 import { Adjustments, INITIAL_ADJUSTMENTS } from '../../../utils/adjustments';
 import { mixPresetAdjustments } from '../../../utils/presetMix';
 import { masksForApplying, withMasks } from '../../../utils/maskUtils';
+import { presetHistoryLabel } from '../../../utils/editHistory';
 import { describePresetSettings, presetHoldsSection } from '../../../utils/presetSettings';
 import { Invokes, OPTION_SEPARATOR, Panel, Preset } from '../../ui/AppProperties';
 import { useEditorStore } from '../../../store/useEditorStore';
@@ -493,7 +494,7 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
         ...prevAdjustments,
         ...applied,
       }),
-      `${t('editor.presets.types.preset')}: ${preset.name}`,
+      presetHistoryLabel(preset.name, t),
     );
     makeAiMasksFor(applied.masks);
   };

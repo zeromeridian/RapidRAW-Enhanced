@@ -47,6 +47,10 @@ pub struct EditHistory {
     /// The id of the state `base` holds: `base` until the oldest step is folded into it, then
     /// that step's id.
     pub base_id: String,
+    /// The name of the state `base` holds: empty for a photo's first state, "Created from …" for
+    /// a copy, the folded step's label once the oldest step is folded into it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub base_label: String,
     /// The adjustments where the kept history starts, images by reference.
     pub base: Value,
     #[serde(default)]
@@ -189,6 +193,7 @@ impl EditHistory {
     fn starting_at(adjustments: &Value, bitmaps: &mut BTreeMap<String, Value>) -> Self {
         EditHistory {
             base_id: BASE_STEP_ID.to_string(),
+            base_label: String::new(),
             base: with_bitmap_refs(adjustments, bitmaps),
             steps: Vec::new(),
             position: 0,
@@ -219,7 +224,7 @@ impl EditHistory {
     fn summary(&self) -> HistorySummary {
         let steps = std::iter::once(StepSummary {
             id: self.base_id.clone(),
-            label: String::new(),
+            label: self.base_label.clone(),
         })
         .chain(self.steps.iter().map(|step| StepSummary {
             id: step.id.clone(),
@@ -250,6 +255,7 @@ impl EditHistory {
             let oldest = self.steps.remove(0);
             apply_step(&mut self.base, &oldest);
             self.base_id = oldest.id;
+            self.base_label = oldest.label;
             self.position -= 1;
         }
     }
@@ -372,6 +378,43 @@ pub fn record_editor_save(metadata: &mut ImageMetadata, adjustments: Value, step
     }
     history.adjustments_digest = adjustments_digest(&metadata.adjustments);
     drop_unused_bitmaps(metadata);
+}
+
+/// Prepares a change made by a command other than the editor's save (a preset batch, Reset,
+/// Auto): call it right after loading the sidecar, before the adjustments change, so the step
+/// [`record_change`] adds starts from the edit the photo had.
+pub fn start_change(metadata: &mut ImageMetadata) {
+    reconcile(metadata);
+}
+
+/// Records the adjustments changed since [`start_change`] as one step named `label`; nothing
+/// when they did not change.
+pub fn record_change(metadata: &mut ImageMetadata, label: &str) {
+    let digest = adjustments_digest(&metadata.adjustments);
+    let Some(history) = metadata.history.as_mut() else {
+        return;
+    };
+    if history.adjustments_digest == digest {
+        return;
+    }
+    let state = with_bitmap_refs(&metadata.adjustments, &mut metadata.mask_bitmaps);
+    history.push_step(
+        history.position,
+        uuid::Uuid::new_v4().to_string(),
+        label.to_string(),
+        &state,
+    );
+    history.adjustments_digest = digest;
+    drop_unused_bitmaps(metadata);
+}
+
+/// Starts a new history at the photo's adjustments, its first state named `label`: a virtual
+/// copy or a duplicate keeps the edit it was made from but none of its history.
+pub fn start_fresh(metadata: &mut ImageMetadata, label: String) {
+    metadata.history = None;
+    metadata.mask_bitmaps.clear();
+    let history = reconcile(metadata);
+    history.base_label = label;
 }
 
 /// `metadata` without its recorded history and images, as the frontend receives a sidecar.
@@ -658,5 +701,87 @@ mod tests {
         let written = serde_json::to_string(&metadata).unwrap();
         assert!(!written.contains("history") && !written.contains("mask_bitmaps"));
         assert_eq!(ids(&mut metadata), vec!["base"]);
+    }
+
+    #[test]
+    fn a_command_records_its_change_as_one_named_step() {
+        let mut metadata = metadata_with(Value::Null);
+        start_change(&mut metadata);
+        metadata.adjustments = json!({ "exposure": 0.7 });
+        record_change(&mut metadata, "Auto Adjust Image");
+
+        let shown = summary(&mut metadata);
+        assert_eq!(shown.steps.len(), 2);
+        assert_eq!(shown.steps[1].label, "Auto Adjust Image");
+        assert_eq!(shown.position, 1);
+        assert_eq!(state_of(&mut metadata, "base"), Some(json!({})));
+
+        // An unchanged edit (nothing to do for this photo) records nothing.
+        start_change(&mut metadata);
+        record_change(&mut metadata, "Auto Adjust Image");
+        assert_eq!(summary(&mut metadata).steps.len(), 2);
+    }
+
+    #[test]
+    fn a_command_step_drops_the_redo_steps_after_the_shown_one() {
+        let mut metadata = metadata_with(json!({ "exposure": 0.0 }));
+        record_editor_save(
+            &mut metadata,
+            json!({ "exposure": 1.0 }),
+            &step("a", Some("base"), "Exposure"),
+        );
+        record_editor_save(
+            &mut metadata,
+            json!({ "exposure": 0.0 }),
+            &step("base", None, ""),
+        );
+
+        start_change(&mut metadata);
+        metadata.adjustments = json!({});
+        record_change(&mut metadata, "Reset Adjustments");
+        let labels: Vec<String> = summary(&mut metadata)
+            .steps
+            .into_iter()
+            .map(|step| step.label)
+            .collect();
+        assert_eq!(labels, vec!["", "Reset Adjustments"]);
+    }
+
+    #[test]
+    fn a_copy_keeps_the_edit_and_starts_a_history_of_its_own() {
+        let image = "C".repeat(4096);
+        let mut metadata = metadata_with(json!({}));
+        let masked =
+            json!({ "masks": [{ "subMasks": [{ "parameters": { "maskDataBase64": image } }] }] });
+        record_editor_save(
+            &mut metadata,
+            masked.clone(),
+            &step("a", Some("base"), "Mask"),
+        );
+
+        start_fresh(&mut metadata, "Created from IMG_1.ORF".to_string());
+        assert_eq!(metadata.adjustments, masked);
+        let shown = summary(&mut metadata);
+        assert_eq!(shown.steps.len(), 1);
+        assert_eq!(shown.steps[0].label, "Created from IMG_1.ORF");
+        assert_eq!(state_of(&mut metadata, &shown.steps[0].id), Some(masked));
+        assert_eq!(metadata.mask_bitmaps.len(), 1);
+    }
+
+    #[test]
+    fn the_base_takes_the_name_of_the_step_folded_into_it() {
+        let mut metadata = metadata_with(json!({ "exposure": 0 }));
+        let mut parent = "base".to_string();
+        for n in 1..=MAX_HISTORY_STEPS + 1 {
+            let id = format!("s{n}");
+            let label = format!("Step {n}");
+            record_editor_save(
+                &mut metadata,
+                json!({ "exposure": n }),
+                &step(&id, Some(&parent), &label),
+            );
+            parent = id;
+        }
+        assert_eq!(summary(&mut metadata).steps[0].label, "Step 1");
     }
 }

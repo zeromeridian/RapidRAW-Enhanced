@@ -642,9 +642,13 @@ details are in `RELEASE_NOTES.MD`.
   named steps. Each photo keeps its last 500 steps in its `.tirdata`
   (a virtual copy in its own), so history survives switching photos and
   restarting; mask images are stored once however many steps use them.
-  An edit made outside the history (another computer's XMP, an older
-  version, a Library batch command for now) shows as one step,
-  "Changed outside ThisIsRAW history".
+  Library commands (presets, Paste, Auto Sync, Reset, Auto Adjust, lens
+  correction, Auto Straighten, Lightroom import) add one named step to
+  each photo instead of clearing its history; a virtual copy or
+  duplicate keeps the edit and starts its own history ("Created from
+  …"). An edit made outside the history (an XMP written elsewhere, an
+  older version) shows as one step, "Changed outside ThisIsRAW
+  history".
 - Optional neutral grey editor canvas and click-to-100% zoom.
 - Single-row photo information bar in Develop (file name, resolution, and
   capture details); clicking it hides or shows the capture details, and the

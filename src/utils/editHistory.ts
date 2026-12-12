@@ -1,5 +1,6 @@
 import type { ParseKeys, TFunction } from 'i18next';
 import type { Adjustments, AiPatch, MaskContainer } from './adjustments';
+import { getDisplayFilename } from './outputNaming';
 
 type Values = Record<string, unknown>;
 
@@ -254,6 +255,13 @@ export function describeHistoryChange(before: Adjustments, after: Adjustments): 
   const extra = unique.length - MAX_CHANGES;
   return unique.slice(0, MAX_CHANGES).join(', ') + (extra > 0 ? ` (+${extra} more)` : '');
 }
+
+/** The history step applying the preset `name` records, in Develop and from the Library. */
+export const presetHistoryLabel = (name: string, t: TFunction) => `${t('editor.presets.types.preset')}: ${name}`;
+
+/** The first history step of a virtual copy or duplicate of the photo at `sourcePath`. */
+export const createdFromHistoryLabel = (sourcePath: string, t: TFunction) =>
+  t('editor.history.createdFrom', { name: getDisplayFilename(sourcePath).baseName });
 
 /** The labels of the steps the backend records (`edit_history.rs`), and their translations. */
 const RECORDED_LABELS: Record<string, ParseKeys> = {

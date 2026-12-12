@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import debounce from 'lodash.debounce';
 import { toast } from 'react-toastify';
+import i18n, { type ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import {
   useEditorStore,
@@ -39,13 +40,20 @@ import { globalImageCache } from '../utils/ImageLRUCache';
 
 export { debouncedSetHistory };
 
-/** Saves the open photo's adjustments as the history step `historyStep` (`historyStepToSave`). */
-export const debouncedSave = debounce((path: string, adjustmentsToSave: Adjustments, historyStep: HistoryStepRef) => {
-  invoke(Invokes.SaveMetadataAndUpdateThumbnail, { path, adjustments: adjustmentsToSave, historyStep }).catch((err) => {
-    console.error('Auto-save failed:', err);
-    toast.error(`Failed to save changes: ${err}`);
-  });
-}, 300);
+/**
+ * Saves the open photo's adjustments as the history step `historyStep` (`historyStepToSave`);
+ * `flush()` returns the save, to wait for it.
+ */
+export const debouncedSave = debounce(
+  (path: string, adjustmentsToSave: Adjustments, historyStep: HistoryStepRef): Promise<void> =>
+    invoke<void>(Invokes.SaveMetadataAndUpdateThumbnail, { path, adjustments: adjustmentsToSave, historyStep }).catch(
+      (err) => {
+        console.error('Auto-save failed:', err);
+        toast.error(`Failed to save changes: ${err}`);
+      },
+    ),
+  300,
+);
 
 /** Turns Develop Auto Sync on or off; it syncs edits to every selected image. */
 export const toggleAutoSync = () => {
@@ -102,23 +110,25 @@ export const cancelCrop = () => {
   debouncedSetHistory.flush();
 };
 
-/**
- * Runs a backend batch edit (Auto Adjust, Auto Lens Correction, the updated lens correction) on
- * `paths`, then reloads the saved adjustments of the photo open in Develop and of the Library's
- * active photo if either was edited.
- */
-export const applyBatchEditToPaths = async (
-  command:
-    | Invokes.ApplyAutoAdjustmentsToPaths
-    | Invokes.ApplyAutoLensCorrectionToPaths
-    | Invokes.ApplyAutoStraightenToPaths
-    | Invokes.UpgradeLensCorrectionForPaths,
-  paths: string[],
-) => {
-  if (paths.length === 0) return;
-  paths.forEach((p) => globalImageCache.delete(p));
-  await invoke(command, { paths });
+type BatchEditCommand =
+  | Invokes.ApplyAutoAdjustmentsToPaths
+  | Invokes.ApplyAutoLensCorrectionToPaths
+  | Invokes.ApplyAutoStraightenToPaths
+  | Invokes.UpgradeLensCorrectionForPaths;
 
+/** The history step each batch edit records in a photo's history, named as its command. */
+const BATCH_EDIT_LABELS: Record<BatchEditCommand, ParseKeys> = {
+  [Invokes.ApplyAutoAdjustmentsToPaths]: 'contextMenus.editor.autoAdjust',
+  [Invokes.ApplyAutoLensCorrectionToPaths]: 'contextMenus.editor.autoLensCorrection',
+  [Invokes.ApplyAutoStraightenToPaths]: 'contextMenus.editor.autoStraighten',
+  [Invokes.UpgradeLensCorrectionForPaths]: 'menuBar.items.upgradeLensCorrection',
+};
+
+/**
+ * Reloads the saved edits of `paths` a backend command changed: the photo open in Develop, with
+ * its recorded history, and the Library's active photo.
+ */
+const reloadSavedEdits = async (paths: string[]) => {
   const { selectedImage, setEditor, resetHistory } = useEditorStore.getState();
   const { libraryActivePath, setLibrary } = useLibraryStore.getState();
   const loadAdjustments = async (path: string) => {
@@ -144,6 +154,17 @@ export const applyBatchEditToPaths = async (
     const { adjustments } = await loadAdjustments(libraryActivePath);
     if (adjustments) setLibrary({ libraryActiveAdjustments: adjustments });
   }
+};
+
+/**
+ * Runs a backend batch edit (Auto Adjust, Auto Lens Correction, the updated lens correction) on
+ * `paths`, each photo recording it as one history step, then reloads the edits it changed.
+ */
+export const applyBatchEditToPaths = async (command: BatchEditCommand, paths: string[]) => {
+  if (paths.length === 0) return;
+  paths.forEach((p) => globalImageCache.delete(p));
+  await invoke(command, { paths, historyLabel: i18n.t(BATCH_EDIT_LABELS[command]) });
+  await reloadSavedEdits(paths);
 };
 
 export function useEditorActions() {
@@ -293,31 +314,27 @@ export function useEditorActions() {
     [setEditor],
   );
 
+  /** Library Reset: removes every edit of `paths`, one history step in each photo's history. */
   const handleResetAdjustments = useCallback(
     (paths?: string[]) => {
-      const { multiSelectedPaths, libraryActivePath, imageList, setLibrary } = useLibraryStore.getState();
-      const { selectedImage, resetHistory } = useEditorStore.getState();
+      const { multiSelectedPaths } = useLibraryStore.getState();
       const pathsToReset = paths || multiSelectedPaths;
       if (pathsToReset.length === 0) return;
 
       pathsToReset.forEach((p) => globalImageCache.delete(p));
-      debouncedSetHistory.cancel();
-
-      invoke(Invokes.ResetAdjustmentsForPaths, { paths: pathsToReset })
-        .then(() => {
-          if (libraryActivePath && pathsToReset.includes(libraryActivePath)) {
-            const isRaw = imageList.find((image) => image.path === libraryActivePath)?.is_raw ?? false;
-            setLibrary({ libraryActiveAdjustments: getInitialAdjustments(isRaw) });
-          }
-          if (selectedImage && pathsToReset.includes(selectedImage.path)) {
-            const resetData = getResetAdjustments(selectedImage);
-            resetHistory(resetData);
-            setEditor({ adjustments: resetData });
-          }
-        })
+      // The open photo's pending edit is saved first, so Reset follows it in its history.
+      debouncedSetHistory.flush();
+      Promise.resolve(debouncedSave.flush())
+        .then(() =>
+          invoke(Invokes.ResetAdjustmentsForPaths, {
+            paths: pathsToReset,
+            historyLabel: t('contextMenus.editor.resetAdjustments'),
+          }),
+        )
+        .then(() => reloadSavedEdits(pathsToReset))
         .catch((err) => toast.error(`Failed to reset adjustments: ${err}`));
     },
-    [setEditor],
+    [t],
   );
 
   /**
@@ -448,38 +465,45 @@ export function useEditorActions() {
 
       const otherPaths = pathsToUpdate.filter((path) => path !== editorPath);
       const writes: Promise<unknown>[] = [];
+      const historyLabel = t('contextMenus.editor.pasteAdjustments');
       if (otherPaths.length > 0) {
-        writes.push(invoke(Invokes.ApplyAdjustmentsToPaths, { paths: otherPaths, adjustments: pastedAdjustments }));
+        writes.push(
+          invoke(Invokes.ApplyAdjustmentsToPaths, { paths: otherPaths, adjustments: pastedAdjustments, historyLabel }),
+        );
       }
       if (editorPath) {
         writes.push(
-          invoke(Invokes.ApplyAdjustmentsToPaths, { paths: [editorPath], adjustments: editorPasted, editorPath }).then(
-            () =>
-              invoke('load_metadata', { path: editorPath }).then((meta: any) => {
-                if (meta.adjustments) {
-                  const lens: Partial<Adjustments> = {
-                    lensMaker: meta.adjustments.lensMaker,
-                    lensModel: meta.adjustments.lensModel,
-                    lensDistortionParams: meta.adjustments.lensDistortionParams,
-                  };
-                  const { adjustments: current, history, historyIndex } = useEditorStore.getState();
-                  const lensChanged = (Object.keys(lens) as (keyof Adjustments)[]).some(
-                    (key) => JSON.stringify(current[key]) !== JSON.stringify(lens[key]),
-                  );
-                  if (!lensChanged) return;
-                  // The backend resolves the lens profile for this image; while the paste is still the
-                  // current step, it belongs to that step instead of becoming a step of its own.
-                  if (current === pasted && history[historyIndex] === pasted) {
-                    const amended = { ...pasted, ...lens };
-                    setEditor((state) => ({
-                      adjustments: amended,
-                      history: state.history.map((step, i) => (i === state.historyIndex ? amended : step)),
-                    }));
-                  } else {
-                    setAdjustments(lens);
-                  }
+          invoke(Invokes.ApplyAdjustmentsToPaths, {
+            paths: [editorPath],
+            adjustments: editorPasted,
+            editorPath,
+            historyLabel,
+          }).then(() =>
+            invoke('load_metadata', { path: editorPath }).then((meta: any) => {
+              if (meta.adjustments) {
+                const lens: Partial<Adjustments> = {
+                  lensMaker: meta.adjustments.lensMaker,
+                  lensModel: meta.adjustments.lensModel,
+                  lensDistortionParams: meta.adjustments.lensDistortionParams,
+                };
+                const { adjustments: current, history, historyIndex } = useEditorStore.getState();
+                const lensChanged = (Object.keys(lens) as (keyof Adjustments)[]).some(
+                  (key) => JSON.stringify(current[key]) !== JSON.stringify(lens[key]),
+                );
+                if (!lensChanged) return;
+                // The backend resolves the lens profile for this image; while the paste is still the
+                // current step, it belongs to that step instead of becoming a step of its own.
+                if (current === pasted && history[historyIndex] === pasted) {
+                  const amended = { ...pasted, ...lens };
+                  setEditor((state) => ({
+                    adjustments: amended,
+                    history: state.history.map((step, i) => (i === state.historyIndex ? amended : step)),
+                  }));
+                } else {
+                  setAdjustments(lens);
                 }
-              }),
+              }
+            }),
           ),
         );
       }
@@ -496,11 +520,13 @@ export function useEditorActions() {
       if (paths.length === 0) return;
       const { selectedImage } = useEditorStore.getState();
       paths.forEach((p) => globalImageCache.delete(p));
-      if (selectedImage && paths.includes(selectedImage.path)) {
+      // The photo open in Develop records the change with its own save.
+      const editorPath = selectedImage && paths.includes(selectedImage.path) ? selectedImage.path : null;
+      if (editorPath) {
         setAdjustments((prev: Adjustments) => ({ ...prev, ...changes }), label);
       }
-      invoke(Invokes.ApplyAdjustmentsToPaths, { paths, adjustments: changes }).catch((err) =>
-        toast.error(`Failed to apply adjustments: ${err}`),
+      invoke(Invokes.ApplyAdjustmentsToPaths, { paths, adjustments: changes, editorPath, historyLabel: label }).catch(
+        (err) => toast.error(`Failed to apply adjustments: ${err}`),
       );
     },
     [setAdjustments],

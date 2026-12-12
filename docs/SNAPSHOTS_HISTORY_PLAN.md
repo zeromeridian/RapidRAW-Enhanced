@@ -162,7 +162,8 @@ unchanged.
 ## Progress
 
 - 2026-12-12: owner decisions 1–5; code mapped; this design written.
-- Phase 1 built as `1.178.0` (2026-12-12, not committed). As built:
+- Phase 1 done: `1.178.0`, owner "all checks ok", commit `de9955cb`
+  (2026-12-12). As built:
   - `src-tauri/src/edit_history.rs`: `EditHistory` (`base_id`, `base`,
     `steps`, `position`, `adjustments_digest`) and `mask_bitmaps` on
     `ImageMetadata` (snake_case like its other fields). Steps are named
@@ -192,3 +193,27 @@ unchanged.
   - Cost: the `.tirdata` holds each mask image twice (inline in the live
     adjustments and once in `mask_bitmaps`); each save hashes the
     adjustments twice and rebuilds one state.
+- Phase 2 built as `1.179.0` (2026-12-12, not committed). As built:
+  - `edit_history::start_change` (right after loading the sidecar) and
+    `record_change(label)` (before saving) around every command that
+    changes an edit: `apply_adjustments_to_paths` (paste, Auto Sync, AI
+    tool on/off; the photo open in Develop still adopts and records with
+    the editor's save), preset batch, Library Reset, Auto Lens
+    Correction, Use Updated Lens Correction, batch Auto Adjust and Auto
+    Straighten, Lightroom import. A step goes after the shown one and
+    drops its redo steps, as an editor step does.
+  - Labels come from the frontend, translated as the editor's are
+    (`historyLabel` on each command): the command's menu name,
+    `presetHistoryLabel` ("Preset: name", shared with Develop), and for
+    Auto Sync the same `describeHistoryChange` label the open photo gets.
+  - Virtual copies and Duplicates: `start_fresh` drops the copied
+    history and names the first state (`base_label`, new optional field)
+    "Created from <name>" (`createdFromHistoryLabel`). The base also
+    takes the name of a step folded into it at the 500-step limit.
+  - Library Reset now waits for its writes (it returned before) and,
+    like the batch edits, reloads the open photo with its recorded
+    history (`reloadSavedEdits`), after saving its pending edit first.
+  - **Deviation from the plan:** XMP imports stay "Changed outside
+    ThisIsRAW history" instead of a "Read from XMP" step: naming them
+    would hash every photo's edit on each folder listing (the import runs
+    there); the safety net already shows them as one step.

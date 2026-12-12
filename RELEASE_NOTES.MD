@@ -5,6 +5,28 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.179.1-dev-snapshots-history — 2026-12-12
+
+### Develop
+
+- Right-clicking Undo or Redo now opens the history list also when
+  both are greyed out, so a new virtual copy or duplicate shows its
+  "Created from …" step straight away.
+
+## 1.179.0-dev-snapshots-history — 2026-12-12
+
+### Develop
+
+- **Every change is a named history step:** applying a preset from the
+  Library, Paste Settings, Auto Sync, Reset, Auto Adjust, Auto Lens
+  Correction, Auto Straighten, Use Updated Lens Correction and Import
+  Lightroom Edits now each add one named step to every photo they
+  change, instead of clearing the photo's history. Undo goes back to
+  the edit the photo had before.
+- **Copies start fresh:** a new virtual copy or duplicate keeps the
+  edit but not the original's history; its history starts with
+  "Created from …".
+
 ## 1.178.0-dev-snapshots-history — 2026-12-12
 
 ### Develop

@@ -63,6 +63,7 @@ import {
 } from '../../hooks/useLibraryActions';
 import { autoStackCreatedImages } from '../../utils/autoStacking';
 import { getEnabledCopySuffix } from '../../utils/outputNaming';
+import { createdFromHistoryLabel } from '../../utils/editHistory';
 import { GroupBadgeInfo } from '../../utils/imageGrouping';
 import { getImageFlag, getRejectedPathsForLoadedFolder, ImageFlag } from '../../utils/imageFlags';
 import { ImageFlagIcon } from '../ui/ImageFlagBadge';
@@ -436,6 +437,7 @@ export default function BottomBar({
         path: productivityPaths[0],
         targetAlbumId: useLibraryStore.getState().activeAlbumId || null,
         copyNameSuffix: getEnabledCopySuffix(appSettings),
+        historyLabel: createdFromHistoryLabel(productivityPaths[0], t),
       });
       autoStackCreatedImages([{ sourcePath: productivityPaths[0], outputPath }]);
       await refreshAfterDuplicate();
@@ -452,6 +454,7 @@ export default function BottomBar({
         sourceVirtualPath: productivityPaths[0],
         targetAlbumId: useLibraryStore.getState().activeAlbumId || null,
         copyNameSuffix: getEnabledCopySuffix(appSettings),
+        historyLabel: createdFromHistoryLabel(productivityPaths[0], t),
       });
       autoStackCreatedImages([{ sourcePath: productivityPaths[0], outputPath }]);
       await refreshAfterDuplicate();

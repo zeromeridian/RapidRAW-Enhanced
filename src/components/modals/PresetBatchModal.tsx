@@ -15,6 +15,7 @@ import { RecordedHistory, useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { normalizeLoadedAdjustments } from '../../utils/adjustments';
 import { masksForApplying, withMasks } from '../../utils/maskUtils';
+import { presetHistoryLabel } from '../../utils/editHistory';
 
 interface PresetBatchModalProps {
   isOpen: boolean;
@@ -166,6 +167,7 @@ export default function PresetBatchModal({ isOpen, onClose, target }: PresetBatc
           folders: target.folderPaths,
           includeSubfolders,
           paths: target.imagePaths,
+          historyLabel: presetHistoryLabel(selectedPreset.name, t),
         },
       });
       setResult(batchResult);
