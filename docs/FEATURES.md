@@ -520,6 +520,8 @@ details are in `RELEASE_NOTES.MD`.
   Fujifilm (the focus point) and Canon (the points in focus), RAW and
   JPEG; read from the maker notes only for the photo on screen while
   it is on. Manual focus or other cameras: nothing, with a brief note.
+  Its colour is set in Settings → Interface (White, Red, Yellow, Green,
+  Cyan, Magenta; one for all photos).
   Remembered between sessions; rebindable, no default key. Hidden while
   cropping or drawing perspective guides.
 - **A mask's adjustments are marked as such**: in the Masks panel every

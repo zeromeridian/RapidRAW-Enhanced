@@ -2838,6 +2838,16 @@
       "lightsOutBorderNone": "None",
       "lightsOutBorderColor": "Lights Out border color",
       "lightsOutBorderColorDesc": "The color of the border around the photo in Lights Out.",
+      "focusPointColor": "Focus point color",
+      "focusPointColorDesc": "The color View → Show Focus Point draws the camera's focus point in.",
+      "focusPointColors": {
+        "cyan": "Cyan",
+        "green": "Green",
+        "magenta": "Magenta",
+        "red": "Red",
+        "white": "White",
+        "yellow": "Yellow"
+      },
       "lightsOutScreenColors": {
         "black": "Black",
         "darkGray": "Dark Gray",

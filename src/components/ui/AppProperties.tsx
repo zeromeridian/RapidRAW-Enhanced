@@ -256,6 +256,18 @@ export enum LightsOutScreenColor {
 
 export const DEFAULT_LIGHTS_OUT_SCREEN_COLOR = LightsOutScreenColor.Black;
 
+/** The colour View → Show Focus Point draws the AF area in (Settings → Interface). */
+export enum FocusPointColor {
+  White = 'white',
+  Red = 'red',
+  Yellow = 'yellow',
+  Green = 'green',
+  Cyan = 'cyan',
+  Magenta = 'magenta',
+}
+
+export const DEFAULT_FOCUS_POINT_COLOR = FocusPointColor.White;
+
 /** How strongly Lights Dim darkens the interface, in percent. */
 export const LIGHTS_OUT_DIM_LEVELS = [50, 70, 80, 90] as const;
 export type LightsOutDimLevel = (typeof LIGHTS_OUT_DIM_LEVELS)[number];
@@ -547,6 +559,7 @@ export interface AppSettings {
   lightsOutScreenColor?: LightsOutScreenColor;
   lightsOutBorderWidth?: LightsOutBorderWidth;
   lightsOutBorderColor?: LightsOutScreenColor;
+  focusPointColor?: FocusPointColor;
   externalEditors?: ExternalEditor[];
 }
 

@@ -1,8 +1,9 @@
 # Snapshots and Recorded History (Plan item 130)
 
 Wave 15, branch `dev/snapshots-history` (from develop `86a9c78c`).
-Status: phases 1–3 done (`1.178.0`–`1.180.0`); phase 4 built
-(`1.181.0`), awaiting owner checks (2026-12-12).
+Status: **done** (2026-12-12): phases 1–4, `1.178.0`–`1.181.1`, owner
+"all checks ok", last commit `b17fea78`. Reference only. Open: the
+save-time measurement under "Performance".
 
 ## Owner decisions (2026-12-12)
 
@@ -236,9 +237,9 @@ unchanged.
     `clear_history` (unassigned by default, as in LrC). Enabled with
     more than one step or an unrecorded edit (`canClearHistory`).
   - The Snapshots area joins the tab in phase 4.
-- Phase 4 built: `1.181.0`–`1.181.1` (2026-12-12; owner on `1.181.0`
-  "works great"; `1.181.1`: a thin rule between Snapshots and
-  History). As built:
+- Phase 4 done: `1.181.0`–`1.181.1`, owner "all checks ok", commits
+  `29a1d017`, `b17fea78` (2026-12-12; `1.181.1`: a thin rule between
+  Snapshots and History). As built:
   - `.tirdata`: `snapshots` (`id`, `name`, `time`, `adjustments` with
     images by reference in the shared `mask_bitmaps`) and
     `xmp_snapshots_digest`. `drop_unused_bitmaps` counts snapshot

@@ -5,7 +5,9 @@ import { useTranslation } from 'react-i18next';
 
 import { RenderSize } from '../../../hooks/useImageRenderSize';
 import { useEditorStore } from '../../../store/useEditorStore';
+import { useSettingsStore } from '../../../store/useSettingsStore';
 import { Adjustments } from '../../../utils/adjustments';
+import { FOCUS_POINT_COLORS, normalizeFocusPointColor } from '../../../utils/focusPoint';
 import { getCropOrigin, getOrientedDimensions, photoPointToCropFrame } from '../../../utils/cropUtils';
 import { Invokes } from '../../ui/AppProperties';
 
@@ -47,12 +49,14 @@ interface FocusPointOverlayProps {
 /**
  * View → Show Focus Point (Plan item 112), as in Lightroom Classic: the AF area the camera recorded,
  * drawn where the edit shows it (lens corrections and Transform in Rust, then quarter turns, flips,
- * straightening and crop). A photo without one shows nothing and a brief note.
+ * straightening and crop), in the colour chosen in Settings → Interface (Plan item 137). A photo
+ * without one shows nothing and a brief note.
  */
 export default function FocusPointOverlay({ imageRenderSize }: FocusPointOverlayProps) {
   const { t } = useTranslation();
   const selectedImage = useEditorStore((state) => state.selectedImage);
   const adjustments = useEditorStore((state) => state.adjustments);
+  const color = useSettingsStore((state) => normalizeFocusPointColor(state.appSettings?.focusPointColor));
   const [found, setFound] = useState<{ path: string; areas: FocusArea[] } | null>(null);
   const [warped, setWarped] = useState<{ points: PhotoPoint[]; result: Array<PhotoPoint | null> } | null>(null);
   const path = selectedImage?.path;
@@ -160,7 +164,13 @@ export default function FocusPointOverlay({ imageRenderSize }: FocusPointOverlay
               strokeWidth={3}
               vectorEffect="non-scaling-stroke"
             />
-            <polygon fill="none" points={outline} stroke="white" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+            <polygon
+              fill="none"
+              points={outline}
+              stroke={FOCUS_POINT_COLORS[color]}
+              strokeWidth={1.5}
+              vectorEffect="non-scaling-stroke"
+            />
           </g>
         );
       })}

@@ -1112,6 +1112,10 @@ pub struct AppSettings {
     pub lights_out_border_width: Option<u8>,
     #[serde(default)]
     pub lights_out_border_color: Option<String>,
+    /// The colour View → Show Focus Point draws the AF area in (`FocusPointColor` in the
+    /// frontend); `None` is white.
+    #[serde(default)]
+    pub focus_point_color: Option<String>,
     #[serde(default)]
     pub external_editors: Vec<ExternalEditor>,
 }
@@ -1306,6 +1310,7 @@ impl Default for AppSettings {
             lights_out_screen_color: None,
             lights_out_border_width: None,
             lights_out_border_color: None,
+            focus_point_color: None,
             external_editors: Vec::new(),
         }
     }

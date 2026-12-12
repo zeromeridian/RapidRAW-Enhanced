@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import Dropdown, { OptionItem } from '../../ui/Dropdown';
 import {
   DEFAULT_PANEL_DENSITY,
+  FocusPointColor,
   LIGHTS_OUT_BORDER_WIDTHS,
   LIGHTS_OUT_DIM_LEVELS,
   LightsOutBorderWidth,
@@ -14,6 +15,7 @@ import {
   Theme,
 } from '../../ui/AppProperties';
 import { DEFAULT_THEME_ID, THEMES } from '../../../utils/themes';
+import { normalizeFocusPointColor } from '../../../utils/focusPoint';
 import {
   normalizeLightsOutBorderColor,
   normalizeLightsOutBorderWidth,
@@ -74,6 +76,15 @@ export default function InterfaceSettings({ query }: SettingsPageProps) {
       Object.values(LightsOutScreenColor).map((color) => ({
         value: color,
         label: t(`settings.general.lightsOutScreenColors.${color}`),
+      })),
+    [t],
+  );
+
+  const focusPointColorOptions = useMemo<OptionItem<FocusPointColor>[]>(
+    () =>
+      Object.values(FocusPointColor).map((color) => ({
+        value: color,
+        label: t(`settings.general.focusPointColors.${color}`),
       })),
     [t],
   );
@@ -163,6 +174,20 @@ export default function InterfaceSettings({ query }: SettingsPageProps) {
                   id="neutral-grey-bg-toggle"
                   label={t('settings.general.enableNeutralGreyCanvas')}
                   onChange={(checked) => updateSetting('editorNeutralGreyBg', checked)}
+                />
+              ),
+            },
+            {
+              id: 'focus-point-color',
+              label: t('settings.general.focusPointColor'),
+              description: t('settings.general.focusPointColorDesc'),
+              control: (
+                <Dropdown
+                  onChange={(value) => updateSetting('focusPointColor', value)}
+                  options={focusPointColorOptions}
+                  value={normalizeFocusPointColor(appSettings?.focusPointColor)}
+                  className="w-full"
+                  triggerClassName="bg-bg-primary"
                 />
               ),
             },

@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.182.0-dev-snapshots-history — 2026-12-12
+
+### Develop
+
+- **Focus point color:** Settings → Interface → Focus point color sets
+  the color View → Show Focus Point draws the camera's focus point in:
+  White (as before), Red, Yellow, Green, Cyan or Magenta.
+
 ## 1.181.1-dev-snapshots-history — 2026-12-12
 
 ### Develop
