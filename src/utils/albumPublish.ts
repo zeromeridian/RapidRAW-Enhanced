@@ -65,15 +65,19 @@ export const readPublishing = async (albumId: string) => {
   return settings;
 };
 
+/** Whether an export or a Publish runs, so no other Publish can start. */
+export const isPublishBusy = () =>
+  usePublishStore.getState().publishingAlbumId !== null ||
+  [Status.Exporting, Status.Cancelling].includes(useProcessStore.getState().exportState.status);
+
 /**
  * Publishes an album: writes its new and changed photos (every photo with `republishAll`), after asking about
  * files to delete and files in the way. Does nothing while another export or Publish runs.
  */
 export async function publishAlbum(albumId: string, republishAll: boolean) {
   const t = i18n.t.bind(i18n);
-  const { exportState, setExportState } = useProcessStore.getState();
-  const isBusy = [Status.Exporting, Status.Cancelling].includes(exportState.status);
-  if (isBusy || usePublishStore.getState().publishingAlbumId) return;
+  const { setExportState } = useProcessStore.getState();
+  if (isPublishBusy()) return;
   const baseOriginFolders = useLibraryStore.getState().rootPaths;
   // Taken at once, so a second click does nothing while this run asks or works.
   usePublishStore.setState({ publishingAlbumId: albumId });

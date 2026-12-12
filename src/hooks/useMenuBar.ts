@@ -17,9 +17,11 @@ import {
 import { useEditorStore } from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useProcessStore } from '../store/useProcessStore';
+import { usePublishStore } from '../store/usePublishStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { SettingsPageId, useUIStore } from '../store/useUIStore';
-import { getOpenAlbum, openAlbumExport } from '../utils/albums';
+import { isPublishBusy, markPhotosUpToDate, publishAlbum, stopPublishing } from '../utils/albumPublish';
+import { getModifiedPublishedPaths, getOpenAlbum, getOpenAlbumPublishStatus, openAlbumExport } from '../utils/albums';
 import { getRejectedPathsForLoadedFolder } from '../utils/imageFlags';
 import { findCommandKeybind, formatActionCombo } from '../utils/keyboardUtils';
 import { isCollectionView } from '../utils/libraryViews';
@@ -112,6 +114,24 @@ const visibilityToggle = (key: 'bottomToolbar' | 'filmstrip' | 'focusPoint' | 'f
       .setUI((state) => ({ uiVisibility: { ...state.uiVisibility, [key]: !state.uiVisibility[key] } })),
 });
 
+/** The open album when it publishes (Plan item 123's entries act on it, as the Publish bar does). */
+const getOpenPublishedAlbumId = () => {
+  const album = getOpenAlbum();
+  return album && usePublishStore.getState().publishedAlbums.has(album.id) ? album.id : null;
+};
+
+/** A Publish entry for the open published album, greyed while an export or Publish runs. */
+const publishCommand = (canRun: (albumId: string) => boolean, run: (albumId: string) => void): MenuCommandHandler => ({
+  canRun: () => {
+    const albumId = getOpenPublishedAlbumId();
+    return albumId !== null && !isPublishBusy() && canRun(albumId);
+  },
+  run: () => {
+    const albumId = getOpenPublishedAlbumId();
+    if (albumId) run(albumId);
+  },
+});
+
 /** A Develop tool panel, as the right panel's switcher opens it. */
 const toolPanel = (panel: Panel): MenuCommandHandler => ({
   canRun: () => !!useEditorStore.getState().selectedImage,
@@ -175,10 +195,33 @@ export function useMenuBar({
     keyboardShortcuts: openSettingsPage('shortcuts'),
     leftPanel: visibilityToggle('folderTree'),
     lensGeometry: toolPanel(Panel.LensGeometry),
+    markUpToDate: {
+      canRun: () => {
+        const modified = getModifiedPublishedPaths(getActionPaths());
+        return (
+          !!modified && modified.paths.length > 0 && usePublishStore.getState().publishingAlbumId !== modified.albumId
+        );
+      },
+      run: () => {
+        const modified = getModifiedPublishedPaths(getActionPaths());
+        if (modified && modified.paths.length > 0) void markPhotosUpToDate(modified.albumId, modified.paths);
+      },
+    },
     newFolder: {
       canRun: () => !!getOpenFolder(),
       run: () => useUIStore.getState().setUI({ folderActionTarget: getOpenFolder(), isCreateFolderModalOpen: true }),
     },
+    newSmartAlbum: {
+      canRun: () => true,
+      run: () => useUIStore.getState().setUI({ smartAlbumEditor: { smartAlbumId: null, parentId: null } }),
+    },
+    publishAlbum: publishCommand(
+      () => {
+        const plan = getOpenAlbumPublishStatus()?.plan;
+        return !!plan && plan.new.length + plan.changed.length + plan.toDelete.length > 0;
+      },
+      (albumId) => void publishAlbum(albumId, false),
+    ),
     // Closes the window as its close button does, so its usual saving on close runs.
     quit: { canRun: () => true, run: () => void getCurrentWindow().close() },
     readXmp: {
@@ -192,7 +235,24 @@ export function useMenuBar({
       canRun: () => !!useLibraryStore.getState().currentFolderPath,
       run: () => void handleLibraryRefresh(),
     },
+    republishAll: publishCommand(
+      () => true,
+      (albumId) => void publishAlbum(albumId, true),
+    ),
     restoreSettings: { canRun: () => true, run: () => void restoreSettings(t, confirmWithAppModal) },
+    // As the album's right-click entry: the Export panel opens on the Folder or SFTP choice.
+    setUpPublishing: {
+      canRun: () => {
+        const album = getOpenAlbum();
+        return !!album?.images.length && !usePublishStore.getState().publishedAlbums.has(album.id) && !isPublishBusy();
+      },
+      run: () => {
+        const album = getOpenAlbum();
+        if (!album) return;
+        useUIStore.getState().setUI({ publishSetupAlbumId: album.id });
+        openAlbumExport(album.id);
+      },
+    },
     showInFinder: {
       canRun: () => getActionPaths().length === 1,
       run: () =>
@@ -208,6 +268,10 @@ export function useMenuBar({
           libraryViewMode === LibraryViewMode.Recursive ? LibraryViewMode.Flat : LibraryViewMode.Recursive,
         ),
     },
+    stopPublishing: publishCommand(
+      () => true,
+      (albumId) => void stopPublishing(albumId),
+    ),
     taggingPanel: {
       canRun: () => true,
       run: () => {
@@ -396,9 +460,14 @@ export function useMenuBar({
       if (refreshTimer === undefined) refreshTimer = setTimeout(refreshEnabled, ENABLED_REFRESH_MS);
     };
     refreshRef.current = scheduleRefresh;
-    const unsubscribes = [useEditorStore, useLibraryStore, useUIStore, useSettingsStore, useProcessStore].map((store) =>
-      store.subscribe(scheduleRefresh),
-    );
+    const unsubscribes = [
+      useEditorStore,
+      useLibraryStore,
+      useUIStore,
+      useSettingsStore,
+      useProcessStore,
+      usePublishStore,
+    ].map((store) => store.subscribe(scheduleRefresh));
 
     const build = async () => {
       const menus = menusForView(view, osPlatform);

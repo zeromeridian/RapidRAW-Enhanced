@@ -229,3 +229,16 @@ nothing new is added here.
     compiled or run there yet) and keyboard navigation (Alt / F10 to
     reach the bar, arrow keys, Enter, Alt+letter mnemonics; the shared
     right-click menu has no arrow keys either). Restart: owner request.
+- **`1.175.0` (2026-12-12, `dev/library-albums`, Plan item 125, not
+  committed): entries for features since `1.119.0`.** Library → Albums:
+  Mark as Up-to-Date, New Smart Album…, and the open album's Set Up
+  Publishing…, Publish, Republish All, Stop Publishing… (commands in
+  `useMenuBar.ts`, `publishCommand`; greyed by the shared
+  `isPublishBusy` in `albumPublish.ts`; Mark as Up-to-Date through
+  `getModifiedPublishedPaths` in `albums.ts`, also used by the thumbnail
+  menu); Library → Remove from Comparison (`cull_remove`, Backspace).
+  The macOS menu now also refreshes on `usePublishStore`. Already there
+  before: albums, target album, Export Album, stack by name, Show Focus
+  Point, Toolbar, Compare splits, Auto Straighten. Left out on purpose:
+  the culling slot −/+ (no keybind, the view's own controls), zoom steps
+  (plain arrows).

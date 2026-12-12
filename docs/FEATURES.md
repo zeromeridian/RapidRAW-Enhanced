@@ -105,8 +105,9 @@ details are in `RELEASE_NOTES.MD`.
   in File and About in Help there): File, Edit, Photo, View, Window and Help, plus
   Library and Metadata in Library and Develop and Tools in Develop. Entries
   run the same actions as the keys and the right-click menus (Open in,
-  albums, virtual copies, Photo Merge, Enhance, Auto Adjust, lens
-  corrections, tool panels and more), act on the selection, show the bound
+  albums, smart albums and the open album's publishing, culling, virtual
+  copies, Photo Merge, Enhance, Auto Adjust, lens corrections, tool panels
+  and more), act on the selection, show the bound
   shortcut (following Settings → Keybinds) and grey out when they don't
   apply; on/off entries (subfolders, Left Panel, Filmstrip) show a check
   mark; text fields keep Cut, Copy, Paste and Select All. E and I open

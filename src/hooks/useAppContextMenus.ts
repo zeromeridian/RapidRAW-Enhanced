@@ -106,13 +106,14 @@ import { showProgressToast } from '../utils/progressToast';
 import {
   addPhotosToAlbum,
   forgetMissingAlbums,
+  getModifiedPublishedPaths,
   getOpenAlbumPublishStatus,
   getTargetAlbum,
   openAlbumExport,
   setTargetAlbumId,
   toastAddedToAlbum,
 } from '../utils/albums';
-import { markPhotosUpToDate, publishAlbum, readPublishing, stopPublishing } from '../utils/albumPublish';
+import { isPublishBusy, markPhotosUpToDate, publishAlbum, readPublishing, stopPublishing } from '../utils/albumPublish';
 import { usePublishStore } from '../store/usePublishStore';
 
 /** Open as Layers asks first above this many photos: each is a full-size 16-bit layer. */
@@ -688,11 +689,8 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
 
       const handleMoveToTopOfStack = () => moveImageToStackTop(path);
 
-      // Mark as Up-to-Date (owner 2026-12-11): offered for the selected photos of a published album's Modified section.
-      const publishStatus = getOpenAlbumPublishStatus();
-      const modifiedPaths = publishStatus
-        ? finalSelection.filter((selected) => publishStatus.plan.changed.includes(selected))
-        : [];
+      // Mark as Up-to-Date: offered for the selected photos of a published album's Modified section.
+      const modified = getModifiedPublishedPaths(finalSelection);
 
       // Develop exports only the photo being edited, so several photos are exported from the Library.
       const onExportClick = () => {
@@ -886,13 +884,13 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
               }),
             ]
           : []),
-        ...(publishStatus && modifiedPaths.length > 0
+        ...(modified && modified.paths.length > 0
           ? [
               {
-                label: t('contextMenus.thumbnail.markUpToDate', { count: modifiedPaths.length }),
+                label: t('contextMenus.thumbnail.markUpToDate', { count: modified.paths.length }),
                 icon: CheckCheck,
-                disabled: usePublishStore.getState().publishingAlbumId === publishStatus.albumId,
-                onClick: () => void markPhotosUpToDate(publishStatus.albumId, modifiedPaths),
+                disabled: usePublishStore.getState().publishingAlbumId === modified.albumId,
+                onClick: () => void markPhotosUpToDate(modified.albumId, modified.paths),
               },
             ]
           : []),
@@ -1258,9 +1256,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       // The album's Publish entries (Plan item 123, owner 2026-12-10), greyed while an export or Publish runs:
       // Set Up Publishing… for an album not yet published; Publish, Republish All and Stop Publishing… otherwise.
       const publishOptions = (album: Album): Option[] => {
-        const isBusy =
-          usePublishStore.getState().publishingAlbumId !== null ||
-          [Status.Exporting, Status.Cancelling].includes(useProcessStore.getState().exportState.status);
+        const isBusy = isPublishBusy();
         if (!publishSettings) {
           return [
             {

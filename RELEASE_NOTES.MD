@@ -5,6 +5,19 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.175.0-dev-library-albums — 2026-12-12
+
+### Menu bar
+
+- **Library → Albums** gains New Smart Album…, Mark as Up-to-Date and the
+  open album's publishing: Set Up Publishing…, Publish, Republish All
+  and Stop Publishing…, as in the album's right-click menu. They are
+  greyed while they don't apply, for example while an export or Publish
+  runs.
+- **Library → Remove from Comparison** drops the photo under the pointer
+  (or the active one) from the Culling view and shows its key
+  (Backspace).
+
 ## 1.174.0-dev-library-albums — 2026-12-11
 
 ### Library

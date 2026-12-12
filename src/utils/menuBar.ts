@@ -28,13 +28,19 @@ export type MenuCommand =
   | 'keyboardShortcuts'
   | 'leftPanel'
   | 'lensGeometry'
+  | 'markUpToDate'
   | 'newFolder'
+  | 'newSmartAlbum'
+  | 'publishAlbum'
   | 'quit'
   | 'readXmp'
   | 'refreshView'
+  | 'republishAll'
   | 'restoreSettings'
+  | 'setUpPublishing'
   | 'showInFinder'
   | 'showSubfolders'
+  | 'stopPublishing'
   | 'taggingPanel'
   | 'toolbar'
   | 'zoneEditor';
@@ -198,12 +204,20 @@ export const MENU_BAR: MenuDefinition[] = [
         options('addToAlbum'),
         action('toggle_target_album', 'contextMenus.thumbnail.addToTargetAlbum'),
         command('removeFromAlbum', 'menuBar.items.removeFromAlbum'),
+        command('markUpToDate', 'menuBar.items.markUpToDate'),
         SEPARATOR,
         action('new_album', 'menuBar.items.newAlbum'),
+        command('newSmartAlbum', 'menuBar.items.newSmartAlbum'),
         command('exportAlbum', 'contextMenus.albums.exportAlbum'),
+        SEPARATOR,
+        command('setUpPublishing', 'export.publish.setUp'),
+        command('publishAlbum', 'export.publish.publish'),
+        command('republishAll', 'export.publish.republishAll'),
+        command('stopPublishing', 'export.publish.stopPublishing'),
       ]),
       SEPARATOR,
       action('refine_photos', 'menuBar.items.refinePhotos'),
+      action('cull_remove', 'menuBar.items.removeFromComparison'),
       action('rename_photos', 'menuBar.items.renamePhotos'),
     ],
   },

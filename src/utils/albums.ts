@@ -82,6 +82,15 @@ export const getOpenAlbumPublishStatus = (
 ) => (albumPublishStatus && albumPublishStatus.albumId === activeAlbumId ? albumPublishStatus : null);
 
 /**
+ * The photos among `paths` that Mark as Up-to-Date takes (owner 2026-12-11): those in the open published album's
+ * Modified section. `null` when the open album is not published.
+ */
+export const getModifiedPublishedPaths = (paths: string[]) => {
+  const status = getOpenAlbumPublishStatus();
+  return status ? { albumId: status.albumId, paths: paths.filter((path) => status.plan.changed.includes(path)) } : null;
+};
+
+/**
  * The sections of a published album's grid, in their order, after Lightroom Classic's published collections:
  * new photos, changed photos to republish, published photos. Photos whose original is missing are not listed in
  * an album (`get_album_images`); the status line names them instead (`PublishStatusLine`).
