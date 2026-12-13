@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Check,
   ChevronDown,
+  ChevronsRight,
   ChevronUp,
   ClipboardPaste,
   Clock,
@@ -134,6 +135,16 @@ const COPY_TOOLBAR_IDS = ['physicalCopy', 'virtualCopy'] as const;
 const STACK_TOOLBAR_IDS = ['stackSelected', 'toggleStack', 'setStackCover', 'unstack', 'autoStack'] as const;
 const FLAG_TOOLBAR_IDS = ['flagRejected', 'flagSelected', 'flagDeferred', 'flagUnflagged', 'deleteRejected'] as const;
 const COLOR_TOOLBAR_IDS = ['colorRed', 'colorYellow', 'colorGreen', 'colorBlue', 'colorPurple', 'colorNone'] as const;
+const SETTINGS_TOOLBAR_IDS = ['copySettings', 'pasteSettings', 'copyPasteSettings'] as const;
+const FILTER_TOOLBAR_IDS = ['quickFilter', 'selectBy'] as const;
+
+/** One group of the bar's left side; groups of one cluster sit closer together around their divider. */
+interface ToolbarGroup {
+  cluster?: 'actions';
+  id: string;
+  node: ReactNode;
+}
+
 const StarRating = ({ rating, onRate, disabled }: StarRatingProps) => {
   const { t } = useTranslation();
 
@@ -241,6 +252,31 @@ export default function BottomBar({
 
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const customizeRef = useRef<HTMLDivElement>(null);
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const groupsRef = useRef<HTMLDivElement>(null);
+  const [overflowGroupIds, setOverflowGroupIds] = useState<string[]>([]);
+
+  // A group that has wrapped below the first row does not fit the bar.
+  const measureOverflow = useCallback(() => {
+    const container = groupsRef.current;
+    if (!container) return;
+    const groups = Array.from(container.children) as HTMLElement[];
+    const firstRowTop = groups[0]?.offsetTop ?? 0;
+    const ids = groups.filter((group) => group.offsetTop > firstRowTop).map((group) => group.dataset.groupId ?? '');
+    setOverflowGroupIds((previous) => (previous.join() === ids.join() ? previous : ids));
+    if (ids.length === 0) setIsMoreOpen(false);
+  }, []);
+
+  // After every render (groups shown or hidden, counts changed) and whenever the bar's width changes.
+  useLayoutEffect(measureOverflow);
+  useLayoutEffect(() => {
+    const container = groupsRef.current;
+    if (!container) return;
+    const observer = new ResizeObserver(measureOverflow);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [measureOverflow]);
   const { libraryActivePath, allLibraryImages, currentFolderPath, selectedFolderPaths, setLibrary } = useLibraryStore(
     useShallow((state) => ({
       libraryActivePath: state.libraryActivePath,
@@ -331,6 +367,8 @@ export default function BottomBar({
   const hasStackActions = isToolbarGroupVisible(STACK_TOOLBAR_IDS);
   const hasFlagActions = isToolbarGroupVisible(FLAG_TOOLBAR_IDS);
   const hasColorActions = isToolbarGroupVisible(COLOR_TOOLBAR_IDS);
+  const hasSettingsActions =
+    isToolbarGroupVisible(SETTINGS_TOOLBAR_IDS) || (!!onReset && isToolbarItemVisible('resetSettings'));
   const toolbarItems = [
     { id: 'rating', label: t('contextMenus.editor.rating') },
     ...COLOR_LABELS.map((color) => ({
@@ -486,6 +524,9 @@ export default function BottomBar({
       if (customizeRef.current && !customizeRef.current.contains(event.target as Node)) {
         setIsCustomizeOpen(false);
       }
+      if (moreRef.current && !moreRef.current.contains(event.target as Node)) {
+        setIsMoreOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -584,435 +625,512 @@ export default function BottomBar({
     e.stopPropagation();
   };
 
+  // The bar's left side, left to right; when the bar is too narrow, groups give way from the end.
+  const toolbarGroupSlots: Array<ToolbarGroup | false> = [
+    isToolbarItemVisible('rating') && {
+      id: 'rating',
+      node: <StarRating rating={rating} onRate={onRate} disabled={isRatingDisabled} />,
+    },
+    hasColorActions && {
+      id: 'colors',
+      node: (
+        <div className="flex items-center gap-1.5">
+          {COLOR_LABELS.map((color) => {
+            const itemId = `color${color.name.charAt(0).toUpperCase()}${color.name.slice(1)}`;
+            if (!isToolbarItemVisible(itemId)) return null;
+            return (
+              <button
+                key={color.name}
+                className={clsx(
+                  'w-4 h-4 rounded-full transition-transform hover:scale-110 disabled:cursor-not-allowed disabled:opacity-40',
+                  activeColor === color.name && 'ring-2 ring-white ring-offset-1 ring-offset-bg-primary',
+                )}
+                disabled={productivityCount === 0}
+                onClick={() => void onSetColorLabel(color.name, productivityPaths)}
+                style={{ backgroundColor: color.color }}
+                data-tooltip={String(t(`contextMenus.colors.${color.name}` as never))}
+              />
+            );
+          })}
+          {isToolbarItemVisible('colorNone') && (
+            <button
+              className={clsx(
+                'w-4 h-4 rounded-full border border-text-secondary/60 flex items-center justify-center text-text-secondary transition-transform hover:scale-110 disabled:cursor-not-allowed disabled:opacity-40',
+                activeColor === null && 'ring-2 ring-text-secondary ring-offset-1 ring-offset-bg-primary',
+              )}
+              disabled={productivityCount === 0}
+              onClick={() => void onSetColorLabel(null, productivityPaths)}
+              data-tooltip={t('editor.metadata.organization.none')}
+            >
+              <Check size={9} className={activeColor === null ? 'opacity-100' : 'opacity-0'} />
+            </button>
+          )}
+        </div>
+      ),
+    },
+    hasFlagActions && {
+      id: 'flags',
+      node: (
+        <div className="flex items-center gap-1">
+          {isToolbarItemVisible('flagRejected') && (
+            <button
+              className={clsx(
+                productivityButtonClass,
+                activeFlag === ImageFlag.Rejected && 'bg-surface text-text-primary',
+              )}
+              disabled={productivityCount === 0}
+              onClick={() => onFlag(ImageFlag.Rejected)}
+              data-tooltip={t('flags.rejectedShortcut')}
+            >
+              <ImageFlagIcon flag={ImageFlag.Rejected} size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('flagSelected') && (
+            <button
+              className={clsx(
+                productivityButtonClass,
+                activeFlag === ImageFlag.Selected && 'bg-surface text-text-primary',
+              )}
+              disabled={productivityCount === 0}
+              onClick={() => onFlag(ImageFlag.Selected)}
+              data-tooltip={t('flags.selectedShortcut')}
+            >
+              <ImageFlagIcon flag={ImageFlag.Selected} size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('flagDeferred') && (
+            <button
+              className={clsx(
+                productivityButtonClass,
+                activeFlag === ImageFlag.Deferred && 'bg-surface text-text-primary',
+              )}
+              disabled={productivityCount === 0}
+              onClick={() => onFlag(ImageFlag.Deferred)}
+              data-tooltip={t('flags.deferredShortcut')}
+            >
+              <ImageFlagIcon flag={ImageFlag.Deferred} size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('flagUnflagged') && (
+            <button
+              className={clsx(productivityButtonClass, activeFlag === ImageFlag.Unflagged && 'bg-surface')}
+              disabled={productivityCount === 0}
+              onClick={() => onFlag(ImageFlag.Unflagged)}
+              data-tooltip={t('flags.unflaggedShortcut')}
+            >
+              <ImageFlagIcon flag={ImageFlag.Unflagged} size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('deleteRejected') && (
+            <button
+              className={productivityButtonClass}
+              disabled={!onDeleteRejected || rejectedInCurrentFolder.length === 0}
+              onClick={onDeleteRejected}
+              data-tooltip={t('flags.deleteRejectedCount', { count: rejectedInCurrentFolder.length })}
+            >
+              <Trash2 size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+        </div>
+      ),
+    },
+    hasSettingsActions && {
+      id: 'settings',
+      node: (
+        <div className="flex items-center gap-2">
+          {isToolbarItemVisible('copySettings') && (
+            <button
+              className="relative w-8 h-8 flex items-center justify-center rounded-md text-text-secondary hover:bg-surface hover:text-text-primary transition-colors disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+              disabled={isCopyDisabled}
+              onClick={onCopy}
+              data-tooltip={t('ui.bottomBar.tooltips.copySettings')}
+            >
+              <AnimatePresence mode="wait" initial={false}>
+                {isCopied ? (
+                  <motion.div
+                    key="copied"
+                    initial={{ opacity: 0, scale: 0.5 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.5 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute"
+                  >
+                    <Check size={TOOLBAR_ICON_SIZE} className="text-green-500" />
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="copy"
+                    initial={{ opacity: 0, scale: 0.5 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.5 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute"
+                  >
+                    <Copy size={TOOLBAR_ICON_SIZE} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </button>
+          )}
+
+          {isToolbarItemVisible('pasteSettings') && (
+            <button
+              className="relative w-8 h-8 flex items-center justify-center rounded-md text-text-secondary hover:bg-surface hover:text-text-primary transition-colors disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+              disabled={isPasteDisabled}
+              onClick={onPaste}
+              data-tooltip={t('ui.bottomBar.tooltips.pasteSettings')}
+            >
+              <AnimatePresence mode="wait" initial={false}>
+                {isPasted ? (
+                  <motion.div
+                    key="pasted"
+                    initial={{ opacity: 0, scale: 0.5 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.5 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute"
+                  >
+                    <Check size={TOOLBAR_ICON_SIZE} className="text-green-500" />
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="paste"
+                    initial={{ opacity: 0, scale: 0.5 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.5 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute"
+                  >
+                    <ClipboardPaste size={TOOLBAR_ICON_SIZE} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </button>
+          )}
+
+          {isToolbarItemVisible('copyPasteSettings') && (
+            <button
+              className="w-8 h-8 flex items-center justify-center rounded-md text-text-secondary hover:bg-surface hover:text-text-primary transition-colors"
+              onClick={onOpenCopyPasteSettings}
+              data-tooltip={t('ui.bottomBar.tooltips.copyPasteSettings')}
+            >
+              <Settings size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+
+          {onReset && isToolbarItemVisible('resetSettings') && (
+            <button
+              className={productivityButtonClass}
+              disabled={isResetDisabled}
+              onClick={onReset}
+              data-tooltip={t('contextMenus.editor.resetAdjustments')}
+            >
+              <RotateCcw size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+        </div>
+      ),
+    },
+    hasProductivityActions && {
+      id: 'tools',
+      cluster: 'actions',
+      node: (
+        <div className="flex items-center gap-1">
+          {isToolbarItemVisible('applyPreset') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount === 0 && selectedFolderPaths.length === 0}
+              onClick={() =>
+                setUI({
+                  presetBatchModalState: {
+                    isOpen: true,
+                    target: {
+                      imagePaths: productivityPaths,
+                      folderPaths: productivityPaths.length > 0 ? [] : selectedFolderPaths,
+                      includeSubfolders: false,
+                    },
+                  },
+                })
+              }
+              data-tooltip={t('presetBatch.applyPreset')}
+            >
+              <SwatchBook size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('autoAdjust') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount === 0}
+              onClick={handleAutoAdjust}
+              data-tooltip={t('contextMenus.thumbnail.autoAdjust', { count: productivityCount })}
+            >
+              <PencilSparkles size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('autoStraighten') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount === 0}
+              // The shortcut's command: the photo open in Develop is levelled live in its Crop panel.
+              onClick={() => runShortcutAction('auto_straighten')}
+              data-tooltip={t('contextMenus.thumbnail.autoStraighten', { count: productivityCount })}
+            >
+              <Wand2 size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('denoise') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount === 0}
+              onClick={openDenoise}
+              data-tooltip={t('contextMenus.thumbnail.denoise', { count: productivityCount })}
+            >
+              <Grip size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('convertNegative') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount === 0}
+              onClick={() => setUI({ negativeModalState: { isOpen: true, targetPaths: productivityPaths } })}
+              data-tooltip={t('contextMenus.thumbnail.convertNegative', { count: productivityCount })}
+            >
+              <Film size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('stitchPanorama') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount < 2 || productivityCount > 30}
+              onClick={openPanorama}
+              data-tooltip={t('contextMenus.editor.stitchPanorama')}
+            >
+              <SquaresUnite size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('mergeHdr') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount < 2 || productivityCount > 9}
+              onClick={openHdr}
+              data-tooltip={t('contextMenus.editor.mergeHdr')}
+            >
+              <Images size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('frameImage') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount === 0 || productivityCount > 9}
+              onClick={() =>
+                setUI({
+                  collageModalState: {
+                    isOpen: true,
+                    sourceImages: imageList.filter((image) => productivityPaths.includes(image.path)),
+                  },
+                })
+              }
+              data-tooltip={t('contextMenus.thumbnail.collage', { count: productivityCount })}
+            >
+              <LayoutTemplate size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('cullImage') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount < 2}
+              onClick={() =>
+                setUI({
+                  cullingModalState: {
+                    isOpen: true,
+                    progress: null,
+                    suggestions: null,
+                    error: null,
+                    pathsToCull: productivityPaths,
+                  },
+                })
+              }
+              data-tooltip={t('contextMenus.thumbnail.cullImage', { count: productivityCount })}
+            >
+              <Users size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+        </div>
+      ),
+    },
+    hasCopyActions && {
+      id: 'copies',
+      cluster: 'actions',
+      node: (
+        <div className="flex items-center gap-1">
+          {isToolbarItemVisible('physicalCopy') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount !== 1}
+              onClick={handlePhysicalCopy}
+              data-tooltip={t('contextMenus.thumbnail.physicalCopy')}
+            >
+              <Copy size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('virtualCopy') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount !== 1}
+              onClick={handleVirtualCopy}
+              data-tooltip={t('contextMenus.thumbnail.virtualCopy')}
+            >
+              <CopyPlus size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+        </div>
+      ),
+    },
+    hasStackActions && {
+      id: 'stacks',
+      cluster: 'actions',
+      node: (
+        <div className="flex items-center gap-1">
+          {isToolbarItemVisible('stackSelected') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount < 2}
+              onClick={handleStackSelected}
+              data-tooltip={t('contextMenus.thumbnail.stackSelected', { count: productivityCount })}
+            >
+              <Layers size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('toggleStack') && (
+            <button
+              className={productivityButtonClass}
+              disabled={!toggleTargetStack}
+              onClick={handleToggleStack}
+              data-tooltip={
+                toggleTargetStack?.collapsed
+                  ? t('contextMenus.thumbnail.expandStack')
+                  : t('contextMenus.thumbnail.collapseStack')
+              }
+            >
+              <ListCollapse size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('setStackCover') && (
+            <button
+              className={productivityButtonClass}
+              disabled={!targetStack || !stackTargetPath || targetStack.coverPath === stackTargetPath}
+              onClick={handleMoveToTopOfStack}
+              data-tooltip={t('contextMenus.thumbnail.moveToTopOfStack')}
+            >
+              <Star size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('unstack') && (
+            <button
+              className={productivityButtonClass}
+              disabled={!hasSelectedStacks}
+              onClick={handleUnstack}
+              data-tooltip={t('contextMenus.thumbnail.unstack')}
+            >
+              <Ungroup size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('autoStack') && (
+            <button
+              className={productivityButtonClass}
+              onClick={() => openCaptureTimeStackModal(productivityPaths)}
+              data-tooltip={t('contextMenus.thumbnail.autoStackByCaptureTime')}
+            >
+              <Clock size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+        </div>
+      ),
+    },
+    // Quick Filter and Select by live in the title bar; only without one do they stay here.
+    !isTitleBarShown &&
+      isToolbarGroupVisible(FILTER_TOOLBAR_IDS) && {
+        id: 'filters',
+        node: <LibraryFilterControls isItemVisible={isToolbarItemVisible} />,
+      },
+    {
+      id: 'count',
+      node: (
+        <Text as="span" className="whitespace-nowrap">
+          {showSelectionCounter
+            ? t('ui.bottomBar.imagesSelected', { current: numSelected, total })
+            : t('ui.bottomBar.imagesInView', { count: total })}
+        </Text>
+      ),
+    },
+  ];
+  const toolbarGroups = toolbarGroupSlots.filter((group): group is ToolbarGroup => Boolean(group));
+  const overflowGroups = toolbarGroups.filter((group) => overflowGroupIds.includes(group.id));
+
   return (
     <div ref={rootRef} className="shrink-0 bg-bg-secondary rounded-lg flex flex-col">
       {/* In Develop the toolbar sits between the photo and the filmstrip, as in Lightroom Classic
           (Plan item 106); Shift+T hides it. */}
       <div
         className={clsx(
-          'shrink-0 h-10 flex items-center justify-between px-3',
+          'shrink-0 h-10 flex items-center px-3',
           !isToolbarShown && 'hidden',
           !isLibraryView && 'border-b',
           !isLibraryView && showFilmstrip && isFilmstripVisible ? 'border-surface' : 'border-transparent',
         )}
       >
-        <div className="flex items-center gap-4">
-          {isToolbarItemVisible('rating') && <StarRating rating={rating} onRate={onRate} disabled={isRatingDisabled} />}
-          {isToolbarItemVisible('rating') && hasColorActions && <ToolbarDivider />}
-          {isToolbarItemVisible('rating') && !hasColorActions && hasFlagActions && <ToolbarDivider />}
-          {hasColorActions && (
-            <>
-              <div className="flex items-center gap-1.5">
-                {COLOR_LABELS.map((color) => {
-                  const itemId = `color${color.name.charAt(0).toUpperCase()}${color.name.slice(1)}`;
-                  if (!isToolbarItemVisible(itemId)) return null;
-                  return (
-                    <button
-                      key={color.name}
-                      className={clsx(
-                        'w-4 h-4 rounded-full transition-transform hover:scale-110 disabled:cursor-not-allowed disabled:opacity-40',
-                        activeColor === color.name && 'ring-2 ring-white ring-offset-1 ring-offset-bg-primary',
-                      )}
-                      disabled={productivityCount === 0}
-                      onClick={() => void onSetColorLabel(color.name, productivityPaths)}
-                      style={{ backgroundColor: color.color }}
-                      data-tooltip={String(t(`contextMenus.colors.${color.name}` as never))}
-                    />
-                  );
-                })}
-                {isToolbarItemVisible('colorNone') && (
-                  <button
-                    className={clsx(
-                      'w-4 h-4 rounded-full border border-text-secondary/60 flex items-center justify-center text-text-secondary transition-transform hover:scale-110 disabled:cursor-not-allowed disabled:opacity-40',
-                      activeColor === null && 'ring-2 ring-text-secondary ring-offset-1 ring-offset-bg-primary',
-                    )}
-                    disabled={productivityCount === 0}
-                    onClick={() => void onSetColorLabel(null, productivityPaths)}
-                    data-tooltip={t('editor.metadata.organization.none')}
-                  >
-                    <Check size={9} className={activeColor === null ? 'opacity-100' : 'opacity-0'} />
-                  </button>
+        {/* Groups that do not fit wrap onto a clipped second row, stay invisible there and are offered
+            in the » menu instead. */}
+        <div ref={groupsRef} className="flex-1 min-w-0 h-10 pr-4 flex flex-wrap content-start overflow-hidden">
+          {toolbarGroups.map((group, index) => {
+            const isJoined =
+              index > 0 && group.cluster !== undefined && group.cluster === toolbarGroups[index - 1].cluster;
+            return (
+              <div
+                key={group.id}
+                data-group-id={group.id}
+                className={clsx(
+                  'h-10 shrink-0 flex items-center',
+                  index > 0 && (isJoined ? 'gap-2 pl-2' : 'gap-4 pl-4'),
+                  overflowGroupIds.includes(group.id) && 'invisible',
                 )}
+              >
+                {index > 0 && <ToolbarDivider />}
+                {group.node}
               </div>
-              {hasFlagActions && <ToolbarDivider />}
-            </>
-          )}
-          {hasFlagActions && (
-            <>
-              <div className="flex items-center gap-1">
-                {isToolbarItemVisible('flagRejected') && (
-                  <button
-                    className={clsx(
-                      productivityButtonClass,
-                      activeFlag === ImageFlag.Rejected && 'bg-surface text-text-primary',
-                    )}
-                    disabled={productivityCount === 0}
-                    onClick={() => onFlag(ImageFlag.Rejected)}
-                    data-tooltip={t('flags.rejectedShortcut')}
-                  >
-                    <ImageFlagIcon flag={ImageFlag.Rejected} size={TOOLBAR_ICON_SIZE} />
-                  </button>
-                )}
-                {isToolbarItemVisible('flagSelected') && (
-                  <button
-                    className={clsx(
-                      productivityButtonClass,
-                      activeFlag === ImageFlag.Selected && 'bg-surface text-text-primary',
-                    )}
-                    disabled={productivityCount === 0}
-                    onClick={() => onFlag(ImageFlag.Selected)}
-                    data-tooltip={t('flags.selectedShortcut')}
-                  >
-                    <ImageFlagIcon flag={ImageFlag.Selected} size={TOOLBAR_ICON_SIZE} />
-                  </button>
-                )}
-                {isToolbarItemVisible('flagDeferred') && (
-                  <button
-                    className={clsx(
-                      productivityButtonClass,
-                      activeFlag === ImageFlag.Deferred && 'bg-surface text-text-primary',
-                    )}
-                    disabled={productivityCount === 0}
-                    onClick={() => onFlag(ImageFlag.Deferred)}
-                    data-tooltip={t('flags.deferredShortcut')}
-                  >
-                    <ImageFlagIcon flag={ImageFlag.Deferred} size={TOOLBAR_ICON_SIZE} />
-                  </button>
-                )}
-                {isToolbarItemVisible('flagUnflagged') && (
-                  <button
-                    className={clsx(productivityButtonClass, activeFlag === ImageFlag.Unflagged && 'bg-surface')}
-                    disabled={productivityCount === 0}
-                    onClick={() => onFlag(ImageFlag.Unflagged)}
-                    data-tooltip={t('flags.unflaggedShortcut')}
-                  >
-                    <ImageFlagIcon flag={ImageFlag.Unflagged} size={TOOLBAR_ICON_SIZE} />
-                  </button>
-                )}
-                {isToolbarItemVisible('deleteRejected') && (
-                  <button
-                    className={productivityButtonClass}
-                    disabled={!onDeleteRejected || rejectedInCurrentFolder.length === 0}
-                    onClick={onDeleteRejected}
-                    data-tooltip={t('flags.deleteRejectedCount', { count: rejectedInCurrentFolder.length })}
-                  >
-                    <Trash2 size={TOOLBAR_ICON_SIZE} />
-                  </button>
-                )}
-              </div>
-              <ToolbarDivider />
-            </>
-          )}
-          <div className="flex items-center gap-2">
-            {isToolbarItemVisible('copySettings') && (
-              <button
-                className="relative w-8 h-8 flex items-center justify-center rounded-md text-text-secondary hover:bg-surface hover:text-text-primary transition-colors disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed"
-                disabled={isCopyDisabled}
-                onClick={onCopy}
-                data-tooltip={t('ui.bottomBar.tooltips.copySettings')}
-              >
-                <AnimatePresence mode="wait" initial={false}>
-                  {isCopied ? (
-                    <motion.div
-                      key="copied"
-                      initial={{ opacity: 0, scale: 0.5 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.5 }}
-                      transition={{ duration: 0.15 }}
-                      className="absolute"
-                    >
-                      <Check size={TOOLBAR_ICON_SIZE} className="text-green-500" />
-                    </motion.div>
-                  ) : (
-                    <motion.div
-                      key="copy"
-                      initial={{ opacity: 0, scale: 0.5 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.5 }}
-                      transition={{ duration: 0.15 }}
-                      className="absolute"
-                    >
-                      <Copy size={TOOLBAR_ICON_SIZE} />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </button>
-            )}
-
-            {isToolbarItemVisible('pasteSettings') && (
-              <button
-                className="relative w-8 h-8 flex items-center justify-center rounded-md text-text-secondary hover:bg-surface hover:text-text-primary transition-colors disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed"
-                disabled={isPasteDisabled}
-                onClick={onPaste}
-                data-tooltip={t('ui.bottomBar.tooltips.pasteSettings')}
-              >
-                <AnimatePresence mode="wait" initial={false}>
-                  {isPasted ? (
-                    <motion.div
-                      key="pasted"
-                      initial={{ opacity: 0, scale: 0.5 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.5 }}
-                      transition={{ duration: 0.15 }}
-                      className="absolute"
-                    >
-                      <Check size={TOOLBAR_ICON_SIZE} className="text-green-500" />
-                    </motion.div>
-                  ) : (
-                    <motion.div
-                      key="paste"
-                      initial={{ opacity: 0, scale: 0.5 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.5 }}
-                      transition={{ duration: 0.15 }}
-                      className="absolute"
-                    >
-                      <ClipboardPaste size={TOOLBAR_ICON_SIZE} />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </button>
-            )}
-
-            {isToolbarItemVisible('copyPasteSettings') && (
-              <button
-                className="w-8 h-8 flex items-center justify-center rounded-md text-text-secondary hover:bg-surface hover:text-text-primary transition-colors"
-                onClick={onOpenCopyPasteSettings}
-                data-tooltip={t('ui.bottomBar.tooltips.copyPasteSettings')}
-              >
-                <Settings size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-
-            {onReset && isToolbarItemVisible('resetSettings') && (
-              <button
-                className={productivityButtonClass}
-                disabled={isResetDisabled}
-                onClick={onReset}
-                data-tooltip={t('contextMenus.editor.resetAdjustments')}
-              >
-                <RotateCcw size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-          </div>
-
-          <ToolbarDivider />
-
-          <div className="flex items-center gap-1">
-            {isToolbarItemVisible('applyPreset') && (
-              <button
-                className={productivityButtonClass}
-                disabled={productivityCount === 0 && selectedFolderPaths.length === 0}
-                onClick={() =>
-                  setUI({
-                    presetBatchModalState: {
-                      isOpen: true,
-                      target: {
-                        imagePaths: productivityPaths,
-                        folderPaths: productivityPaths.length > 0 ? [] : selectedFolderPaths,
-                        includeSubfolders: false,
-                      },
-                    },
-                  })
-                }
-                data-tooltip={t('presetBatch.applyPreset')}
-              >
-                <SwatchBook size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('autoAdjust') && (
-              <button
-                className={productivityButtonClass}
-                disabled={productivityCount === 0}
-                onClick={handleAutoAdjust}
-                data-tooltip={t('contextMenus.thumbnail.autoAdjust', { count: productivityCount })}
-              >
-                <PencilSparkles size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('autoStraighten') && (
-              <button
-                className={productivityButtonClass}
-                disabled={productivityCount === 0}
-                // The shortcut's command: the photo open in Develop is levelled live in its Crop panel.
-                onClick={() => runShortcutAction('auto_straighten')}
-                data-tooltip={t('contextMenus.thumbnail.autoStraighten', { count: productivityCount })}
-              >
-                <Wand2 size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('denoise') && (
-              <button
-                className={productivityButtonClass}
-                disabled={productivityCount === 0}
-                onClick={openDenoise}
-                data-tooltip={t('contextMenus.thumbnail.denoise', { count: productivityCount })}
-              >
-                <Grip size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('convertNegative') && (
-              <button
-                className={productivityButtonClass}
-                disabled={productivityCount === 0}
-                onClick={() => setUI({ negativeModalState: { isOpen: true, targetPaths: productivityPaths } })}
-                data-tooltip={t('contextMenus.thumbnail.convertNegative', { count: productivityCount })}
-              >
-                <Film size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('stitchPanorama') && (
-              <button
-                className={productivityButtonClass}
-                disabled={productivityCount < 2 || productivityCount > 30}
-                onClick={openPanorama}
-                data-tooltip={t('contextMenus.editor.stitchPanorama')}
-              >
-                <SquaresUnite size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('mergeHdr') && (
-              <button
-                className={productivityButtonClass}
-                disabled={productivityCount < 2 || productivityCount > 9}
-                onClick={openHdr}
-                data-tooltip={t('contextMenus.editor.mergeHdr')}
-              >
-                <Images size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('frameImage') && (
-              <button
-                className={productivityButtonClass}
-                disabled={productivityCount === 0 || productivityCount > 9}
-                onClick={() =>
-                  setUI({
-                    collageModalState: {
-                      isOpen: true,
-                      sourceImages: imageList.filter((image) => productivityPaths.includes(image.path)),
-                    },
-                  })
-                }
-                data-tooltip={t('contextMenus.thumbnail.collage', { count: productivityCount })}
-              >
-                <LayoutTemplate size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('cullImage') && (
-              <button
-                className={productivityButtonClass}
-                disabled={productivityCount < 2}
-                onClick={() =>
-                  setUI({
-                    cullingModalState: {
-                      isOpen: true,
-                      progress: null,
-                      suggestions: null,
-                      error: null,
-                      pathsToCull: productivityPaths,
-                    },
-                  })
-                }
-                data-tooltip={t('contextMenus.thumbnail.cullImage', { count: productivityCount })}
-              >
-                <Users size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {hasProductivityActions && (hasCopyActions || hasStackActions) && <ToolbarDivider className="mx-1" />}
-            {isToolbarItemVisible('physicalCopy') && (
-              <button
-                className={productivityButtonClass}
-                disabled={productivityCount !== 1}
-                onClick={handlePhysicalCopy}
-                data-tooltip={t('contextMenus.thumbnail.physicalCopy')}
-              >
-                <Copy size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('virtualCopy') && (
-              <button
-                className={productivityButtonClass}
-                disabled={productivityCount !== 1}
-                onClick={handleVirtualCopy}
-                data-tooltip={t('contextMenus.thumbnail.virtualCopy')}
-              >
-                <CopyPlus size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {hasCopyActions && hasStackActions && <ToolbarDivider className="mx-1" />}
-            {isToolbarItemVisible('stackSelected') && (
-              <button
-                className={productivityButtonClass}
-                disabled={productivityCount < 2}
-                onClick={handleStackSelected}
-                data-tooltip={t('contextMenus.thumbnail.stackSelected', { count: productivityCount })}
-              >
-                <Layers size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('toggleStack') && (
-              <button
-                className={productivityButtonClass}
-                disabled={!toggleTargetStack}
-                onClick={handleToggleStack}
-                data-tooltip={
-                  toggleTargetStack?.collapsed
-                    ? t('contextMenus.thumbnail.expandStack')
-                    : t('contextMenus.thumbnail.collapseStack')
-                }
-              >
-                <ListCollapse size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('setStackCover') && (
-              <button
-                className={productivityButtonClass}
-                disabled={!targetStack || !stackTargetPath || targetStack.coverPath === stackTargetPath}
-                onClick={handleMoveToTopOfStack}
-                data-tooltip={t('contextMenus.thumbnail.moveToTopOfStack')}
-              >
-                <Star size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('unstack') && (
-              <button
-                className={productivityButtonClass}
-                disabled={!hasSelectedStacks}
-                onClick={handleUnstack}
-                data-tooltip={t('contextMenus.thumbnail.unstack')}
-              >
-                <Ungroup size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {isToolbarItemVisible('autoStack') && (
-              <button
-                className={productivityButtonClass}
-                onClick={() => openCaptureTimeStackModal(productivityPaths)}
-                data-tooltip={t('contextMenus.thumbnail.autoStackByCaptureTime')}
-              >
-                <Clock size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-          </div>
-
-          {/* Quick Filter and Select by live in the title bar; only without one do they stay here. */}
-          {!isTitleBarShown && (
-            <>
-              <ToolbarDivider />
-              <LibraryFilterControls isItemVisible={isToolbarItemVisible} />
-            </>
-          )}
-
-          <div className="flex items-center">
-            <ToolbarDivider className="mr-4" />
-            <Text as="span" className="whitespace-nowrap">
-              {showSelectionCounter
-                ? t('ui.bottomBar.imagesSelected', { current: numSelected, total })
-                : t('ui.bottomBar.imagesInView', { count: total })}
-            </Text>
-          </div>
+            );
+          })}
         </div>
-        <div className="grow" />
+        {overflowGroups.length > 0 && (
+          <div className="relative mr-4" ref={moreRef}>
+            <button
+              className={clsx(productivityButtonClass, isMoreOpen && 'bg-surface text-text-primary')}
+              onClick={() => setIsMoreOpen((open) => !open)}
+              data-tooltip={t('ui.bottomBar.tooltips.moreTools')}
+              aria-expanded={isMoreOpen}
+              aria-haspopup="true"
+            >
+              <ChevronsRight size={TOOLBAR_ICON_SIZE} />
+            </button>
+            <AnimatePresence>
+              {isMoreOpen && (
+                <motion.div
+                  className="absolute left-0 bottom-10 z-50 origin-bottom-left flex flex-col gap-1 bg-bg-secondary border border-surface rounded-lg shadow-xl p-2"
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.95 }}
+                  transition={{ duration: 0.1, ease: 'easeOut' }}
+                >
+                  {overflowGroups.map((group) => (
+                    <div key={group.id} className="h-8 px-1 flex items-center whitespace-nowrap">
+                      {group.node}
+                    </div>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
         {isLibraryView ? (
           <div className="flex items-center gap-2">
             {onThumbnailSizeChange && isToolbarItemVisible('thumbnailSize') && (

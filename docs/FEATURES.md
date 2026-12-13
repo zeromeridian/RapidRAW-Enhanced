@@ -44,7 +44,8 @@ details are in `RELEASE_NOTES.MD`.
   then switches with a short fade, so stepping never shows a blank stage or an
   unedited preview (GPU renderer).
 - Customizable bottom toolbar shared by Library and Develop, with Productivity,
-  Copy, Stacking, Flags, and direct color-label controls.
+  Copy, Stacking, Flags, and direct color-label controls. When the window is
+  too narrow, the groups that do not fit move into a » menu on the bar.
 - Lightroom-style **Metadata** panel next to the Library grid: file
   information, camera details, editable author and copyright (also kept
   in XMP as `dc:creator` / `dc:rights` with XMP sync on), rating and

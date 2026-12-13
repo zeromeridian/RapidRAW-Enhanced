@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.182.1-fix-toolbar-overflow — 2026-12-12
+
+### Library and Develop
+
+- The bottom toolbar no longer runs past the photo area in a small
+  window: the groups that do not fit move into a » button at the end of
+  the toolbar's buttons, which opens them in a small menu. Rating, color
+  labels and flags stay on the bar longest; zoom, the filmstrip toggle
+  and Customize Toolbar always stay.
+
 ## 1.182.0-dev-snapshots-history — 2026-12-12
 
 ### Develop
