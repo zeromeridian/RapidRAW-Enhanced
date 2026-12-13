@@ -81,6 +81,7 @@ import {
 import { useContextMenu } from '../../../context/ContextMenuContext';
 import { BrushKind, BrushSettings, OPTION_SEPARATOR, Orientation } from '../../ui/AppProperties';
 import { createSubMask, masksForApplying, withImageSize, withNewMaskFeather } from '../../../utils/maskUtils';
+import { withMaskWhiteBalance } from '../../../utils/whiteBalance';
 import {
   isBrushSubMaskType,
   rememberBrushOpacity,
@@ -1344,7 +1345,10 @@ function ContainerRow({
             return {
               label: item.name || item.preset.name,
               onClick: () => {
-                const newAdj = { ...container.adjustments, ...(item.adjustments || item.preset.adjustments) };
+                const newAdj = {
+                  ...container.adjustments,
+                  ...withMaskWhiteBalance(item.adjustments || item.preset.adjustments),
+                };
                 newAdj.sectionVisibility = { ...container.adjustments.sectionVisibility, ...newAdj.sectionVisibility };
                 updateContainer(container.id, { adjustments: newAdj });
               },
@@ -1640,7 +1644,7 @@ function SettingsPanel({
     const currentAdjustments = container.adjustments;
     const newMaskAdjustments = {
       ...currentAdjustments,
-      ...presetAdjustments,
+      ...withMaskWhiteBalance(presetAdjustments),
       sectionVisibility: {
         ...(currentAdjustments.sectionVisibility || INITIAL_MASK_ADJUSTMENTS.sectionVisibility),
         ...(presetAdjustments.sectionVisibility || {}),

@@ -1461,6 +1461,27 @@ export const LUT_ADJUSTMENT_KEYS: ReadonlyArray<string> = [
 ];
 
 /**
+ * White balance's keys besides the relative sliders: the dropdown's choice and a RAW's white in
+ * Kelvin (Plan item 139). Masks keep only the relative sliders.
+ */
+export const WHITE_BALANCE_CHOICE_KEYS: ReadonlyArray<string> = [
+  ColorAdjustment.WhiteBalanceVersion,
+  ColorAdjustment.WhiteBalanceMode,
+  ColorAdjustment.WhiteBalanceTemperature,
+  ColorAdjustment.WhiteBalanceTint,
+];
+
+/**
+ * Every white balance key; copied, pasted, synced and saved in presets together, as one "White
+ * Balance" (`white_balance::UNIT_KEYS`), and fitted to each photo (`fitWhiteBalance`).
+ */
+export const WHITE_BALANCE_KEYS: ReadonlyArray<string> = [
+  ColorAdjustment.Temperature,
+  ColorAdjustment.Tint,
+  ...WHITE_BALANCE_CHOICE_KEYS,
+];
+
+/**
  * The Copy & Paste Settings checkboxes, under the Adjustments sections they belong to; the
  * preset dialog also lists each group's parts.
  */
@@ -1472,10 +1493,7 @@ export const ADJUSTMENT_GROUPS: Record<string, AdjustmentGroup[]> = {
       [BasicAdjustment.Exposure, 'adjustments.basic.exposure'],
       ['toneMapper', 'adjustments.basic.toneMapper'],
     ]),
-    groupOfSettings('modals.copyPaste.groups.whiteBalance', [
-      [ColorAdjustment.Temperature, 'adjustments.color.temperature'],
-      [ColorAdjustment.Tint, 'adjustments.color.tint'],
-    ]),
+    { label: 'modals.copyPaste.groups.whiteBalance', keys: [...WHITE_BALANCE_KEYS] },
     groupOfSettings('modals.copyPaste.groups.tone', [
       [BasicAdjustment.Brightness, 'adjustments.basic.brightness'],
       [BasicAdjustment.Contrast, 'adjustments.basic.contrast'],
@@ -1822,6 +1840,12 @@ export const getAdjustmentChanges = (
     if (change !== undefined) {
       changes[key] = change;
       complete[key] = next[key as keyof Adjustments];
+    }
+  }
+  // White balance syncs whole, so each photo can tell which white it is (`fitWhiteBalance`).
+  if (WHITE_BALANCE_KEYS.some((key) => key in changes)) {
+    for (const key of WHITE_BALANCE_KEYS.filter((key) => keys.includes(key))) {
+      changes[key] = complete[key] = next[key as keyof Adjustments];
     }
   }
   return Object.keys(changes).length > 0

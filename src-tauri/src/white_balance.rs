@@ -5,11 +5,14 @@
 //! neutral, so its as-shot white can be read and any other white becomes one 3×3 correction
 //! in linear sRGB.
 
+use crate::app_settings::AppSettings;
 use crate::file_management::parse_virtual_path;
+use crate::formats::is_raw_file;
 use crate::image_processing::{AllAdjustments, mat3_to_gpu_mat3, relative_white_balance_scales};
 use glam::{DMat3, DVec3, Mat3};
 use rawler::imgop::xyz::SRGB_TO_XYZ_D65;
-use serde_json::Value;
+use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
@@ -347,10 +350,32 @@ impl WhiteBalanceVersion {
 pub const MODE_KEY: &str = "whiteBalanceMode";
 pub const TEMPERATURE_KEY: &str = "whiteBalanceTemperature";
 pub const TINT_KEY: &str = "whiteBalanceTint";
+/// The relative sliders: JPEG/TIFF files, version 1 RAW edits and masks.
+const RELATIVE_KEYS: [&str; 2] = ["temperature", "tint"];
 /// The mode that keeps the camera's white (also when the key is missing).
 pub const AS_SHOT: &str = "asShot";
+/// The mode whose white is estimated from the photo (`CameraWhite::estimate_auto`).
+const AUTO: &str = "auto";
+/// The mode of a white set by hand.
+const CUSTOM: &str = "custom";
+/// Lightroom's Temperature range in Kelvin and Tint range (as `utils/whiteBalance.ts`).
+const TEMPERATURE_RANGE: std::ops::RangeInclusive<f64> = 2000.0..=50000.0;
+const TINT_LIMIT: f64 = 150.0;
 /// The adjustment group whose section eye switches white balance off.
 const GROUP: &str = "whiteBalance";
+
+/// A version 2 edit's mode and the white it stored, if the mode is not As Shot.
+fn chosen_white(adjustments: &Value) -> Option<(&str, TemperatureTint)> {
+    let mode = adjustments
+        .get(MODE_KEY)
+        .and_then(Value::as_str)
+        .filter(|mode| *mode != AS_SHOT)?;
+    let white = TemperatureTint {
+        temperature: adjustments.get(TEMPERATURE_KEY)?.as_f64()?,
+        tint: adjustments.get(TINT_KEY)?.as_f64()?,
+    };
+    Some((mode, white))
+}
 
 /// The white a version 2 edit sets, if it sets one other than As Shot and its section is on.
 fn edited_white(adjustments: &Value) -> Option<TemperatureTint> {
@@ -359,14 +384,7 @@ fn edited_white(adjustments: &Value) -> Option<TemperatureTint> {
     {
         return None;
     }
-    let mode = adjustments.get(MODE_KEY).and_then(Value::as_str);
-    if mode.is_none_or(|mode| mode == AS_SHOT) {
-        return None;
-    }
-    Some(TemperatureTint {
-        temperature: adjustments.get(TEMPERATURE_KEY)?.as_f64()?,
-        tint: adjustments.get(TINT_KEY)?.as_f64()?,
-    })
+    chosen_white(adjustments).map(|(_, white)| white)
 }
 
 /// Whether a RAW edit changes the white in Kelvin, which the render structs alone cannot show
@@ -425,6 +443,324 @@ pub fn apply(adjustments: &mut AllAdjustments, js_adjustments: &Value, path: &st
         global.white_balance_matrix = mat3_to_gpu_mat3(correction);
         global.white_balance_on = 1;
     }
+}
+
+/// A white found for a photo: in Kelvin from its camera, or as the relative sliders.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FoundWhite {
+    Kelvin(TemperatureTint),
+    Relative(TemperatureTint),
+}
+
+impl FoundWhite {
+    /// The white in the units it was found in.
+    pub fn value(self) -> TemperatureTint {
+        match self {
+            Self::Kelvin(white) | Self::Relative(white) => white,
+        }
+    }
+}
+
+/// Finds a white with `find`: in Kelvin from `camera`, or without one as the relative sliders
+/// that neutralise the light `find` sees in the photo read as sRGB (`CameraWhite::srgb`).
+pub fn find_white(
+    camera: Option<CameraWhite>,
+    find: impl FnOnce(&CameraWhite) -> Option<TemperatureTint>,
+) -> Option<FoundWhite> {
+    match camera {
+        Some(camera) => find(&camera).map(FoundWhite::Kelvin),
+        None => find(&CameraWhite::srgb())
+            .and_then(relative_sliders)
+            .map(FoundWhite::Relative),
+    }
+}
+
+/// The Auto white of `image` as decoded (`CameraWhite::estimate_auto`, `find_white`). Only
+/// RAWs are decoded to linear light; other photos hold sRGB-encoded values.
+pub fn auto_white(
+    image: &image::DynamicImage,
+    is_raw: bool,
+    camera: Option<CameraWhite>,
+) -> Option<FoundWhite> {
+    find_white(camera, |camera| camera.estimate_auto(image, !is_raw))
+}
+
+/// Decodes the photo at `path` (fast RAW development, which records its camera) and finds its
+/// Auto white (`auto_white`). `None` when it cannot be read or shows nothing to judge by.
+fn measure_auto(path: &str, settings: &AppSettings) -> Option<FoundWhite> {
+    let source = parse_virtual_path(path).0.to_string_lossy().into_owned();
+    let image = std::fs::read(&source)
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| {
+            crate::image_loader::load_base_image_from_bytes(&bytes, &source, true, settings, None)
+                .map_err(|error| error.to_string())
+        })
+        .inspect_err(|error| log::warn!("Auto white balance could not read '{source}': {error}"))
+        .ok()?;
+    let is_raw = is_raw_file(&source);
+    auto_white(
+        &image,
+        is_raw,
+        is_raw.then(|| camera_white(&source)).flatten(),
+    )
+}
+
+/// Every key of white balance, which Copy & Paste and presets carry as one "White Balance"
+/// (decision 10 in `KELVIN_WB_PLAN.md`; `WHITE_BALANCE_KEYS` in `utils/adjustments.ts`).
+const UNIT_KEYS: [&str; 6] = [
+    RELATIVE_KEYS[0],
+    RELATIVE_KEYS[1],
+    WhiteBalanceVersion::KEY,
+    MODE_KEY,
+    TEMPERATURE_KEY,
+    TINT_KEY,
+];
+
+/// Whether `adjustments` hold the relative sliders at zero (missing counts as zero).
+fn relative_is_zero(adjustments: &Value) -> bool {
+    RELATIVE_KEYS
+        .iter()
+        .all(|key| adjustments.get(key).and_then(Value::as_f64).unwrap_or(0.0) == 0.0)
+}
+
+/// The keys that give a photo of either kind the camera's own white: the relative sliders at
+/// zero, and As Shot for a white in Kelvin (other version 2 keys stay, unused).
+fn as_shot_keys() -> Map<String, Value> {
+    let mut keys: Map<String, Value> = RELATIVE_KEYS
+        .iter()
+        .map(|key| (key.to_string(), 0.into()))
+        .collect();
+    keys.insert(MODE_KEY.into(), AS_SHOT.into());
+    keys
+}
+
+/// The keys that set a RAW's white in Kelvin, in Lightroom's ranges and whole numbers (as
+/// `kelvinWhiteChange` in `utils/whiteBalance.ts`).
+fn kelvin_keys(mode: &str, white: TemperatureTint) -> Map<String, Value> {
+    let range = TEMPERATURE_RANGE;
+    [
+        (WhiteBalanceVersion::KEY, 2.into()),
+        (MODE_KEY, mode.into()),
+        (
+            TEMPERATURE_KEY,
+            white
+                .temperature
+                .clamp(*range.start(), *range.end())
+                .round()
+                .into(),
+        ),
+        (
+            TINT_KEY,
+            white.tint.clamp(-TINT_LIMIT, TINT_LIMIT).round().into(),
+        ),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_string(), value))
+    .collect()
+}
+
+/// The white balance a preset, a paste or an Auto Sync carries (decisions 4, 8 and 9 in
+/// `KELVIN_WB_PLAN.md`).
+#[derive(Debug, Clone, PartialEq)]
+enum Transfer {
+    /// The camera's own white, for every photo.
+    AsShot,
+    /// Each photo's own Auto white, measured for it, for every photo.
+    Auto,
+    /// A RAW's white in Kelvin (Custom, Daylight …), for photos whose white can be in Kelvin.
+    Kelvin {
+        mode: String,
+        white: TemperatureTint,
+    },
+    /// The relative sliders as given, for photos whose white is relative.
+    Relative(Map<String, Value>),
+}
+
+impl Transfer {
+    /// Takes the white balance keys out of `payload`; `None` when it holds none.
+    fn take(payload: &mut Map<String, Value>) -> Option<Self> {
+        let unit: Map<String, Value> = UNIT_KEYS
+            .iter()
+            .filter_map(|key| Some((key.to_string(), payload.remove(*key)?)))
+            .collect();
+        if unit.is_empty() {
+            return None;
+        }
+        let unit = Value::Object(unit);
+        if unit.get(MODE_KEY).and_then(Value::as_str) == Some(AUTO) {
+            return Some(Self::Auto);
+        }
+        if WhiteBalanceVersion::of(&unit) == WhiteBalanceVersion::V2 {
+            return Some(match chosen_white(&unit) {
+                Some((mode, white)) => Self::Kelvin {
+                    mode: mode.to_string(),
+                    white,
+                },
+                None => Self::AsShot,
+            });
+        }
+        if relative_is_zero(&unit) {
+            return Some(Self::AsShot);
+        }
+        let relative = RELATIVE_KEYS
+            .iter()
+            .filter_map(|key| Some((key.to_string(), unit.get(*key)?.clone())))
+            .collect();
+        Some(Self::Relative(relative))
+    }
+
+    /// The keys that set this white on `photo`; `None` when it does not apply to it.
+    fn keys_for(
+        self,
+        photo: &FitTarget,
+        auto: impl FnOnce() -> Option<FoundWhite>,
+    ) -> Option<Map<String, Value>> {
+        match self {
+            Self::AsShot => Some(as_shot_keys()),
+            Self::Auto => Some(match auto()? {
+                FoundWhite::Kelvin(white) => kelvin_keys(AUTO, white),
+                FoundWhite::Relative(sliders) => {
+                    let mut keys: Map<String, Value> = [
+                        (RELATIVE_KEYS[0], sliders.temperature),
+                        (RELATIVE_KEYS[1], sliders.tint),
+                    ]
+                    .into_iter()
+                    .map(|(key, value)| (key.to_string(), value.round().into()))
+                    .collect();
+                    keys.insert(MODE_KEY.into(), AUTO.into());
+                    keys
+                }
+            }),
+            Self::Kelvin { mode, white } => photo.kelvin.then(|| kelvin_keys(&mode, white)),
+            Self::Relative(mut keys) => (!photo.is_in_kelvin()).then(|| {
+                keys.insert(MODE_KEY.into(), CUSTOM.into());
+                keys
+            }),
+        }
+    }
+}
+
+/// A photo a preset's, a paste's or an Auto Sync's white balance is fitted to.
+pub struct FitTarget<'a> {
+    /// Its edit before the change.
+    pub edit: &'a Value,
+    /// Whether its white can be set in Kelvin: a RAW with a usable colour matrix.
+    pub kelvin: bool,
+}
+
+impl FitTarget<'_> {
+    /// Whether its white is in Kelvin now: a version 2 edit, or relative sliders still at zero
+    /// (as `usesKelvinWhiteBalance` in `utils/whiteBalance.ts`).
+    fn is_in_kelvin(&self) -> bool {
+        self.kelvin
+            && (WhiteBalanceVersion::of(self.edit) == WhiteBalanceVersion::V2
+                || relative_is_zero(self.edit))
+    }
+}
+
+/// Fits the white balance in `payload` (the keys a preset, a paste or an Auto Sync sets) to
+/// `photo`: As Shot and Auto (`auto` measures it) apply to every photo, a white in Kelvin only
+/// to one whose white can be in Kelvin, relative sliders only to one whose white is relative.
+/// A white that does not apply is taken out, so the photo keeps its own.
+pub fn fit_to_photo(
+    payload: &mut Map<String, Value>,
+    photo: FitTarget,
+    auto: impl FnOnce() -> Option<FoundWhite>,
+) {
+    if let Some(keys) = Transfer::take(payload).and_then(|transfer| transfer.keys_for(&photo, auto))
+    {
+        payload.extend(keys);
+    }
+}
+
+/// `complete` and Auto Sync's `changes` (as `merge_adjustment_changes` takes them) with their
+/// white balance fitted to the photo at `path`, whose edit is `edit` (`fit_to_photo`); Auto
+/// decodes the photo to measure it. Borrowed as they are when they carry no white balance.
+/// Whether a RAW's white can be in Kelvin is not known before it is decoded, so every RAW
+/// counts as one with a colour matrix.
+pub fn fit_change_to_path<'a>(
+    complete: &'a Value,
+    changes: Option<&'a Value>,
+    path: &str,
+    edit: &Value,
+    settings: &AppSettings,
+) -> (Cow<'a, Value>, Option<Cow<'a, Value>>) {
+    let carries = |payload: &Value| UNIT_KEYS.iter().any(|key| payload.get(key).is_some());
+    let Some(mut fitted) = complete.as_object().filter(|_| carries(complete)).cloned() else {
+        return (Cow::Borrowed(complete), changes.map(Cow::Borrowed));
+    };
+    let photo = FitTarget {
+        edit,
+        kelvin: is_raw_file(parse_virtual_path(path).0),
+    };
+    fit_to_photo(&mut fitted, photo, || measure_auto(path, settings));
+    // White balance values are plain numbers and names, so a changed one is complete.
+    let changes = changes.map(|changes| {
+        let mut changes = changes.clone();
+        if let Some(map) = changes.as_object_mut() {
+            map.retain(|key, _| !UNIT_KEYS.contains(&key.as_str()));
+            map.extend(
+                UNIT_KEYS
+                    .iter()
+                    .filter_map(|key| Some((key.to_string(), fitted.get(*key)?.clone()))),
+            );
+        }
+        Cow::Owned(changes)
+    });
+    (Cow::Owned(Value::Object(fitted)), changes)
+}
+
+/// Lightroom's `crs:WhiteBalance` names and the white balance dropdown's modes
+/// (`WhiteBalanceMode` in `utils/whiteBalance.ts`).
+const LIGHTROOM_MODES: [(&str, &str); 9] = [
+    ("As Shot", AS_SHOT),
+    ("Auto", AUTO),
+    ("Daylight", "daylight"),
+    ("Cloudy", "cloudy"),
+    ("Shade", "shade"),
+    ("Tungsten", "tungsten"),
+    ("Fluorescent", "fluorescent"),
+    ("Flash", "flash"),
+    ("Custom", CUSTOM),
+];
+
+/// The edit keys for the RAW white Lightroom wrote (`crs:WhiteBalance`, `crs:Temperature` and
+/// `crs:Tint`), one to one (decision 3): As Shot as the camera's own white; any other white
+/// with its numbers, its mode kept (a name this build does not know is Custom). Auto without
+/// numbers (a preset's) keeps only its mode, measured when it is applied. `None` when it
+/// names no white.
+pub fn from_lightroom(
+    white_balance: Option<&str>,
+    temperature: Option<f64>,
+    tint: Option<f64>,
+) -> Option<Map<String, Value>> {
+    let mode = match white_balance {
+        Some(name) => LIGHTROOM_MODES
+            .iter()
+            .find(|(lightroom, _)| *lightroom == name)
+            .map_or(CUSTOM, |(_, mode)| *mode),
+        None if temperature.is_some() => CUSTOM,
+        None => return None,
+    };
+    if mode == AS_SHOT {
+        return Some(as_shot_keys());
+    }
+    Some(match temperature {
+        Some(temperature) => kelvin_keys(
+            mode,
+            TemperatureTint {
+                temperature,
+                tint: tint.unwrap_or(0.0),
+            },
+        ),
+        None if mode == AUTO => [
+            (WhiteBalanceVersion::KEY.to_string(), 2.into()),
+            (MODE_KEY.to_string(), AUTO.into()),
+        ]
+        .into_iter()
+        .collect(),
+        None => return None,
+    })
 }
 
 #[cfg(test)]
@@ -646,6 +982,168 @@ mod tests {
             crate::image_processing::get_adjustments_for_file(&edit, true, None, path).global;
         assert!(global.temperature > 0.0, "{global:?}");
         assert_eq!(global.white_balance_on, 0);
+    }
+
+    /// A photo to fit a white balance to: its edit, and whether its white can be in Kelvin.
+    type Photo = (Value, bool);
+
+    fn new_raw() -> Photo {
+        (serde_json::json!({}), true)
+    }
+
+    fn old_raw() -> Photo {
+        (serde_json::json!({ "temperature": 20 }), true)
+    }
+
+    fn jpeg() -> Photo {
+        (serde_json::json!({ "temperature": 15 }), false)
+    }
+
+    /// `payload` fitted to `photo`, Auto measuring `auto`.
+    fn fitted(payload: Value, (edit, kelvin): Photo, auto: Option<FoundWhite>) -> Value {
+        let Value::Object(mut payload) = payload else {
+            panic!("payload must be an object")
+        };
+        fit_to_photo(
+            &mut payload,
+            FitTarget {
+                edit: &edit,
+                kelvin,
+            },
+            || auto,
+        );
+        Value::Object(payload)
+    }
+
+    #[test]
+    fn a_kelvin_white_applies_to_raws_only() {
+        let payload = kelvin_edit("daylight");
+        let raw = fitted(payload.clone(), new_raw(), None);
+        assert_eq!(raw[MODE_KEY], "daylight");
+        assert_eq!(raw[TEMPERATURE_KEY], TUNGSTEN.temperature);
+        assert_eq!(raw[WhiteBalanceVersion::KEY], 2);
+        // An old relative RAW edit takes it too, and switches to Kelvin.
+        let old = fitted(payload.clone(), old_raw(), None);
+        assert_eq!(old[WhiteBalanceVersion::KEY], 2);
+        assert_eq!(fitted(payload, jpeg(), None), serde_json::json!({}));
+    }
+
+    #[test]
+    fn relative_sliders_apply_to_relative_photos_only() {
+        let payload = serde_json::json!({ "temperature": 30, "tint": -10, "exposure": 1 });
+        assert_eq!(
+            fitted(payload.clone(), jpeg(), None),
+            serde_json::json!({ "temperature": 30, "tint": -10, MODE_KEY: CUSTOM, "exposure": 1 })
+        );
+        assert_eq!(fitted(payload.clone(), old_raw(), None)["temperature"], 30);
+        // A RAW in Kelvin keeps its white; the rest of the payload stays.
+        let kept = serde_json::json!({ "exposure": 1 });
+        assert_eq!(fitted(payload.clone(), new_raw(), None), kept);
+        let kelvin_raw = (kelvin_edit("custom"), true);
+        assert_eq!(fitted(payload, kelvin_raw, None), kept);
+    }
+
+    #[test]
+    fn as_shot_applies_to_every_photo() {
+        let expected = serde_json::json!({ "temperature": 0, "tint": 0, MODE_KEY: AS_SHOT });
+        for payload in [
+            kelvin_edit(AS_SHOT),
+            serde_json::json!({ "temperature": 0, "tint": 0 }),
+        ] {
+            for photo in [new_raw(), old_raw(), jpeg()] {
+                assert_eq!(fitted(payload.clone(), photo, None), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn auto_is_measured_for_each_photo() {
+        let measured = TemperatureTint {
+            temperature: 4321.4,
+            tint: 7.6,
+        };
+        let raw = fitted(
+            kelvin_edit(AUTO),
+            new_raw(),
+            Some(FoundWhite::Kelvin(measured)),
+        );
+        assert_eq!(raw[MODE_KEY], AUTO);
+        assert_eq!(raw[TEMPERATURE_KEY], 4321.0);
+        assert_eq!(raw[TINT_KEY], 8.0);
+        // A JPEG's Auto from a RAW's preset: its own, in relative sliders.
+        let sliders = TemperatureTint {
+            temperature: -12.3,
+            tint: 4.0,
+        };
+        assert_eq!(
+            fitted(
+                kelvin_edit(AUTO),
+                jpeg(),
+                Some(FoundWhite::Relative(sliders))
+            ),
+            serde_json::json!({ "temperature": -12.0, "tint": 4.0, MODE_KEY: AUTO })
+        );
+        // Nothing to judge by: the photo keeps its white.
+        assert_eq!(
+            fitted(kelvin_edit(AUTO), jpeg(), None),
+            serde_json::json!({})
+        );
+    }
+
+    #[test]
+    fn a_sync_change_is_fitted_with_its_complete_values() {
+        let complete = kelvin_edit("custom");
+        let changes = serde_json::json!({ TEMPERATURE_KEY: TUNGSTEN.temperature, "exposure": 1 });
+        let settings = AppSettings::default();
+        let (fitted, fitted_changes) = fit_change_to_path(
+            &complete,
+            Some(&changes),
+            "/photos/still.jpg",
+            &serde_json::json!({}),
+            &settings,
+        );
+        assert_eq!(*fitted, serde_json::json!({}));
+        assert_eq!(
+            *fitted_changes.unwrap(),
+            serde_json::json!({ "exposure": 1 })
+        );
+
+        let unrelated = serde_json::json!({ "exposure": 1 });
+        let (borrowed, _) =
+            fit_change_to_path(&unrelated, None, "/photos/a.cr3", &unrelated, &settings);
+        assert!(matches!(borrowed, Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn lightroom_whites_import_one_to_one() {
+        let custom = from_lightroom(Some("Custom"), Some(5350.0), Some(-4.0)).unwrap();
+        assert_eq!(
+            Value::Object(custom),
+            serde_json::json!({
+                WhiteBalanceVersion::KEY: 2,
+                MODE_KEY: CUSTOM,
+                TEMPERATURE_KEY: 5350.0,
+                TINT_KEY: -4.0,
+            })
+        );
+        let shade = from_lightroom(Some("Shade"), Some(7500.0), Some(10.0)).unwrap();
+        assert_eq!(shade[MODE_KEY], "shade");
+        let unknown = from_lightroom(Some("Underwater"), Some(9000.0), None).unwrap();
+        assert_eq!(unknown[MODE_KEY], CUSTOM);
+        assert_eq!(
+            from_lightroom(Some("As Shot"), Some(5200.0), Some(3.0)),
+            Some(as_shot_keys())
+        );
+        let preset_auto = from_lightroom(Some("Auto"), None, None).unwrap();
+        assert_eq!(preset_auto[MODE_KEY], AUTO);
+        assert!(preset_auto.get(TEMPERATURE_KEY).is_none());
+        assert_eq!(from_lightroom(None, None, Some(5.0)), None);
+        // Out of Lightroom's ranges: clamped.
+        let hot = from_lightroom(None, Some(80000.0), Some(300.0)).unwrap();
+        assert_eq!(
+            (hot[TEMPERATURE_KEY].as_f64(), hot[TINT_KEY].as_f64()),
+            (Some(50000.0), Some(150.0))
+        );
     }
 
     #[test]

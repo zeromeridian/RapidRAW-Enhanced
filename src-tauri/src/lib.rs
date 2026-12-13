@@ -143,7 +143,7 @@ use crate::mask_generation::{
     MaskDefinition, MaskPhotoSource, generate_mask_bitmap, get_cached_or_generate_mask,
 };
 use crate::render_source::{Effects, Frame, RenderSource};
-use crate::white_balance::{CameraWhite, TemperatureTint};
+use crate::white_balance::{CameraWhite, FoundWhite, TemperatureTint};
 use crate::window_customizer::{MAIN_WINDOW_LABEL, PinchZoomDisablePlugin};
 pub use adjustment_utils::*;
 pub use android_integration::*;
@@ -709,27 +709,18 @@ fn probe_region(
     }
 }
 
-/// Finds a white for the open photo with `find`, given how its camera sees whites: in Kelvin
-/// when `kelvin` and the photo is a RAW with a usable colour matrix; otherwise as an sRGB
-/// photo, answered as the relative Temperature and Tint that neutralise the light found.
-fn find_white(
-    state: &tauri::State<AppState>,
-    kelvin: bool,
-    find: impl FnOnce(&CameraWhite, &LoadedImage) -> Option<TemperatureTint>,
-) -> Result<Option<TemperatureTint>, String> {
-    let photo = open_photo(state)?;
-    let camera = (kelvin && photo.is_raw)
+/// How the open photo's camera sees whites, when its white is wanted in Kelvin (`kelvin`) and
+/// it is a RAW with a usable colour matrix.
+fn open_photo_camera(photo: &LoadedImage, kelvin: bool) -> Option<CameraWhite> {
+    (kelvin && photo.is_raw)
         .then(|| white_balance::camera_white(&photo.path))
-        .flatten();
-    Ok(match camera {
-        Some(camera) => find(&camera, &photo),
-        None => find(&CameraWhite::srgb(), &photo).and_then(white_balance::relative_sliders),
-    })
+        .flatten()
 }
 
 /// The white balance eyedropper: the white that renders the Develop preview neutral in a
-/// rectangle (placed as in `sample_adjustment_probe`), in Kelvin or relative (`find_white`).
-/// `None` for a black spot.
+/// rectangle (placed as in `sample_adjustment_probe`), in Kelvin when `kelvin` and the photo is
+/// a RAW with a usable colour matrix, else relative (`white_balance::find_white`). `None` for a
+/// black spot.
 #[tauri::command]
 async fn pick_white_balance(
     js_adjustments: serde_json::Value,
@@ -749,26 +740,53 @@ async fn pick_white_balance(
         )?
         .to_rgba8();
         let colour = white_balance::mean_probe_colour(&probe);
-        find_white(&app_handle.state::<AppState>(), kelvin, |camera, _| {
-            camera.white_of(colour?)
-        })
+        let photo = open_photo(&app_handle.state::<AppState>())?;
+        let camera = open_photo_camera(&photo, kelvin);
+        Ok(
+            white_balance::find_white(camera, |camera| camera.white_of(colour?))
+                .map(FoundWhite::value),
+        )
     })
     .await
     .map_err(|e| format!("Task panicked: {}", e))?
 }
 
-/// Auto white balance of the open photo (`CameraWhite::estimate_auto`), in Kelvin or relative
-/// (`find_white`). `None` when there is nothing to judge by.
+/// Auto white balance of the open photo (`white_balance::auto_white`), in Kelvin or relative
+/// as `pick_white_balance` finds it. `None` when there is nothing to judge by.
 #[tauri::command]
 async fn estimate_auto_white_balance(
     kelvin: bool,
     app_handle: tauri::AppHandle,
 ) -> Result<Option<TemperatureTint>, String> {
     tokio::task::spawn_blocking(move || {
-        find_white(&app_handle.state::<AppState>(), kelvin, |camera, photo| {
-            // Only RAWs are decoded to linear light; other photos hold sRGB-encoded values.
-            camera.estimate_auto(&photo.image, !photo.is_raw)
-        })
+        let photo = open_photo(&app_handle.state::<AppState>())?;
+        let camera = open_photo_camera(&photo, kelvin);
+        Ok(white_balance::auto_white(&photo.image, photo.is_raw, camera).map(FoundWhite::value))
+    })
+    .await
+    .map_err(|e| format!("Task panicked: {}", e))?
+}
+
+/// Fits the white balance of a preset or a paste (`white`, its white balance keys) to the open
+/// photo, whose edit is `edit` (`white_balance::fit_to_photo`; Auto is measured on it): the
+/// keys to set, none when the photo keeps its own white.
+#[tauri::command]
+async fn fit_white_balance(
+    mut white: serde_json::Map<String, Value>,
+    edit: Value,
+    app_handle: tauri::AppHandle,
+) -> Result<serde_json::Map<String, Value>, String> {
+    tokio::task::spawn_blocking(move || {
+        let photo = open_photo(&app_handle.state::<AppState>())?;
+        let camera = open_photo_camera(&photo, true);
+        let target = white_balance::FitTarget {
+            edit: &edit,
+            kelvin: camera.is_some(),
+        };
+        white_balance::fit_to_photo(&mut white, target, || {
+            white_balance::auto_white(&photo.image, photo.is_raw, camera)
+        });
+        Ok(white)
     })
     .await
     .map_err(|e| format!("Task panicked: {}", e))?
@@ -3026,6 +3044,7 @@ pub fn run() {
             sample_adjustment_probe,
             pick_white_balance,
             estimate_auto_white_balance,
+            fit_white_balance,
             generate_zone_tint_overlay,
             ai_denoise::get_ai_denoise_cache_size,
             ai_denoise::clear_ai_denoise_cache,

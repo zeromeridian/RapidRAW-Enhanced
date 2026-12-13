@@ -28,7 +28,9 @@ import {
   LensAdjustment,
   MaskContainer,
   normalizeLoadedAdjustments,
+  WHITE_BALANCE_KEYS,
 } from '../utils/adjustments';
+import { fitWhiteBalance, pickWhiteBalance } from '../utils/whiteBalance';
 import { calculateCenteredCrop } from '../utils/cropUtils';
 import {
   aiSubMasksToMake,
@@ -506,6 +508,11 @@ export function useEditorActions() {
       if (lensChoiceKeys.some((key) => key in adjustmentsToApply)) {
         adjustmentsToApply.lensCorrectionVersion = copiedAdjustments.lensCorrectionVersion ?? 1;
       }
+      // White balance pastes whole, so each photo can tell which white it is (`fitWhiteBalance`);
+      // Merge would skip its parts at their defaults.
+      if (WHITE_BALANCE_KEYS.some((key) => key in adjustmentsToApply)) {
+        Object.assign(adjustmentsToApply, pickWhiteBalance(copiedAdjustments));
+      }
 
       if (Object.keys(adjustmentsToApply).length === 0) {
         setProcess({ isPasted: true });
@@ -519,59 +526,65 @@ export function useEditorActions() {
       pathsToUpdate.forEach((p) => globalImageCache.delete(p));
 
       // Pasted masks get new ids and are fitted to each photo, their shapes to its size and their
-      // AI parts made for it (Plan items 90 and 91): here for the open photo, by the backend for
-      // the others.
+      // AI parts made for it (Plan items 90 and 91), and so is the white balance: here for the
+      // open photo, by the backend for the others.
       const pastedAdjustments = withMasks(adjustmentsToApply, masksForApplying);
       const editorPath = selectedImage && pathsToUpdate.includes(selectedImage.path) ? selectedImage.path : null;
       const editorSize = openPhotoMaskSize({ ...adjustments, ...pastedAdjustments });
-      const editorPasted = withMasks(pastedAdjustments, (masks) => fitMasksToImage(masks, editorSize));
-      const pasted: Adjustments = { ...adjustments, ...editorPasted };
-      if (editorPath) {
-        setAdjustments(() => pasted, t('contextMenus.editor.pasteAdjustments'));
-        makeAiMasksFor(pasted.masks);
-      }
+      const historyLabel = t('contextMenus.editor.pasteAdjustments');
 
       const otherPaths = pathsToUpdate.filter((path) => path !== editorPath);
       const writes: Promise<unknown>[] = [];
-      const historyLabel = t('contextMenus.editor.pasteAdjustments');
       if (otherPaths.length > 0) {
         writes.push(
           invoke(Invokes.ApplyAdjustmentsToPaths, { paths: otherPaths, adjustments: pastedAdjustments, historyLabel }),
         );
       }
       if (editorPath) {
+        const pasteIntoEditor = async () => {
+          const editorPasted = await fitWhiteBalance(
+            withMasks(pastedAdjustments, (masks) => fitMasksToImage(masks, editorSize)),
+            adjustments,
+          );
+          const pasted: Adjustments = { ...useEditorStore.getState().adjustments, ...editorPasted };
+          setAdjustments(() => pasted, historyLabel);
+          makeAiMasksFor(pasted.masks);
+          return { editorPasted, pasted };
+        };
         writes.push(
-          invoke(Invokes.ApplyAdjustmentsToPaths, {
-            paths: [editorPath],
-            adjustments: editorPasted,
-            editorPath,
-            historyLabel,
-          }).then(() =>
-            invoke('load_metadata', { path: editorPath }).then((meta: any) => {
-              if (meta.adjustments) {
-                const lens: Partial<Adjustments> = {
-                  lensMaker: meta.adjustments.lensMaker,
-                  lensModel: meta.adjustments.lensModel,
-                  lensDistortionParams: meta.adjustments.lensDistortionParams,
-                };
-                const { adjustments: current, history, historyIndex } = useEditorStore.getState();
-                const lensChanged = (Object.keys(lens) as (keyof Adjustments)[]).some(
-                  (key) => JSON.stringify(current[key]) !== JSON.stringify(lens[key]),
-                );
-                if (!lensChanged) return;
-                // The backend resolves the lens profile for this image; while the paste is still the
-                // current step, it belongs to that step instead of becoming a step of its own.
-                if (current === pasted && history[historyIndex] === pasted) {
-                  const amended = { ...pasted, ...lens };
-                  setEditor((state) => ({
-                    adjustments: amended,
-                    history: state.history.map((step, i) => (i === state.historyIndex ? amended : step)),
-                  }));
-                } else {
-                  setAdjustments(lens);
+          pasteIntoEditor().then(({ editorPasted, pasted }) =>
+            invoke(Invokes.ApplyAdjustmentsToPaths, {
+              paths: [editorPath],
+              adjustments: editorPasted,
+              editorPath,
+              historyLabel,
+            }).then(() =>
+              invoke('load_metadata', { path: editorPath }).then((meta: any) => {
+                if (meta.adjustments) {
+                  const lens: Partial<Adjustments> = {
+                    lensMaker: meta.adjustments.lensMaker,
+                    lensModel: meta.adjustments.lensModel,
+                    lensDistortionParams: meta.adjustments.lensDistortionParams,
+                  };
+                  const { adjustments: current, history, historyIndex } = useEditorStore.getState();
+                  const lensChanged = (Object.keys(lens) as (keyof Adjustments)[]).some(
+                    (key) => JSON.stringify(current[key]) !== JSON.stringify(lens[key]),
+                  );
+                  if (!lensChanged) return;
+                  // The backend resolves the lens profile for this image; while the paste is still the
+                  // current step, it belongs to that step instead of becoming a step of its own.
+                  if (current === pasted && history[historyIndex] === pasted) {
+                    const amended = { ...pasted, ...lens };
+                    setEditor((state) => ({
+                      adjustments: amended,
+                      history: state.history.map((step, i) => (i === state.historyIndex ? amended : step)),
+                    }));
+                  } else {
+                    setAdjustments(lens);
+                  }
                 }
-              }
-            }),
+              }),
+            ),
           ),
         );
       }

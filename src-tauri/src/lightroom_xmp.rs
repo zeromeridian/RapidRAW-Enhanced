@@ -11,10 +11,8 @@ use serde_json::{Map, Value, json};
 use crate::file_management::{parse_virtual_path, resolve_xmp_path, write_file_atomically};
 use crate::formats::is_raw_file;
 use crate::image_processing::{EV_SHIFT_SCALE, ImageMetadata};
-use crate::preset_converter::{
-    convert_lightroom_absolute_temperature, convert_lightroom_absolute_tint,
-};
 use crate::tone_mapping::TONE_MAPPER_NATURAL;
+use crate::white_balance;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -492,30 +490,53 @@ fn translate(parsed: &ParsedXmp, current: &Value, is_raw: bool) -> Translation {
         );
     }
 
-    for (source, target) in [
-        ("IncrementalTemperature", "temperature"),
-        ("IncrementalTint", "tint"),
-    ] {
-        if (source == "IncrementalTemperature"
-            && parsed.settings.scalars.contains_key("Temperature"))
-            || (source == "IncrementalTint" && parsed.settings.scalars.contains_key("Tint"))
-        {
-            continue;
+    // A RAW's white is in Kelvin, one to one (close, not identical: one colour matrix per
+    // camera); JPEG and TIFF files carry Lightroom's relative sliders.
+    let kelvin_white = is_raw
+        .then(|| {
+            white_balance::from_lightroom(
+                parsed
+                    .settings
+                    .scalars
+                    .get("WhiteBalance")
+                    .map(String::as_str),
+                parse_number(parsed, "Temperature"),
+                parse_number(parsed, "Tint"),
+            )
+        })
+        .flatten();
+    match kelvin_white {
+        Some(keys) => {
+            for (key, value) in keys {
+                let source = match key.as_str() {
+                    white_balance::TEMPERATURE_KEY | "temperature" => "Temperature",
+                    white_balance::TINT_KEY | "tint" => "Tint",
+                    _ => "WhiteBalance",
+                };
+                add_change(&mut translation, current, source, &[&key], value, "close");
+            }
         }
-        let target_path = [target];
-        add_number(
-            &mut translation,
-            parsed,
-            current,
-            NumberMapping {
-                source,
-                target: &target_path,
-                min: -100.0,
-                max: 100.0,
-                scale: 1.0,
-                confidence: "approximate",
-            },
-        );
+        None => {
+            for (source, target) in [
+                ("IncrementalTemperature", "temperature"),
+                ("IncrementalTint", "tint"),
+            ] {
+                let target_path = [target];
+                add_number(
+                    &mut translation,
+                    parsed,
+                    current,
+                    NumberMapping {
+                        source,
+                        target: &target_path,
+                        min: -100.0,
+                        max: 100.0,
+                        scale: 1.0,
+                        confidence: "approximate",
+                    },
+                );
+            }
+        }
     }
 
     for (lightroom_color, this_is_raw_color) in [
@@ -618,38 +639,6 @@ fn translate(parsed: &ParsedXmp, current: &Value, is_raw: bool) -> Translation {
         );
     }
 
-    if let Some(temperature) = parse_number(parsed, "Temperature")
-        && let Some(proposed) = convert_lightroom_absolute_temperature(
-            temperature,
-            parse_number(parsed, "AsShotTemperature"),
-        )
-    {
-        add_change(
-            &mut translation,
-            current,
-            "Temperature",
-            &["temperature"],
-            json!(proposed),
-            "approximate",
-        );
-        if !parsed.settings.scalars.contains_key("AsShotTemperature") {
-            translation.warnings.push(
-                "Lightroom temperature was converted approximately using a 5500 K camera baseline because the XMP has no as-shot temperature."
-                    .to_string(),
-            );
-        }
-    }
-
-    if let Some(tint) = parse_number(parsed, "Tint") {
-        add_change(
-            &mut translation,
-            current,
-            "Tint",
-            &["tint"],
-            json!(convert_lightroom_absolute_tint(tint)),
-            "approximate",
-        );
-    }
     for (field, warning) in [
         (
             "CameraProfile",
@@ -916,18 +905,48 @@ mod tests {
         assert_eq!(merged["hsl"]["reds"]["hue"], json!(-8.0));
         assert_eq!(merged["hsl"]["reds"]["saturation"], json!(7));
         assert_eq!(merged["masks"][0]["id"], json!("keep-me"));
+        // A JPEG takes no Kelvin white.
         assert!(
-            translation
-                .warnings
-                .iter()
-                .any(|warning| warning.contains("5500 K camera baseline"))
-        );
-        assert!(
-            translation
+            !translation
                 .changes
                 .iter()
                 .any(|change| change.source == "Temperature")
         );
+    }
+
+    #[test]
+    fn a_raw_white_imports_in_kelvin_one_to_one() {
+        let parsed = parse_xmp(SAMPLE_XMP).unwrap();
+        let translation = translate(&parsed, &json!({ "temperature": 20 }), true);
+        assert_eq!(translation.patch["whiteBalanceVersion"], json!(2));
+        assert_eq!(translation.patch["whiteBalanceMode"], json!("custom"));
+        assert_eq!(translation.patch["whiteBalanceTemperature"], json!(5350.0));
+        assert_eq!(translation.patch["whiteBalanceTint"], json!(0.0));
+        assert!(translation.patch.get("temperature").is_none());
+        assert!(translation.warnings.iter().all(|w| !w.contains("5500 K")));
+
+        let as_shot = parse_xmp(&SAMPLE_XMP.replace(
+            "crs:Temperature=\"5350\"",
+            "crs:WhiteBalance=\"As Shot\" crs:Temperature=\"5350\" crs:Tint=\"+4\"",
+        ))
+        .unwrap();
+        let translation = translate(&as_shot, &json!({ "temperature": 20 }), true);
+        assert_eq!(translation.patch["whiteBalanceMode"], json!("asShot"));
+        assert_eq!(translation.patch["temperature"], json!(0));
+        assert!(translation.patch.get("whiteBalanceTemperature").is_none());
+    }
+
+    #[test]
+    fn a_jpeg_white_imports_as_relative_sliders() {
+        let parsed = parse_xmp(&SAMPLE_XMP.replace(
+            "crs:Temperature=\"5350\"",
+            "crs:IncrementalTemperature=\"+12\" crs:IncrementalTint=\"-3\"",
+        ))
+        .unwrap();
+        let translation = translate(&parsed, &json!({}), false);
+        assert_eq!(translation.patch["temperature"], json!(12.0));
+        assert_eq!(translation.patch["tint"], json!(-3.0));
+        assert!(translation.patch.get("whiteBalanceVersion").is_none());
     }
 
     /// Lightroom Classic layout for an image using the Adobe Monochrome

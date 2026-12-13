@@ -413,7 +413,9 @@ details are in `RELEASE_NOTES.MD`.
   translation preview for selected physical images. RAW photos are switched
   to the Natural tone mapper (Lightroom's settings are made on top of Adobe
   Standard), shown as its own reviewed change, and Lightroom Exposure is
-  converted to the same number of stops. Each image's detailed proposed mappings and confidence are
+  converted to the same number of stops. A RAW's white balance imports in
+  Kelvin one to one (mode, Temperature, Tint), a JPEG's as the relative
+  sliders; Lightroom presets import the same way. Each image's detailed proposed mappings and confidence are
   available from a collapsed review disclosure,
   leaves `.tirdata` and Lightroom XMP untouched until explicit approval, then
   merges only approved supported fields while preserving ThisIsRAW-only edits.
@@ -475,6 +477,10 @@ details are in `RELEASE_NOTES.MD`.
   sets the white that renders the spot neutral. JPEG/TIFF files, masks,
   RAWs without a colour matrix and edits made with the earlier relative
   Temperature/Tint keep the relative sliders (`whiteBalanceVersion`).
+  Presets, Copy & Paste (one "White Balance" tick) and Auto Sync carry
+  white balance as Lightroom does: a RAW's Kelvin white applies to RAWs
+  only, relative sliders to JPEG/TIFF only, As Shot to every photo, and
+  Auto is measured again for each photo.
 - **Edge-aware tone sliders (RapidRAW "Furka" engine, ported in wave 5)**:
   Highlights, Shadows, Whites and Blacks move each area's tone on an
   edge-aware base and keep its detail, with no halos; Highlights recovers

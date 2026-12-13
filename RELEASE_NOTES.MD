@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.186.0-dev-kelvin-wb — 2026-12-13
+
+### Develop and Library
+
+- Presets, Copy & Paste and Auto Sync carry white balance as Lightroom
+  Classic does: a white in Kelvin from a RAW applies to RAW photos only,
+  and Temperature and Tint from a JPEG or TIFF apply to JPEG and TIFF
+  files only. As Shot applies to every photo, and Auto is worked out
+  again for each photo it is applied to.
+- Copy & Paste Settings and the preset dialog show one White Balance
+  tick instead of separate Temperature and Tint ticks.
+- The preset Amount slider moves a Kelvin white smoothly from the
+  photo's As Shot white.
+- Import Lightroom Edits and imported Lightroom presets take a RAW's
+  white balance one to one in Kelvin (As Shot, Daylight, Custom and the
+  others), instead of an approximation from a fixed 5500 K.
+
 ## 1.185.0-dev-kelvin-wb — 2026-12-13
 
 ### Develop

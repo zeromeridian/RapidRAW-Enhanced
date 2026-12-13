@@ -140,6 +140,10 @@ pub fn all_available_adjustments() -> HashSet<String> {
         "toneMapper",
         "temperature",
         "tint",
+        "whiteBalanceVersion",
+        "whiteBalanceMode",
+        "whiteBalanceTemperature",
+        "whiteBalanceTint",
         "monochrome",
         "saturation",
         "vibrance",
@@ -1370,9 +1374,14 @@ fn read_settings_from_disk(app_handle: &AppHandle) -> Result<AppSettings, String
 }
 
 /// Copy-and-paste keys added to an existing group: `(new key, its group's key)`. A new key is
-/// pasted when its group's key already is, so the group keeps pasting as a whole.
-const COPY_PASTE_COMPANION_KEYS: &[(&str, &str)] =
-    &[("lensCorrectionVersion", "lensCorrectionMode")];
+/// pasted exactly when its group's key already is, so the group keeps pasting as a whole.
+const COPY_PASTE_COMPANION_KEYS: &[(&str, &str)] = &[
+    ("lensCorrectionVersion", "lensCorrectionMode"),
+    ("whiteBalanceVersion", "temperature"),
+    ("whiteBalanceMode", "temperature"),
+    ("whiteBalanceTemperature", "temperature"),
+    ("whiteBalanceTint", "temperature"),
+];
 
 /// Brings settings written by an older version up to date; true when anything changed.
 /// Idempotent, so it also normalizes every saved document.
@@ -1411,14 +1420,18 @@ fn migrate_settings(settings: &mut AppSettings) -> bool {
 
         if !new_features.is_empty() {
             for feature in new_features {
-                let follows_included_key = COPY_PASTE_COMPANION_KEYS.iter().any(|(key, of)| {
-                    *key == feature
-                        && settings
-                            .copy_paste_settings
-                            .included_adjustments
-                            .contains(*of)
-                });
-                if default_included.contains(&feature) || follows_included_key {
+                let group_key = COPY_PASTE_COMPANION_KEYS
+                    .iter()
+                    .find(|(key, _)| *key == feature)
+                    .map(|(_, of)| *of);
+                let is_included = match group_key {
+                    Some(of) => settings
+                        .copy_paste_settings
+                        .included_adjustments
+                        .contains(of),
+                    None => default_included.contains(&feature),
+                };
+                if is_included {
                     settings
                         .copy_paste_settings
                         .included_adjustments
@@ -1576,6 +1589,39 @@ mod tests {
                     .contains("lensCorrectionVersion"),
                 pastes_lens
             );
+        }
+    }
+
+    /// Settings saved before white balance in Kelvin paste its keys exactly when they paste
+    /// Temperature, so White Balance stays one tick (Plan item 139 decision 10).
+    #[test]
+    fn kelvin_white_balance_pastes_with_temperature() {
+        let kelvin_keys = [
+            "whiteBalanceVersion",
+            "whiteBalanceMode",
+            "whiteBalanceTemperature",
+            "whiteBalanceTint",
+        ];
+        for pastes_white_balance in [true, false] {
+            let mut settings = AppSettings::default();
+            let copy_paste = &mut settings.copy_paste_settings;
+            for key in kelvin_keys {
+                copy_paste.known_adjustments.remove(key);
+                copy_paste.included_adjustments.remove(key);
+            }
+            if !pastes_white_balance {
+                copy_paste.included_adjustments.remove("temperature");
+            }
+            migrate_settings(&mut settings);
+            let copy_paste = &settings.copy_paste_settings;
+            for key in kelvin_keys {
+                assert!(copy_paste.known_adjustments.contains(key));
+                assert_eq!(
+                    copy_paste.included_adjustments.contains(key),
+                    pastes_white_balance,
+                    "{key}"
+                );
+            }
         }
     }
 

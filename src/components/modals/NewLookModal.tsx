@@ -17,6 +17,7 @@ import {
   ColorAdjustment,
   PROFILE_BAKEABLE_KEYS,
   ProfileAdjustment,
+  WHITE_BALANCE_CHOICE_KEYS,
   getProfileBakeGroupOfKey,
 } from '../../utils/adjustments';
 import { hasPaintedSubMasks } from '../../utils/maskUtils';
@@ -200,10 +201,18 @@ export default function NewLookModal({
   const leavesOutPaintedParts =
     !isBake && dialog?.mode !== 'configurePreset' && keys.has('masks') && photoHasPaintedMasks;
 
-  /** A setting a profile or LUT can bake: Profile only while the photo has one. */
+  /**
+   * A setting a profile or LUT can bake: Profile only while the photo has one. White Balance bakes
+   * its relative sliders only; a RAW's Kelvin white stays with the photo, as in Lightroom.
+   */
   const canBake = useCallback(
     (unit: AdjustmentGroup) =>
-      unit.keys.every((key) => PROFILE_BAKEABLE_KEYS.has(key) || key === ColorAdjustment.Monochrome) &&
+      unit.keys.every(
+        (key) =>
+          PROFILE_BAKEABLE_KEYS.has(key) ||
+          key === ColorAdjustment.Monochrome ||
+          WHITE_BALANCE_CHOICE_KEYS.includes(key),
+      ) &&
       (!unit.keys.includes(ProfileAdjustment.Profile) || currentProfileName !== null),
     [currentProfileName],
   );

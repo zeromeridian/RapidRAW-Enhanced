@@ -5678,10 +5678,25 @@ pub async fn apply_adjustments_to_paths(
             );
             let previous = (prepares_masks && editor_path.as_ref() != Some(path))
                 .then(|| new_adjustments.clone());
+            // The editor fitted the white balance to its photo itself (`fit_white_balance`).
+            let (complete, changes) = if editor_path.as_ref() == Some(path) {
+                (
+                    Cow::Borrowed(&adjustments),
+                    changes.as_ref().map(Cow::Borrowed),
+                )
+            } else {
+                crate::white_balance::fit_change_to_path(
+                    &adjustments,
+                    changes.as_ref(),
+                    path,
+                    &new_adjustments,
+                    &write_settings,
+                )
+            };
             merge_adjustment_changes(
                 &mut new_adjustments,
-                changes.as_ref().unwrap_or(&adjustments),
-                &adjustments,
+                changes.as_deref().unwrap_or(&complete),
+                &complete,
             );
             resolve_lens_params_in_adjustments(
                 &mut new_adjustments,
@@ -5858,6 +5873,13 @@ fn apply_preset_adjustments_to_path(
     if existing_metadata.adjustments.is_null() {
         existing_metadata.adjustments = serde_json::json!({});
     }
+    let (adjustments, _) = crate::white_balance::fit_change_to_path(
+        adjustments,
+        None,
+        path,
+        &existing_metadata.adjustments,
+        settings,
+    );
 
     let existing_map = existing_metadata
         .adjustments

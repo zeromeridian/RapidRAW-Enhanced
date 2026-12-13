@@ -119,6 +119,7 @@ export enum Invokes {
   SampleAdjustmentProbe = 'sample_adjustment_probe',
   PickWhiteBalance = 'pick_white_balance',
   EstimateAutoWhiteBalance = 'estimate_auto_white_balance',
+  FitWhiteBalance = 'fit_white_balance',
   SampleMaskLuminance = 'sample_mask_luminance',
   FrontendLog = 'frontend_log',
   GenerateAiForegroundMask = 'generate_ai_foreground_mask',

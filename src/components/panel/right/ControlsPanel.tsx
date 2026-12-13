@@ -34,6 +34,7 @@ import { useWaveformControls } from '../../../hooks/useWaveformControls';
 import { useAdjustmentSectionProps } from '../../../hooks/useAdjustmentSectionProps';
 import { useFavorites } from '../../../hooks/useFavorites';
 import { favoriteKey } from '../../../utils/adjustmentControls';
+import { fitWhiteBalance } from '../../../utils/whiteBalance';
 
 const PHOTO_PANEL_CONTEXT = { canFavorite: true };
 
@@ -151,13 +152,14 @@ export default function Controls() {
       setCopiedSectionAdjustments({ section: sectionName, values: adjustmentsToCopy });
     };
 
-    const handlePaste = () => {
+    const handlePaste = async () => {
       if (!copiedSectionAdjustments || copiedSectionAdjustments.section !== sectionName) {
         return;
       }
+      const values = await fitWhiteBalance(copiedSectionAdjustments.values, adjustments);
       setAdjustments((prev: Adjustments) => ({
         ...prev,
-        ...copiedSectionAdjustments.values,
+        ...values,
         sectionVisibility: withSectionVisible(
           prev.sectionVisibility || INITIAL_ADJUSTMENTS.sectionVisibility,
           sectionName,

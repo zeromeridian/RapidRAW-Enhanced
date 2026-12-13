@@ -61,6 +61,7 @@ import { useLooksBrowser } from '../../ui/LooksBrowser/useLooksBrowser';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
 import { Adjustments, INITIAL_ADJUSTMENTS } from '../../../utils/adjustments';
 import { mixPresetAdjustments } from '../../../utils/presetMix';
+import { fitWhiteBalance, mixKelvinWhite } from '../../../utils/whiteBalance';
 import { masksForApplying, withMasks } from '../../../utils/maskUtils';
 import { presetHistoryLabel } from '../../../utils/editHistory';
 import { describePresetSettings, presetHoldsSection } from '../../../utils/presetSettings';
@@ -254,6 +255,10 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [presetIntensity, setPresetIntensity] = useState<number>(100);
   const [baseAdjustments, setBaseAdjustments] = useState<Adjustments | null>(null);
+  /** The applied preset's adjustments as fitted to this photo (white balance, masks). */
+  const [appliedAdjustments, setAppliedAdjustments] = useState<Partial<Adjustments> | null>(null);
+  /** Counts preset applies and hovers, so a white balance fitted for an older one is dropped. */
+  const fitRequest = useRef(0);
 
   const previewsRef = useRef(previews);
   previewsRef.current = previews;
@@ -412,8 +417,12 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
       const pathAtStart = currentImagePathRef.current;
 
       try {
+        // A preview shows the preset on the unedited photo.
         const imageData: Uint8Array = await invoke(Invokes.GeneratePresetPreview, {
-          jsAdjustments: { ...INITIAL_ADJUSTMENTS, ...preset.adjustments },
+          jsAdjustments: {
+            ...INITIAL_ADJUSTMENTS,
+            ...(await fitWhiteBalance(preset.adjustments, INITIAL_ADJUSTMENTS)),
+          },
         });
         if (pathAtStart !== currentImagePathRef.current) continue;
 
@@ -459,6 +468,8 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
       setPreviews({});
       setActivePresetId(null);
       setBaseAdjustments(null);
+      setAppliedAdjustments(null);
+      fitRequest.current++;
       if (isPathChanged && selectedImage?.path) {
         currentImagePathRef.current = selectedImage.path;
       }
@@ -472,23 +483,29 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
     }
   }, [activePanel, enqueuePreviews, selectedImage?.isReady, selectedImage?.path, wantedPresets]);
 
-  const handleApplyPreset = (preset: Preset) => {
+  const handleApplyPreset = async (preset: Preset) => {
+    const request = ++fitRequest.current;
     if (activePresetId === preset.id) {
       setActivePresetId(null);
       if (baseAdjustments) {
         setAdjustments(baseAdjustments);
       }
       setBaseAdjustments(null);
+      setAppliedAdjustments(null);
       return;
     }
 
-    setBaseAdjustments(adjustments);
+    const base = adjustments;
+    // The preset's white balance is fitted to this photo, its masks get new ids and are fitted
+    // to it; the editor makes their AI parts.
+    const fitted = await fitWhiteBalance(preset.adjustments, base);
+    if (request !== fitRequest.current) return;
+    const size = openPhotoMaskSize({ ...base, ...fitted });
+    const applied = withMasks(fitted, (masks) => masksForApplying(masks, size));
+    setBaseAdjustments(base);
     setActivePresetId(preset.id);
     setPresetIntensity(100);
-
-    // The preset's masks get new ids and are fitted to this photo; the editor makes their AI parts.
-    const size = openPhotoMaskSize({ ...adjustments, ...preset.adjustments });
-    const applied = withMasks(preset.adjustments, (masks) => masksForApplying(masks, size));
+    setAppliedAdjustments(applied);
     setAdjustments(
       (prevAdjustments: Adjustments) => ({
         ...prevAdjustments,
@@ -500,23 +517,34 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
   };
 
   const handleIntensityChange = useCallback(
-    (preset: Preset, intensity: number) => {
+    (intensity: number) => {
+      if (!appliedAdjustments) return;
       setPresetIntensity(intensity);
       // Masks do not mix: they stay as applied, with the AI parts made for this photo.
-      const { masks: _masks, ...mixable } = preset.adjustments;
-      const mixed = mixPresetAdjustments(mixable, intensity, INITIAL_ADJUSTMENTS);
+      const { masks: _masks, ...mixable } = appliedAdjustments;
+      const mixed = {
+        ...mixPresetAdjustments(mixable, intensity, INITIAL_ADJUSTMENTS),
+        ...mixKelvinWhite(mixable, intensity / 100, selectedImage?.asShotWhite),
+      };
       setAdjustments((prev: Adjustments) => ({
         ...prev,
         ...mixed,
       }));
     },
-    [setAdjustments],
+    [appliedAdjustments, selectedImage?.asShotWhite, setAdjustments],
   );
 
   /** Hovering a preset shows it on the photo, as profiles and LUTs do. */
-  const startPreview = (preset: Preset) =>
-    setEditor((state) => ({ previewOverride: { ...state.adjustments, ...preset.adjustments } }));
-  const endPreview = useCallback(() => setEditor({ previewOverride: null }), [setEditor]);
+  const startPreview = async (preset: Preset) => {
+    const request = ++fitRequest.current;
+    const fitted = await fitWhiteBalance(preset.adjustments, useEditorStore.getState().adjustments);
+    if (request !== fitRequest.current) return;
+    setEditor((state) => ({ previewOverride: { ...state.adjustments, ...fitted } }));
+  };
+  const endPreview = useCallback(() => {
+    fitRequest.current++;
+    setEditor({ previewOverride: null });
+  }, [setEditor]);
   useEffect(() => endPreview, [endPreview]);
 
   const handleNewGroupSave = (name: string) => {
@@ -835,7 +863,7 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
         max={200}
         defaultValue={100}
         value={presetIntensity}
-        onChange={(event: any) => handleIntensityChange(activePreset, Number(event.target.value))}
+        onChange={(event: any) => handleIntensityChange(Number(event.target.value))}
         onDragStateChange={handleDragStateChange}
         label={t('editor.presets.amount')}
         step={1}
