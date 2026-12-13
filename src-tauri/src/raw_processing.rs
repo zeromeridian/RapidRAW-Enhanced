@@ -1,6 +1,7 @@
 use crate::capture_sharpening::Capture;
 use crate::demosaic::Mosaic;
 use crate::image_processing::apply_orientation;
+use crate::white_balance::CameraWhite;
 use anyhow::{Result, anyhow};
 use image::{DynamicImage, ImageBuffer, Rgba};
 use rawler::{
@@ -77,7 +78,16 @@ pub fn try_prefix<T>(prefix: &[u8], read: impl Fn(&[u8]) -> Option<T>) -> Option
         .filter(|_| !PREFIX_WARNED.with(Cell::get))
 }
 
-/// The developed RAW, oriented, and what capture sharpening needs to know about it.
+/// A developed RAW and what its decode tells the later steps.
+pub struct DevelopedRaw {
+    pub image: DynamicImage,
+    pub capture: Capture,
+    /// How the camera sees whites, for white balance in Kelvin (`None`: not a three-colour
+    /// sensor with a colour matrix, or the matrix was skipped).
+    pub white: Option<CameraWhite>,
+}
+
+/// The developed RAW, oriented.
 pub fn develop_raw_image(
     file_bytes: &[u8],
     fast_demosaic: bool,
@@ -85,8 +95,8 @@ pub fn develop_raw_image(
     linear_mode: String,
     remove_hot_pixels: bool,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
-) -> Result<(DynamicImage, Capture)> {
-    let (developed_image, orientation, capture) = develop_internal(
+) -> Result<DevelopedRaw> {
+    let (developed, orientation) = develop_internal(
         file_bytes,
         fast_demosaic,
         highlight_compression,
@@ -94,7 +104,10 @@ pub fn develop_raw_image(
         remove_hot_pixels,
         cancel_token,
     )?;
-    Ok((apply_orientation(developed_image, orientation), capture))
+    Ok(DevelopedRaw {
+        image: apply_orientation(developed.image, orientation),
+        ..developed
+    })
 }
 
 fn is_linear_raw_format(raw_image: &RawImage) -> bool {
@@ -120,7 +133,7 @@ fn develop_internal(
     linear_mode: String,
     remove_hot_pixels: bool,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
-) -> Result<(DynamicImage, Orientation, Capture)> {
+) -> Result<(DevelopedRaw, Orientation)> {
     let check_cancel = || -> Result<()> {
         if let Some((tracker, generation)) = &cancel_token
             && tracker.load(Ordering::SeqCst) != *generation
@@ -162,6 +175,9 @@ fn develop_internal(
 
     raw_image.wb_coeffs =
         crate::multi_exposure::neutralize_wb_if_multiexposure(raw_image.wb_coeffs, file_bytes);
+    let white = (apply_calibration || !is_linear_format)
+        .then(|| camera_white(&raw_image))
+        .flatten();
 
     check_cancel()?;
     let demosaiced = if is_linear_format || fast_demosaic {
@@ -284,7 +300,14 @@ fn develop_internal(
         }
     };
 
-    Ok((dynamic_image, orientation, capture))
+    Ok((
+        DevelopedRaw {
+            image: dynamic_image,
+            capture,
+            white,
+        },
+        orientation,
+    ))
 }
 
 /// rawler's development without its sRGB gamma, and the factor that scales its result to 0–1
@@ -344,16 +367,7 @@ fn demosaic_calibrated(raw_image: &RawImage) -> Option<(RgbF32, Capture)> {
     if raw_image.fuji_rotation_width.is_some() {
         return None;
     }
-    let wb = if raw_image.wb_coeffs[0].is_nan() {
-        [1.0; 3]
-    } else {
-        [
-            raw_image.wb_coeffs[0],
-            raw_image.wb_coeffs[1],
-            raw_image.wb_coeffs[2],
-        ]
-    };
-    let mosaic = Mosaic::new(raw_image, wb)?;
+    let mosaic = Mosaic::new(raw_image, wb_multipliers(raw_image))?;
     let domain = mosaic.domain();
     let crop = raw_image
         .crop_area
@@ -379,14 +393,45 @@ fn demosaic_calibrated(raw_image: &RawImage) -> Option<(RgbF32, Capture)> {
     Some((RgbF32::new_with(rgb, crop.d.w, crop.d.h), capture))
 }
 
-/// rawler's camera RGB to linear sRGB matrix (its `Calibrate` step): from the D65 colour
-/// matrix, or the first one.
-fn camera_to_srgb(raw_image: &RawImage) -> Option<[[f32; 4]; 3]> {
-    let (_, matrix) = raw_image
+/// The white balance multipliers the decode applies: the as-shot ones, or none when the file
+/// has no white balance.
+fn wb_multipliers(raw_image: &RawImage) -> [f32; 3] {
+    if raw_image.wb_coeffs[0].is_nan() {
+        [1.0; 3]
+    } else {
+        [
+            raw_image.wb_coeffs[0],
+            raw_image.wb_coeffs[1],
+            raw_image.wb_coeffs[2],
+        ]
+    }
+}
+
+/// The XYZ to camera matrix the decode uses (flat rows): the D65 colour matrix, or the first.
+fn colour_matrix(raw_image: &RawImage) -> Option<&[f32]> {
+    raw_image
         .color_matrix
         .iter()
         .find(|(illuminant, _)| **illuminant == Illuminant::D65)
-        .or_else(|| raw_image.color_matrix.iter().next())?;
+        .or_else(|| raw_image.color_matrix.iter().next())
+        .map(|(_, matrix)| matrix.as_slice())
+}
+
+/// How the camera sees whites, from the matrices and multipliers the decode applies; `None`
+/// for a sensor that is not three-colour.
+fn camera_white(raw_image: &RawImage) -> Option<CameraWhite> {
+    let xyz_to_camera: [[f32; 3]; 3] = colour_matrix(raw_image)?
+        .as_chunks::<3>()
+        .0
+        .try_into()
+        .ok()?;
+    let camera_to_srgb = camera_to_srgb(raw_image)?.map(|row| [row[0], row[1], row[2]]);
+    CameraWhite::new(xyz_to_camera, camera_to_srgb, wb_multipliers(raw_image))
+}
+
+/// rawler's camera RGB to linear sRGB matrix (its `Calibrate` step), from `colour_matrix`.
+fn camera_to_srgb(raw_image: &RawImage) -> Option<[[f32; 4]; 3]> {
+    let matrix = colour_matrix(raw_image)?;
     if matrix.len() % 3 != 0 {
         return None;
     }
@@ -486,5 +531,35 @@ mod tests {
             Some(bytes.len())
         );
         assert!(!swallow_prefix_log(&rawler_warning));
+    }
+
+    /// The as-shot white of each RAW in the owner's reference photos (`HANDOFF.md`), printed to
+    /// compare with Lightroom Classic's As Shot (`cargo test as_shot -- --ignored --nocapture`).
+    #[test]
+    #[ignore = "needs the owner's photos in images/ (HANDOFF.md)"]
+    fn reference_photos_read_plausible_as_shot_whites() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../images");
+        let mut read = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if !crate::formats::is_raw_file(&path) {
+                continue;
+            }
+            let bytes = std::fs::read(&path).unwrap();
+            let source = RawSource::new_from_slice(&bytes);
+            let decoder = rawler::get_decoder(&source).unwrap();
+            let mut raw_image = decoder
+                .raw_image(&source, &RawDecodeParams::default(), true)
+                .unwrap();
+            raw_image.wb_coeffs =
+                crate::multi_exposure::neutralize_wb_if_multiexposure(raw_image.wb_coeffs, &bytes);
+            let white = camera_white(&raw_image).and_then(|white| white.as_shot());
+            println!("{}: {white:?}", path.display());
+            let white = white.unwrap();
+            assert!((2000.0..12000.0).contains(&white.temperature), "{white:?}");
+            assert!(white.tint.abs() < 60.0, "{white:?}");
+            read += 1;
+        }
+        assert!(read > 0, "no RAWs in images/");
     }
 }

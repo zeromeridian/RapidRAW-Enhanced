@@ -1,0 +1,327 @@
+//! White balance in Kelvin, the DNG way: a white is a colour temperature and a tint
+//! (distance from the Planckian locus on Lightroom's scale; positive for a greener light,
+//! which the photo then compensates towards magenta), found on Robertson's isotemperature
+//! lines. A RAW's camera matrix turns a white into the camera's
+//! neutral, so its as-shot white can be read and any other white becomes one 3×3 correction
+//! in linear sRGB.
+
+use glam::{DMat3, DVec3, Mat3};
+
+/// A white as Lightroom shows it: Temperature in Kelvin and Tint.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+pub struct TemperatureTint {
+    pub temperature: f64,
+    pub tint: f64,
+}
+
+/// Robertson's isotemperature lines: reciprocal temperature (mired), the locus point (u, v in
+/// CIE 1960) and the line's slope.
+const ISOTEMPERATURE_LINES: [(f64, f64, f64, f64); 31] = [
+    (0.0, 0.18006, 0.26352, -0.24341),
+    (10.0, 0.18066, 0.26589, -0.25479),
+    (20.0, 0.18133, 0.26846, -0.26876),
+    (30.0, 0.18208, 0.27119, -0.28539),
+    (40.0, 0.18293, 0.27407, -0.30470),
+    (50.0, 0.18388, 0.27709, -0.32675),
+    (60.0, 0.18494, 0.28021, -0.35156),
+    (70.0, 0.18611, 0.28342, -0.37915),
+    (80.0, 0.18740, 0.28668, -0.40955),
+    (90.0, 0.18880, 0.28997, -0.44278),
+    (100.0, 0.19032, 0.29326, -0.47888),
+    (125.0, 0.19462, 0.30141, -0.58204),
+    (150.0, 0.19962, 0.30921, -0.70471),
+    (175.0, 0.20525, 0.31647, -0.84901),
+    (200.0, 0.21142, 0.32312, -1.0182),
+    (225.0, 0.21807, 0.32909, -1.2168),
+    (250.0, 0.22511, 0.33439, -1.4512),
+    (275.0, 0.23247, 0.33904, -1.7298),
+    (300.0, 0.24010, 0.34308, -2.0637),
+    (325.0, 0.24702, 0.34655, -2.4681),
+    (350.0, 0.25591, 0.34951, -2.9641),
+    (375.0, 0.26400, 0.35200, -3.5814),
+    (400.0, 0.27218, 0.35407, -4.3633),
+    (425.0, 0.28039, 0.35577, -5.3762),
+    (450.0, 0.28863, 0.35714, -6.7262),
+    (475.0, 0.29685, 0.35823, -8.5955),
+    (500.0, 0.30505, 0.35907, -11.324),
+    (525.0, 0.31320, 0.35968, -15.628),
+    (550.0, 0.32129, 0.36011, -23.325),
+    (575.0, 0.32931, 0.36038, -40.770),
+    (600.0, 0.33724, 0.36051, -116.45),
+];
+
+/// Tint units per unit of distance from the locus in (u, v); negative because the
+/// isotemperature lines point below the locus (magenta), while a light above it (green) has
+/// a positive tint, as in Lightroom (its Fluorescent preset is +21).
+const TINT_SCALE: f64 = -3000.0;
+
+/// The unit vector along the isotemperature line `index`.
+fn line_direction(index: usize) -> (f64, f64) {
+    let slope = ISOTEMPERATURE_LINES[index].3;
+    let length = (1.0 + slope * slope).sqrt();
+    (1.0 / length, slope / length)
+}
+
+/// The white of chromaticity `xy`; `None` off the range the lines cover meaningfully.
+pub fn temperature_tint_from_xy(xy: [f64; 2]) -> Option<TemperatureTint> {
+    let [x, y] = xy;
+    let denominator = 1.5 - x + 6.0 * y;
+    if denominator.abs() < f64::EPSILON {
+        return None;
+    }
+    let u = 2.0 * x / denominator;
+    let v = 3.0 * y / denominator;
+
+    let mut last = (0.0, 0.0, 0.0);
+    for index in 1..ISOTEMPERATURE_LINES.len() {
+        let (du, dv) = line_direction(index);
+        let (_, line_u, line_v, _) = ISOTEMPERATURE_LINES[index];
+        // Signed distance of (u, v) from this line; it turns negative past the white's line.
+        let distance = -(u - line_u) * dv + (v - line_v) * du;
+        if distance <= 0.0 || index == ISOTEMPERATURE_LINES.len() - 1 {
+            let distance = -distance.min(0.0);
+            let (last_distance, last_du, last_dv) = last;
+            let f = if index == 1 {
+                0.0
+            } else {
+                distance / (last_distance + distance)
+            };
+            let (r0, u0, v0, _) = ISOTEMPERATURE_LINES[index - 1];
+            let (r1, u1, v1, _) = ISOTEMPERATURE_LINES[index];
+            let temperature = 1.0e6 / (r0 * f + r1 * (1.0 - f));
+            let off_u = u - (u0 * f + u1 * (1.0 - f));
+            let off_v = v - (v0 * f + v1 * (1.0 - f));
+            let along_u = du * (1.0 - f) + last_du * f;
+            let along_v = dv * (1.0 - f) + last_dv * f;
+            let length = (along_u * along_u + along_v * along_v).sqrt();
+            let tint = (off_u * along_u + off_v * along_v) / length * TINT_SCALE;
+            return temperature
+                .is_finite()
+                .then_some(TemperatureTint { temperature, tint });
+        }
+        last = (distance, du, dv);
+    }
+    None
+}
+
+/// The chromaticity of `white`.
+pub fn xy_from_temperature_tint(white: TemperatureTint) -> [f64; 2] {
+    let mired = 1.0e6 / white.temperature.max(1.0);
+    let offset = white.tint / TINT_SCALE;
+    let last = ISOTEMPERATURE_LINES.len() - 2;
+    let index = (0..last)
+        .find(|&i| mired < ISOTEMPERATURE_LINES[i + 1].0)
+        .unwrap_or(last);
+    let (r0, u0, v0, _) = ISOTEMPERATURE_LINES[index];
+    let (r1, u1, v1, _) = ISOTEMPERATURE_LINES[index + 1];
+    let f = (r1 - mired) / (r1 - r0);
+    let (du0, dv0) = line_direction(index);
+    let (du1, dv1) = line_direction(index + 1);
+    let along_u = du0 * f + du1 * (1.0 - f);
+    let along_v = dv0 * f + dv1 * (1.0 - f);
+    let length = (along_u * along_u + along_v * along_v).sqrt();
+    let u = u0 * f + u1 * (1.0 - f) + along_u / length * offset;
+    let v = v0 * f + v1 * (1.0 - f) + along_v / length * offset;
+    let denominator = u - 4.0 * v + 2.0;
+    [1.5 * u / denominator, v / denominator]
+}
+
+/// XYZ of chromaticity `xy` at Y = 1.
+fn xyz_from_xy([x, y]: [f64; 2]) -> DVec3 {
+    DVec3::new(x / y, 1.0, (1.0 - x - y) / y)
+}
+
+/// How a three-colour RAW's camera sees whites: its XYZ to camera matrix, the camera RGB to
+/// linear sRGB matrix the decode applied (rows of camera white → sRGB white) and the as-shot
+/// neutral (the camera RGB of a white object under the light the camera balanced for).
+#[derive(Clone, Copy, Debug)]
+pub struct CameraWhite {
+    xyz_to_camera: DMat3,
+    camera_to_srgb: DMat3,
+    as_shot_neutral: DVec3,
+}
+
+impl CameraWhite {
+    /// From the camera's XYZ to camera matrix and the decode's camera to sRGB matrix (both as
+    /// rows) and the white balance multipliers it applied. `None` for matrices that cannot be
+    /// inverted or multipliers that are not positive.
+    pub fn new(
+        xyz_to_camera: [[f32; 3]; 3],
+        camera_to_srgb: [[f32; 3]; 3],
+        multipliers: [f32; 3],
+    ) -> Option<Self> {
+        let rows = |m: [[f32; 3]; 3]| {
+            DMat3::from_cols_array_2d(&m.map(|row| row.map(f64::from))).transpose()
+        };
+        let xyz_to_camera = rows(xyz_to_camera);
+        let camera_to_srgb = rows(camera_to_srgb);
+        let invertible = |m: &DMat3| m.determinant().abs() > 1e-12;
+        if !invertible(&xyz_to_camera)
+            || !invertible(&camera_to_srgb)
+            || multipliers.iter().any(|&m| !(m > 0.0 && m.is_finite()))
+        {
+            return None;
+        }
+        let multipliers = DVec3::from_array(multipliers.map(f64::from));
+        Some(Self {
+            xyz_to_camera,
+            camera_to_srgb,
+            as_shot_neutral: DVec3::ONE / multipliers,
+        })
+    }
+
+    /// The white the camera balanced for.
+    pub fn as_shot(&self) -> Option<TemperatureTint> {
+        let xyz = self.xyz_to_camera.inverse() * self.as_shot_neutral;
+        let sum = xyz.element_sum();
+        (sum > 0.0)
+            .then(|| temperature_tint_from_xy([xyz.x / sum, xyz.y / sum]))
+            .flatten()
+    }
+
+    /// The linear sRGB matrix that renders `target` as white instead of the as-shot white:
+    /// camera gains from the as-shot to the target neutral, green kept, so a white balance
+    /// change acts as if the camera had balanced for `target`. `None` when the camera sees
+    /// `target` with a channel at or below zero.
+    pub fn correction(&self, target: TemperatureTint) -> Option<Mat3> {
+        let neutral = self.xyz_to_camera * xyz_from_xy(xy_from_temperature_tint(target));
+        if neutral.min_element() <= 0.0 {
+            return None;
+        }
+        let gains = self.as_shot_neutral / neutral;
+        let gains = gains / gains.y;
+        let correction =
+            self.camera_to_srgb * DMat3::from_diagonal(gains) * self.camera_to_srgb.inverse();
+        Some(correction.as_mat3())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Adobe's D65 colour matrix for the Canon EOS 5D Mark III (XYZ to camera, rows).
+    const XYZ_TO_CAMERA: [[f32; 3]; 3] = [
+        [0.6722, -0.0635, -0.0963],
+        [-0.4287, 1.2460, 0.2028],
+        [-0.0908, 0.2162, 0.5668],
+    ];
+    const D65: [f64; 2] = [0.31271, 0.32902];
+
+    /// The camera to sRGB matrix the decode builds from `XYZ_TO_CAMERA` (rawler's way).
+    fn camera_to_srgb() -> [[f32; 3]; 3] {
+        let srgb_to_xyz = DMat3::from_cols_array(&[
+            0.4124564, 0.2126729, 0.0193339, 0.3575761, 0.7151522, 0.1191920, 0.1804375, 0.0721750,
+            0.9503041,
+        ]);
+        let xyz_to_camera =
+            DMat3::from_cols_array_2d(&XYZ_TO_CAMERA.map(|r| r.map(f64::from))).transpose();
+        let srgb_to_camera = xyz_to_camera * srgb_to_xyz;
+        let row_sums = srgb_to_camera * DVec3::ONE;
+        let normalized = DMat3::from_diagonal(DVec3::ONE / row_sums) * srgb_to_camera;
+        let m = normalized.inverse().transpose().to_cols_array_2d();
+        m.map(|row| row.map(|v| v as f32))
+    }
+
+    /// Multipliers that balance the camera for `white`.
+    fn multipliers_for(white: [f64; 2]) -> [f32; 3] {
+        let xyz_to_camera =
+            DMat3::from_cols_array_2d(&XYZ_TO_CAMERA.map(|r| r.map(f64::from))).transpose();
+        let neutral = xyz_to_camera * xyz_from_xy(white);
+        (neutral.y / neutral).as_vec3().to_array()
+    }
+
+    fn camera(white: [f64; 2]) -> CameraWhite {
+        CameraWhite::new(XYZ_TO_CAMERA, camera_to_srgb(), multipliers_for(white)).unwrap()
+    }
+
+    #[test]
+    fn standard_illuminants_read_their_known_temperatures() {
+        for (xy, kelvin) in [
+            (D65, 6504.0),
+            ([0.34567, 0.35850], 5003.0),
+            ([0.44757, 0.40745], 2856.0),
+        ] {
+            let white = temperature_tint_from_xy(xy).unwrap();
+            assert!(
+                (white.temperature - kelvin).abs() < 15.0,
+                "{xy:?}: {white:?}, expected about {kelvin} K"
+            );
+            assert!(white.tint.abs() < 15.0, "{xy:?}: {white:?}");
+        }
+    }
+
+    #[test]
+    fn whites_round_trip_through_chromaticity() {
+        for temperature in [2000.0, 2850.0, 4000.0, 5500.0, 6500.0, 10000.0, 30000.0] {
+            for tint in [-150.0, -40.0, 0.0, 40.0, 150.0] {
+                let white = TemperatureTint { temperature, tint };
+                let back = temperature_tint_from_xy(xy_from_temperature_tint(white)).unwrap();
+                assert!(
+                    (back.temperature - temperature).abs() / temperature < 1e-4,
+                    "{white:?} came back as {back:?}"
+                );
+                assert!(
+                    (back.tint - tint).abs() < 0.01,
+                    "{white:?} came back as {back:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn green_lights_have_positive_tint() {
+        let white = TemperatureTint {
+            temperature: 5000.0,
+            tint: 0.0,
+        };
+        let [x, y] = xy_from_temperature_tint(white);
+        let greener = temperature_tint_from_xy([x, y + 0.01]).unwrap();
+        assert!(greener.tint > 0.0, "{greener:?}");
+    }
+
+    #[test]
+    fn as_shot_reads_the_white_the_camera_balanced_for() {
+        let white = camera(D65).as_shot().unwrap();
+        assert!((white.temperature - 6504.0).abs() < 15.0, "{white:?}");
+        assert!(white.tint.abs() < 15.0, "{white:?}");
+    }
+
+    #[test]
+    fn the_as_shot_white_needs_no_correction() {
+        let camera = camera([0.44757, 0.40745]);
+        let correction = camera.correction(camera.as_shot().unwrap()).unwrap();
+        assert!(
+            correction.abs_diff_eq(Mat3::IDENTITY, 1e-4),
+            "{correction:?}"
+        );
+    }
+
+    #[test]
+    fn a_white_lit_by_the_target_renders_neutral() {
+        // Balanced for daylight, the photo is corrected to tungsten: a grey card lit by
+        // tungsten, which renders orange today, must come out neutral.
+        let camera = camera(D65);
+        let tungsten = TemperatureTint {
+            temperature: 2850.0,
+            tint: 0.0,
+        };
+        let card = camera.xyz_to_camera * xyz_from_xy(xy_from_temperature_tint(tungsten));
+        let rendered = camera.camera_to_srgb * (card / camera.as_shot_neutral);
+        assert!(
+            rendered.x > rendered.z * 1.5,
+            "not orange today: {rendered:?}"
+        );
+        let corrected = camera.correction(tungsten).unwrap() * rendered.as_vec3();
+        assert!(
+            (corrected.x - corrected.y).abs() < 1e-3 && (corrected.z - corrected.y).abs() < 1e-3,
+            "{corrected:?}"
+        );
+    }
+
+    #[test]
+    fn rejects_unusable_input() {
+        assert!(CameraWhite::new(XYZ_TO_CAMERA, camera_to_srgb(), [2.0, 1.0, f32::NAN]).is_none());
+        assert!(CameraWhite::new([[0.0; 3]; 3], camera_to_srgb(), [2.0, 1.0, 1.5]).is_none());
+    }
+}

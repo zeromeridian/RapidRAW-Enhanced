@@ -10,6 +10,7 @@ use crate::formats::{is_heif_file, is_raw_file};
 use crate::image_processing::ImageMetadata;
 use crate::image_processing::{apply_orientation, apply_srgb_to_linear, reduce_colour_noise};
 use crate::mask_generation::{MaskDefinition, SubMask, generate_mask_bitmap};
+use crate::white_balance::{CameraWhite, TemperatureTint};
 use anyhow::{Context, Result, anyhow};
 use base64::{Engine as _, engine::general_purpose};
 use exif::Tag;
@@ -39,6 +40,9 @@ pub struct LoadImageResult {
     pub exif: HashMap<String, String>,
     pub is_raw: bool,
     pub decode_notice: Option<DecodeNotice>,
+    /// The white the camera balanced for, in Kelvin and Tint (`None`: not a RAW with a usable
+    /// colour matrix).
+    pub as_shot_white: Option<TemperatureTint>,
 }
 
 #[derive(Deserialize)]
@@ -140,20 +144,45 @@ pub fn load_base_image_from_bytes(
         settings,
         cancel_token,
     )
-    .map(|(image, _)| image)
+    .map(|decoded| decoded.image)
 }
 
-/// Like `load_base_image_from_bytes`, and also says what the user should be told about the
-/// decode (a RAW replaced by its embedded preview, an HDR HEIF image). A full decode tells
-/// capture sharpening how to sharpen it (nothing for a non-RAW or an embedded preview).
+/// A decoded file and what its decode tells the later steps.
+struct DecodedPixels {
+    image: DynamicImage,
+    /// What the user should be told (a RAW replaced by its embedded preview, an HDR HEIF).
+    notice: Option<DecodeNotice>,
+    /// How capture sharpening sharpens it (`None`: a non-RAW or an embedded preview).
+    capture: Option<Capture>,
+    /// How the camera sees whites (`None`: not a RAW with a usable colour matrix).
+    white: Option<CameraWhite>,
+}
+
+impl DecodedPixels {
+    fn without_raw_info(image: DynamicImage, notice: Option<DecodeNotice>) -> Self {
+        Self {
+            image,
+            notice,
+            capture: None,
+            white: None,
+        }
+    }
+
+    fn embedded_preview(image: DynamicImage) -> Self {
+        Self::without_raw_info(image, Some(DecodeNotice::EmbeddedPreview))
+    }
+}
+
+/// Like `load_base_image_from_bytes`, with what the decode tells. A full decode tells
+/// capture sharpening how to sharpen it.
 fn decode_base_image(
     bytes: &[u8],
     path_for_ext_check: &str,
     use_fast_raw_dev: bool,
     settings: &AppSettings,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
-) -> Result<(DynamicImage, Option<DecodeNotice>)> {
-    let (image, notice, capture) = decode_pixels(
+) -> Result<DecodedPixels> {
+    let decoded = decode_pixels(
         bytes,
         path_for_ext_check,
         use_fast_raw_dev,
@@ -163,12 +192,12 @@ fn decode_base_image(
     if !use_fast_raw_dev {
         crate::capture_sharpening::remember(
             path_for_ext_check,
-            image.dimensions(),
-            capture,
+            decoded.image.dimensions(),
+            decoded.capture,
             settings,
         );
     }
-    Ok((image, notice))
+    Ok(decoded)
 }
 
 fn decode_pixels(
@@ -177,7 +206,7 @@ fn decode_pixels(
     use_fast_raw_dev: bool,
     settings: &AppSettings,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
-) -> Result<(DynamicImage, Option<DecodeNotice>, Option<Capture>)> {
+) -> Result<DecodedPixels> {
     let highlight_compression = settings.raw_highlight_compression.unwrap_or(2.5);
     let linear_mode = settings.linear_raw_mode.clone();
     let color_nr_setting = settings.raw_preprocessing_color_nr.unwrap_or(0.5);
@@ -207,10 +236,10 @@ fn decode_pixels(
                 cancel_token,
             )
         }) {
-            Ok(Ok((mut image, capture))) => {
+            Ok(Ok(mut developed)) => {
                 if !use_fast_raw_dev && color_nr_amount > 0.0 {
                     let start = Instant::now();
-                    reduce_colour_noise(&mut image, color_nr_amount);
+                    reduce_colour_noise(&mut developed.image, color_nr_amount);
                     let duration = start.elapsed();
                     log::info!(
                         "Raw colour noise reduction for '{}' took {:?}",
@@ -218,7 +247,12 @@ fn decode_pixels(
                         duration
                     );
                 }
-                Ok((image, None, Some(capture)))
+                Ok(DecodedPixels {
+                    image: developed.image,
+                    notice: None,
+                    capture: Some(developed.capture),
+                    white: developed.white,
+                })
             }
             Ok(Err(e)) => {
                 let classified = classify_raw_develop_error(path_for_ext_check, e);
@@ -233,13 +267,13 @@ fn decode_pixels(
                     classified
                 );
                 embedded_preview_instead(bytes, path_for_ext_check)
-                    .map(|preview| (preview, Some(DecodeNotice::EmbeddedPreview), None))
+                    .map(DecodedPixels::embedded_preview)
                     .ok_or(classified)
             }
             Err(_) => {
                 log::error!("Panic while processing RAW file: {}", path_for_ext_check);
                 embedded_preview_instead(bytes, path_for_ext_check)
-                    .map(|preview| (preview, Some(DecodeNotice::EmbeddedPreview), None))
+                    .map(DecodedPixels::embedded_preview)
                     .ok_or_else(|| anyhow!("Failed to process RAW file: {}", path_for_ext_check))
             }
         }
@@ -274,7 +308,7 @@ fn decode_pixels(
             );
         }
 
-        Ok((image, notice, None))
+        Ok(DecodedPixels::without_raw_info(image, notice))
     }
 }
 
@@ -886,12 +920,13 @@ pub fn decode_pristine(
         if is_cancelled(&cancel_token) {
             return Err("Load cancelled".to_string());
         }
-        let (image, notice) = decode_base_image(bytes, path, false, settings, cancel_token.clone())
+        let decoded = decode_base_image(bytes, path, false, settings, cancel_token.clone())
             .map_err(|e| e.to_string())?;
         Ok(DecodedImage {
-            image: Arc::new(image),
+            image: Arc::new(decoded.image),
             exif: exif_processing::read_exif_data(path, bytes),
-            notice,
+            notice: decoded.notice,
+            white: decoded.white,
         })
     };
     match read_file_mapped(Path::new(path)) {
@@ -1023,6 +1058,7 @@ pub async fn load_image(
         exif: decoded.exif,
         is_raw,
         decode_notice: decoded.notice,
+        as_shot_white: decoded.white.and_then(|white| white.as_shot()),
     })
 }
 

@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.183.0-dev-kelvin-wb — 2026-12-13
+
+### Develop
+
+- Groundwork for white balance in Kelvin: opening a RAW now reads the
+  white balance the camera chose as a color temperature and tint, ready
+  for the Kelvin sliders that follow. Photos look exactly as before.
+
 ## 1.182.1-fix-toolbar-overflow — 2026-12-12
 
 ### Library and Develop

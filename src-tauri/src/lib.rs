@@ -89,6 +89,7 @@ mod tagging;
 mod tagging_utils;
 mod tiff_metadata;
 mod tone_mapping;
+mod white_balance;
 mod window_customizer;
 mod zone_tint;
 
