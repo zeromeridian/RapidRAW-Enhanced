@@ -5,6 +5,7 @@ import { Adjustments, INITIAL_ADJUSTMENTS } from '../../utils/adjustments';
 import { ADJUSTMENT_CONTROLS_BY_ID, favoriteKey, getControlSpeedEditId } from '../../utils/adjustmentControls';
 import { FAVORITE_DATA_ATTRIBUTE, FavoriteStar } from './AdjustmentTool';
 import { useBlendPadParameters } from '../../hooks/useBlendPadParameters';
+import { useWhiteBalanceSliderProps } from '../../hooks/useWhiteBalance';
 import { blendPadValue } from '../../utils/blendPad';
 import { canvasToolState, useEditorStore } from '../../store/useEditorStore';
 import { CENTER_MARKER_CONTROLS_ATTRIBUTE } from '../../utils/centerMarkers';
@@ -28,6 +29,7 @@ export default function AdjustmentSlider({
   const { t } = useTranslation();
   const setEditor = useEditorStore((state) => state.setEditor);
   const blendPadParameters = useBlendPadParameters();
+  const whiteBalanceProps = useWhiteBalanceSliderProps(control, adjustments, setAdjustments, isForMask);
   const definition = ADJUSTMENT_CONTROLS_BY_ID[control];
   const parse = (value: string) => (definition.step < 1 ? parseFloat(value) : parseInt(value, 10));
   const favorite = favoriteKey('control', control);
@@ -73,6 +75,7 @@ export default function AdjustmentSlider({
         value={value}
         ghostValue={ghostValue}
         altPreview={definition.altPreview}
+        {...whiteBalanceProps}
         {...overrides}
       />
     </div>

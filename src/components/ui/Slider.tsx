@@ -13,6 +13,13 @@ export type SliderChangeEvent =
       };
     };
 
+/** How a slider whose track runs on other units than it shows writes and reads its value text. */
+export interface SliderScale {
+  format(value: number): string;
+  /** The value for typed text, or null when the text is no number. */
+  parse(text: string): number | null;
+}
+
 export interface SliderProps {
   defaultValue?: number;
   disabled?: boolean;
@@ -40,6 +47,8 @@ export interface SliderProps {
   ghostValue?: number;
   /** What the preview shows while the slider is dragged with Alt/Option held, as in Lightroom Classic. */
   altPreview?: SliderPreview;
+  /** Shows and reads the value in other units (the Kelvin Temperature slider runs on mired positions). */
+  scale?: SliderScale;
 }
 
 /** The last-used slider, which Speed Edit drives from the canvas and keyboard. */
@@ -96,10 +105,18 @@ const Slider = ({
   animateValueChanges = true,
   ghostValue,
   altPreview,
+  scale,
 }: SliderProps) => {
   const { t } = useTranslation();
   // Holding Alt/Option lights up the labels of sliders with a preview, so it shows where it works.
   const isAltPreviewShown = useIsAltHeld(!!altPreview && !disabled);
+  // The value as the text field shows it, and typed text back as a value (null: no number).
+  const toText = useCallback((val: number) => (scale ? scale.format(val) : String(val)), [scale]);
+  const parseText = (text: string) => {
+    if (scale) return scale.parse(text);
+    const parsed = parseFloat(text.replace(',', '.'));
+    return Number.isNaN(parsed) ? null : parsed;
+  };
   const [displayValue, setDisplayValue] = useState<number>(value);
   const [isDragging, setIsDragging] = useState(false);
   const animationFrameRef = useRef<number | undefined>(undefined);
@@ -107,7 +124,7 @@ const Slider = ({
   const pendingChangeValueRef = useRef<number | null>(null);
   const lastEmittedValueRef = useRef<number>(value);
   const [isEditing, setIsEditing] = useState(false);
-  const [inputValue, setInputValue] = useState<string>(String(value));
+  const [inputValue, setInputValue] = useState<string>(toText(value));
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rangeInputRef = useRef<HTMLInputElement | null>(null);
   const [isLabelHovered, setIsLabelHovered] = useState(false);
@@ -166,7 +183,8 @@ const Slider = ({
   rangeRef.current = { min, max };
 
   const numericValue = isNaN(Number(value)) ? 0 : Number(value);
-  const formatValue = (val: number) => (decimalPlaces > 0 && val === 0 ? '0' : val.toFixed(decimalPlaces));
+  const formatValue = (val: number) =>
+    scale ? scale.format(val) : decimalPlaces > 0 && val === 0 ? '0' : val.toFixed(decimalPlaces);
 
   const resetValue = () =>
     onResetRef.current ? onResetRef.current() : onChangeRef.current({ target: { value: defaultValue } });
@@ -263,8 +281,8 @@ const Slider = ({
     setIsEditing(false);
     setIsLabelHovered(false);
     setDisplayValue(value);
-    setInputValue(String(value));
-  }, [disabled, value]);
+    setInputValue(toText(value));
+  }, [disabled, value, toText]);
 
   useEffect(() => {
     const sliderElement = containerRef.current;
@@ -436,9 +454,9 @@ const Slider = ({
 
   useEffect(() => {
     if (!isEditing) {
-      setInputValue(String(value));
+      setInputValue(toText(value));
     }
-  }, [value, isEditing]);
+  }, [value, isEditing, toText]);
 
   useEffect(() => {
     if (isEditing && inputRef.current) {
@@ -576,9 +594,8 @@ const Slider = ({
       return;
     }
     setInputValue(textVal);
-    const parseableText = textVal.replace(',', '.');
-    const parsedValue = parseFloat(parseableText);
-    if (!isNaN(parsedValue)) {
+    const parsedValue = parseText(textVal);
+    if (parsedValue !== null) {
       const clampedValue = Math.max(min, Math.min(max, parsedValue));
       onChange({
         target: {
@@ -590,17 +607,13 @@ const Slider = ({
 
   const handleInputCommit = () => {
     if (disabled) {
-      setInputValue(String(value));
+      setInputValue(toText(value));
       setIsEditing(false);
       return;
     }
 
-    let newValue = parseFloat(inputValue.replace(',', '.'));
-    if (isNaN(newValue)) {
-      newValue = value;
-    } else {
-      newValue = Math.max(min, Math.min(max, newValue));
-    }
+    const parsedValue = parseText(inputValue);
+    const newValue = parsedValue === null ? value : Math.max(min, Math.min(max, parsedValue));
     const syntheticEvent = {
       target: {
         value: newValue,
@@ -617,19 +630,16 @@ const Slider = ({
       handleInputCommit();
       e.currentTarget.blur();
     } else if (e.key === 'Escape') {
-      setInputValue(String(value));
+      setInputValue(toText(value));
       setIsEditing(false);
       e.currentTarget.blur();
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
-      let currentNum = parseFloat(inputValue.replace(',', '.'));
-      if (isNaN(currentNum)) {
-        currentNum = value;
-      }
+      const currentNum = parseText(inputValue) ?? value;
       const direction = e.key === 'ArrowUp' ? 1 : -1;
       const newValue = currentNum + direction * step;
       const snappedNewValue = snapToStep(newValue);
-      setInputValue(String(snappedNewValue));
+      setInputValue(toText(snappedNewValue));
       onChange({
         target: {
           value: snappedNewValue,

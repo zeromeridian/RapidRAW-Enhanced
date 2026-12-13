@@ -2290,6 +2290,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     var composite_rgb_linear = apply_centre_tonal_and_color(processed_rgb, adjustments.global.centre, centre_pos, absolute_coord_i);
+    if (SAMPLE_PROBE == SAMPLE_PROBE_WHITE_BALANCE) {
+        store_output(id.xy, white_balance_probe(composite_rgb_linear));
+        return;
+    }
     if (adjustments.global.white_balance_on == 1u) {
         composite_rgb_linear = adjustments.global.white_balance_matrix * composite_rgb_linear;
     }

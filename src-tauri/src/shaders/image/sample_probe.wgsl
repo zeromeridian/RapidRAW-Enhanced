@@ -9,6 +9,7 @@ const SAMPLE_PROBE_CURVE: u32 = 2u;
 const SAMPLE_PROBE_MASK_CURVE: u32 = 3u;
 const SAMPLE_PROBE_POINT_COLOR: u32 = 4u;
 const SAMPLE_PROBE_ZONE_TINT: u32 = 5u;
+const SAMPLE_PROBE_WHITE_BALANCE: u32 = 6u;
 
 // The hue (0-1), saturation and value `apply_hsl_panel` weighs its bands by;
 // neutral pixels, which it leaves alone, read as zero.
@@ -19,6 +20,18 @@ fn hsl_probe(color: vec3<f32>) -> vec4<f32> {
     }
     let hsv = rgb_to_hsv(safe_color);
     return vec4<f32>(hsv.x / 360.0, hsv.y, hsv.z, 1.0);
+}
+
+// The colour the white balance eyedropper reads, before any white balance: its channels over
+// the largest (the ratios that say its white, kept at full 8-bit precision at any brightness),
+// alpha 0 for black, which says nothing.
+fn white_balance_probe(color: vec3<f32>) -> vec4<f32> {
+    let safe_color = max(color, vec3<f32>(0.0));
+    let largest = max(safe_color.r, max(safe_color.g, safe_color.b));
+    if (largest < 1e-6) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(safe_color / largest, 1.0);
 }
 
 // The values a tone curve reads: red, green, blue and the luma its luma curve uses.

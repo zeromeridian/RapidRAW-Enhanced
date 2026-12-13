@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { useEditorStore } from '../store/useEditorStore';
+import { canvasToolState, useEditorStore } from '../store/useEditorStore';
 import { Adjustments, MAX_POINT_COLORS, createPointColor, createZoneTint } from '../utils/adjustments';
+import { TemperatureTint, WhiteBalanceMode, usesKelvinWhiteBalance } from '../utils/whiteBalance';
+import { applyFoundWhite } from './useWhiteBalance';
 import { samplePickedColor } from '../utils/pointColor';
 import { ZoneSelectionModifiers, nextZoneSelection, sampleAreaZones, samplePickedZone } from '../utils/zoneTint';
 import { stripSentMaskData } from '../utils/maskUtils';
@@ -49,6 +51,8 @@ interface Pick {
   target: TargetedAdjustment;
   maskId: string | null;
   point: Coord;
+  /** The square sampled around `point`. */
+  area: PickArea;
   sample(): Promise<Uint8Array>;
 }
 
@@ -79,7 +83,7 @@ const areaBetween = (a: Coord, b: Coord): PickArea => ({
 const currentZoneTint = () => useEditorStore.getState().adjustments.zoneTint ?? createZoneTint();
 
 /**
- * Runs the colour mixer, tone curve, Point Color and Zone Color Grading pipettes
+ * Runs the colour mixer, tone curve, Point Color, Zone Color Grading and white balance pipettes
  * (`targetedAdjustment` in the editor store) on the canvas.
  */
 export function useTargetedAdjustment({
@@ -97,22 +101,32 @@ export function useTargetedAdjustment({
   const dragRef = useRef<ActiveDrag | null>(null);
   const detachRef = useRef<(() => void) | null>(null);
 
-  /** The preview's pixels in `area` as `target` reads them. */
-  const sampleArea = useCallback(
-    async (target: TargetedAdjustment, maskId: string | null, area: PickArea) => {
+  /** What a probe of the preview needs: the edit and `area` relative to the photo. */
+  const probeArgs = useCallback(
+    (area: PickArea) => {
       const { width, height } = imageRenderSize;
       const { adjustments, patchesSentToBackend } = useEditorStore.getState();
-      const pixels = await invoke<ArrayBuffer>(Invokes.SampleAdjustmentProbe, {
+      return {
         jsAdjustments: stripSentMaskData(adjustments, patchesSentToBackend),
         x: (area.x + area.width / 2) / width,
         y: (area.y + area.height / 2) / height,
         radiusX: area.width / 2 / width,
         radiusY: area.height / 2 / height,
+      };
+    },
+    [imageRenderSize],
+  );
+
+  /** The preview's pixels in `area` as `target` reads them. */
+  const sampleArea = useCallback(
+    async (target: TargetedAdjustment, maskId: string | null, area: PickArea) => {
+      const pixels = await invoke<ArrayBuffer>(Invokes.SampleAdjustmentProbe, {
+        ...probeArgs(area),
         probe: getSampleProbe(target, maskId),
       });
       return new Uint8Array(pixels);
     },
-    [imageRenderSize],
+    [probeArgs],
   );
 
   const getPick = useCallback(
@@ -125,7 +139,7 @@ export function useTargetedAdjustment({
       if (pos.x < 0 || pos.y < 0 || pos.x > width || pos.y > height) return null;
       const size = TARGETED_SAMPLE_SCREEN_SIZE / zoomScale;
       const square = { x: pos.x - size / 2, y: pos.y - size / 2, width: size, height: size };
-      return { target, maskId, point: pos, sample: () => sampleArea(target, maskId, square) };
+      return { target, maskId, point: pos, area: square, sample: () => sampleArea(target, maskId, square) };
     },
     [target, isMasking, activeMaskContainerId, imageRenderSize, zoomScale, getCanvasPointer, sampleArea],
   );
@@ -167,6 +181,21 @@ export function useTargetedAdjustment({
         .catch((err) => console.error('Failed to sample the preview for Point Color:', err));
     },
     [setAdjustments, setEditor],
+  );
+
+  /** White balance: a click sets the white that renders the spot neutral (Custom), then the pipette is done. */
+  const pickWhiteBalance = useCallback(
+    (pick: Pick) => {
+      const { adjustments, selectedImage } = useEditorStore.getState();
+      const isKelvin = usesKelvinWhiteBalance(adjustments, selectedImage?.asShotWhite);
+      invoke<TemperatureTint | null>(Invokes.PickWhiteBalance, { ...probeArgs(pick.area), kelvin: isKelvin })
+        .then((white) => {
+          applyFoundWhite(selectedImage?.path, isKelvin, WhiteBalanceMode.Custom, white, setAdjustments);
+          if (white) setEditor(canvasToolState());
+        })
+        .catch((err) => console.error('Failed to pick the white balance:', err));
+    },
+    [probeArgs, setAdjustments, setEditor],
   );
 
   /** Zone Color Grading: a click selects the zone under the cursor (Shift and Cmd/Ctrl as on its scale). */
@@ -248,6 +277,10 @@ export function useTargetedAdjustment({
         if (!pick.maskId) addPointColor(pick);
         return;
       }
+      if (pick.target.tool === 'whiteBalance') {
+        if (!pick.maskId) pickWhiteBalance(pick);
+        return;
+      }
       if (pick.target.tool === 'zoneTint') {
         const stage = e.target.getStage();
         if (pick.maskId || !stage) return;
@@ -296,7 +329,7 @@ export function useTargetedAdjustment({
         })
         .catch((err) => console.error('Failed to sample the preview for a targeted adjustment:', err));
     },
-    [getPick, setEditor, applyDrag, end, addPointColor, pickZone, startZoneArea],
+    [getPick, setEditor, applyDrag, end, addPointColor, pickWhiteBalance, pickZone, startZoneArea],
   );
 
   const reset = useCallback(

@@ -67,7 +67,6 @@
       "toggleSliders": "スライダー切り替え",
       "vibrance": "自然な彩度",
       "wbPickerTooltip": "ホワイトバランススポイト",
-      "wbPickerWgpuDisabled": "WBスポイト: 設定でWGPUを無効にしてください。",
       "whiteBalance": "ホワイトバランス",
       "pointColor": {
         "ariaSelectPoint": "ポイント {{index}} を選択",

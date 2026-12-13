@@ -464,6 +464,17 @@ details are in `RELEASE_NOTES.MD`.
 
 ## Develop
 
+- **White balance in Kelvin (Plan item 139)**: RAWs set their white as a
+  colour temperature (2000–50000 K, mired-spaced slider) and Tint
+  (−150…+150), as Lightroom Classic, rendered as if the camera had
+  balanced for that light; As Shot reads the camera's own white. A
+  dropdown offers As Shot, Auto, Daylight, Cloudy, Shade, Tungsten,
+  Fluorescent, Flash and Custom (JPEG/TIFF: As Shot, Auto, Custom).
+  Auto votes per pixel for a plausible light, so large coloured areas
+  do not pull it. The white balance picker samples the GPU preview and
+  sets the white that renders the spot neutral. JPEG/TIFF files, masks,
+  RAWs without a colour matrix and edits made with the earlier relative
+  Temperature/Tint keep the relative sliders (`whiteBalanceVersion`).
 - **Edge-aware tone sliders (RapidRAW "Furka" engine, ported in wave 5)**:
   Highlights, Shadows, Whites and Blacks move each area's tone on an
   edge-aware base and keep its detail, with no halos; Highlights recovers

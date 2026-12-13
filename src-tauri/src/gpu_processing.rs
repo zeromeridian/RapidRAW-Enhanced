@@ -53,10 +53,12 @@ pub enum SampleProbe {
     /// The OKLab lightness Zone Tint picks its zones by, in red; in green the same after mask
     /// smoothing, which weighs the colour.
     ZoneTint,
+    /// The colour before any white balance, as channel ratios (`white_balance::pick`).
+    WhiteBalance,
 }
 
 impl SampleProbe {
-    const COUNT: usize = 5;
+    const COUNT: usize = 6;
 
     fn index(self) -> usize {
         self as usize
@@ -2978,6 +2980,7 @@ mod tests {
             (SampleProbe::MaskCurve, "SAMPLE_PROBE_MASK_CURVE"),
             (SampleProbe::PointColor, "SAMPLE_PROBE_POINT_COLOR"),
             (SampleProbe::ZoneTint, "SAMPLE_PROBE_ZONE_TINT"),
+            (SampleProbe::WhiteBalance, "SAMPLE_PROBE_WHITE_BALANCE"),
         ] {
             let constant = format!("const {name}: u32 = {}u;", probe.shader_value());
             assert!(source.contains(&constant), "missing `{constant}`");

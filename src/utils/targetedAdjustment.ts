@@ -26,10 +26,18 @@ export type TargetedAdjustment =
   | { tool: 'toneCurve'; channel: ActiveChannel }
   | { tool: 'pointColor' }
   /** Zone Color Grading: a click selects the zone under the cursor, `area` drags a rectangle instead. */
-  | { tool: 'zoneTint'; area: boolean };
+  | { tool: 'zoneTint'; area: boolean }
+  /** White balance: a click sets the white that renders the spot neutral. */
+  | { tool: 'whiteBalance' };
+
+type ClickPickTarget = Extract<TargetedAdjustment, { tool: 'pointColor' | 'zoneTint' | 'whiteBalance' }>;
 
 /** The render stage a target samples (`gpu_processing::SampleProbe`). */
-export type SampleProbe = 'hsl' | 'curve' | 'maskCurve' | 'pointColor' | 'zoneTint';
+export type SampleProbe = 'hsl' | 'curve' | 'maskCurve' | ClickPickTarget['tool'];
+
+/** Point Color, Zone Color Grading and white balance pick on a click (`useTargetedAdjustment`); no drag or reset. */
+export const isClickPickTarget = (target: TargetedAdjustment | null): target is ClickPickTarget =>
+  target?.tool === 'pointColor' || target?.tool === 'zoneTint' || target?.tool === 'whiteBalance';
 
 /** A drag prepared at press time: `apply` maps the drag offset onto the adjustments at that time. */
 export interface TargetedDrag {
@@ -64,7 +72,7 @@ const withTargetAdjustments = (
 
 export const getSampleProbe = (target: TargetedAdjustment, maskId: string | null): SampleProbe => {
   if (target.tool === 'colorMixer') return 'hsl';
-  if (target.tool === 'pointColor' || target.tool === 'zoneTint') return target.tool;
+  if (isClickPickTarget(target)) return target.tool;
   return maskId ? 'maskCurve' : 'curve';
 };
 
@@ -164,8 +172,7 @@ export const beginTargetedDrag = (
     };
   }
 
-  // Point Color and Zone Color Grading pick on click (`useTargetedAdjustment`); no drag or reset.
-  if (target.tool === 'pointColor' || target.tool === 'zoneTint') return null;
+  if (isClickPickTarget(target)) return null;
   const { channel } = target;
   const tone = sampledTone(pixels, channel);
   if (tone === null) return null;
@@ -223,8 +230,7 @@ export const resetTargetedAdjustment = (
       : null;
   }
 
-  // Point Color and Zone Color Grading pick on click (`useTargetedAdjustment`); no drag or reset.
-  if (target.tool === 'pointColor' || target.tool === 'zoneTint') return null;
+  if (isClickPickTarget(target)) return null;
   const { channel } = target;
   const tone = sampledTone(pixels, channel);
   if (tone === null) return null;

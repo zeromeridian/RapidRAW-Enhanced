@@ -5,6 +5,28 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.185.0-dev-kelvin-wb — 2026-12-13
+
+### Develop
+
+- White balance in Kelvin for RAW photos, as in Lightroom Classic:
+  Temperature runs from 2000 K to 50000 K on a slider that moves in
+  even steps of color, and Tint runs from −150 to +150. A new or reset
+  RAW starts at the camera's own white balance (As Shot); double-click
+  a slider to go back to it.
+- A white balance menu above the sliders: As Shot, Auto, Daylight,
+  Cloudy, Shade, Tungsten, Fluorescent, Flash and Custom for RAWs; As
+  Shot, Auto and Custom for JPEG and TIFF files. Moving a slider shows
+  Custom.
+- Auto white balance finds the light the photo was taken in, without
+  being pulled by large colored areas such as a red wall.
+- The white balance picker now works with the GPU renderer: click
+  something that should be neutral grey and the photo is balanced for
+  it (in Kelvin for RAWs). The picker turns itself off after a pick.
+- JPEG and TIFF files, masks, and RAW edits made with the earlier
+  Temperature and Tint sliders keep those sliders and look exactly as
+  before.
+
 ## 1.184.0-dev-kelvin-wb — 2026-12-13
 
 ### Develop

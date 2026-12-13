@@ -51,6 +51,10 @@ export enum ColorAdjustment {
   Temperature = 'temperature',
   Tint = 'tint',
   Vibrance = 'vibrance',
+  WhiteBalanceVersion = 'whiteBalanceVersion',
+  WhiteBalanceMode = 'whiteBalanceMode',
+  WhiteBalanceTemperature = 'whiteBalanceTemperature',
+  WhiteBalanceTint = 'whiteBalanceTint',
 }
 
 export enum ColorGrading {
@@ -496,6 +500,17 @@ export interface Adjustments {
   structure: number;
   temperature: number;
   tint: number;
+  /**
+   * 1: the relative `temperature`/`tint`, also for every edit saved without this key; 2: a
+   * RAW's white in Kelvin, the next three keys, which replace the relative sliders
+   * (`white_balance::WhiteBalanceVersion`). Non-RAWs keep the relative sliders in both.
+   */
+  whiteBalanceVersion?: number;
+  /** The white balance dropdown's choice (`WhiteBalanceMode`); missing means As Shot. */
+  whiteBalanceMode?: string;
+  /** The white in Kelvin and Lightroom's Tint, as the mode resolved them. */
+  whiteBalanceTemperature?: number;
+  whiteBalanceTint?: number;
   toneMapper: ToneMapper;
   transformAutoMode: 'auto' | 'level' | 'vertical' | 'guided' | null;
   transformAutoStrength: number;
@@ -1823,6 +1838,10 @@ export const ADJUSTMENT_SECTIONS: Sections = {
     'toneMapper',
     ColorAdjustment.Temperature,
     ColorAdjustment.Tint,
+    ColorAdjustment.WhiteBalanceVersion,
+    ColorAdjustment.WhiteBalanceMode,
+    ColorAdjustment.WhiteBalanceTemperature,
+    ColorAdjustment.WhiteBalanceTint,
     BasicAdjustment.Exposure,
     BasicAdjustment.Brightness,
     BasicAdjustment.Contrast,

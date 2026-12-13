@@ -106,6 +106,7 @@ export function useImageLoader(
               return {
                 selectedImage: {
                   ...state.selectedImage,
+                  asShotWhite: loadImageResult.as_shot_white,
                   exif: loadImageResult.exif,
                   height: loadImageResult.height,
                   isRaw: loadImageResult.is_raw,

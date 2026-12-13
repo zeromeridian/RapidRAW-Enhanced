@@ -67,7 +67,6 @@
       "toggleSliders": "Przełącz suwaki",
       "vibrance": "Jaskrawość",
       "wbPickerTooltip": "Próbnik balansu bieli",
-      "wbPickerWgpuDisabled": "Próbnik BB: Wyłącz WGPU w Ustawieniach.",
       "whiteBalance": "Balans bieli",
       "pointColor": {
         "ariaSelectPoint": "Wybierz punkt {{index}}",

@@ -23,6 +23,14 @@ import { HSL_MIXER_BANDS, HslMixerBand, HslMixerProperty } from '../../utils/hsl
 import PointColorPanel from './PointColor';
 import AdjustmentSlider from './AdjustmentSlider';
 import AdjustmentTool from './AdjustmentTool';
+import Dropdown from '../ui/Dropdown';
+import { useAsShotWhite, useWhiteBalanceModeChange } from '../../hooks/useWhiteBalance';
+import {
+  WhiteBalanceMode,
+  getWhiteBalanceMode,
+  usesKelvinWhiteBalance,
+  whiteBalanceModes,
+} from '../../utils/whiteBalance';
 
 interface ColorProps {
   color: string;
@@ -35,8 +43,6 @@ interface ColorPanelProps {
   setAdjustments(adjustments: Partial<Adjustments>): any;
   appSettings: AppSettings | null;
   isForMask?: boolean;
-  isWbPickerActive?: boolean;
-  toggleWbPicker?: () => void;
   onDragStateChange?: (isDragging: boolean) => void;
 }
 
@@ -355,8 +361,6 @@ export default function ColorPanel({
   setAdjustments,
   appSettings,
   isForMask = false,
-  isWbPickerActive = false,
-  toggleWbPicker,
   onDragStateChange,
 }: ColorPanelProps) {
   const { t } = useTranslation();
@@ -364,7 +368,6 @@ export default function ColorPanel({
   const [isMixerExpanded, setIsMixerExpanded] = useState(false);
   const [mixerTab, setMixerTab] = useState<HslMixerProperty>('hue');
   const adjustmentVisibility = appSettings?.adjustmentVisibility || {};
-  const isWgpuEnabled = appSettings?.useWgpuRenderer !== false;
   const [mixerMode, setMixerMode] = useState<'mixer' | 'pointColor'>('mixer');
   // Point Color is for the whole photo for now (Plan item 4); masks keep the mixer only.
   const isPointColorMode = !isForMask && mixerMode === 'pointColor';
@@ -375,6 +378,10 @@ export default function ColorPanel({
     (state) => state.targetedAdjustment?.tool === 'colorMixer' && state.isSliderDragging,
   );
   const setEditor = useEditorStore((state) => state.setEditor);
+  const isWbPickerActive = useEditorStore((state) => state.targetedAdjustment?.tool === 'whiteBalance');
+  const asShotWhite = useAsShotWhite();
+  const isKelvinWhiteBalance = usesKelvinWhiteBalance(adjustments, asShotWhite);
+  const changeWhiteBalanceMode = useWhiteBalanceModeChange(adjustments, setAdjustments);
 
   const HSL_COLORS = useMemo<Array<ColorProps>>(
     () =>
@@ -410,6 +417,9 @@ export default function ColorPanel({
       canvasToolState(isMixerPickerActive ? {} : { targetedAdjustment: { tool: 'colorMixer', property: mixerTab } }),
     );
   };
+
+  const toggleWbPicker = () =>
+    setEditor(canvasToolState(isWbPickerActive ? {} : { targetedAdjustment: { tool: 'whiteBalance' } }));
 
   const togglePointColorPicker = () =>
     setEditor(canvasToolState(isPointColorPickerActive ? {} : { targetedAdjustment: { tool: 'pointColor' } }));
@@ -477,25 +487,29 @@ export default function ColorPanel({
       <AdjustmentTool
         id="whiteBalance"
         actions={
-          !isForMask &&
-          toggleWbPicker && (
+          !isForMask && (
             <button
               onClick={toggleWbPicker}
-              disabled={isWgpuEnabled}
-              className={
-                isWgpuEnabled
-                  ? 'p-1.5 rounded-md transition-colors cursor-not-allowed text-text-secondary hover:bg-transparent'
-                  : headerToggleClassName(isWbPickerActive)
-              }
-              data-tooltip={
-                isWgpuEnabled ? t('adjustments.color.wbPickerWgpuDisabled') : t('adjustments.color.wbPickerTooltip')
-              }
+              className={headerToggleClassName(isWbPickerActive)}
+              data-tooltip={t('adjustments.color.wbPickerTooltip')}
             >
               <Pipette size={16} />
             </button>
           )
         }
       >
+        {!isForMask && (isKelvinWhiteBalance || !asShotWhite) && (
+          <div className="mb-2">
+            <Dropdown<WhiteBalanceMode>
+              options={whiteBalanceModes(isKelvinWhiteBalance).map((mode) => ({
+                label: t(`adjustments.color.whiteBalanceModes.${mode}`),
+                value: mode,
+              }))}
+              value={getWhiteBalanceMode(adjustments, isKelvinWhiteBalance)}
+              onChange={changeWhiteBalanceMode}
+            />
+          </div>
+        )}
         <AdjustmentSlider control={ColorAdjustment.Temperature} {...sliderProps} />
         <AdjustmentSlider control={ColorAdjustment.Tint} {...sliderProps} />
       </AdjustmentTool>

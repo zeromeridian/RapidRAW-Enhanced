@@ -145,8 +145,7 @@ export interface EditorState {
   isStraightenActive: boolean;
   /** Auto Straighten is looking for lines in the open photo. */
   isAutoStraightening: boolean;
-  isWbPickerActive: boolean;
-  /** The colour mixer or tone curve pipette acting on the photo, or null. */
+  /** The pipette acting on the photo (colour mixer, tone curve, white balance …), or null. */
   targetedAdjustment: TargetedAdjustment | null;
   /** The Point Color the Color Mixer edits, and whether the preview shows its range only. */
   activePointColorId: string | null;
@@ -202,11 +201,10 @@ export interface EditorState {
   goToHistoryIndex: (index: number) => void;
 }
 
-type CanvasToolState = Pick<EditorState, 'isWbPickerActive' | 'targetedAdjustment' | 'activeCenterMarker'>;
+type CanvasToolState = Pick<EditorState, 'targetedAdjustment' | 'activeCenterMarker'>;
 
 /** Turns every tool that takes clicks on the photo off, except `activeTool` if given (one is active at a time). */
 export const canvasToolState = (activeTool: Partial<CanvasToolState> = {}): CanvasToolState => ({
-  isWbPickerActive: false,
   targetedAdjustment: null,
   activeCenterMarker: null,
   ...activeTool,
@@ -260,7 +258,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   overlayRotation: 0,
   isStraightenActive: false,
   isAutoStraightening: false,
-  isWbPickerActive: false,
   targetedAdjustment: null,
   activePointColorId: null,
   isPointColorRangeVisualized: false,

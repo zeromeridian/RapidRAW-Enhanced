@@ -24,6 +24,7 @@ import { RenderSize } from '../../../hooks/useImageRenderSize';
 import { useImageNaturalSize } from '../../../hooks/useImageNaturalSize';
 import { useOsPlatform } from '../../../hooks/useOsPlatform';
 import { useTargetedAdjustment } from '../../../hooks/useTargetedAdjustment';
+import { isClickPickTarget } from '../../../utils/targetedAdjustment';
 import { useZoneHoverReadout } from '../../../hooks/useZoneHoverReadout';
 import { useZoneTintOverlay } from '../../../hooks/useZoneTintOverlay';
 import { useTranslation } from 'react-i18next';
@@ -155,8 +156,6 @@ interface ImageCanvasProps {
   uncroppedAdjustedPreviewUrl: string | null;
   updateSubMask(id: string | null, subMask: Partial<SubMask>): void;
   interactivePatch?: { url: string; normX: number; normY: number; normW: number; normH: number } | null;
-  isWbPickerActive?: boolean;
-  onWbPicked?: () => void;
   setAdjustments(fn: (prev: Adjustments) => Adjustments): void;
   overlayMode?: OverlayMode;
   overlayRotation?: number;
@@ -1303,8 +1302,6 @@ const ImageCanvas = memo(
     useNativePreview,
     uncroppedAdjustedPreviewUrl,
     updateSubMask,
-    isWbPickerActive = false,
-    onWbPicked,
     setAdjustments,
     overlayRotation,
     overlayMode,
@@ -1584,10 +1581,8 @@ const ImageCanvas = memo(
     );
 
     const effectiveZoomScale = transformState.scale > 0 ? transformState.scale : 1;
-    // Point Color and Zone Color Grading pick on a click or a rectangle; the other pipettes drag.
-    const isClickPicking = useEditorStore(
-      (state) => state.targetedAdjustment?.tool === 'pointColor' || state.targetedAdjustment?.tool === 'zoneTint',
-    );
+    // Point Color, Zone Color Grading and white balance pick on a click (or a rectangle); the other pipettes drag.
+    const isClickPicking = useEditorStore((state) => isClickPickTarget(state.targetedAdjustment));
 
     const {
       isActive: isTargetedAdjustmentActive,
@@ -2018,96 +2013,6 @@ const ImageCanvas = memo(
       }
     }, [isCropping, uncroppedAdjustedPreviewUrl]);
 
-    const handleWbClick = useCallback(
-      (e: any) => {
-        if (!isWbPickerActive || !finalPreviewUrl || !onWbPicked) return;
-
-        const stage = e.target.getStage();
-        const pointerPos = getCanvasPointer(stage);
-        if (!pointerPos) return;
-
-        const x = pointerPos.x / imageRenderSize.scale;
-        const y = pointerPos.y / imageRenderSize.scale;
-
-        const imgLogicalWidth = imageRenderSize.width / imageRenderSize.scale;
-        const imgLogicalHeight = imageRenderSize.height / imageRenderSize.scale;
-
-        if (x < 0 || x > imgLogicalWidth || y < 0 || y > imgLogicalHeight) return;
-
-        const img = new Image();
-        img.crossOrigin = 'Anonymous';
-        img.src = finalPreviewUrl;
-
-        img.onload = () => {
-          const radius = 5;
-          const side = radius * 2 + 1;
-
-          const canvas = document.createElement('canvas');
-          canvas.width = side;
-          canvas.height = side;
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          if (!ctx) return;
-
-          const scaleX = img.width / imgLogicalWidth;
-          const scaleY = img.height / imgLogicalHeight;
-          const srcX = Math.floor(x * scaleX);
-          const srcY = Math.floor(y * scaleY);
-
-          const startX = Math.max(0, srcX - radius);
-          const startY = Math.max(0, srcY - radius);
-          const endX = Math.min(img.width, srcX + radius + 1);
-          const endY = Math.min(img.height, srcY + radius + 1);
-          const sw = endX - startX;
-          const sh = endY - startY;
-
-          if (sw <= 0 || sh <= 0) return;
-
-          ctx.drawImage(img, startX, startY, sw, sh, 0, 0, sw, sh);
-
-          const imageData = ctx.getImageData(0, 0, sw, sh);
-          const data = imageData.data;
-
-          let rTotal = 0,
-            gTotal = 0,
-            bTotal = 0;
-          let count = 0;
-
-          for (let i = 0; i < data.length; i += 4) {
-            rTotal += data[i];
-            gTotal += data[i + 1];
-            bTotal += data[i + 2];
-            count++;
-          }
-
-          if (count === 0) return;
-
-          const avgR = rTotal / count;
-          const avgG = gTotal / count;
-          const avgB = bTotal / count;
-
-          const linR = Math.pow(avgR / 255.0, 2.2);
-          const linG = Math.pow(avgG / 255.0, 2.2);
-          const linB = Math.pow(avgB / 255.0, 2.2);
-
-          const sumRB = linR + linB;
-          const deltaTemp = sumRB > 0.0001 ? ((linB - linR) / sumRB) * 125.0 : 0;
-
-          const linM = sumRB / 2.0;
-          const sumGM = linG + linM;
-          const deltaTint = sumGM > 0.0001 ? ((linG - linM) / sumGM) * 400.0 : 0;
-
-          setAdjustments((prev: Adjustments) => ({
-            ...prev,
-            temperature: Math.max(-100, Math.min(100, (prev.temperature || 0) + deltaTemp)),
-            tint: Math.max(-100, Math.min(100, (prev.tint || 0) + deltaTint)),
-          }));
-
-          onWbPicked();
-        };
-      },
-      [isWbPickerActive, finalPreviewUrl, imageRenderSize, onWbPicked, setAdjustments, getCanvasPointer],
-    );
-
     const handleStart = useCallback(
       (e: any) => {
         if (e.evt && typeof e.evt.button === 'number' && e.evt.button !== 0) {
@@ -2125,11 +2030,6 @@ const ImageCanvas = memo(
 
         if (isTargetedAdjustmentActive) {
           startTargetedAdjustment(e);
-          return;
-        }
-
-        if (isWbPickerActive) {
-          handleWbClick(e);
           return;
         }
 
@@ -2369,8 +2269,6 @@ const ImageCanvas = memo(
         setEditor,
         isTargetedAdjustmentActive,
         startTargetedAdjustment,
-        isWbPickerActive,
-        handleWbClick,
         isInitialDrawing,
         isBrushActive,
         isManualCleanupActive,
@@ -2402,7 +2300,7 @@ const ImageCanvas = memo(
 
     const handleMove = useCallback(
       (e: any) => {
-        if (isWbPickerActive || isTargetedAdjustmentActive) {
+        if (isTargetedAdjustmentActive) {
           return;
         }
 
@@ -2570,7 +2468,6 @@ const ImageCanvas = memo(
       },
       [
         isToolActive,
-        isWbPickerActive,
         isTargetedAdjustmentActive,
         isInitialDrawing,
         activeMaskId,
@@ -2936,7 +2833,7 @@ const ImageCanvas = memo(
 
     const effectiveCursor = useMemo(() => {
       if (isTargetedAdjustmentActive) return isClickPicking ? EYEDROPPER_CURSOR : TARGETED_ADJUSTMENT_CURSOR;
-      if (isWbPickerActive || isParametricActive) return EYEDROPPER_CURSOR;
+      if (isParametricActive) return EYEDROPPER_CURSOR;
       if (isInitialDrawing) return 'crosshair';
 
       if (isBrushActive && !isManualCleanupActive) return 'none';
@@ -2962,7 +2859,6 @@ const ImageCanvas = memo(
     }, [
       isTargetedAdjustmentActive,
       isClickPicking,
-      isWbPickerActive,
       isInitialDrawing,
       isBrushActive,
       isManualCleanupActive,
@@ -3208,12 +3104,7 @@ const ImageCanvas = memo(
             </div>
           </div>
 
-          {(isMasking ||
-            isAiEditing ||
-            isWbPickerActive ||
-            isTargetedAdjustmentActive ||
-            showRelightLights ||
-            showCenterMarker) && (
+          {(isMasking || isAiEditing || isTargetedAdjustmentActive || showRelightLights || showCenterMarker) && (
             <div
               style={{
                 position: 'absolute',

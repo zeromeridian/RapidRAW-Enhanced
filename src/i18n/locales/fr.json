@@ -67,7 +67,6 @@
       "toggleSliders": "Basculer les curseurs",
       "vibrance": "Vibrance",
       "wbPickerTooltip": "Pipette de balance des blancs",
-      "wbPickerWgpuDisabled": "Pipette BB : Désactivez WGPU dans les paramètres.",
       "whiteBalance": "Balance des blancs",
       "pointColor": {
         "ariaSelectPoint": "Sélectionner le point {{index}}",

@@ -6,8 +6,9 @@
 //! in linear sRGB.
 
 use crate::file_management::parse_virtual_path;
-use crate::image_processing::{AllAdjustments, mat3_to_gpu_mat3};
+use crate::image_processing::{AllAdjustments, mat3_to_gpu_mat3, relative_white_balance_scales};
 use glam::{DMat3, DVec3, Mat3};
+use rawler::imgop::xyz::SRGB_TO_XYZ_D65;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -198,6 +199,125 @@ impl CameraWhite {
         let correction =
             self.camera_to_srgb * DMat3::from_diagonal(gains) * self.camera_to_srgb.inverse();
         Some(correction.as_mat3())
+    }
+
+    /// The white that renders `colour` neutral: `colour` is linear sRGB as the decode gave it
+    /// (balanced for the as-shot white), so its camera RGB, undone from the as-shot balance, is
+    /// the camera's neutral for the light it was lit by. `None` for a colour the camera cannot
+    /// have seen (a channel at or below zero).
+    pub fn white_of(&self, colour: [f64; 3]) -> Option<TemperatureTint> {
+        let balanced = self.camera_to_srgb.inverse() * DVec3::from_array(colour);
+        let neutral = balanced * self.as_shot_neutral;
+        if neutral.min_element() <= 0.0 {
+            return None;
+        }
+        let xyz = self.xyz_to_camera.inverse() * neutral;
+        let sum = xyz.element_sum();
+        (sum > 0.0)
+            .then(|| temperature_tint_from_xy([xyz.x / sum, xyz.y / sum]))
+            .flatten()
+    }
+
+    /// A photo already in sRGB (JPEG, TIFF, a RAW without a colour matrix): its "camera" is
+    /// linear sRGB, balanced for D65, so `estimate_auto` finds the light it was lit by.
+    pub fn srgb() -> Self {
+        let srgb_to_xyz =
+            DMat3::from_cols_array_2d(&SRGB_TO_XYZ_D65.map(|row| row.map(f64::from))).transpose();
+        Self {
+            xyz_to_camera: srgb_to_xyz.inverse(),
+            camera_to_srgb: DMat3::IDENTITY,
+            as_shot_neutral: DVec3::ONE,
+        }
+    }
+}
+
+/// The relative Temperature and Tint (slider units, −100…+100) that render a white lit by
+/// `light` neutral in an sRGB photo (`CameraWhite::srgb`): `apply_white_balance`'s channel
+/// gains in `shader.wgsl`, `(1 + 0.2t)(1 + 0.25n)`, `(1 + 0.05t)(1 − 0.25n)` and
+/// `(1 − 0.2t)(1 + 0.25n)`, solved for the inverse of that white's colour. `None` for a light
+/// sRGB cannot show.
+pub fn relative_sliders(light: TemperatureTint) -> Option<TemperatureTint> {
+    let colour = CameraWhite::srgb().xyz_to_camera * xyz_from_xy(xy_from_temperature_tint(light));
+    if colour.min_element() <= 0.0 {
+        return None;
+    }
+    let blue_over_red = colour.z / colour.x;
+    let t = 5.0 * (blue_over_red - 1.0) / (blue_over_red + 1.0);
+    let magenta = colour.y / colour.x * (1.0 + 0.05 * t) / (1.0 + 0.2 * t);
+    let n = 4.0 * (magenta - 1.0) / (magenta + 1.0);
+    let (temperature_scale, tint_scale) = relative_white_balance_scales();
+    let slider = |value: f64| value.clamp(-100.0, 100.0);
+    Some(TemperatureTint {
+        temperature: slider(t * temperature_scale),
+        tint: slider(n * tint_scale),
+    })
+}
+
+/// The mean colour of a white balance probe (`SampleProbe::WhiteBalance`, RGBA8: channel
+/// ratios, alpha 0 for black), `None` when every pixel is black.
+pub fn mean_probe_colour(probe: &image::RgbaImage) -> Option<[f64; 3]> {
+    let (sum, count) = probe.pixels().filter(|pixel| pixel[3] > 0).fold(
+        ([0.0f64; 3], 0usize),
+        |(mut sum, count), pixel| {
+            for (total, &value) in sum.iter_mut().zip(&pixel.0[..3]) {
+                *total += f64::from(value) / 255.0;
+            }
+            (sum, count + 1)
+        },
+    );
+    (count > 0).then(|| sum.map(|total| total / count as f64))
+}
+
+/// Pixels of an Auto estimate: a grid of about this many on each side.
+const AUTO_GRID: u32 = 256;
+/// Luma range of the pixels Auto reads: above noise, below clipping.
+const AUTO_MIN_LUMA: f32 = 0.02;
+const AUTO_MAX_CHANNEL: f32 = 0.95;
+/// The lights Auto believes a pixel could be grey under: real light sources, from candlelight
+/// to open shade, near the daylight and tungsten curve (fluorescent's +21 included).
+const AUTO_KELVIN: std::ops::RangeInclusive<f64> = 2000.0..=12000.0;
+const AUTO_MAX_TINT: f64 = 40.0;
+
+impl CameraWhite {
+    /// Auto's white for `image` (linear sRGB, as the decode gave it): each well-exposed pixel
+    /// proposes the light that would make it grey (`white_of`); proposals that are no real
+    /// light (strongly coloured surfaces) are dropped, and the median of the rest wins, so
+    /// large coloured areas do not pull it. `srgb_encoded`: `image` holds sRGB-encoded values
+    /// (a JPEG or TIFF as loaded), linearised first. `None` when no pixel proposes a real light.
+    pub fn estimate_auto(
+        &self,
+        image: &image::DynamicImage,
+        srgb_encoded: bool,
+    ) -> Option<TemperatureTint> {
+        let rgb = image.to_rgb32f();
+        let step_x = (rgb.width() / AUTO_GRID).max(1) as usize;
+        let step_y = (rgb.height() / AUTO_GRID).max(1) as usize;
+        let (mut mireds, mut tints): (Vec<f64>, Vec<f64>) = (0..rgb.height())
+            .step_by(step_y)
+            .flat_map(|y| (0..rgb.width()).step_by(step_x).map(move |x| (x, y)))
+            .map(|(x, y)| rgb.get_pixel(x, y).0)
+            .map(|pixel| match srgb_encoded {
+                true => pixel.map(crate::zone_tint::srgb_to_linear),
+                false => pixel,
+            })
+            .filter(|&[r, g, b]| {
+                0.2126 * r + 0.7152 * g + 0.0722 * b >= AUTO_MIN_LUMA
+                    && r.max(g).max(b) <= AUTO_MAX_CHANNEL
+            })
+            .filter_map(|pixel| self.white_of(pixel.map(f64::from)))
+            .filter(|white| {
+                AUTO_KELVIN.contains(&white.temperature) && white.tint.abs() <= AUTO_MAX_TINT
+            })
+            .map(|white| (1.0e6 / white.temperature, white.tint))
+            .unzip();
+        let median = |values: &mut Vec<f64>| {
+            values.sort_by(f64::total_cmp);
+            values[values.len() / 2]
+        };
+        (!mireds.is_empty()).then(|| TemperatureTint {
+            temperature: 1.0e6 / median(&mut mireds),
+            tint: median(&mut tints),
+        })
     }
 }
 
@@ -545,5 +665,139 @@ mod tests {
             TINT_KEY: 4.0,
         })));
         assert!(!edited(serde_json::json!({ WhiteBalanceVersion::KEY: 2 })));
+    }
+
+    /// How a grey card lit by `white` renders today (balanced for the camera's as-shot white).
+    fn rendered_grey(camera: &CameraWhite, white: TemperatureTint) -> DVec3 {
+        let card = camera.xyz_to_camera * xyz_from_xy(xy_from_temperature_tint(white));
+        camera.camera_to_srgb * (card / camera.as_shot_neutral)
+    }
+
+    fn assert_close_white(
+        found: TemperatureTint,
+        expected: TemperatureTint,
+        kelvin: f64,
+        tint: f64,
+    ) {
+        assert!(
+            (found.temperature - expected.temperature).abs() < kelvin
+                && (found.tint - expected.tint).abs() < tint,
+            "{found:?}, expected about {expected:?}"
+        );
+    }
+
+    #[test]
+    fn the_eyedropper_finds_the_light_of_a_grey_card() {
+        let camera = camera(D65);
+        let grey = rendered_grey(&camera, TUNGSTEN);
+        let found = camera.white_of((grey * 0.3).to_array()).unwrap();
+        assert_close_white(found, TUNGSTEN, 1.0, 0.1);
+    }
+
+    #[test]
+    fn probe_colours_average_their_ratios_and_skip_black() {
+        let probe = image::RgbaImage::from_fn(2, 2, |x, _| match x {
+            0 => image::Rgba([255, 128, 64, 255]),
+            _ => image::Rgba([0, 0, 0, 0]),
+        });
+        let [r, g, b] = mean_probe_colour(&probe).unwrap();
+        assert!(
+            (r - 1.0).abs() < 1e-9
+                && (g - 128.0 / 255.0).abs() < 1e-9
+                && (b - 64.0 / 255.0).abs() < 1e-9
+        );
+        assert!(mean_probe_colour(&image::RgbaImage::new(2, 2)).is_none());
+    }
+
+    #[test]
+    fn auto_finds_the_light_despite_a_large_coloured_area() {
+        // Under tungsten, balanced for daylight: greys of several tones, and a red wall over
+        // two fifths of the frame that would pull a plain grey world.
+        let camera = camera(D65);
+        let grey = rendered_grey(&camera, TUNGSTEN);
+        let grey = grey / grey.max_element() * 0.6;
+        let red = grey * DVec3::new(1.0, 0.35, 0.25);
+        let image =
+            image::DynamicImage::ImageRgb32F(image::Rgb32FImage::from_fn(100, 100, |x, y| {
+                let colour = if x < 40 {
+                    red
+                } else {
+                    grey * (0.2 + 0.8 * f64::from(y) / 100.0)
+                };
+                image::Rgb(colour.as_vec3().to_array())
+            }));
+        let found = camera.estimate_auto(&image, false).unwrap();
+        assert_close_white(found, TUNGSTEN, 30.0, 2.0);
+    }
+
+    #[test]
+    fn auto_needs_well_exposed_pixels() {
+        let black = image::DynamicImage::ImageRgb32F(image::Rgb32FImage::new(8, 8));
+        assert!(camera(D65).estimate_auto(&black, false).is_none());
+    }
+
+    #[test]
+    fn auto_reads_srgb_encoded_photos() {
+        let camera = CameraWhite::srgb();
+        let grey = rendered_grey(&camera, TUNGSTEN);
+        let grey = grey / grey.max_element() * 0.6;
+        let encode = |linear: f64| {
+            let linear = linear as f32;
+            match linear <= 0.003_130_8 {
+                true => linear * 12.92,
+                false => 1.055 * linear.powf(1.0 / 2.4) - 0.055,
+            }
+        };
+        let image =
+            image::DynamicImage::ImageRgb32F(image::Rgb32FImage::from_fn(16, 16, |_, y| {
+                image::Rgb((grey * (0.3 + 0.04 * f64::from(y))).to_array().map(encode))
+            }));
+        assert_close_white(
+            camera.estimate_auto(&image, true).unwrap(),
+            TUNGSTEN,
+            30.0,
+            2.0,
+        );
+    }
+
+    /// `apply_white_balance` in `shader.wgsl` with the sliders' values.
+    fn apply_relative(colour: DVec3, sliders: TemperatureTint) -> DVec3 {
+        let (temperature_scale, tint_scale) = relative_white_balance_scales();
+        let (t, n) = (
+            sliders.temperature / temperature_scale,
+            sliders.tint / tint_scale,
+        );
+        colour
+            * DVec3::new(1.0 + t * 0.2, 1.0 + t * 0.05, 1.0 - t * 0.2)
+            * DVec3::new(1.0 + n * 0.25, 1.0 - n * 0.25, 1.0 + n * 0.25)
+    }
+
+    #[test]
+    fn relative_sliders_neutralise_the_light() {
+        let light = TemperatureTint {
+            temperature: 3800.0,
+            tint: 15.0,
+        };
+        let grey = rendered_grey(&CameraWhite::srgb(), light);
+        let sliders = relative_sliders(light).unwrap();
+        assert!(
+            sliders.temperature < 0.0 && sliders.temperature > -100.0,
+            "{sliders:?}"
+        );
+        let corrected = apply_relative(grey, sliders);
+        assert!(
+            (corrected.x - corrected.y).abs() < 1e-9 && (corrected.z - corrected.y).abs() < 1e-9,
+            "{corrected:?}"
+        );
+    }
+
+    #[test]
+    fn a_daylight_jpeg_needs_no_relative_change() {
+        let d65 = temperature_tint_from_xy(D65).unwrap();
+        let sliders = relative_sliders(d65).unwrap();
+        assert!(
+            sliders.temperature.abs() < 0.5 && sliders.tint.abs() < 0.5,
+            "{sliders:?}"
+        );
     }
 }

@@ -143,6 +143,7 @@ use crate::mask_generation::{
     MaskDefinition, MaskPhotoSource, generate_mask_bitmap, get_cached_or_generate_mask,
 };
 use crate::render_source::{Effects, Frame, RenderSource};
+use crate::white_balance::{CameraWhite, TemperatureTint};
 use crate::window_customizer::{MAIN_WINDOW_LABEL, PinchZoomDisablePlugin};
 pub use adjustment_utils::*;
 pub use android_integration::*;
@@ -672,22 +673,102 @@ async fn sample_adjustment_probe(
     app_handle: tauri::AppHandle,
 ) -> Result<Response, String> {
     tokio::task::spawn_blocking(move || {
-        let sample =
-            render_adjustment_probe(&app_handle, js_adjustments, probe, |width, height| {
-                let half_x = (radius_x * width as f32).max(1.0);
-                let half_y = (radius_y * height as f32).max(1.0);
-                let x0 = (x * width as f32 - half_x).clamp(0.0, width as f32 - 1.0) as u32;
-                let y0 = (y * height as f32 - half_y).clamp(0.0, height as f32 - 1.0) as u32;
-                let x1 = ((x * width as f32 + half_x).ceil() as u32).clamp(x0 + 1, width);
-                let y1 = ((y * height as f32 + half_y).ceil() as u32).clamp(y0 + 1, height);
-                crate::gpu_processing::Roi {
-                    x: x0,
-                    y: y0,
-                    width: x1 - x0,
-                    height: y1 - y0,
-                }
-            })?;
+        let sample = render_adjustment_probe(
+            &app_handle,
+            js_adjustments,
+            probe,
+            probe_region(x, y, radius_x, radius_y),
+        )?;
         Ok(Response::new(sample.into_bytes()))
+    })
+    .await
+    .map_err(|e| format!("Task panicked: {}", e))?
+}
+
+/// A rectangle of a probe render centred on `x`, `y`, reaching `radius_x` and `radius_y` to
+/// each side (fractions of its width and height), at least one pixel.
+fn probe_region(
+    x: f32,
+    y: f32,
+    radius_x: f32,
+    radius_y: f32,
+) -> impl FnOnce(u32, u32) -> crate::gpu_processing::Roi {
+    move |width, height| {
+        let half_x = (radius_x * width as f32).max(1.0);
+        let half_y = (radius_y * height as f32).max(1.0);
+        let x0 = (x * width as f32 - half_x).clamp(0.0, width as f32 - 1.0) as u32;
+        let y0 = (y * height as f32 - half_y).clamp(0.0, height as f32 - 1.0) as u32;
+        let x1 = ((x * width as f32 + half_x).ceil() as u32).clamp(x0 + 1, width);
+        let y1 = ((y * height as f32 + half_y).ceil() as u32).clamp(y0 + 1, height);
+        crate::gpu_processing::Roi {
+            x: x0,
+            y: y0,
+            width: x1 - x0,
+            height: y1 - y0,
+        }
+    }
+}
+
+/// Finds a white for the open photo with `find`, given how its camera sees whites: in Kelvin
+/// when `kelvin` and the photo is a RAW with a usable colour matrix; otherwise as an sRGB
+/// photo, answered as the relative Temperature and Tint that neutralise the light found.
+fn find_white(
+    state: &tauri::State<AppState>,
+    kelvin: bool,
+    find: impl FnOnce(&CameraWhite, &LoadedImage) -> Option<TemperatureTint>,
+) -> Result<Option<TemperatureTint>, String> {
+    let photo = open_photo(state)?;
+    let camera = (kelvin && photo.is_raw)
+        .then(|| white_balance::camera_white(&photo.path))
+        .flatten();
+    Ok(match camera {
+        Some(camera) => find(&camera, &photo),
+        None => find(&CameraWhite::srgb(), &photo).and_then(white_balance::relative_sliders),
+    })
+}
+
+/// The white balance eyedropper: the white that renders the Develop preview neutral in a
+/// rectangle (placed as in `sample_adjustment_probe`), in Kelvin or relative (`find_white`).
+/// `None` for a black spot.
+#[tauri::command]
+async fn pick_white_balance(
+    js_adjustments: serde_json::Value,
+    x: f32,
+    y: f32,
+    radius_x: f32,
+    radius_y: f32,
+    kelvin: bool,
+    app_handle: tauri::AppHandle,
+) -> Result<Option<TemperatureTint>, String> {
+    tokio::task::spawn_blocking(move || {
+        let probe = render_adjustment_probe(
+            &app_handle,
+            js_adjustments,
+            crate::gpu_processing::SampleProbe::WhiteBalance,
+            probe_region(x, y, radius_x, radius_y),
+        )?
+        .to_rgba8();
+        let colour = white_balance::mean_probe_colour(&probe);
+        find_white(&app_handle.state::<AppState>(), kelvin, |camera, _| {
+            camera.white_of(colour?)
+        })
+    })
+    .await
+    .map_err(|e| format!("Task panicked: {}", e))?
+}
+
+/// Auto white balance of the open photo (`CameraWhite::estimate_auto`), in Kelvin or relative
+/// (`find_white`). `None` when there is nothing to judge by.
+#[tauri::command]
+async fn estimate_auto_white_balance(
+    kelvin: bool,
+    app_handle: tauri::AppHandle,
+) -> Result<Option<TemperatureTint>, String> {
+    tokio::task::spawn_blocking(move || {
+        find_white(&app_handle.state::<AppState>(), kelvin, |camera, photo| {
+            // Only RAWs are decoded to linear light; other photos hold sRGB-encoded values.
+            camera.estimate_auto(&photo.image, !photo.is_raw)
+        })
     })
     .await
     .map_err(|e| format!("Task panicked: {}", e))?
@@ -2943,6 +3024,8 @@ pub fn run() {
             ai_commands::generate_relight_normal_map,
             ai_commands::get_depth_preview,
             sample_adjustment_probe,
+            pick_white_balance,
+            estimate_auto_white_balance,
             generate_zone_tint_overlay,
             ai_denoise::get_ai_denoise_cache_size,
             ai_denoise::clear_ai_denoise_cache,

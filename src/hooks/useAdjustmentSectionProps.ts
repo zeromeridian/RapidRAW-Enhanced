@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { canvasToolState, useEditorStore } from '../store/useEditorStore';
+import { useEditorStore } from '../store/useEditorStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useEditorActions } from './useEditorActions';
 
@@ -10,18 +10,12 @@ export function useAdjustmentSectionProps() {
   const { appSettings, theme } = useSettingsStore(
     useShallow((state) => ({ appSettings: state.appSettings, theme: state.theme })),
   );
-  const { adjustments, histogram, isWbPickerActive, setEditor } = useEditorStore(
+  const { adjustments, histogram, setEditor } = useEditorStore(
     useShallow((state) => ({
       adjustments: state.adjustments,
       histogram: state.histogram,
-      isWbPickerActive: state.isWbPickerActive,
       setEditor: state.setEditor,
     })),
-  );
-
-  const toggleWbPicker = useCallback(
-    () => setEditor((state) => canvasToolState({ isWbPickerActive: !state.isWbPickerActive })),
-    [setEditor],
   );
 
   const onDragStateChange = useCallback(
@@ -35,8 +29,6 @@ export function useAdjustmentSectionProps() {
     histogram,
     theme,
     appSettings,
-    isWbPickerActive,
-    toggleWbPicker,
     onDragStateChange,
   };
 }

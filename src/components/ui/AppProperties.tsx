@@ -5,6 +5,7 @@ import { KeywordSet } from '../../utils/keywords';
 import type { MetadataField, MetadataPicks } from '../../utils/metadataFilter';
 import type { LibraryRuleSet } from '../../utils/libraryRules';
 import { ToolType } from '../panel/right/Masks';
+import type { TemperatureTint } from '../../utils/whiteBalance';
 
 export const GLOBAL_KEYS = [
   ' ',
@@ -116,6 +117,8 @@ export enum Invokes {
   GetAiUpscaleCacheSize = 'get_ai_upscale_cache_size',
   GetDepthPreview = 'get_depth_preview',
   SampleAdjustmentProbe = 'sample_adjustment_probe',
+  PickWhiteBalance = 'pick_white_balance',
+  EstimateAutoWhiteBalance = 'estimate_auto_white_balance',
   SampleMaskLuminance = 'sample_mask_luminance',
   FrontendLog = 'frontend_log',
   GenerateAiForegroundMask = 'generate_ai_foreground_mask',
@@ -717,6 +720,8 @@ export interface Progress {
 }
 
 export interface SelectedImage {
+  /** The white the camera balanced for, for a RAW with Kelvin white balance (`load_image`'s `as_shot_white`). */
+  asShotWhite?: TemperatureTint | null;
   exif: any;
   group_id?: string | null;
   height: number;

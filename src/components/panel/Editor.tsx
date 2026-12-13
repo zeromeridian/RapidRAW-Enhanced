@@ -232,7 +232,6 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
   const overlayMode = useEditorStore((s) => s.overlayMode);
   const overlayRotation = useEditorStore((s) => s.overlayRotation);
   const isStraightenActive = useEditorStore((s) => s.isStraightenActive);
-  const isWbPickerActive = useEditorStore((s) => s.isWbPickerActive);
   const isTargetedAdjustmentActive = useEditorStore((s) => s.targetedAdjustment !== null);
   const liveRotation = useEditorStore((s) => s.liveRotation);
   const brushSettings = useEditorStore((s) => s.brushSettings[brushKindForPanel(activeRightPanel) ?? BrushKind.Mask]);
@@ -398,8 +397,6 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
     },
     [setAdjustments],
   );
-
-  const handleWbPicked = useCallback(() => {}, []);
 
   useEffect(() => {
     if (isFullScreen) {
@@ -805,7 +802,6 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
         activeSubMask?.type === Mask.Luminance ||
         isDepthPicking ||
         activeSubMask?.parameters?.isInitialDraw)) ||
-    isWbPickerActive ||
     isTargetedAdjustmentActive;
 
   /**
@@ -1233,7 +1229,6 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
       isCropping,
       isMasking,
       isAiEditing,
-      isWbPickerActive,
       isTargetedAdjustmentActive,
       animateTransform,
       appSettings?.zoomPhotoToPixelClick,
@@ -2601,8 +2596,6 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
               useNativePreview={useNativePreview}
               uncroppedAdjustedPreviewUrl={uncroppedAdjustedPreviewUrl}
               updateSubMask={updateSubMaskLocal}
-              isWbPickerActive={isWbPickerActive}
-              onWbPicked={handleWbPicked}
               setAdjustments={setAdjustments}
               overlayRotation={overlayRotation}
               overlayMode={overlayMode}

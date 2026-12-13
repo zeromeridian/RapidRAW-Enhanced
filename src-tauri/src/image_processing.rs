@@ -2453,6 +2453,12 @@ const SCALES: AdjustmentScales = AdjustmentScales {
     flares: 100.0,
 };
 
+/// What the relative Temperature and Tint sliders are divided by before `apply_white_balance`
+/// (`shader.wgsl`) uses them.
+pub(crate) fn relative_white_balance_scales() -> (f64, f64) {
+    (f64::from(SCALES.temperature), f64::from(SCALES.tint))
+}
+
 /// A Point Color range as stored: offsets from the picked value (hue in degrees, saturation and
 /// luminance in percent) and the fades beyond them.
 #[derive(Deserialize, Debug, Clone, Copy, Default)]

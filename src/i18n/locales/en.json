@@ -67,8 +67,18 @@
       "toggleSliders": "Toggle Sliders",
       "vibrance": "Vibrance",
       "wbPickerTooltip": "White Balance Picker",
-      "wbPickerWgpuDisabled": "WB Picker: Disable WGPU in Settings.",
       "whiteBalance": "White Balance",
+      "whiteBalanceModes": {
+        "asShot": "As Shot",
+        "auto": "Auto",
+        "daylight": "Daylight",
+        "cloudy": "Cloudy",
+        "shade": "Shade",
+        "tungsten": "Tungsten",
+        "fluorescent": "Fluorescent",
+        "flash": "Flash",
+        "custom": "Custom"
+      },
       "pointColor": {
         "ariaSelectPoint": "Select point {{index}}",
         "delete": "Delete point",

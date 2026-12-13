@@ -67,7 +67,6 @@
       "toggleSliders": "Regler umschalten",
       "vibrance": "Dynamik",
       "wbPickerTooltip": "Weißabgleich-Pipette",
-      "wbPickerWgpuDisabled": "WA-Pipette: WGPU in den Einstellungen deaktivieren.",
       "whiteBalance": "Weißabgleich",
       "pointColor": {
         "ariaSelectPoint": "Punkt {{index}} auswählen",

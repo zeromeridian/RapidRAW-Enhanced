@@ -67,7 +67,6 @@
       "toggleSliders": "Alternar Controles",
       "vibrance": "Vibração",
       "wbPickerTooltip": "Seletor de Balanço de Branco",
-      "wbPickerWgpuDisabled": "Seletor de BB: Desative o WGPU nas Configurações.",
       "whiteBalance": "Balanço de Branco",
       "pointColor": {
         "ariaSelectPoint": "Selecionar ponto {{index}}",

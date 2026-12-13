@@ -67,7 +67,6 @@
       "toggleSliders": "Переключить ползунки",
       "vibrance": "Красочность",
       "wbPickerTooltip": "Пипетка баланса белого",
-      "wbPickerWgpuDisabled": "Пипетка ББ: отключите WGPU в настройках.",
       "whiteBalance": "Баланс белого",
       "pointColor": {
         "ariaSelectPoint": "Выбрать точку {{index}}",
