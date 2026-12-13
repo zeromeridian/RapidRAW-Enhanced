@@ -4,7 +4,6 @@ use crate::app_settings::AppSettings;
 use crate::fog::FOG_KEYS;
 use crate::lens_blur::LENS_BLUR_KEYS;
 use crate::relight::RELIGHT_KEYS;
-use crate::white_balance::CameraWhite;
 use image::DynamicImage;
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -348,9 +347,6 @@ pub struct DecodedImage {
     pub image: Arc<DynamicImage>,
     pub exif: HashMap<String, String>,
     pub notice: Option<DecodeNotice>,
-    /// How the camera sees whites, for white balance in Kelvin (`None`: not a RAW with a
-    /// usable colour matrix).
-    pub white: Option<CameraWhite>,
 }
 
 struct DecodedEntry {
@@ -487,7 +483,6 @@ mod tests {
                 image: Arc::new(DynamicImage::new_rgb8(1, 1)),
                 exif: HashMap::new(),
                 notice: Some(DecodeNotice::EmbeddedPreview),
-                white: None,
             },
         );
 

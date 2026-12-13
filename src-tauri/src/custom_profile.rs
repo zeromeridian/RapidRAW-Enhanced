@@ -16,7 +16,9 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 use crate::AppState;
-use crate::image_processing::{AllAdjustments, GpuContext, get_all_adjustments_from_json};
+use crate::image_processing::{
+    AllAdjustments, GpuContext, get_adjustments_for_file, get_all_adjustments_from_json,
+};
 
 /// The edit's profile (`ProfileData`) and its Amount (0–200, default 100).
 pub const PROFILE_KEY: &str = "profile";
@@ -1074,10 +1076,10 @@ pub async fn generate_profile_previews(
                     .ok()
                     .and_then(|profile| {
                         let edit = with_profile(&edit, &profile);
-                        let mut all_adjustments =
-                            get_all_adjustments_from_json(&edit, loaded_image.is_raw, tm_override);
-                        crate::baseline_exposure::apply_natural_exposure(
-                            &mut all_adjustments,
+                        let all_adjustments = get_adjustments_for_file(
+                            &edit,
+                            loaded_image.is_raw,
+                            tm_override,
                             &loaded_image.path,
                         );
                         crate::lut_processing::render_swatch(

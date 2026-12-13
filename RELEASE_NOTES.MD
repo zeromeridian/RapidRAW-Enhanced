@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.184.0-dev-kelvin-wb — 2026-12-13
+
+### Develop
+
+- Groundwork for white balance in Kelvin: the renderer can now set a
+  RAW's white balance as a color temperature and tint, the way the
+  camera would have balanced for that light. Existing edits keep their
+  current Temperature and Tint and look exactly as before; the Kelvin
+  controls follow in a later build.
+
 ## 1.183.0-dev-kelvin-wb — 2026-12-13
 
 ### Develop

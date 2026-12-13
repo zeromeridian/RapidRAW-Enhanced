@@ -2156,8 +2156,11 @@ pub struct GlobalAdjustments {
     pub profile_stops_above: f32,
     pub agx_pipe_to_rendering_matrix: GpuMat3,
     pub agx_rendering_to_pipe_matrix: GpuMat3,
+    /// A version 2 RAW edit's white in Kelvin as a linear sRGB correction
+    /// (`white_balance::apply`), used while `white_balance_on` is 1.
+    pub white_balance_matrix: GpuMat3,
 
-    _pad_cg1: f32,
+    pub white_balance_on: u32,
     _pad_cg2: f32,
     _pad_cg3: f32,
     _pad_cg4: f32,
@@ -2639,7 +2642,7 @@ fn rotate_and_scale_primary(primary: Vec2, white_point: Vec2, scale: f32, rotati
     white_point + p_rotated
 }
 
-fn mat3_to_gpu_mat3(m: Mat3) -> GpuMat3 {
+pub(crate) fn mat3_to_gpu_mat3(m: Mat3) -> GpuMat3 {
     GpuMat3 {
         col0: [m.x_axis.x, m.x_axis.y, m.x_axis.z, 0.0],
         col1: [m.y_axis.x, m.y_axis.y, m.y_axis.z, 0.0],
@@ -2915,6 +2918,9 @@ pub fn is_image_edited(
     if !is_geometry_identity(&geo) {
         return true;
     }
+    if is_raw && crate::white_balance::is_kelvin_edit(adj) {
+        return true;
+    }
 
     // Both the unedited default tone mapper and the legacy default (Basic,
     // also implied by an edit without a `toneMapper` key) count as unedited.
@@ -3177,8 +3183,9 @@ fn get_global_adjustments_from_json(
         profile_stops_above: profile.shaper.stops_above,
         agx_pipe_to_rendering_matrix: pipe_to_rendering,
         agx_rendering_to_pipe_matrix: rendering_to_pipe,
+        white_balance_matrix: GpuMat3::default(),
 
-        _pad_cg1: 0.0,
+        white_balance_on: 0,
         _pad_cg2: 0.0,
         _pad_cg3: 0.0,
         _pad_cg4: 0.0,
@@ -3527,6 +3534,21 @@ pub fn get_all_adjustments_from_json(
         tile_offset_y: 0,
         mask_atlas_cols: 1,
     }
+}
+
+/// `get_all_adjustments_from_json` for rendering the photo at `path`, with what depends on the
+/// file itself: Natural's exposure compensation and the white in Kelvin.
+pub fn get_adjustments_for_file(
+    js_adjustments: &serde_json::Value,
+    is_raw: bool,
+    tonemapper_override: Option<u32>,
+    path: &str,
+) -> AllAdjustments {
+    let mut adjustments =
+        get_all_adjustments_from_json(js_adjustments, is_raw, tonemapper_override);
+    crate::baseline_exposure::apply_natural_exposure(&mut adjustments, path);
+    crate::white_balance::apply(&mut adjustments, js_adjustments, path);
+    adjustments
 }
 
 #[derive(Clone)]

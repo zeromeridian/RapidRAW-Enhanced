@@ -5,7 +5,12 @@
 //! neutral, so its as-shot white can be read and any other white becomes one 3×3 correction
 //! in linear sRGB.
 
+use crate::file_management::parse_virtual_path;
+use crate::image_processing::{AllAdjustments, mat3_to_gpu_mat3};
 use glam::{DMat3, DVec3, Mat3};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 
 /// A white as Lightroom shows it: Temperature in Kelvin and Tint.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
@@ -196,6 +201,112 @@ impl CameraWhite {
     }
 }
 
+/// Which white balance an edit uses (`whiteBalanceVersion`): `V1`, the relative Temperature and
+/// Tint (−100…+100) of builds before Kelvin, also for every edit saved without the key; `V2`,
+/// a RAW's white in Kelvin (`whiteBalanceMode`, `whiteBalanceTemperature`, `whiteBalanceTint`),
+/// which replaces the photo's relative sliders. Non-RAWs keep the relative sliders in both.
+/// Decisions in `KELVIN_WB_PLAN.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WhiteBalanceVersion {
+    #[default]
+    V1,
+    V2,
+}
+
+impl WhiteBalanceVersion {
+    pub const KEY: &'static str = "whiteBalanceVersion";
+
+    pub fn of(adjustments: &Value) -> Self {
+        match adjustments.get(Self::KEY).and_then(Value::as_u64) {
+            Some(version) if version >= 2 => Self::V2,
+            _ => Self::V1,
+        }
+    }
+}
+
+pub const MODE_KEY: &str = "whiteBalanceMode";
+pub const TEMPERATURE_KEY: &str = "whiteBalanceTemperature";
+pub const TINT_KEY: &str = "whiteBalanceTint";
+/// The mode that keeps the camera's white (also when the key is missing).
+pub const AS_SHOT: &str = "asShot";
+/// The adjustment group whose section eye switches white balance off.
+const GROUP: &str = "whiteBalance";
+
+/// The white a version 2 edit sets, if it sets one other than As Shot and its section is on.
+fn edited_white(adjustments: &Value) -> Option<TemperatureTint> {
+    if WhiteBalanceVersion::of(adjustments) != WhiteBalanceVersion::V2
+        || !crate::adjustment_utils::is_group_visible(adjustments, GROUP)
+    {
+        return None;
+    }
+    let mode = adjustments.get(MODE_KEY).and_then(Value::as_str);
+    if mode.is_none_or(|mode| mode == AS_SHOT) {
+        return None;
+    }
+    Some(TemperatureTint {
+        temperature: adjustments.get(TEMPERATURE_KEY)?.as_f64()?,
+        tint: adjustments.get(TINT_KEY)?.as_f64()?,
+    })
+}
+
+/// Whether a RAW edit changes the white in Kelvin, which the render structs alone cannot show
+/// (the correction needs the photo's camera, `is_image_edited`).
+pub fn is_kelvin_edit(adjustments: &Value) -> bool {
+    edited_white(adjustments).is_some()
+}
+
+/// How each decoded RAW's camera sees whites, by source file: set by every decode, so a photo
+/// is known here before anything renders it.
+static CAMERA_WHITES: LazyLock<Mutex<HashMap<String, CameraWhite>>> =
+    LazyLock::new(Default::default);
+
+fn source_key(path: &str) -> String {
+    parse_virtual_path(path).0.to_string_lossy().into_owned()
+}
+
+/// Records how the camera behind `path` sees whites (`None`: not a RAW with a usable colour
+/// matrix, or decoded without one).
+pub fn remember(path: &str, white: Option<CameraWhite>) {
+    let mut whites = CAMERA_WHITES.lock().unwrap_or_else(|e| e.into_inner());
+    match white {
+        Some(white) => whites.insert(source_key(path), white),
+        None => whites.remove(&source_key(path)),
+    };
+}
+
+/// How the camera behind `path` (a virtual copy resolves to its source) sees whites, as its
+/// last decode recorded.
+pub fn camera_white(path: &str) -> Option<CameraWhite> {
+    CAMERA_WHITES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&source_key(path))
+        .copied()
+}
+
+/// Gives a version 2 RAW edit its white: the photo's relative Temperature and Tint stop
+/// counting, and a white other than As Shot becomes the render's correction. Version 1 edits,
+/// non-RAWs and photos without a usable colour matrix are left as they are.
+pub fn apply(adjustments: &mut AllAdjustments, js_adjustments: &Value, path: &str) {
+    let global = &mut adjustments.global;
+    if global.is_raw_image == 0
+        || WhiteBalanceVersion::of(js_adjustments) != WhiteBalanceVersion::V2
+    {
+        return;
+    }
+    let Some(camera) = camera_white(path) else {
+        return;
+    };
+    global.temperature = 0.0;
+    global.tint = 0.0;
+    if let Some(correction) =
+        edited_white(js_adjustments).and_then(|white| camera.correction(white))
+    {
+        global.white_balance_matrix = mat3_to_gpu_mat3(correction);
+        global.white_balance_on = 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,5 +434,116 @@ mod tests {
     fn rejects_unusable_input() {
         assert!(CameraWhite::new(XYZ_TO_CAMERA, camera_to_srgb(), [2.0, 1.0, f32::NAN]).is_none());
         assert!(CameraWhite::new([[0.0; 3]; 3], camera_to_srgb(), [2.0, 1.0, 1.5]).is_none());
+    }
+
+    const TUNGSTEN: TemperatureTint = TemperatureTint {
+        temperature: 2850.0,
+        tint: 0.0,
+    };
+
+    /// The render structs of `edit` for the photo at `path` (its camera remembered first; each
+    /// test uses its own path, as the record is shared).
+    fn rendered(edit: Value, is_raw: bool, path: &str) -> AllAdjustments {
+        remember(path, Some(camera(D65)));
+        crate::image_processing::get_adjustments_for_file(&edit, is_raw, None, path)
+    }
+
+    fn kelvin_edit(mode: &str) -> Value {
+        serde_json::json!({
+            WhiteBalanceVersion::KEY: 2,
+            MODE_KEY: mode,
+            TEMPERATURE_KEY: TUNGSTEN.temperature,
+            TINT_KEY: TUNGSTEN.tint,
+            "temperature": 30,
+            "tint": -10,
+        })
+    }
+
+    #[test]
+    fn version_1_edits_keep_the_relative_sliders() {
+        let edit = serde_json::json!({ "temperature": 30, "tint": -10 });
+        let global = rendered(edit, true, "/photos/v1.cr3").global;
+        assert!(global.temperature > 0.0 && global.tint < 0.0, "{global:?}");
+        assert_eq!(global.white_balance_on, 0);
+    }
+
+    #[test]
+    fn a_kelvin_white_replaces_the_relative_sliders() {
+        let global = rendered(kelvin_edit("custom"), true, "/photos/custom.cr3").global;
+        assert_eq!((global.temperature, global.tint), (0.0, 0.0));
+        assert_eq!(global.white_balance_on, 1);
+        let expected = mat3_to_gpu_mat3(camera(D65).correction(TUNGSTEN).unwrap());
+        assert_eq!(
+            bytemuck::bytes_of(&global.white_balance_matrix),
+            bytemuck::bytes_of(&expected)
+        );
+    }
+
+    #[test]
+    fn as_shot_renders_the_camera_white() {
+        let global = rendered(kelvin_edit(AS_SHOT), true, "/photos/as-shot.cr3").global;
+        assert_eq!((global.temperature, global.tint), (0.0, 0.0));
+        assert_eq!(global.white_balance_on, 0);
+    }
+
+    #[test]
+    fn virtual_copies_use_their_source_camera() {
+        remember("/photos/copy.cr3", Some(camera(D65)));
+        let edit = kelvin_edit("custom");
+        let global = crate::image_processing::get_adjustments_for_file(
+            &edit,
+            true,
+            None,
+            "/photos/copy.cr3?vc=1a2b",
+        )
+        .global;
+        assert_eq!(global.white_balance_on, 1);
+    }
+
+    #[test]
+    fn non_raws_keep_the_relative_sliders() {
+        let global = rendered(kelvin_edit("custom"), false, "/photos/still.jpg").global;
+        assert!(global.temperature > 0.0, "{global:?}");
+        assert_eq!(global.white_balance_on, 0);
+    }
+
+    #[test]
+    fn the_section_eye_switches_the_kelvin_white_off() {
+        let mut edit = kelvin_edit("custom");
+        edit["sectionVisibility"] = serde_json::json!({ GROUP: false });
+        assert!(!is_kelvin_edit(&edit));
+        let global = rendered(edit, true, "/photos/eye.cr3").global;
+        assert_eq!(global.white_balance_on, 0);
+    }
+
+    #[test]
+    fn a_photo_decoded_without_a_matrix_keeps_its_sliders() {
+        let path = "/photos/no-matrix.cr3";
+        remember(path, Some(camera(D65)));
+        remember(path, None);
+        let edit = kelvin_edit("custom");
+        let global =
+            crate::image_processing::get_adjustments_for_file(&edit, true, None, path).global;
+        assert!(global.temperature > 0.0, "{global:?}");
+        assert_eq!(global.white_balance_on, 0);
+    }
+
+    #[test]
+    fn only_a_white_other_than_as_shot_is_an_edit() {
+        use crate::image_processing::is_image_edited;
+        let edited = |edit: Value| is_image_edited(&edit, true, None);
+        assert!(edited(serde_json::json!({
+            WhiteBalanceVersion::KEY: 2,
+            MODE_KEY: "custom",
+            TEMPERATURE_KEY: 2850.0,
+            TINT_KEY: 0.0,
+        })));
+        assert!(!edited(serde_json::json!({
+            WhiteBalanceVersion::KEY: 2,
+            MODE_KEY: AS_SHOT,
+            TEMPERATURE_KEY: 5200.0,
+            TINT_KEY: 4.0,
+        })));
+        assert!(!edited(serde_json::json!({ WhiteBalanceVersion::KEY: 2 })));
     }
 }

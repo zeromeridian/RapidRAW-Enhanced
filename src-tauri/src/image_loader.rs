@@ -173,8 +173,9 @@ impl DecodedPixels {
     }
 }
 
-/// Like `load_base_image_from_bytes`, with what the decode tells. A full decode tells
-/// capture sharpening how to sharpen it.
+/// Like `load_base_image_from_bytes`, with what the decode tells. Every decode tells white
+/// balance how the camera sees whites, and a full decode tells capture sharpening how to
+/// sharpen it.
 fn decode_base_image(
     bytes: &[u8],
     path_for_ext_check: &str,
@@ -189,6 +190,7 @@ fn decode_base_image(
         settings,
         cancel_token,
     )?;
+    crate::white_balance::remember(path_for_ext_check, decoded.white);
     if !use_fast_raw_dev {
         crate::capture_sharpening::remember(
             path_for_ext_check,
@@ -926,7 +928,6 @@ pub fn decode_pristine(
             image: Arc::new(decoded.image),
             exif: exif_processing::read_exif_data(path, bytes),
             notice: decoded.notice,
-            white: decoded.white,
         })
     };
     match read_file_mapped(Path::new(path)) {
@@ -1058,7 +1059,8 @@ pub async fn load_image(
         exif: decoded.exif,
         is_raw,
         decode_notice: decoded.notice,
-        as_shot_white: decoded.white.and_then(|white| white.as_shot()),
+        as_shot_white: crate::white_balance::camera_white(&source_path_str)
+            .and_then(|white| white.as_shot()),
     })
 }
 

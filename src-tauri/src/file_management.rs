@@ -40,7 +40,7 @@ use crate::image_loader;
 use crate::image_processing::GpuContext;
 use crate::image_processing::{
     Crop, ImageMetadata, XmpStackMetadata, apply_coarse_rotation, apply_cpu_default_raw_processing,
-    auto_results_to_json, get_all_adjustments_from_json, perform_auto_analysis,
+    auto_results_to_json, get_adjustments_for_file, perform_auto_analysis,
 };
 use crate::lens_correction::LensCorrectionVersion;
 use crate::mask_generation::MaskDefinition;
@@ -4122,9 +4122,8 @@ fn generate_thumbnail_data_with(
             .collect();
 
         let tm_override = crate::image_processing::resolve_tonemapper_override(&settings, is_raw);
-        let mut gpu_adjustments =
-            get_all_adjustments_from_json(&meta.adjustments, is_raw, tm_override);
-        crate::baseline_exposure::apply_natural_exposure(&mut gpu_adjustments, path_str);
+        let gpu_adjustments =
+            get_adjustments_for_file(&meta.adjustments, is_raw, tm_override, path_str);
         let lut = crate::lut_processing::lut_for_adjustments(&state, &meta.adjustments);
 
         if let Ok(processed_image) = gpu_processing::process_thumbnail_image(

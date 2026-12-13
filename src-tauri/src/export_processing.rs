@@ -35,8 +35,9 @@ use crate::gpu_processing::process_on_lane;
 use crate::image_loader::{BaseSize, load_base_image_from_bytes, prepare_base_image};
 use crate::image_processing::{
     AllAdjustments, Crop, GeometryParams, GpuContext, RenderOutputPrecision, RenderRequest,
-    get_all_adjustments_from_json, get_or_init_gpu_context, process_and_get_dynamic_image,
-    process_and_get_dynamic_image_with_precision, resolve_tonemapper_override_from_handle,
+    get_adjustments_for_file, get_all_adjustments_from_json, get_or_init_gpu_context,
+    process_and_get_dynamic_image, process_and_get_dynamic_image_with_precision,
+    resolve_tonemapper_override_from_handle,
 };
 use crate::lut_processing::{
     Lut, convert_image_to_cube_lut, generate_identity_lut_image, lut_for_adjustments,
@@ -1212,8 +1213,7 @@ where
         .collect();
 
     let mut all_adjustments =
-        get_all_adjustments_from_json(js_adjustments, is_raw, inputs.tonemapper_override);
-    crate::baseline_exposure::apply_natural_exposure(&mut all_adjustments, path);
+        get_adjustments_for_file(js_adjustments, is_raw, inputs.tonemapper_override, path);
     all_adjustments.global.clear_preview_views();
 
     process_on_lane(
@@ -1572,9 +1572,8 @@ fn export_masks_for_image(
 
     if !mask_bitmaps.is_empty() {
         let tm_override = resolve_tonemapper_override_from_handle(app_handle, is_raw);
-        let mut all_adjustments =
-            get_all_adjustments_from_json(js_adjustments, is_raw, tm_override);
-        crate::baseline_exposure::apply_natural_exposure(&mut all_adjustments, source_path_str);
+        let all_adjustments =
+            get_adjustments_for_file(js_adjustments, is_raw, tm_override, source_path_str);
         let lut = lut_for_adjustments(state, js_adjustments);
         let output_dir = output_path_obj.parent().unwrap_or(output_path_obj);
         let stem = output_path_obj
@@ -2794,8 +2793,7 @@ pub async fn estimate_export_sizes(
 
         let tm_override = resolve_tonemapper_override_from_handle(&app_handle, is_raw);
         let mut all_adjustments =
-            get_all_adjustments_from_json(&adjustments_clone, is_raw, tm_override);
-        crate::baseline_exposure::apply_natural_exposure(&mut all_adjustments, &source_path_str);
+            get_adjustments_for_file(&adjustments_clone, is_raw, tm_override, &source_path_str);
         all_adjustments.global.clear_preview_views();
 
         let lut = lut_for_adjustments(&state, &adjustments_clone);
@@ -2937,8 +2935,7 @@ pub async fn estimate_export_sizes(
 
         let tm_override = resolve_tonemapper_override_from_handle(&app_handle, is_raw);
         let mut all_adjustments =
-            get_all_adjustments_from_json(&js_adjustments, is_raw, tm_override);
-        crate::baseline_exposure::apply_natural_exposure(&mut all_adjustments, &source_path_str);
+            get_adjustments_for_file(&js_adjustments, is_raw, tm_override, &source_path_str);
         all_adjustments.global.clear_preview_views();
 
         let lut = lut_for_adjustments(&state, &js_adjustments);

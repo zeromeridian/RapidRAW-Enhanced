@@ -85,8 +85,10 @@ struct GlobalAdjustments {
     profile_stops_above: f32,
     agx_pipe_to_rendering_matrix: mat3x3<f32>,
     agx_rendering_to_pipe_matrix: mat3x3<f32>,
+    // A RAW's white in Kelvin as a linear sRGB correction (`white_balance::apply`).
+    white_balance_matrix: mat3x3<f32>,
 
-    _pad_cg1: f32,
+    white_balance_on: u32,
     _pad_cg2: f32,
     _pad_cg3: f32,
     _pad_cg4: f32,
@@ -2288,6 +2290,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     var composite_rgb_linear = apply_centre_tonal_and_color(processed_rgb, adjustments.global.centre, centre_pos, absolute_coord_i);
+    if (adjustments.global.white_balance_on == 1u) {
+        composite_rgb_linear = adjustments.global.white_balance_matrix * composite_rgb_linear;
+    }
     composite_rgb_linear = apply_white_balance(composite_rgb_linear, t_temperature, t_tint);
     composite_rgb_linear = apply_filmic_exposure(composite_rgb_linear, t_brightness);
     // A custom profile is the base of the look, as in Adobe Camera Raw: Color Calibration adjusts
