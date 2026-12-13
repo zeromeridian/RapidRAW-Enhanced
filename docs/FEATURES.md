@@ -480,7 +480,11 @@ details are in `RELEASE_NOTES.MD`.
   Presets, Copy & Paste (one "White Balance" tick) and Auto Sync carry
   white balance as Lightroom does: a RAW's Kelvin white applies to RAWs
   only, relative sliders to JPEG/TIFF only, As Shot to every photo, and
-  Auto is measured again for each photo.
+  Auto is measured again for each photo. Upgrade to Kelvin (a notice in
+  the White Balance section, plus menu bar and thumbnail menu entries for
+  the selection) converts an old relative RAW edit to the closest Kelvin
+  white once. The Orbit Blend Pad's Temperature and Tint shift a Kelvin
+  white in mireds and Tint, about as strongly as the relative sliders.
 - **Edge-aware tone sliders (RapidRAW "Furka" engine, ported in wave 5)**:
   Highlights, Shadows, Whites and Blacks move each area's tone on an
   edge-aware base and keep its detail, with no halos; Highlights recovers

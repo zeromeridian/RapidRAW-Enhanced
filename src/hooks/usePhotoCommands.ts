@@ -59,7 +59,8 @@ export type PhotoCommand =
   | 'superResolutionOn'
   | 'toggleTargetAlbum'
   | 'unstack'
-  | 'upgradeLensCorrection';
+  | 'upgradeLensCorrection'
+  | 'upgradeWhiteBalance';
 
 export interface PathCommand {
   canRun(paths: string[]): boolean;
@@ -370,6 +371,16 @@ export function usePhotoCommands({
             paths,
             'contextMenus.toasts.failedUpgradeLensCorrection',
             'Failed to update the lens correction of paths:',
+          ),
+      },
+      upgradeWhiteBalance: {
+        canRun: hasPhotos,
+        run: (paths) =>
+          void runBatchEdit(
+            Invokes.UpgradeWhiteBalanceForPaths,
+            paths,
+            'contextMenus.toasts.failedUpgradeWhiteBalance',
+            'Failed to upgrade the white balance of paths:',
           ),
       },
     };

@@ -119,7 +119,8 @@ type BatchEditCommand =
   | Invokes.ApplyAutoAdjustmentsToPaths
   | Invokes.ApplyAutoLensCorrectionToPaths
   | Invokes.ApplyAutoStraightenToPaths
-  | Invokes.UpgradeLensCorrectionForPaths;
+  | Invokes.UpgradeLensCorrectionForPaths
+  | Invokes.UpgradeWhiteBalanceForPaths;
 
 /** The history step each batch edit records in a photo's history, named as its command. */
 const BATCH_EDIT_LABELS: Record<BatchEditCommand, ParseKeys> = {
@@ -127,6 +128,7 @@ const BATCH_EDIT_LABELS: Record<BatchEditCommand, ParseKeys> = {
   [Invokes.ApplyAutoLensCorrectionToPaths]: 'contextMenus.editor.autoLensCorrection',
   [Invokes.ApplyAutoStraightenToPaths]: 'contextMenus.editor.autoStraighten',
   [Invokes.UpgradeLensCorrectionForPaths]: 'menuBar.items.upgradeLensCorrection',
+  [Invokes.UpgradeWhiteBalanceForPaths]: 'menuBar.items.upgradeWhiteBalance',
 };
 
 /**
@@ -162,8 +164,9 @@ const reloadSavedEdits = async (paths: string[]) => {
 };
 
 /**
- * Runs a backend batch edit (Auto Adjust, Auto Lens Correction, the updated lens correction) on
- * `paths`, each photo recording it as one history step, then reloads the edits it changed.
+ * Runs a backend batch edit (Auto Adjust, Auto Lens Correction, the updated lens correction,
+ * white balance in Kelvin) on `paths`, each photo recording it as one history step, then reloads
+ * the edits it changed.
  */
 export const applyBatchEditToPaths = async (command: BatchEditCommand, paths: string[]) => {
   if (paths.length === 0) return;

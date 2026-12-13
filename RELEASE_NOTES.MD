@@ -5,6 +5,21 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.187.0-dev-kelvin-wb — 2026-12-13
+
+### Develop and Library
+
+- Upgrade to Kelvin: a RAW photo whose white balance was set with the
+  earlier relative Temperature and Tint sliders shows a notice in the
+  White Balance section with an Upgrade to Kelvin button. It changes the
+  edit to the Kelvin white and Tint closest to how it looked, as Custom.
+  Upgrade White Balance to Kelvin in the menu bar and the thumbnail
+  menu does the same for every selected photo, one undo step each.
+- The Orbit Blend Pad's Temperature and Tint now work on RAW photos in
+  Kelvin: they move the photo's white about as strongly as the relative
+  sliders did, the sliders show where the pad has moved it, and Bake
+  writes the moved white as Custom.
+
 ## 1.186.0-dev-kelvin-wb — 2026-12-13
 
 ### Develop and Library

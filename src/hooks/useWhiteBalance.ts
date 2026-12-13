@@ -3,14 +3,17 @@ import { useEditorStore } from '../store/useEditorStore';
 import { Invokes } from '../components/ui/AppProperties';
 import type { SliderChangeEvent, SliderProps } from '../components/ui/Slider';
 import { Adjustments, ColorAdjustment } from '../utils/adjustments';
+import { useBlendPadParameters } from './useBlendPadParameters';
 import {
   KELVIN_TINT_LIMIT,
   TEMPERATURE_SLIDER_POSITIONS,
   TEMPERATURE_SLIDER_SCALE,
   TemperatureTint,
   WhiteBalanceMode,
+  blendPadWhite,
   getKelvinWhite,
   kelvinWhiteChange,
+  pickWhiteBalance,
   positionToTemperature,
   presetWhite,
   relativeWhiteChange,
@@ -39,6 +42,22 @@ export const applyFoundWhite = <T extends Partial<Adjustments>>(
     ...prev,
     ...(isKelvin ? kelvinWhiteChange(mode, white) : relativeWhiteChange(mode, white)),
   }));
+};
+
+/**
+ * "Upgrade to Kelvin" for the open photo (decision 6 in `KELVIN_WB_PLAN.md`): a RAW edit with the
+ * earlier relative Temperature and Tint gets the Kelvin white they come closest to, as Custom
+ * (`white_balance::upgrade_to_kelvin`). Ignored once another photo is open.
+ */
+export const upgradeWhiteBalance = (adjustments: Partial<Adjustments>, setAdjustments: SetAdjustments) => {
+  const path = useEditorStore.getState().selectedImage?.path;
+  invoke<Partial<Adjustments> | null>(Invokes.UpgradeWhiteBalance, { edit: pickWhiteBalance(adjustments) })
+    .then((keys) => {
+      if (keys && useEditorStore.getState().selectedImage?.path === path) {
+        setAdjustments((prev) => ({ ...prev, ...keys }));
+      }
+    })
+    .catch((err) => console.error('Failed to upgrade the white balance:', err));
 };
 
 /** Applies a choice of the white balance dropdown; Auto asks the backend for the photo's white. */
@@ -81,6 +100,7 @@ export function useWhiteBalanceSliderProps(
   isForMask: boolean,
 ): Partial<SliderProps> | null {
   const asShot = useAsShotWhite();
+  const blendPadParameters = useBlendPadParameters();
   const isTemperature = control === ColorAdjustment.Temperature;
   if (isForMask || (!isTemperature && control !== ColorAdjustment.Tint)) return null;
 
@@ -98,6 +118,10 @@ export function useWhiteBalanceSliderProps(
   }
 
   const white = getKelvinWhite(adjustments, asShot);
+  // Where the Orbit Blend Pad moves the white, marked only on the slider whose value it changes.
+  const padWhite = blendPadWhite(adjustments, blendPadParameters, asShot);
+  const ghostOf = (value: number, padValue: number | undefined) =>
+    padValue !== undefined && padValue !== value ? padValue : undefined;
   const setWhite = (change: Partial<TemperatureTint>) =>
     setAdjustments((prev) => ({
       ...prev,
@@ -106,25 +130,27 @@ export function useWhiteBalanceSliderProps(
   const kelvinProps: Partial<SliderProps> = {
     onReset: () => setAdjustments((prev) => ({ ...prev, ...kelvinWhiteChange(WhiteBalanceMode.AsShot, asShot) })),
     step: 1,
-    // The Orbit Blend Pad moves the relative sliders, which a Kelvin white replaces.
-    ghostValue: undefined,
   };
-  return isTemperature
-    ? {
-        ...kelvinProps,
-        min: 0,
-        max: TEMPERATURE_SLIDER_POSITIONS,
-        defaultValue: temperatureToPosition(asShot.temperature),
-        value: temperatureToPosition(white.temperature),
-        onChange: (e: SliderChangeEvent) => setWhite({ temperature: positionToTemperature(Number(e.target.value)) }),
-        scale: TEMPERATURE_SLIDER_SCALE,
-      }
-    : {
-        ...kelvinProps,
-        min: -KELVIN_TINT_LIMIT,
-        max: KELVIN_TINT_LIMIT,
-        defaultValue: asShot.tint,
-        value: white.tint,
-        onChange: (e: SliderChangeEvent) => setWhite({ tint: Math.round(Number(e.target.value)) }),
-      };
+  if (isTemperature) {
+    const value = temperatureToPosition(white.temperature);
+    return {
+      ...kelvinProps,
+      min: 0,
+      max: TEMPERATURE_SLIDER_POSITIONS,
+      defaultValue: temperatureToPosition(asShot.temperature),
+      value,
+      ghostValue: ghostOf(value, padWhite ? temperatureToPosition(padWhite.temperature) : undefined),
+      onChange: (e: SliderChangeEvent) => setWhite({ temperature: positionToTemperature(Number(e.target.value)) }),
+      scale: TEMPERATURE_SLIDER_SCALE,
+    };
+  }
+  return {
+    ...kelvinProps,
+    min: -KELVIN_TINT_LIMIT,
+    max: KELVIN_TINT_LIMIT,
+    defaultValue: asShot.tint,
+    value: white.tint,
+    ghostValue: ghostOf(white.tint, padWhite?.tint),
+    onChange: (e: SliderChangeEvent) => setWhite({ tint: Math.round(Number(e.target.value)) }),
+  };
 }

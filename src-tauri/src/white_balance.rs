@@ -234,11 +234,22 @@ impl CameraWhite {
     }
 }
 
+/// The channel gains the relative Temperature and Tint (slider units) give linear sRGB:
+/// `apply_white_balance` in `shader.wgsl`, `(1 + 0.2t)(1 + 0.25n)`, `(1 + 0.05t)(1 − 0.25n)` and
+/// `(1 − 0.2t)(1 + 0.25n)` for the sliders over their scales.
+fn relative_gains(sliders: TemperatureTint) -> DVec3 {
+    let (temperature_scale, tint_scale) = relative_white_balance_scales();
+    let (t, n) = (
+        sliders.temperature / temperature_scale,
+        sliders.tint / tint_scale,
+    );
+    DVec3::new(1.0 + t * 0.2, 1.0 + t * 0.05, 1.0 - t * 0.2)
+        * DVec3::new(1.0 + n * 0.25, 1.0 - n * 0.25, 1.0 + n * 0.25)
+}
+
 /// The relative Temperature and Tint (slider units, −100…+100) that render a white lit by
-/// `light` neutral in an sRGB photo (`CameraWhite::srgb`): `apply_white_balance`'s channel
-/// gains in `shader.wgsl`, `(1 + 0.2t)(1 + 0.25n)`, `(1 + 0.05t)(1 − 0.25n)` and
-/// `(1 − 0.2t)(1 + 0.25n)`, solved for the inverse of that white's colour. `None` for a light
-/// sRGB cannot show.
+/// `light` neutral in an sRGB photo (`CameraWhite::srgb`): `relative_gains` solved for the
+/// inverse of that white's colour. `None` for a light sRGB cannot show.
 pub fn relative_sliders(light: TemperatureTint) -> Option<TemperatureTint> {
     let colour = CameraWhite::srgb().xyz_to_camera * xyz_from_xy(xy_from_temperature_tint(light));
     if colour.min_element() <= 0.0 {
@@ -377,14 +388,58 @@ fn chosen_white(adjustments: &Value) -> Option<(&str, TemperatureTint)> {
     Some((mode, white))
 }
 
+/// Whether a RAW edit's white counts in Kelvin: version 2, with its section on.
+fn is_kelvin_white_on(adjustments: &Value) -> bool {
+    WhiteBalanceVersion::of(adjustments) == WhiteBalanceVersion::V2
+        && crate::adjustment_utils::is_group_visible(adjustments, GROUP)
+}
+
 /// The white a version 2 edit sets, if it sets one other than As Shot and its section is on.
 fn edited_white(adjustments: &Value) -> Option<TemperatureTint> {
-    if WhiteBalanceVersion::of(adjustments) != WhiteBalanceVersion::V2
-        || !crate::adjustment_utils::is_group_visible(adjustments, GROUP)
-    {
+    is_kelvin_white_on(adjustments)
+        .then(|| chosen_white(adjustments))
+        .flatten()
+        .map(|(_, white)| white)
+}
+
+/// How far one step of the Orbit Blend Pad's Temperature and Tint (relative slider units) moves
+/// a white in Kelvin: in mireds and Lightroom's Tint, as strongly as the relative sliders move a
+/// photo near daylight (decision 5 in `KELVIN_WB_PLAN.md`; as `utils/whiteBalance.ts`).
+const PAD_MIREDS_PER_STEP: f64 = 1.55;
+const PAD_TINT_PER_STEP: f64 = 0.85;
+
+/// `white` moved by the Orbit Blend Pad's relative Temperature and Tint `offsets`: a warmer
+/// offset lowers its mireds (a higher Kelvin), a magenta one raises its Tint, both kept in
+/// Lightroom's ranges.
+fn shifted_by_pad(white: TemperatureTint, offsets: TemperatureTint) -> TemperatureTint {
+    let (warmest, coolest) = (*TEMPERATURE_RANGE.end(), *TEMPERATURE_RANGE.start());
+    let mireds = (1e6 / white.temperature - offsets.temperature * PAD_MIREDS_PER_STEP)
+        .clamp(1e6 / warmest, 1e6 / coolest);
+    TemperatureTint {
+        temperature: 1e6 / mireds,
+        tint: (white.tint + offsets.tint * PAD_TINT_PER_STEP).clamp(-TINT_LIMIT, TINT_LIMIT),
+    }
+}
+
+/// The white a version 2 RAW edit renders with `camera`, if not the as-shot one: the edit's
+/// white, or As Shot, moved by the Orbit Blend Pad's Temperature and Tint (which move the
+/// relative sliders of other edits).
+fn rendered_white(adjustments: &Value, camera: &CameraWhite) -> Option<TemperatureTint> {
+    if !is_kelvin_white_on(adjustments) {
         return None;
     }
-    chosen_white(adjustments).map(|(_, white)| white)
+    let white = chosen_white(adjustments).map(|(_, white)| white);
+    let pad = crate::blend_pad::Offsets::from_adjustments(adjustments);
+    let offsets = TemperatureTint {
+        temperature: pad.offset(RELATIVE_KEYS[0]),
+        tint: pad.offset(RELATIVE_KEYS[1]),
+    };
+    if offsets.temperature == 0.0 && offsets.tint == 0.0 {
+        return white;
+    }
+    white
+        .or_else(|| camera.as_shot())
+        .map(|white| shifted_by_pad(white, offsets))
 }
 
 /// Whether a RAW edit changes the white in Kelvin, which the render structs alone cannot show
@@ -423,8 +478,8 @@ pub fn camera_white(path: &str) -> Option<CameraWhite> {
 }
 
 /// Gives a version 2 RAW edit its white: the photo's relative Temperature and Tint stop
-/// counting, and a white other than As Shot becomes the render's correction. Version 1 edits,
-/// non-RAWs and photos without a usable colour matrix are left as they are.
+/// counting, and a white other than As Shot (`rendered_white`) becomes the render's correction.
+/// Version 1 edits, non-RAWs and photos without a usable colour matrix are left as they are.
 pub fn apply(adjustments: &mut AllAdjustments, js_adjustments: &Value, path: &str) {
     let global = &mut adjustments.global;
     if global.is_raw_image == 0
@@ -438,7 +493,7 @@ pub fn apply(adjustments: &mut AllAdjustments, js_adjustments: &Value, path: &st
     global.temperature = 0.0;
     global.tint = 0.0;
     if let Some(correction) =
-        edited_white(js_adjustments).and_then(|white| camera.correction(white))
+        rendered_white(js_adjustments, &camera).and_then(|white| camera.correction(white))
     {
         global.white_balance_matrix = mat3_to_gpu_mat3(correction);
         global.white_balance_on = 1;
@@ -557,6 +612,36 @@ fn kelvin_keys(mode: &str, white: TemperatureTint) -> Map<String, Value> {
     .into_iter()
     .map(|(key, value)| (key.to_string(), value))
     .collect()
+}
+
+/// Whether an edit holds the relative Temperature and Tint of a version 1 white, which a RAW's
+/// "Upgrade to Kelvin" converts (decision 6 in `KELVIN_WB_PLAN.md`).
+pub fn has_relative_white(adjustments: &Value) -> bool {
+    WhiteBalanceVersion::of(adjustments) == WhiteBalanceVersion::V1
+        && !relative_is_zero(adjustments)
+}
+
+/// "Upgrade to Kelvin": the keys that give a RAW edit with a relative white
+/// (`has_relative_white`) the Kelvin white its sliders come closest to with `camera`, as Custom,
+/// the sliders back at 0. That white renders neutral what the sliders rendered neutral: the
+/// colour their gains turn grey (`CameraWhite::white_of`). `None` when there is nothing to
+/// convert or the camera cannot see that white.
+pub fn upgrade_to_kelvin(adjustments: &Value, camera: &CameraWhite) -> Option<Map<String, Value>> {
+    if !has_relative_white(adjustments) {
+        return None;
+    }
+    let slider = |key: &str| adjustments.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+    let gains = relative_gains(TemperatureTint {
+        temperature: slider(RELATIVE_KEYS[0]),
+        tint: slider(RELATIVE_KEYS[1]),
+    });
+    if gains.min_element() <= 0.0 {
+        return None;
+    }
+    let white = camera.white_of((DVec3::ONE / gains).to_array())?;
+    let mut keys = kelvin_keys(CUSTOM, white);
+    keys.extend(RELATIVE_KEYS.iter().map(|key| (key.to_string(), 0.into())));
+    Some(keys)
 }
 
 /// The white balance a preset, a paste or an Auto Sync carries (decisions 4, 8 and 9 in
@@ -972,6 +1057,117 @@ mod tests {
         assert_eq!(global.white_balance_on, 0);
     }
 
+    /// `edit` with an Orbit Blend Pad whose only tool drives `param`, the puck off centre.
+    fn with_pad(mut edit: Value, param: &str) -> Value {
+        edit["blendPad"] = serde_json::json!({
+            "version": 1,
+            "enabled": true,
+            "shape": "circle",
+            "amount": 1,
+            "puck": { "x": 0.3, "y": -0.4 },
+            "anchors": [{ "id": param, "param": param, "t": 0.25, "target": 40 }],
+        });
+        edit
+    }
+
+    #[test]
+    fn the_pad_shifts_a_kelvin_white_from_as_shot() {
+        let edit = with_pad(kelvin_edit(AS_SHOT), "temperature");
+        let offset = crate::blend_pad::Offsets::from_adjustments(&edit).offset("temperature");
+        assert_ne!(offset, 0.0);
+        let global = rendered(edit, true, "/photos/pad.cr3").global;
+        assert_eq!((global.temperature, global.tint), (0.0, 0.0));
+        assert_eq!(global.white_balance_on, 1);
+        let camera = camera(D65);
+        let white = shifted_by_pad(
+            camera.as_shot().unwrap(),
+            TemperatureTint {
+                temperature: offset,
+                tint: 0.0,
+            },
+        );
+        let expected = mat3_to_gpu_mat3(camera.correction(white).unwrap());
+        assert_eq!(
+            bytemuck::bytes_of(&global.white_balance_matrix),
+            bytemuck::bytes_of(&expected)
+        );
+    }
+
+    #[test]
+    fn the_pad_moves_a_kelvin_white_as_strongly_as_the_relative_sliders() {
+        let camera = CameraWhite::srgb();
+        let daylight = temperature_tint_from_xy(D65).unwrap();
+        for (temperature, tint) in [(20.0, 0.0), (-20.0, 0.0), (0.0, 30.0), (0.0, -30.0)] {
+            let offsets = TemperatureTint { temperature, tint };
+            // Each slider's strength along its own axis: red against blue for Temperature,
+            // magenta against green for Tint.
+            let strength = |gains: DVec3| {
+                if temperature != 0.0 {
+                    (gains.x / gains.z).ln()
+                } else {
+                    ((gains.x * gains.z).sqrt() / gains.y).ln()
+                }
+            };
+            let kelvin = camera
+                .correction(shifted_by_pad(daylight, offsets))
+                .unwrap()
+                .as_dmat3()
+                * DVec3::ONE;
+            let relative = apply_relative(DVec3::ONE, offsets);
+            let ratio = strength(kelvin) / strength(relative);
+            assert!(
+                (ratio - 1.0).abs() < 0.05,
+                "{offsets:?}: {kelvin:?} against {relative:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn upgrading_finds_the_white_the_relative_sliders_balanced_for() {
+        let camera = camera(D65);
+        let old = serde_json::json!({ "temperature": 30, "tint": -10, "exposure": 0.5 });
+        let keys = upgrade_to_kelvin(&old, &camera).unwrap();
+        assert_eq!(keys[WhiteBalanceVersion::KEY], 2);
+        assert_eq!(keys[MODE_KEY], CUSTOM);
+        assert_eq!(
+            (keys["temperature"].clone(), keys["tint"].clone()),
+            (0.into(), 0.into())
+        );
+        // The colour the sliders turned grey comes out grey with the new white.
+        let white = TemperatureTint {
+            temperature: keys[TEMPERATURE_KEY].as_f64().unwrap(),
+            tint: keys[TINT_KEY].as_f64().unwrap(),
+        };
+        let gains = relative_gains(TemperatureTint {
+            temperature: 30.0,
+            tint: -10.0,
+        });
+        let grey = camera.correction(white).unwrap().as_dmat3() * (DVec3::ONE / gains);
+        let spread = grey.max_element() / grey.min_element() - 1.0;
+        assert!(spread < 0.01, "{white:?} renders {grey:?}");
+        // Warmer sliders than the camera's daylight mean a white above it.
+        assert!(
+            white.temperature > camera.as_shot().unwrap().temperature,
+            "{white:?}"
+        );
+    }
+
+    #[test]
+    fn only_relative_whites_upgrade() {
+        let camera = camera(D65);
+        assert!(upgrade_to_kelvin(&serde_json::json!({ "exposure": 1 }), &camera).is_none());
+        assert!(upgrade_to_kelvin(&kelvin_edit("custom"), &camera).is_none());
+        assert!(has_relative_white(&serde_json::json!({ "tint": 5 })));
+    }
+
+    #[test]
+    fn a_hidden_section_ignores_the_pad() {
+        let mut edit = with_pad(kelvin_edit(AS_SHOT), "tint");
+        edit["sectionVisibility"] = serde_json::json!({ GROUP: false });
+        let global = rendered(edit, true, "/photos/pad-eye.cr3").global;
+        assert_eq!(global.white_balance_on, 0);
+    }
+
     #[test]
     fn a_photo_decoded_without_a_matrix_keeps_its_sliders() {
         let path = "/photos/no-matrix.cr3";
@@ -1260,14 +1456,7 @@ mod tests {
 
     /// `apply_white_balance` in `shader.wgsl` with the sliders' values.
     fn apply_relative(colour: DVec3, sliders: TemperatureTint) -> DVec3 {
-        let (temperature_scale, tint_scale) = relative_white_balance_scales();
-        let (t, n) = (
-            sliders.temperature / temperature_scale,
-            sliders.tint / tint_scale,
-        );
-        colour
-            * DVec3::new(1.0 + t * 0.2, 1.0 + t * 0.05, 1.0 - t * 0.2)
-            * DVec3::new(1.0 + n * 0.25, 1.0 - n * 0.25, 1.0 + n * 0.25)
+        colour * relative_gains(sliders)
     }
 
     #[test]

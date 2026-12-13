@@ -30,6 +30,7 @@ import {
   SquaresUnite,
   Palette,
   Tag,
+  Thermometer,
   Trash2,
   Type,
   Undo,
@@ -763,6 +764,10 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
             photoCommandOption('upgradeLensCorrection', finalSelection, {
               label: t('contextMenus.thumbnail.upgradeLensCorrection', { count: selectionCount }),
               icon: Aperture,
+            }),
+            photoCommandOption('upgradeWhiteBalance', finalSelection, {
+              label: t('contextMenus.thumbnail.upgradeWhiteBalance', { count: selectionCount }),
+              icon: Thermometer,
             }),
             photoCommandOption('denoise', finalSelection, { label: denoiseLabel, icon: Grip }),
             ...aiBaseTools(t).map(({ icon, label, enable, remove }) => ({

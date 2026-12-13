@@ -284,6 +284,33 @@ stops doing more.
 slider's end now goes further, up to the limit, so such a photo looks
 stronger than before. Every other pad looks exactly as before.
 
+### Temperature and Tint on RAW photos in Kelvin
+
+A RAW photo whose white balance is in Kelvin has Temperature in Kelvin
+(2000 to 50000 K) and Tint from −150 to +150, not the −100 to +100
+sliders. The pad's Temperature and Tint tools keep their usual values
+(−110 to +110 and −200 to +200), and on such a photo they **move its
+white** instead:
+
+- **Temperature:** each step makes the photo as much warmer or cooler as
+  one step of the old relative slider does around daylight. In Kelvin
+  that is a shift of about 1.55 mireds (a mired is 1,000,000 ÷ Kelvin),
+  so the same pad value moves the Kelvin number more on a cool, blue
+  white than on a warm one, just as the Temperature slider's track does.
+- **Tint:** each step adds about 0.85 to the photo's Tint.
+- The result stays inside 2000–50000 K and −150 to +150.
+- With White Balance switched off by its section eye, the pad's
+  Temperature and Tint do nothing, as for every other photo.
+
+**Example:** a RAW at As Shot, 5200 K. A Temperature tool with +20, puck
+on its dot: 1,000,000 ÷ 5200 = 192.3 mireds, minus 20 × 1.55 = 31,
+leaves 161.3 mireds, which is **6199 K**. The Temperature slider's
+bracket shows "[6199] 5200"; Bake sets White Balance to Custom at 6199 K.
+
+JPEG and TIFF photos, RAWs without a colour matrix and RAW edits still on
+the earlier relative sliders keep the old behaviour: the pad adds to the
+relative Temperature and Tint sliders.
+
 ### Seeing the combined value on the sliders
 
 - A slider the pad is moving shows the photo's real value **in brackets

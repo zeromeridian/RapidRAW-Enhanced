@@ -596,8 +596,7 @@ impl Offsets {
     }
 
     /// The pad's offset for the slider `id`, 0 when the pad does not drive it.
-    #[cfg(test)]
-    fn offset(&self, id: &str) -> f64 {
+    pub fn offset(&self, id: &str) -> f64 {
         parameter_index(id).map_or(0.0, |index| self.0[index])
     }
 

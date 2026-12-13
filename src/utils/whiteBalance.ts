@@ -8,6 +8,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { Invokes } from '../components/ui/AppProperties';
 import { Adjustments, ColorAdjustment, WHITE_BALANCE_CHOICE_KEYS, WHITE_BALANCE_KEYS } from './adjustments';
+import { BlendPadParameter, resolveBlendPad } from './blendPad';
 
 /** A white as Kelvin and Lightroom's Tint (`white_balance::TemperatureTint`). */
 export interface TemperatureTint {
@@ -147,6 +148,60 @@ export const mixKelvinWhite = (
     temperature: 1e6 / Math.max(MIRED_MIN, Math.min(MIRED_MAX, mired)),
     tint: asShot.tint + (white.tint - asShot.tint) * fraction,
   });
+};
+
+/**
+ * How far one step of the Orbit Blend Pad's Temperature and Tint (relative slider units) moves a
+ * Kelvin white: in mireds and Tint, as strongly as the relative sliders near daylight
+ * (`white_balance::PAD_MIREDS_PER_STEP`).
+ */
+const BLEND_PAD_MIREDS_PER_STEP = 1.55;
+const BLEND_PAD_TINT_PER_STEP = 0.85;
+/** The relative sliders the pad drives, which a Kelvin white replaces. */
+const RELATIVE_WHITE_KEYS: ReadonlyArray<string> = [ColorAdjustment.Temperature, ColorAdjustment.Tint];
+
+/**
+ * The white the Orbit Blend Pad moves a RAW's Kelvin white to (`white_balance::rendered_white`):
+ * a warmer Temperature offset lowers its mireds, a magenta Tint offset raises its Tint. Null when
+ * the photo's white is relative, where the pad moves those sliders, or when the pad leaves it.
+ */
+export const blendPadWhite = (
+  adjustments: Partial<Adjustments>,
+  parameters: Array<BlendPadParameter>,
+  asShot: TemperatureTint | null | undefined,
+): TemperatureTint | null => {
+  if (!usesKelvinWhiteBalance(adjustments, asShot)) return null;
+  const offsets = resolveBlendPad(
+    adjustments.blendPad,
+    parameters.filter((parameter) => RELATIVE_WHITE_KEYS.includes(parameter.id)),
+  );
+  const temperature = offsets[ColorAdjustment.Temperature] ?? 0;
+  const tint = offsets[ColorAdjustment.Tint] ?? 0;
+  if (!temperature && !tint) return null;
+  const white = getKelvinWhite(adjustments, asShot);
+  const mired = 1e6 / white.temperature - temperature * BLEND_PAD_MIREDS_PER_STEP;
+  return {
+    temperature: 1e6 / Math.max(MIRED_MIN, Math.min(MIRED_MAX, mired)),
+    tint: Math.max(-KELVIN_TINT_LIMIT, Math.min(KELVIN_TINT_LIMIT, white.tint + tint * BLEND_PAD_TINT_PER_STEP)),
+  };
+};
+
+/**
+ * Bake's slider totals (`blendPadTotals`) for a photo: on a RAW in Kelvin the relative
+ * Temperature and Tint it ignores give way to its white as the pad moves it, as Custom.
+ */
+export const withBlendPadWhite = (
+  totals: Record<string, number>,
+  adjustments: Partial<Adjustments>,
+  parameters: Array<BlendPadParameter>,
+  asShot: TemperatureTint | null | undefined,
+): Partial<Adjustments> => {
+  if (!usesKelvinWhiteBalance(adjustments, asShot)) return totals;
+  const white = blendPadWhite(adjustments, parameters, asShot);
+  return {
+    ...withoutKeys(totals, RELATIVE_WHITE_KEYS),
+    ...(white ? kelvinWhiteChange(WhiteBalanceMode.Custom, white) : {}),
+  };
 };
 
 const withoutKeys = <T extends Partial<Adjustments>>(adjustments: T, keys: ReadonlyArray<string>): T =>

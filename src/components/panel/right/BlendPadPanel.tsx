@@ -43,6 +43,8 @@ import {
   switchAnchorTool,
   targetWithShare,
 } from '../../../utils/blendPad';
+import { withBlendPadWhite } from '../../../utils/whiteBalance';
+import { useAsShotWhite } from '../../../hooks/useWhiteBalance';
 
 /** The pad's drawing space: the unit circle with room around it for the labels. */
 const VIEW_HALF = 1.6;
@@ -441,9 +443,17 @@ export default function BlendPadPanel() {
     const values = anchorValues(pad, parameters);
     return Object.fromEntries(pad.anchors.map((anchor, index) => [anchor.id, values[index]]));
   }, [pad, parameters]);
-  /** Slider plus pad for each slider the pad moves; changes only when one of them does. */
+  const asShot = useAsShotWhite();
+  /** Slider plus pad for each slider the pad moves (a Kelvin white as moved); changes only when one does. */
   const totals = useEditorStore(
-    useShallow((state) => blendPadTotals(state.adjustments, state.adjustments.blendPad ?? defaultPad, parameters)),
+    useShallow((state) =>
+      withBlendPadWhite(
+        blendPadTotals(state.adjustments, state.adjustments.blendPad ?? defaultPad, parameters),
+        state.adjustments,
+        parameters,
+        asShot,
+      ),
+    ),
   );
   // Bake keeps the photo unchanged, so it waits while a total is past its slider's range.
   const pastRange = useMemo(() => slidersPastRange(totals, parameters), [totals, parameters]);
@@ -521,7 +531,7 @@ export default function BlendPadPanel() {
     setAdjustments(
       (prev) => ({
         ...prev,
-        ...blendPadTotals(prev, prev.blendPad, parameters),
+        ...withBlendPadWhite(blendPadTotals(prev, prev.blendPad, parameters), prev, parameters, asShot),
         blendPad: prev.blendPad && { ...prev.blendPad, puck: { x: 0, y: 0 } },
       }),
       t('editor.blendPad.bake'),

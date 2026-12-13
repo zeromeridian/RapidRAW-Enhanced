@@ -792,6 +792,23 @@ async fn fit_white_balance(
     .map_err(|e| format!("Task panicked: {}", e))?
 }
 
+/// "Upgrade to Kelvin" for the open photo, whose edit is `edit`
+/// (`white_balance::upgrade_to_kelvin`): the keys to set, `None` when it has no relative white or
+/// is not a RAW with a usable colour matrix.
+#[tauri::command]
+async fn upgrade_white_balance(
+    edit: Value,
+    app_handle: tauri::AppHandle,
+) -> Result<Option<serde_json::Map<String, Value>>, String> {
+    tokio::task::spawn_blocking(move || {
+        let photo = open_photo(&app_handle.state::<AppState>())?;
+        Ok(open_photo_camera(&photo, true)
+            .and_then(|camera| white_balance::upgrade_to_kelvin(&edit, &camera)))
+    })
+    .await
+    .map_err(|e| format!("Task panicked: {}", e))?
+}
+
 /// Zone Color Grading's Alt/Option mask preview: where the chosen `zones` colour the Develop
 /// preview (`zone_tint::ZoneWeights` over the `zoneTint` probe's smoothed lightness), as the mask
 /// overlay's red PNG data URL at the preview's size.
@@ -3045,6 +3062,7 @@ pub fn run() {
             pick_white_balance,
             estimate_auto_white_balance,
             fit_white_balance,
+            upgrade_white_balance,
             generate_zone_tint_overlay,
             ai_denoise::get_ai_denoise_cache_size,
             ai_denoise::clear_ai_denoise_cache,
@@ -3196,6 +3214,7 @@ pub fn run() {
             lens_correction::get_lensfun_lenses_for_maker,
             lens_correction::get_lens_correction_info,
             file_management::upgrade_lens_correction_for_paths,
+            file_management::upgrade_white_balance_for_paths,
             negative_conversion::preview_negative_conversion,
             negative_conversion::convert_negatives,
             lights_out_cover::set_lights_out_cover,

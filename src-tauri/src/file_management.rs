@@ -6145,6 +6145,50 @@ pub async fn upgrade_lens_correction_for_paths(
     })
 }
 
+/// "Upgrade to Kelvin" for every path (decision 6 in `KELVIN_WB_PLAN.md`): a RAW whose edit has
+/// a relative white gets the Kelvin white it comes closest to (`white_balance::upgrade_to_kelvin`),
+/// its camera read by a fast decode. Other photos are left as they are, without a decode.
+#[tauri::command]
+pub async fn upgrade_white_balance_for_paths(
+    paths: Vec<String>,
+    history_label: String,
+    app_handle: AppHandle,
+) -> Result<(), String> {
+    let paths = tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .into_par_iter()
+            .filter(|path| {
+                let (source_path, sidecar_path) = parse_virtual_path(path);
+                is_raw_file(&source_path)
+                    && crate::white_balance::has_relative_white(
+                        &crate::exif_processing::load_sidecar(&sidecar_path).adjustments,
+                    )
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    edit_decoded_paths(
+        paths,
+        history_label,
+        app_handle,
+        "upgrade to Kelvin",
+        |decoded, metadata| {
+            let source = decoded.source_path.to_string_lossy();
+            let keys = crate::white_balance::camera_white(&source).and_then(|camera| {
+                crate::white_balance::upgrade_to_kelvin(&metadata.adjustments, &camera)
+            });
+            match (keys, metadata.adjustments.as_object_mut()) {
+                (Some(keys), Some(adjustments)) => {
+                    adjustments.extend(keys);
+                    true
+                }
+                _ => false,
+            }
+        },
+    )
+}
+
 /// Changes every path's sidecar with `edit` (`false`: nothing to change, nothing written),
 /// records the change as the history step `history_label`, syncs its XMP, then renders its
 /// thumbnail again, in the background.

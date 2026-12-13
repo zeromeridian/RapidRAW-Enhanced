@@ -1,5 +1,5 @@
 import { useState, useMemo, CSSProperties } from 'react';
-import { Pipette, Sliders } from 'lucide-react';
+import { Info, Pipette, Sliders } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import Slider from '../ui/Slider';
@@ -24,7 +24,8 @@ import PointColorPanel from './PointColor';
 import AdjustmentSlider from './AdjustmentSlider';
 import AdjustmentTool from './AdjustmentTool';
 import Dropdown from '../ui/Dropdown';
-import { useAsShotWhite, useWhiteBalanceModeChange } from '../../hooks/useWhiteBalance';
+import Button from '../ui/Button';
+import { upgradeWhiteBalance, useAsShotWhite, useWhiteBalanceModeChange } from '../../hooks/useWhiteBalance';
 import {
   WhiteBalanceMode,
   getWhiteBalanceMode,
@@ -498,6 +499,20 @@ export default function ColorPanel({
           )
         }
       >
+        {!isForMask && asShotWhite && !isKelvinWhiteBalance && (
+          <div className="mb-2 p-3 bg-surface rounded-md border border-surface flex flex-col gap-2">
+            <Text as="div" variant={TextVariants.small} className="flex items-center gap-2">
+              <Info size={16} className="shrink-0" />
+              {t('adjustments.color.relativeWhiteBalance')}
+            </Text>
+            <Button
+              className="bg-surface text-text-primary w-full"
+              onClick={() => upgradeWhiteBalance(adjustments, setAdjustments)}
+            >
+              {t('adjustments.color.upgradeWhiteBalance')}
+            </Button>
+          </div>
+        )}
         {!isForMask && (isKelvinWhiteBalance || !asShotWhite) && (
           <div className="mb-2">
             <Dropdown<WhiteBalanceMode>

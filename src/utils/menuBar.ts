@@ -310,6 +310,7 @@ export const MENU_BAR: MenuDefinition[] = [
       command('autoLensCorrection', 'contextMenus.editor.autoLensCorrection'),
       action('auto_straighten', 'contextMenus.editor.autoStraighten'),
       command('upgradeLensCorrection', 'menuBar.items.upgradeLensCorrection'),
+      command('upgradeWhiteBalance', 'menuBar.items.upgradeWhiteBalance'),
       action('toggle_black_and_white', 'adjustments.color.blackAndWhite'),
       SEPARATOR,
       action('toggle_clipping', 'ui.waveform.tooltips.showClipping'),
