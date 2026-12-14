@@ -34,6 +34,7 @@ proptest = "1"
 cube_io = { path = "crates/lut_studio/cube_io" }
 decompose = { path = "crates/lut_studio/decompose" }
 engine = { path = "crates/lut_studio/engine" }
+matcher = { path = "crates/lut_studio/matcher" }
 project = { path = "crates/lut_studio/project" }
 testkit = { path = "crates/lut_studio/testkit" }
 
@@ -114,6 +115,7 @@ zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2
 cube_io.workspace = true
 decompose.workspace = true
 engine.workspace = true
+matcher.workspace = true
 project.workspace = true
 # LUT Studio's built-in test chart (`lut_studio/render.rs`); the crate has no dependencies.
 testkit.workspace = true

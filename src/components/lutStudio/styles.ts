@@ -12,5 +12,11 @@ export const toggleButtonClass = (isOn: boolean) =>
     isOn ? 'bg-accent text-button-text' : 'bg-surface text-text-primary hover:bg-card-active'
   }`;
 
+/** A text button in the filmstrip's head (Add Photos…, the reference groups); `isOn` marks the chosen group. */
+export const stripButtonClass = (isOn = false) =>
+  `flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs transition-colors ${
+    isOn ? 'bg-surface text-text-primary' : 'text-text-secondary hover:bg-surface hover:text-text-primary'
+  }`;
+
 /** A note that needs attention: a missing base, a cube that can't be turned into sliders. */
 export const NOTE_CLASS = 'rounded-md bg-surface px-2.5 py-2';

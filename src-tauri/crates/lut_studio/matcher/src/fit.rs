@@ -291,12 +291,27 @@ pub fn lm<F>(f: &F, p: &mut [f64; PARAMS], free: &[usize], iters: usize, lambda0
 where
     F: Fn(&[f64; PARAMS]) -> Vec<f64> + Sync,
 {
+    lm_until(f, p, free, iters, lambda0, &|| false);
+}
+
+/// [`lm`] that also ends, keeping the best `p` so far, once `stop` returns
+/// true (checked before every step).
+pub fn lm_until<F>(
+    f: &F,
+    p: &mut [f64; PARAMS],
+    free: &[usize],
+    iters: usize,
+    lambda0: f64,
+    stop: &dyn Fn() -> bool,
+) where
+    F: Fn(&[f64; PARAMS]) -> Vec<f64> + Sync,
+{
     let bounds = bounds();
     let mut r = f(p);
     let mut c = cost(&r);
     let mut lambda = lambda0;
     for _ in 0..iters {
-        if c < 1e-12 {
+        if c < 1e-12 || stop() {
             break;
         }
         // Forward differences, 1% of each range, stepping inward at a bound.
@@ -364,6 +379,17 @@ const JOINT_STEPS: usize = 6;
 /// The fit over the given kinds: each group in turn, then all of them
 /// together.
 pub fn fit(targets: &[Target], source: &[Vec<Rgb>], kinds: &[Kind]) -> [f64; PARAMS] {
+    fit_until(targets, source, kinds, &|| false).expect("never stopped")
+}
+
+/// [`fit`] that gives up, with `None`, once `stop` returns true (checked
+/// before every solver step).
+pub fn fit_until(
+    targets: &[Target],
+    source: &[Vec<Rgb>],
+    kinds: &[Kind],
+    stop: &dyn Fn() -> bool,
+) -> Option<[f64; PARAMS]> {
     let mut p = identity();
     let mut all_free = Vec::new();
     let mut all_kinds = Vec::new();
@@ -379,7 +405,7 @@ pub fn fit(targets: &[Target], source: &[Vec<Rgb>], kinds: &[Kind]) -> [f64; PAR
                 &free,
             )
         };
-        lm(&f, &mut p, &free, 25, 1e-2);
+        lm_until(&f, &mut p, &free, 25, 1e-2, stop);
         all_free.extend(free);
         all_kinds.push(kind);
     }
@@ -390,8 +416,8 @@ pub fn fit(targets: &[Target], source: &[Vec<Rgb>], kinds: &[Kind]) -> [f64; PAR
             &all_free,
         )
     };
-    lm(&f, &mut p, &all_free, JOINT_STEPS, 0.1);
-    p
+    lm_until(&f, &mut p, &all_free, JOINT_STEPS, 0.1, stop);
+    (!stop()).then_some(p)
 }
 
 /// Weighted RMS error of measurements against targets (the report's score;

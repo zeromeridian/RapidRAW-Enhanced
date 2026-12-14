@@ -432,7 +432,7 @@ function App() {
   const isLibraryGridShown = activeView === 'library' && !selectedImage;
   // LUT Studio keeps Develop and the Library mounted but hidden, so leaving it returns to them as they were.
   const isLutStudio = activeView === 'lutStudio';
-  const isPickingPreviewPhotos = useLutStudioStore((state) => state.isPickingPhotos);
+  const isPickingLutStudioPhotos = useLutStudioStore((state) => state.photoPick !== null);
   useLutStudioCloseGuard();
   // Develop has its own Export panel, so the Library's right panels never show beside it.
   const libraryRightPanel =
@@ -915,7 +915,7 @@ function App() {
           <div className="flex flex-row grow h-full min-h-0">
             {!shouldHideFolderTree && !isLutStudio && renderFolderTree()}
             <div className="relative flex-1 flex flex-col min-w-0">
-              {isPickingPreviewPhotos && isLibraryGridShown && <LutStudioPickBar />}
+              {isPickingLutStudioPhotos && isLibraryGridShown && <LutStudioPickBar />}
               {isLutStudio && (
                 <LutStudioView requestThumbnails={requestThumbnails} thumbnailAspectRatio={thumbnailAspectRatio} />
               )}

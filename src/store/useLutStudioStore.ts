@@ -2,6 +2,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import i18n from 'i18next';
 import { toast } from 'react-toastify';
 import { create } from 'zustand';
+import { useEditorStore } from './useEditorStore';
 import { useUIStore } from './useUIStore';
 import { runShortcutAction } from '../hooks/useKeyboardShortcuts';
 import * as api from '../utils/lutStudio/api';
@@ -11,6 +12,7 @@ import type {
   ImportedBase,
   Layer,
   LayerDefaults,
+  MatchOutcome,
   Picked,
   Point,
   Project,
@@ -18,6 +20,7 @@ import type {
 import * as model from '../utils/lutStudio/model';
 import { BASE_ID, History, type Path, UNTITLED, allLayers, hasBase } from '../utils/lutStudio/model';
 import type { CompareMode } from '../utils/lutStudio/renderer';
+import { pickImportFiles } from '../utils/importSettings';
 import { confirmWithAppModal } from '../utils/settingsBackup';
 import { UI_STATE_LISTS, currentUiState, rememberUiState } from '../utils/uiState';
 
@@ -40,8 +43,21 @@ interface LutStudioState {
   compareMode: CompareMode;
   /** The split line across the photo, 0–1 from the left. */
   split: number;
-  /** Add Photos…: the Library is shown to choose photos (`LutStudioPickBar`). */
-  isPickingPhotos: boolean;
+  /** Add Photos… or Add from Library…: the Library is shown to choose preview photos or reference stills
+   *  (`LutStudioPickBar`). */
+  photoPick: 'preview' | 'references' | null;
+  /** Match References: the reference stills replace the filmstrip and the Match panel the inspector. */
+  isMatching: boolean;
+  /** The reference group chosen (`shownMatchGroup`). */
+  matchGroup: string | null;
+  /** A group made with + Group and not filled yet (a group exists only through its stills). */
+  extraGroup: string | null;
+  /** Lock tone: match colour only; black, white and contrast stay as they are. */
+  lockTone: boolean;
+  /** The running match, or how the last one ended (a stopped match leaves nothing). */
+  match: 'running' | Exclude<MatchOutcome, { kind: 'stopped' }> | null;
+  /** The last match's suggestion was added as a layer. */
+  isMatchAdded: boolean;
   isExportDialogOpen: boolean;
   /** "Show where it applies": the preview shows the selected layer's tone range as a mask. */
   isShowingRange: boolean;
@@ -72,7 +88,13 @@ export const useLutStudioStore = create<LutStudioState>(() => ({
   activePhoto: null,
   compareMode: 'split',
   split: 0.5,
-  isPickingPhotos: false,
+  photoPick: null,
+  isMatching: false,
+  matchGroup: null,
+  extraGroup: null,
+  lockTone: false,
+  match: null,
+  isMatchAdded: false,
   isExportDialogOpen: false,
   isShowingRange: false,
   selectedPoint: null,
@@ -115,7 +137,10 @@ function startProject(project: Project, path: string | null, unknownKeys: string
     decomposition: null,
     canUndo: false,
     canRedo: false,
+    matchGroup: null,
+    extraGroup: null,
   });
+  clearLutMatch();
   selectLutRow(firstRow(project));
 }
 
@@ -421,6 +446,132 @@ export function applyLutDecomposition() {
 /** Keep the cube: the result is dropped. */
 export const keepLutBase = () => useLutStudioStore.setState({ decomposition: null });
 
+// ---------------------------------------------------------------- reference matching
+
+/** Develop's open photo and its edit, which may not be saved yet: preview photos render with it. */
+export const activeLutEdit = (): api.ActiveEdit => {
+  const editor = useEditorStore.getState();
+  return { activePath: editor.selectedImage?.path ?? null, activeAdjustments: editor.adjustments };
+};
+
+/** The last groups worked out, so `lutMatchGroups` gives the same array while its inputs stay the same (a
+ *  selector that returns a new array on every call re-renders without end). */
+let groupsCache: { project: Project | null; extraGroup: string | null; groups: { name: string; count: number }[] } = {
+  project: null,
+  extraGroup: null,
+  groups: [],
+};
+
+/** The reference groups, with a new one not filled yet. */
+export const lutMatchGroups = ({ project, extraGroup }: LutStudioState) => {
+  if (groupsCache.project !== project || groupsCache.extraGroup !== extraGroup) {
+    groupsCache = { project, extraGroup, groups: project ? model.groupsOf(project, extraGroup ?? undefined) : [] };
+  }
+  return groupsCache.groups;
+};
+
+/** The group shown: the one chosen while it exists, else the first, else the default one. */
+export const shownMatchGroup = (state: LutStudioState) => {
+  const groups = lutMatchGroups(state);
+  return state.matchGroup && groups.some((group) => group.name === state.matchGroup)
+    ? state.matchGroup
+    : (groups[0]?.name ?? model.DEFAULT_GROUP);
+};
+
+/** Counts matches, so the answer of one that was cancelled or replaced is ignored. */
+let matchRun = 0;
+
+/** Drops the last match's result, stopping it if it is still running. */
+export function clearLutMatch() {
+  if (useLutStudioStore.getState().match === 'running') void api.cancelMatch();
+  matchRun++;
+  useLutStudioStore.setState({ match: null, isMatchAdded: false });
+}
+
+/** Match References on or off; the point tools, tone range and area views end with it. */
+export function toggleLutMatching() {
+  const isMatching = !useLutStudioStore.getState().isMatching;
+  if (!isMatching) clearLutMatch();
+  useLutStudioStore.setState({ isMatching, picking: null, isShowingRange: false, isShowingArea: false });
+}
+
+export function pickLutMatchGroup(group: string) {
+  if (group === shownMatchGroup(useLutStudioStore.getState())) return;
+  clearLutMatch();
+  useLutStudioStore.setState({ matchGroup: group });
+}
+
+/** + Group: a new, empty group, named "Look 2", "Look 3"…. */
+export function newLutMatchGroup() {
+  const { project } = useLutStudioStore.getState();
+  if (!project) return;
+  const name = model.newGroupName(project);
+  clearLutMatch();
+  useLutStudioStore.setState({ extraGroup: name, matchGroup: name });
+}
+
+export function renameLutMatchGroup(to: string) {
+  const state = useLutStudioStore.getState();
+  const from = shownMatchGroup(state);
+  const name = to.trim();
+  if (!name || name === from) return;
+  if (state.extraGroup === from) useLutStudioStore.setState({ extraGroup: name });
+  else editLutProject((project) => model.renameGroup(project, from, name));
+  useLutStudioStore.setState({ matchGroup: name });
+}
+
+/** Adds stills to the shown group; a result for the group as it was is dropped. */
+export function addLutReferences(paths: string[]) {
+  const state = useLutStudioStore.getState();
+  const group = shownMatchGroup(state);
+  editLutProject((project) => model.addReferences(project, group, paths));
+  if (state.extraGroup === group) useLutStudioStore.setState({ extraGroup: null });
+  useLutStudioStore.setState({ matchGroup: group });
+  clearLutMatch();
+}
+
+/** Add Files…: stills from anywhere on disk, in any format ThisIsRAW reads. */
+export async function pickLutReferenceFiles() {
+  const paths = await pickImportFiles(i18n.t('lutStudio.references.addFilesTitle'));
+  if (paths) addLutReferences(paths);
+}
+
+export function removeLutReference(path: string) {
+  const group = shownMatchGroup(useLutStudioStore.getState());
+  editLutProject((project) => model.removeReference(project, group, path));
+  clearLutMatch();
+}
+
+export const setLutLockTone = (lockTone: boolean) => useLutStudioStore.setState({ lockTone });
+
+/** Matches the shown group, off the main thread; Cancel (`clearLutMatch`) stops it. */
+export async function matchLutReferences() {
+  const state = useLutStudioStore.getState();
+  const { project, lockTone } = state;
+  if (!project || state.match === 'running') return;
+  const run = ++matchRun;
+  useLutStudioStore.setState({ match: 'running', isMatchAdded: false });
+  try {
+    const outcome = await api.matchReferences(project, shownMatchGroup(state), lockTone, activeLutEdit());
+    if (run !== matchRun) return;
+    useLutStudioStore.setState({ match: outcome.kind === 'stopped' ? null : outcome });
+  } catch (err) {
+    if (run !== matchRun) return;
+    useLutStudioStore.setState({ match: null });
+    toast.error(i18n.t('lutStudio.match.failed', { error: String(err) }));
+  }
+}
+
+/** Add as Layer: the suggestion becomes an ordinary Grade layer at the end, selected. */
+export function addLutMatchLayer() {
+  const { project, match, isMatchAdded } = useLutStudioStore.getState();
+  if (!project || match === null || match === 'running' || match.kind !== 'matched' || isMatchAdded) return;
+  const added = model.addSuggestion(project, match.group, match.params);
+  editLutProject(() => added.project);
+  selectLutRow(added.id);
+  useLutStudioStore.setState({ isMatchAdded: true });
+}
+
 /**
  * The project with `paths` added to its preview photos, skipping ones it has. Any Library photo can be one
  * (RAW files and virtual copies too, as ThisIsRAW renders them), so `model.ts`'s `addPhotos`, which keeps
@@ -458,7 +609,7 @@ export const shownPreviewPhoto = (state: LutStudioState) => {
 
 /**
  * Opens LUT Studio, with a new project the first time; the photos selected in the Library (or the photo open
- * in Develop) join its preview photos (decision 5).
+ * in Develop) join its preview photos (decision 5), or the shown reference group after Add from Library….
  */
 export async function enterLutStudio(selectedPaths: string[]) {
   if (!useLutStudioStore.getState().project) {
@@ -469,18 +620,27 @@ export async function enterLutStudio(selectedPaths: string[]) {
       return;
     }
   }
-  if (selectedPaths.length > 0) addPreviewPhotos(selectedPaths);
-  useLutStudioStore.setState({ isPickingPhotos: false, readouts: currentUiState('lutStudioReadouts') ?? 'words' });
+  if (selectedPaths.length > 0) {
+    if (useLutStudioStore.getState().photoPick === 'references') addLutReferences(selectedPaths);
+    else addPreviewPhotos(selectedPaths);
+  }
+  useLutStudioStore.setState({ photoPick: null, readouts: currentUiState('lutStudioReadouts') ?? 'words' });
   useUIStore.getState().setUI({ activeView: 'lutStudio' });
 }
 
-/** Add Photos…: the Library is shown with `LutStudioPickBar`, which comes back through `enterLutStudio`. */
-export function pickPreviewPhotos() {
-  useLutStudioStore.setState({ isPickingPhotos: true });
+/** Shows the Library with `LutStudioPickBar`, which comes back through `enterLutStudio`. */
+function pickFromLibrary(photoPick: 'preview' | 'references') {
+  useLutStudioStore.setState({ photoPick });
   leaveLutStudio();
   // The Library's grid, also when a photo is open in Develop (which stays as the Library's active photo).
   runShortcutAction('show_library_grid');
 }
+
+/** Add Photos…: preview photos from anywhere in the Library. */
+export const pickPreviewPhotos = () => pickFromLibrary('preview');
+
+/** Add from Library…: reference stills for the shown group. */
+export const pickLutReferencesFromLibrary = () => pickFromLibrary('references');
 
 /** Leaves LUT Studio for the Library or Develop, as it was before; the project stays open. */
 export const leaveLutStudio = () => useUIStore.getState().setUI({ activeView: 'library' });

@@ -1,9 +1,10 @@
-// Readouts in words and in numbers for point edits and the checks; the Words / Numbers switch picks which one
-// shows, and the other is in the tooltip (`ToneRange`'s `Readout`). Adapted from Huebend's `ui/src/words.ts`
-// (`SOURCE.md`): worded with i18next, Huebend's cut-offs kept. Colour names come from the core as codes.
+// Readouts in words and in numbers for point edits, the checks and reference matching; the Words / Numbers
+// switch picks which one shows, and the other is in the tooltip (`ToneRange`'s `Readout`). Adapted from
+// Huebend's `ui/src/words.ts` and `src-tauri/src/words.rs` (`SOURCE.md`): worded with i18next, Huebend's
+// cut-offs kept. Colour names, tints and band hues come from the core as codes.
 
 import i18n, { type ParseKeys, type TOptions } from 'i18next';
-import type { BandingPath, ColourName } from './api';
+import type { BandColour, BandingPath, ColourName, Tint } from './api';
 import type { CheckResult } from './check';
 
 /** A readout's two forms. */
@@ -121,6 +122,130 @@ export function banding(
       ...where,
       colour: rgb(at8),
     }),
+  };
+}
+
+const DASH = '—';
+const same = (text: string): ReadoutText => ({ words: text, numbers: text });
+
+/** A zone tint: "clear orange" / "orange 18". */
+export function tint(value: Tint | null): ReadoutText {
+  if (!value) return same(DASH);
+  if (value.strength < 1) return same(t('lutStudio.match.neutral'));
+  const hue = t(`lutStudio.colour.hue.${value.hue}`);
+  const strength = grade<string>(
+    value.strength,
+    [
+      [4, 'faint'],
+      [10, 'slight'],
+      [20, 'clear'],
+      [35, 'strong'],
+    ],
+    'veryStrong',
+  );
+  return {
+    words: t(`lutStudio.match.tint.${strength}`, { hue }),
+    numbers: t('lutStudio.match.tint.numbers', { hue, strength: value.strength }),
+  };
+}
+
+/** Band `band`'s typical colour: "reddish orange, muted" / "48° · 5". */
+export function bandColour(band: string, value: BandColour | null): ReadoutText {
+  if (!value) return same(DASH);
+  const name = t(`lutStudio.colour.hue.${band}`);
+  const hue = value.leaning
+    ? t(`lutStudio.match.leaning.${value.leaning}`, { hue: name })
+    : t('lutStudio.match.trueHue', { hue: name });
+  const colour = grade<string>(
+    value.colour / 100,
+    [
+      [0.03, 'greyish'],
+      [0.06, 'muted'],
+      [0.1, 'moderate'],
+      [0.16, 'rich'],
+    ],
+    'vivid',
+  );
+  return {
+    words: t('lutStudio.match.band.words', { hue, colour: t(`lutStudio.match.band.colour.${colour}`) }),
+    numbers: t('lutStudio.match.band.numbers', { hue: value.hue, colour: value.colour }),
+  };
+}
+
+/** Each overall measure's words, by its value (0–1). */
+const TONE_SCALES: Record<string, [[number, string][], string]> = {
+  colourPeak: [
+    [
+      [0.06, 'muted'],
+      [0.12, 'moderate'],
+      [0.2, 'rich'],
+    ],
+    'vivid',
+  ],
+  black: [
+    [
+      [0.08, 'deep'],
+      [0.18, 'soft'],
+      [0.3, 'lifted'],
+    ],
+    'faded',
+  ],
+  middle: [
+    [
+      [0.3, 'veryDark'],
+      [0.45, 'dark'],
+      [0.6, 'medium'],
+      [0.72, 'bright'],
+    ],
+    'veryBright',
+  ],
+  white: [
+    [
+      [0.7, 'grey'],
+      [0.85, 'dim'],
+      [0.95, 'soft'],
+    ],
+    'bright',
+  ],
+};
+
+/** An overall measure (`colourPeak`, `black`, `middle`, `white`): "soft" / "12". */
+export function tone(measure: string, value: number | null): ReadoutText {
+  if (value === null) return same(DASH);
+  const [scale, last] = TONE_SCALES[measure];
+  return {
+    words: t(`lutStudio.match.tone.${measure}.${grade(value, scale, last)}`),
+    numbers: String(Math.round(value * 100)),
+  };
+}
+
+/** The difference to the references (0 = matches): "close" / "2.4". */
+export function matchScore(value: number): ReadoutText {
+  const words = grade<string>(
+    value,
+    [
+      [1, 'matches'],
+      [3, 'close'],
+      [7, 'someWayOff'],
+    ],
+    'farOff',
+  );
+  return { words: t(`lutStudio.match.score.${words}`), numbers: value.toFixed(1) };
+}
+
+/** How long a match took: "in a moment" / "in 1.2 s". */
+export function matchTime(ms: number): ReadoutText {
+  const words = grade<string>(
+    ms,
+    [
+      [1500, 'moment'],
+      [10000, 'fewSeconds'],
+    ],
+    'while',
+  );
+  return {
+    words: t(`lutStudio.match.time.${words}`),
+    numbers: t('lutStudio.match.time.seconds', { seconds: (ms / 1000).toFixed(1) }),
   };
 }
 

@@ -194,6 +194,57 @@ export interface BandingView {
   at_name: ColourName;
 }
 
+/** A zone tint as a wheel sets it: strength 0–100 (below 1 neutral) and its HSL band. */
+export interface Tint {
+  strength: number;
+  hue: string;
+}
+
+/** A band's typical colour: hue (degrees), colour (×100), and the band it leans towards, or null when true. */
+export interface BandColour {
+  hue: number;
+  colour: number;
+  leaning: string | null;
+}
+
+/** One line of a match report (`matching.rs`): the references, the photos now and with the suggestion. */
+export interface MatchRow<T> {
+  /** A zone (`shadows`…), band (`red`…) or measure (`colourPeak`, `black`, `middle`, `white`). */
+  label: string;
+  target: T | null;
+  before: T | null;
+  after: T | null;
+  /** Whether the suggestion comes close to the references; null when not fitted. */
+  close: boolean | null;
+  /** The references disagree on it, so it counted for half. */
+  low_confidence: boolean;
+  fitted: boolean;
+}
+
+/** A reference match: the suggested Grade layer's params and the report. */
+export interface MatchView {
+  group: string;
+  params: Params;
+  report: { tints: MatchRow<Tint>[]; bands: MatchRow<BandColour>[]; overall: MatchRow<number>[] };
+  score_before: number;
+  score_after: number;
+  /** No preview photo could be used: only the tints were matched, against neutral greys. */
+  neutral_source: boolean;
+  references: number;
+  photos: number;
+  /** File names of references that couldn't be rendered. */
+  skipped: string[];
+  millis: number;
+}
+
+/** How a match ended. */
+export type MatchOutcome =
+  | ({ kind: 'matched' } & MatchView)
+  | { kind: 'noReferences' }
+  | { kind: 'unreadable'; skipped: string[] }
+  | { kind: 'clipped'; name: string }
+  | { kind: 'stopped' };
+
 /** Test colours and what the exported cube gives for them (sampled as ThisIsRAW samples it), for Check
  *  Accuracy. */
 export interface CheckTargets {
@@ -308,12 +359,47 @@ export function testChart(): Promise<Photo> {
 /** Tells the core whether the project has unsaved changes, for macOS Quit (`quit.rs`). */
 export const setUnsaved = (unsaved: boolean) => invoke<void>(Invokes.LutStudioSetUnsaved, { unsaved });
 
-/** A preview photo from `render.rs`'s 16-bit format. */
-function photoFrom(buf: ArrayBuffer): Photo {
-  const view = new DataView(buf);
+/** A reference still finished with its whole look, as a match measures it. */
+export const renderReference = async (path: string) =>
+  photoFrom(await invoke<ArrayBuffer>(Invokes.LutStudioRenderReference, { path }));
+
+/** Develop's open photo and its edit (which may not be saved yet), for renders of the preview photos. */
+export interface ActiveEdit {
+  activePath: string | null;
+  activeAdjustments: unknown;
+}
+
+/** Matches `group`'s references, with the preview photos through the current layers. */
+export const matchReferences = (project: Project, group: string, lockTone: boolean, active: ActiveEdit) =>
+  invoke<MatchOutcome>(Invokes.LutStudioMatchReferences, { project, group, lockTone, ...active });
+
+/** Stops the running match; it ends as `stopped`. */
+export const cancelMatch = () => invoke<void>(Invokes.LutStudioCancelMatch);
+
+/** Each preview photo, small, now and with the suggestion. */
+export async function matchStrip(project: Project, params: Params, active: ActiveEdit): Promise<[Photo, Photo][]> {
+  const buf = await invoke<ArrayBuffer>(Invokes.LutStudioMatchStrip, { project, params, ...active });
+  const pairs: [Photo, Photo][] = [];
+  let at = 4;
+  for (let i = new DataView(buf).getUint32(0, true); i > 0; i--) {
+    const now = photoFrom(buf, at);
+    at += photoBytes(now);
+    const then = photoFrom(buf, at);
+    at += photoBytes(then);
+    pairs.push([now, then]);
+  }
+  return pairs;
+}
+
+/** A photo's size in `render.rs`'s 16-bit format. */
+const photoBytes = (photo: Photo) => 12 + photo.width * photo.height * 8;
+
+/** A photo from `render.rs`'s 16-bit format, starting `at` bytes into `buf`. */
+function photoFrom(buf: ArrayBuffer, at = 0): Photo {
+  const view = new DataView(buf, at);
   const width = view.getUint32(0, true);
   const height = view.getUint32(4, true);
-  const values = new Uint16Array(buf, 12, width * height * 4);
+  const values = new Uint16Array(buf, at + 12, width * height * 4);
   const pixels = new Float32Array(values.length);
   for (let i = 0; i < values.length; i++) pixels[i] = values[i] / 65535;
   return { width, height, pixels, usesStepsAfterLut: view.getUint32(8, true) === 1 };

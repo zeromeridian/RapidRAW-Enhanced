@@ -31,6 +31,8 @@ pub enum MatchError {
     NoReferences,
     #[error("reference {0} is almost all pure black or white, so there's nothing to measure")]
     Clipped(usize),
+    #[error("the match was stopped")]
+    Stopped,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -116,6 +118,18 @@ pub fn suggest(
     sources: &[Vec<Rgb>],
     options: &Options,
 ) -> Result<Suggestion, MatchError> {
+    suggest_until(references, sources, options, &|| false)
+}
+
+/// [`suggest`] that gives up with [`MatchError::Stopped`] once `stop`
+/// returns true (checked before every fitter step), so a running match can
+/// be cancelled.
+pub fn suggest_until(
+    references: &[Vec<Rgb>],
+    sources: &[Vec<Rgb>],
+    options: &Options,
+    stop: &dyn Fn() -> bool,
+) -> Result<Suggestion, MatchError> {
     if references.is_empty() {
         return Err(MatchError::NoReferences);
     }
@@ -138,7 +152,7 @@ pub fn suggest(
         .filter(|&k| !neutral || k == Kind::Zone)
         .collect();
 
-    let p = fit::fit(&targets, &source, &kinds);
+    let p = fit::fit_until(&targets, &source, &kinds, stop).ok_or(MatchError::Stopped)?;
     let params = fit::to_json(&p);
     // The report measures the params as written (rounded), like the app
     // will apply them.
@@ -164,4 +178,37 @@ pub fn suggest(
         report,
         neutral_source: neutral,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// A warm reference: the neutral stand-in pushed towards orange.
+    fn warm() -> Vec<Rgb> {
+        neutral_source()
+            .into_iter()
+            .map(|[r, g, b]| [(r + 0.05).min(0.98), g, (b - 0.05).max(0.02)])
+            .collect()
+    }
+
+    #[test]
+    fn a_stopped_match_gives_up() {
+        let refs = vec![warm()];
+        let stopped = suggest_until(&refs, &[], &Options::default(), &|| true);
+        assert_eq!(stopped.unwrap_err(), MatchError::Stopped);
+        // Stopped part-way, after a few solver steps.
+        let steps = Cell::new(0);
+        let stop = || {
+            steps.set(steps.get() + 1);
+            steps.get() > 3
+        };
+        let stopped = suggest_until(&refs, &[], &Options::default(), &stop);
+        assert_eq!(stopped.unwrap_err(), MatchError::Stopped);
+        // Never stopped: the same as `suggest`.
+        let never = suggest_until(&refs, &[], &Options::default(), &|| false).unwrap();
+        let plain = suggest(&refs, &[], &Options::default()).unwrap();
+        assert_eq!(never.params, plain.params);
+    }
 }

@@ -57,6 +57,14 @@ change below.
    `ArrayLike<number>` instead of a byte array, and the doc says "RGB
    values (bytes, or floats)", because ThisIsRAW picks from the 16-bit
    preview (see "Deviations" below). The arithmetic is unchanged.
+5. **A match can be stopped** (`matcher/src/fit.rs`, `matcher/src/lib.rs`;
+   owner, 2026-12-14: Cancel stops the fit). `fit::lm_until` and
+   `fit::fit_until` take a `stop` closure that the Levenberg–Marquardt
+   loop checks after each iteration; `fit_until` returns `None` when it
+   stopped. `suggest_until` passes it through and returns the new
+   `MatchError::Stopped`. `lm`, `fit` and `suggest` keep their signatures
+   and results (they never stop). New test `a_stopped_match_gives_up` in
+   `lib.rs`.
 
 ## App files taken from Huebend
 
@@ -98,7 +106,26 @@ then its ThisIsRAW path:
     pick, point info, area bake and the banding check. Results carry
     numbers and codes (`BandingPath`, `ColourName`), not English text.
   - `src-tauri/src/words.rs` → `src-tauri/src/lut_studio/words.rs`:
-    `colour_name` only, returning a tagged `ColourName` code.
+    `colour_name`, returning a tagged `ColourName` code, and the match
+    report's `tint` and `band`, returning numbers and hue codes (`Tint`,
+    `BandColour`), not English text.
+  - `src-tauri/src/matching.rs` → `src-tauri/src/lut_studio/matching.rs`:
+    groups, the match and the strip. The report is a tagged `MatchOutcome`
+    of numbers and label codes for the UI to word; stills come from
+    ThisIsRAW's renderer (`render.rs` `render_reference`, the finished
+    render at 512 px) and preview photos through `base::for_preview`; the
+    fit stops when the match is cancelled or replaced (item 5 above).
+    Commands → `src-tauri/src/lut_studio/mod.rs`.
+  - `ui/src/matching.tsx` → `src/components/lutStudio/MatchPanel.tsx`
+    (group, Lock Tone, Match and Cancel, report, score, strip, Add as
+    Layer) and `ReferenceStrip.tsx` (groups and stills, in the
+    filmstrip's place, and the large viewer), with i18next strings; its
+    state and handlers → `src/store/useLutStudioStore.ts`. The preview's
+    split shows "Now" against "With Suggestion" (`LutStudioView.tsx`).
+  - `Thumb` from `ui/src/preview/Preview.tsx` →
+    `src/components/lutStudio/PhotoThumb.tsx`.
+  - The match report's words (tints, band colours, tone scales, score,
+    time) from `ui/src/words.ts` → `src/utils/lutStudio/words.ts`.
   - The check targets of `src-tauri/src/preview.rs` (`check_inputs`,
     `check_targets`) → `src-tauri/src/lut_studio/preview.rs`.
   - `ui/src/points.tsx` → `src/components/lutStudio/PointsPanel.tsx`

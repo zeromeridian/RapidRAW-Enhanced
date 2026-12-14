@@ -2133,6 +2133,156 @@
       "tiedTo": "Tied to",
       "unknownSize": "Unknown"
     },
+    "match": {
+      "added": "Added as a Layer",
+      "addedNote": "An ordinary Grade layer at the end: edit it, lower its opacity or turn it off to compare.",
+      "addLayer": "Add as Layer",
+      "band": {
+        "colour": {
+          "greyish": "grayish",
+          "moderate": "moderate",
+          "muted": "muted",
+          "rich": "rich",
+          "vivid": "vivid"
+        },
+        "numbers": "{{hue}}° · {{colour}}",
+        "words": "{{hue}}, {{colour}}"
+      },
+      "bandName": {
+        "aqua": "Aqua",
+        "blue": "Blue",
+        "green": "Green",
+        "magenta": "Magenta",
+        "orange": "Orange",
+        "purple": "Purple",
+        "red": "Red",
+        "yellow": "Yellow"
+      },
+      "cancel": "Cancel",
+      "clipped": "{{name}} is almost all pure black or white, so there's nothing to measure. Remove it or pick another still.",
+      "close": "Close",
+      "column": {
+        "after": "After",
+        "band": "Band",
+        "measure": "Measure",
+        "now": "Now",
+        "references": "References",
+        "zone": "Zone"
+      },
+      "discard": "Discard",
+      "emptyGroup": "Add stills to this group to match it.",
+      "failed": "Couldn't match the references: {{error}}",
+      "groupName": "Group name",
+      "intro": "Match measures the stills' tints, hues, color and tone, and suggests a Grade layer that takes your photos, as they look now, towards them. You can add it as a layer and edit it like any other.",
+      "leaning": {
+        "aqua": "aqua-leaning {{hue}}",
+        "blue": "bluish {{hue}}",
+        "green": "greenish {{hue}}",
+        "magenta": "magenta-leaning {{hue}}",
+        "orange": "orange-leaning {{hue}}",
+        "purple": "purplish {{hue}}",
+        "red": "reddish {{hue}}",
+        "yellow": "yellowish {{hue}}"
+      },
+      "lockTone": "Lock Tone",
+      "lockToneHelp": "Match color only; keep black, white and contrast as they are",
+      "lowConfidence": "The references disagree here, so it counted for half",
+      "lowConfidenceNote": "The references disagree here, so it counts for half.",
+      "match": "Match",
+      "matchAgain": "Match Again",
+      "matching_one": "Matching {{count}} still…",
+      "matching_other": "Matching {{count}} stills…",
+      "measure": {
+        "black": "Black point",
+        "colourPeak": "Color peak",
+        "middle": "Middle",
+        "white": "White point"
+      },
+      "neutral": "neutral",
+      "neutralSource": "No preview photos, so only the tints were matched, against neutral grays. Add a few of your own photos to match hue, color and tone too.",
+      "noReferences": "“{{group}}” has no references yet: add a few stills first.",
+      "notMatched": "Not matched",
+      "photos_one": "{{count}} photo",
+      "photos_other": "{{count}} photos",
+      "report": {
+        "bands": "Hue and Color by Band",
+        "bandsNote": "(hue° · color)",
+        "overall": "Overall",
+        "tints": "Tints"
+      },
+      "score": {
+        "change": "{{before}} → {{after}}",
+        "close": "close",
+        "farOff": "far off",
+        "label": "Difference to the references",
+        "matches": "matches",
+        "someWayOff": "some way off"
+      },
+      "skipped": "Skipped (couldn't be read): {{names}}.",
+      "stills_one": "{{count}} still",
+      "stills_other": "{{count}} stills",
+      "strip": "Your photos, now and with the suggestion",
+      "stripNote": "matched through your layers",
+      "summary": "Matched {{stills}} {{time}}.",
+      "summaryWithPhotos": "Matched {{stills}} against {{photos}} {{time}}.",
+      "time": {
+        "fewSeconds": "in a few seconds",
+        "moment": "in a moment",
+        "seconds": "in {{seconds}} s",
+        "while": "after a while"
+      },
+      "tint": {
+        "clear": "clear {{hue}}",
+        "faint": "faint {{hue}}",
+        "numbers": "{{hue}} {{strength}}",
+        "slight": "slight {{hue}}",
+        "strong": "strong {{hue}}",
+        "veryStrong": "very strong {{hue}}"
+      },
+      "toneLeast": "Tone counts least of all.",
+      "toneLocked": "Tone is locked, so black and white stay as they are.",
+      "tone": {
+        "black": {
+          "deep": "deep",
+          "faded": "faded",
+          "lifted": "lifted",
+          "soft": "soft"
+        },
+        "colourPeak": {
+          "moderate": "moderate",
+          "muted": "muted",
+          "rich": "rich",
+          "vivid": "vivid"
+        },
+        "middle": {
+          "bright": "bright",
+          "dark": "dark",
+          "medium": "medium",
+          "veryBright": "very bright",
+          "veryDark": "very dark"
+        },
+        "white": {
+          "bright": "bright",
+          "dim": "dim",
+          "grey": "gray",
+          "soft": "soft"
+        }
+      },
+      "toolbar": "Match References",
+      "toolbarHelp": "Suggests a Grade layer that takes your photos towards the look of reference stills",
+      "trueHue": "true {{hue}}",
+      "unreadable": "None of the references in “{{group}}” could be read ({{names}}). Add them again or pick other stills.",
+      "verdict": {
+        "close": "close",
+        "stillOff": "still off"
+      },
+      "withSuggestion": "With Suggestion",
+      "zone": {
+        "highlights": "Highlights",
+        "midtones": "Midtones",
+        "shadows": "Shadows"
+      }
+    },
     "menu": {
       "export": "Export LUT…",
       "new": "New Project",
@@ -2156,7 +2306,8 @@
     "pick": {
       "add_one": "Add {{count}} Photo",
       "add_other": "Add {{count}} Photos",
-      "message": "Select photos to add to “{{name}}”"
+      "message": "Select photos to add to “{{name}}”",
+      "referencesMessage": "Select reference stills to add to “{{group}}”"
     },
     "points": {
       "addAt": "Click to add point {{number}}",
@@ -2286,6 +2437,17 @@
     "readouts": {
       "numbers": "Numbers",
       "words": "Words"
+    },
+    "references": {
+      "addFiles": "Add Files…",
+      "addFilesTitle": "Choose reference stills",
+      "addFromLibrary": "Add from Library…",
+      "empty": "Add stills that share the look you want, from the Library or as files. A Library photo counts with its edit.",
+      "hint": "Stills that share one look. Groups keep different looks apart.",
+      "newGroup": "New Group",
+      "of": "{{index}} of {{count}} · ← →",
+      "remove": "Remove {{name}} from “{{group}}”",
+      "unreadable": "Can't be read"
     },
     "recipe": {
       "color": "Color",

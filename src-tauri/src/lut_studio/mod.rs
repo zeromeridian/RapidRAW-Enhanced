@@ -10,6 +10,7 @@
 
 mod base;
 mod decomposing;
+mod matching;
 mod points;
 mod preview;
 pub mod quit;
@@ -24,21 +25,36 @@ use crate::blocking_command::run_blocking;
 use crate::lut_processing::{forget_lut, get_luts_dir, lut_group_dir};
 use base::BaseCache;
 use project::Project;
-use render::RenderCache;
+use render::{CACHED_REFERENCES, CACHED_RENDERS, RenderCache};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager};
 
 pub const PROJECT_EXT: &str = "lutproj";
 pub const CUBE_EXT: &str = "cube";
 
-/// What LUT Studio keeps between commands: base cubes by hash and recent preview renders.
+/// What LUT Studio keeps between commands: base cubes by hash, recent preview and reference
+/// renders, and the running match's stop flag.
 #[derive(Default)]
 pub struct LutStudioState {
     bases: BaseCache,
-    renders: RenderCache,
+    renders: RenderCache<CACHED_RENDERS>,
+    references: RenderCache<CACHED_REFERENCES>,
+    match_stop: Mutex<Arc<AtomicBool>>,
+}
+
+impl LutStudioState {
+    /// A new match's stop flag; a match still running is stopped, as its result is not wanted.
+    fn start_match(&self) -> Arc<AtomicBool> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let previous = std::mem::replace(&mut *self.match_stop.lock().unwrap(), Arc::clone(&stop));
+        previous.store(true, Ordering::Relaxed);
+        stop
+    }
 }
 
 /// A project as opened from disk.
@@ -434,6 +450,140 @@ pub async fn lut_studio_render_photo(
             active_adjustments,
         )?;
         Ok(Response::new(bytes.as_ref().clone()))
+    })
+    .await
+}
+
+/// A reference still finished with its whole look (binary, see `render::render_reference`): the
+/// tile shows exactly what a match measures.
+#[tauri::command]
+pub async fn lut_studio_render_reference(
+    app_handle: AppHandle,
+    path: String,
+) -> Result<Response, String> {
+    run_blocking(move || {
+        let app_state = app_handle.state::<AppState>();
+        let state = app_handle.state::<LutStudioState>();
+        let bytes = render::render_reference(&app_handle, &app_state, &state.references, &path)?;
+        Ok(Response::new(bytes.as_ref().clone()))
+    })
+    .await
+}
+
+/// The project's preview photos as the LUT reads them (`(width, height, colours)`), each through
+/// its saved edit, or `active_adjustments` for `active_path` (the photo open in Develop). Photos
+/// that fail to render are left out; `None` once `stop` is set.
+fn preview_photos(
+    app_handle: &AppHandle,
+    project: &Project,
+    active_path: Option<&str>,
+    active_adjustments: Option<&Value>,
+    stop: &AtomicBool,
+) -> Option<Vec<(u32, u32, Vec<engine::Rgb>)>> {
+    let app_state = app_handle.state::<AppState>();
+    let state = app_handle.state::<LutStudioState>();
+    let mut photos = Vec::new();
+    for path in &project.preview.images {
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        let active = active_adjustments.filter(|_| active_path == Some(path.as_str()));
+        match render::render_photo(
+            app_handle,
+            &app_state,
+            &state.renders,
+            path,
+            active.cloned(),
+        ) {
+            Ok(bytes) => photos.push(render::rgb_pixels(&bytes)),
+            Err(err) => log::warn!("LUT Studio match: {path} left out: {err}"),
+        }
+    }
+    Some(photos)
+}
+
+/// Matches a reference group (`matching::match_group`): its stills finished with their looks,
+/// the preview photos through the current layers. Starting a match stops one still running.
+#[tauri::command]
+pub async fn lut_studio_match_references(
+    app_handle: AppHandle,
+    project: Project,
+    group: String,
+    lock_tone: bool,
+    active_path: Option<String>,
+    active_adjustments: Option<Value>,
+) -> Result<matching::MatchOutcome, String> {
+    let stop = app_handle.state::<LutStudioState>().start_match();
+    run_blocking(move || {
+        let app_state = app_handle.state::<AppState>();
+        let state = app_handle.state::<LutStudioState>();
+        let mut stills = Vec::new();
+        for path in matching::paths_in(&project, &group) {
+            if stop.load(Ordering::Relaxed) {
+                return Ok(matching::MatchOutcome::Stopped);
+            }
+            let rendered =
+                render::render_reference(&app_handle, &app_state, &state.references, &path);
+            stills.push(matching::Still {
+                name: Path::new(&path)
+                    .file_name()
+                    .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned()),
+                pixels: rendered
+                    .inspect_err(|err| log::warn!("LUT Studio match: {path} skipped: {err}"))
+                    .ok()
+                    .map(|bytes| render::rgb_pixels(&bytes).2),
+            });
+        }
+        let Some(photos) = preview_photos(
+            &app_handle,
+            &project,
+            active_path.as_deref(),
+            active_adjustments.as_ref(),
+            &stop,
+        ) else {
+            return Ok(matching::MatchOutcome::Stopped);
+        };
+        let base = base::for_preview(&project, &state.bases)?;
+        let photos: Vec<_> = photos.into_iter().map(|(_, _, pixels)| pixels).collect();
+        matching::match_group(&project, base, &group, lock_tone, stills, &photos, &|| {
+            stop.load(Ordering::Relaxed)
+        })
+    })
+    .await
+}
+
+/// Stops the running match, if any; it ends as `Stopped`.
+#[tauri::command]
+pub fn lut_studio_cancel_match(app_handle: AppHandle) {
+    let state = app_handle.state::<LutStudioState>();
+    state
+        .match_stop
+        .lock()
+        .unwrap()
+        .store(true, Ordering::Relaxed);
+}
+
+/// The before/after strip for a suggestion (binary, see `matching::strip`).
+#[tauri::command]
+pub async fn lut_studio_match_strip(
+    app_handle: AppHandle,
+    project: Project,
+    params: Value,
+    active_path: Option<String>,
+    active_adjustments: Option<Value>,
+) -> Result<Response, String> {
+    run_blocking(move || {
+        let photos = preview_photos(
+            &app_handle,
+            &project,
+            active_path.as_deref(),
+            active_adjustments.as_ref(),
+            &AtomicBool::new(false),
+        )
+        .unwrap_or_default();
+        let state = app_handle.state::<LutStudioState>();
+        let base = base::for_preview(&project, &state.bases)?;
+        matching::strip(&project, base, &params, &photos).map(Response::new)
     })
     .await
 }

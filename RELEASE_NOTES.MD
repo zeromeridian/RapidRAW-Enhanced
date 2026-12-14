@@ -5,6 +5,32 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.192.1-dev-lutstudio — 2026-12-14
+
+### LUT Studio
+
+- Turning on Match References no longer leaves the window blank.
+
+## 1.192.0-dev-lutstudio — 2026-12-14
+
+### LUT Studio
+
+- Match References: turn it on in the preview's toolbar, add reference
+  stills from the Library or as files, and Match suggests a Grade layer
+  that takes your photos, as they look now, towards the stills' look.
+- Keep stills in named groups and match one group at a time. The
+  filmstrip shows the group's stills while matching; click one to see it
+  large.
+- The report compares the stills' tints, hue and color by band, and
+  tone with your photos before and after the suggestion, with a
+  difference score. Lock Tone matches color only and keeps black, white
+  and contrast as they are.
+- Before you add it, the preview's split shows your photos now and with
+  the suggestion, and a strip shows every preview photo both ways. Add
+  as Layer turns the suggestion into an ordinary Grade layer you can
+  edit.
+- Cancel stops a match that is running.
+
 ## 1.191.1-dev-lutstudio — 2026-12-14
 
 ### LUT Studio

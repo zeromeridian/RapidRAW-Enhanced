@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Eye, EyeOff, Hash, ImagePlus, Loader2, ScanEye, SquareSplitHorizontal, Trash2, Type } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  Hash,
+  ImagePlus,
+  Images,
+  Loader2,
+  ScanEye,
+  SquareSplitHorizontal,
+  Trash2,
+  Type,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
@@ -13,18 +24,20 @@ import ExportLutModal from './ExportLutModal';
 import LayerInspector from './LayerInspector';
 import LayerList from './LayerList';
 import LutPreview from './LutPreview';
+import MatchPanel from './MatchPanel';
 import PointOverlay from './PointOverlay';
 import PointTools from './PointTools';
 import ProjectSettings from './ProjectSettings';
+import ReferenceStrip from './ReferenceStrip';
 import TestChartTile from './TestChartTile';
 import { Readout } from './ToneRange';
-import { PRIMARY_BUTTON_CLASS } from './styles';
+import { PRIMARY_BUTTON_CLASS, stripButtonClass } from './styles';
 import { useContextMenu } from '../../context/ContextMenuContext';
-import { useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import {
   type ReadoutMode,
   TEST_CHART,
+  activeLutEdit,
   isLutStudioDirty,
   pickPreviewPhotos,
   refreshLutBaseStatus,
@@ -34,6 +47,7 @@ import {
   setLutReadouts,
   shownLutPoint,
   shownPreviewPhoto,
+  toggleLutMatching,
   useLutStudioStore,
 } from '../../store/useLutStudioStore';
 import { useUIStore } from '../../store/useUIStore';
@@ -41,6 +55,7 @@ import {
   type DecomposeView,
   type Lattice,
   type LayerDefaults,
+  type MatchView,
   type Photo,
   type Project,
   bake,
@@ -53,7 +68,7 @@ import {
   testChart,
 } from '../../utils/lutStudio/api';
 import { compare } from '../../utils/lutStudio/check';
-import { BASE_ID, editLayer, findLayer } from '../../utils/lutStudio/model';
+import { BASE_ID, addSuggestion, editLayer, findLayer } from '../../utils/lutStudio/model';
 import type { CompareMode, PreviewRenderer } from '../../utils/lutStudio/renderer';
 import { type ReadoutText, accuracy } from '../../utils/lutStudio/words';
 import { TextColors, TextVariants } from '../../types/typography';
@@ -113,8 +128,8 @@ function useLatest<K, V>(key: K | null, load: (key: K) => Promise<V>) {
 
 /** Develop's edit of `path` when it is the photo open there (it may not be saved yet), else null. */
 const activeAdjustmentsOf = (path: string) => {
-  const editor = useEditorStore.getState();
-  return editor.selectedImage?.path === path ? editor.adjustments : null;
+  const { activePath, activeAdjustments } = activeLutEdit();
+  return activePath === path ? activeAdjustments : null;
 };
 
 const renderShownPhoto = (path: string): Promise<Photo> =>
@@ -136,6 +151,23 @@ const shownDecomposition = (state: ReturnType<typeof useLutStudioStore.getState>
     decomposition !== 'running' &&
     decomposition.kind === 'fits'
     ? decomposition
+    : null;
+};
+
+/** A match's suggestion and the project it would join, while matching and before it is added as a layer. */
+type Suggestion = { project: Project; view: MatchView };
+
+/** The project with the suggestion added, at the export size: "With Suggestion". */
+const bakeWithSuggestion = ({ project, view }: Suggestion) => {
+  const suggested = addSuggestion(project, view.group, view.params).project;
+  return bake(suggested, suggested.export.size);
+};
+
+/** The shown match's view, while matching and before its suggestion is added. */
+const shownMatchView = (state: ReturnType<typeof useLutStudioStore.getState>) => {
+  const { match } = state;
+  return state.isMatching && !state.isMatchAdded && match !== null && match !== 'running' && match.kind === 'matched'
+    ? match
     : null;
 };
 
@@ -284,13 +316,29 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
   const points = useLutStudioStore(selectedLutPoints);
   const selectedPoint = useLutStudioStore(shownLutPoint);
   const selectedId = useLutStudioStore((state) => state.selectedId);
+  const isMatching = useLutStudioStore((state) => state.isMatching);
+  const matchView = useLutStudioStore(shownMatchView);
 
   const latticeView = useLatticeView();
   const lattice = useLookLattice(project, latticeView);
   const photo = useLatest(shownPath, renderShownPhoto);
-  // While a Turn into sliders report is shown, the split shows the cube against the sliders alone.
+  // While a Turn into sliders report is shown, the split shows the cube against the sliders alone; while a
+  // match's suggestion is shown, the project now against the project with the suggestion.
   const slidersAlone = useLatest(useLutStudioStore(shownDecomposition), bakeSlidersAlone);
-  const sideLattice = slidersAlone.value;
+  const suggestion = useMemo(() => (project && matchView ? { project, view: matchView } : null), [project, matchView]);
+  const withSuggestion = useLatest(suggestion, bakeWithSuggestion);
+  const side = withSuggestion.value
+    ? {
+        lattice: withSuggestion.value,
+        labels: [t('lutStudio.match.column.now'), t('lutStudio.match.withSuggestion')] as [string, string],
+      }
+    : slidersAlone.value
+      ? {
+          lattice: slidersAlone.value,
+          labels: [t('lutStudio.decompose.theCube'), t('lutStudio.decompose.alone')] as [string, string],
+        }
+      : null;
+  const sideLattice = side?.lattice ?? null;
   const accuracyCheck = useAccuracyCheck(project);
 
   // The base is checked when it changes and when the window regains focus (its file may have changed).
@@ -345,7 +393,7 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
     ]);
   };
 
-  const message = lattice.error ?? photo.error ?? slidersAlone.error;
+  const message = lattice.error ?? photo.error ?? slidersAlone.error ?? withSuggestion.error;
   const isChartShown = shownPath === TEST_CHART;
   const isBaking = lattice.lattice === null && !lattice.error;
 
@@ -387,10 +435,10 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
                   <Icon size={TOOLBAR_ICON_SIZE} />
                 </button>
               ))}
-              {points && !sideLattice && <PointTools />}
+              {points && !sideLattice && !isMatching && <PointTools />}
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {(photo.isLoading || isBaking) && (
+              {(photo.isLoading || isBaking || withSuggestion.isLoading) && (
                 <Loader2
                   size={TOOLBAR_ICON_SIZE}
                   className="text-text-secondary animate-spin"
@@ -406,6 +454,16 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
                 className={toolbarButtonClass()}
               >
                 <ScanEye size={TOOLBAR_ICON_SIZE} />
+              </button>
+              <button
+                type="button"
+                aria-label={t('lutStudio.match.toolbar')}
+                aria-pressed={isMatching}
+                onClick={toggleLutMatching}
+                data-tooltip={`${t('lutStudio.match.toolbar')}: ${t('lutStudio.match.toolbarHelp')}`}
+                className={toolbarButtonClass(isMatching)}
+              >
+                <Images size={TOOLBAR_ICON_SIZE} />
               </button>
               <ToolbarDivider />
               {READOUT_MODES.map(({ mode, Icon }) => (
@@ -442,13 +500,13 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
               photo={photo.value}
               lattice={sideLattice ?? lattice.lattice}
               beforeLattice={sideLattice ? lattice.lattice : null}
-              labels={sideLattice ? [t('lutStudio.decompose.theCube'), t('lutStudio.decompose.alone')] : undefined}
+              labels={side?.labels}
               mode={sideLattice ? 'split' : latticeView?.kind === 'area' ? 'after' : compareMode}
               split={split}
               onSplit={(next) => useLutStudioStore.setState({ split: next })}
               measureRef={accuracyCheck.measureRef}
               overlay={
-                points && selectedId && !sideLattice
+                points && selectedId && !sideLattice && !isMatching
                   ? (rect) => (
                       <PointOverlay
                         rect={rect}
@@ -489,47 +547,49 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
         </div>
 
         <div className="shrink-0 flex flex-col gap-1 p-2 bg-cell-ground rounded-lg" style={{ height: filmstripHeight }}>
-          <div className="flex items-center justify-between">
-            <Text variant={TextVariants.small}>{t('lutStudio.photos.title', { count: images.length })}</Text>
-            <button
-              type="button"
-              onClick={pickPreviewPhotos}
-              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs text-text-secondary hover:bg-surface hover:text-text-primary transition-colors"
-            >
-              <ImagePlus size={14} />
-              {t('lutStudio.photos.add')}
-            </button>
-          </div>
-          <div className="flex-1 min-h-0 flex gap-2">
-            <div className="flex-1 min-w-0">
-              {images.length > 0 ? (
-                <Filmstrip
-                  imageList={imageFiles}
-                  imageRatings={imageRatings}
-                  isLoading={false}
-                  multiSelectedPaths={isChartShown ? [] : [shownPath]}
-                  onContextMenu={handlePhotoContextMenu}
-                  onImageSelect={(photoPath) => useLutStudioStore.setState({ activePhoto: photoPath })}
-                  onRequestThumbnails={requestThumbnails}
-                  selectedPath={isChartShown ? undefined : shownPath}
-                  thumbnailAspectRatio={thumbnailAspectRatio}
-                />
-              ) : (
-                <div className="h-full flex items-center px-2">
-                  <Text variant={TextVariants.small}>{t('lutStudio.photos.none')}</Text>
+          {isMatching ? (
+            <ReferenceStrip />
+          ) : (
+            <>
+              <div className="flex items-center justify-between">
+                <Text variant={TextVariants.small}>{t('lutStudio.photos.title', { count: images.length })}</Text>
+                <button type="button" onClick={pickPreviewPhotos} className={stripButtonClass()}>
+                  <ImagePlus size={14} />
+                  {t('lutStudio.photos.add')}
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 flex gap-2">
+                <div className="flex-1 min-w-0">
+                  {images.length > 0 ? (
+                    <Filmstrip
+                      imageList={imageFiles}
+                      imageRatings={imageRatings}
+                      isLoading={false}
+                      multiSelectedPaths={isChartShown ? [] : [shownPath]}
+                      onContextMenu={handlePhotoContextMenu}
+                      onImageSelect={(photoPath) => useLutStudioStore.setState({ activePhoto: photoPath })}
+                      onRequestThumbnails={requestThumbnails}
+                      selectedPath={isChartShown ? undefined : shownPath}
+                      thumbnailAspectRatio={thumbnailAspectRatio}
+                    />
+                  ) : (
+                    <div className="h-full flex items-center px-2">
+                      <Text variant={TextVariants.small}>{t('lutStudio.photos.none')}</Text>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-            <TestChartTile
-              isSelected={isChartShown}
-              onSelect={() => useLutStudioStore.setState({ activePhoto: TEST_CHART })}
-            />
-          </div>
+                <TestChartTile
+                  isSelected={isChartShown}
+                  onSelect={() => useLutStudioStore.setState({ activePhoto: TEST_CHART })}
+                />
+              </div>
+            </>
+          )}
         </div>
       </main>
 
       <aside className="shrink-0 flex flex-col min-h-0 bg-bg-secondary rounded-lg" style={{ width: rightPanelWidth }}>
-        <LayerInspector project={project} defaults={defaults} />
+        {isMatching ? <MatchPanel /> : <LayerInspector project={project} defaults={defaults} />}
       </aside>
       <ExportLutModal />
     </div>

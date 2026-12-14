@@ -1,6 +1,8 @@
 //! Preview photos: a Library photo rendered as export renders it, stopped at the colour the LUT
 //! stage reads (`SampleProbe::LutInput`), so LUT Studio previews a look on exactly what
 //! ThisIsRAW will apply it to (`LUT_STUDIO_PLAN.md`, "Preview photos: rendered by TIR").
+//! Reference stills for matching are rendered the same way but finished, with their whole look
+//! ("Reference stills for matching").
 
 use crate::AppState;
 use crate::edit_history::adjustments_digest;
@@ -15,6 +17,7 @@ use crate::image_processing::{
     AllAdjustments, RenderOutputPrecision, get_all_adjustments_from_json,
     resolve_tonemapper_override_from_handle,
 };
+use crate::lut_processing::lut_for_adjustments;
 use crate::mask_generation::MaskDefinition;
 use image::imageops::FilterType;
 use serde_json::Value;
@@ -23,16 +26,20 @@ use std::sync::{Arc, Mutex};
 
 /// Longest edge of a preview photo, in pixels.
 pub const PREVIEW_EDGE: u32 = 2048;
+/// Longest edge a reference still is rendered and measured at (the plan's 512 px).
+pub const REFERENCE_EDGE: u32 = 512;
 
-/// Rendered photos kept: about 22 MB each at 2048 × 1365.
-const CACHED_RENDERS: usize = 8;
+/// Preview photos kept: about 22 MB each at 2048 × 1365.
+pub const CACHED_RENDERS: usize = 8;
+/// Reference stills kept: about 1.4 MB each at 512 × 341.
+pub const CACHED_REFERENCES: usize = 64;
 
-/// Recent renders by photo and edit (`adjustments_digest`), newest last, so switching between
-/// preview photos does not render them again.
+/// The `N` most recent renders by photo and edit (`adjustments_digest`), newest last, so switching
+/// between photos or matching again does not render them again.
 #[derive(Default)]
-pub struct RenderCache(Mutex<VecDeque<(String, Arc<Vec<u8>>)>>);
+pub struct RenderCache<const N: usize>(Mutex<VecDeque<(String, Arc<Vec<u8>>)>>);
 
-impl RenderCache {
+impl<const N: usize> RenderCache<N> {
     fn get(&self, key: &str) -> Option<Arc<Vec<u8>>> {
         let renders = self.0.lock().unwrap();
         renders
@@ -44,11 +51,20 @@ impl RenderCache {
     fn insert(&self, key: String, bytes: Arc<Vec<u8>>) {
         let mut renders = self.0.lock().unwrap();
         renders.retain(|(k, _)| *k != key);
-        if renders.len() == CACHED_RENDERS {
+        if renders.len() == N {
             renders.pop_front();
         }
         renders.push_back((key, bytes));
     }
+}
+
+/// Where a render stops.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Stage {
+    /// At the colour the LUT stage reads: a preview photo.
+    LutInput,
+    /// The finished photo, its own LUT and every step after it included: a reference still.
+    Finished,
 }
 
 /// Whether the edit uses a step that runs after the LUT and so is missing from the preview
@@ -80,15 +96,51 @@ pub fn rgba16_bytes(
     out
 }
 
+/// A render read back from [`rgba16_bytes`]: its size and its colours, 0–1, top row first.
+pub fn rgb_pixels(bytes: &[u8]) -> (u32, u32, Vec<engine::color::Rgb>) {
+    let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    let (width, height) = (word(0), word(4));
+    let pixels = bytes[12..]
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|p| [0, 2, 4].map(|at| f64::from(u16::from_le_bytes([p[at], p[at + 1]])) / 65535.0))
+        .collect();
+    (width, height, pixels)
+}
+
 /// The photo at `path` (a virtual copy too) through its edit up to the LUT stage, 16-bit, its
 /// long edge at most [`PREVIEW_EDGE`]: [`rgba16_bytes`]. `active` is the editor's edit of the
 /// photo open in Develop, which may not be saved yet; other photos use their saved edit.
 pub fn render_photo(
     app_handle: &tauri::AppHandle,
     state: &tauri::State<AppState>,
-    cache: &RenderCache,
+    cache: &RenderCache<CACHED_RENDERS>,
     path: &str,
     active: Option<Value>,
+) -> Result<Arc<Vec<u8>>, String> {
+    render(app_handle, state, cache, path, active, Stage::LutInput)
+}
+
+/// A reference still: the photo or image file at `path` finished with its saved edit (a file
+/// outside the Library renders with none), 16-bit, its long edge at most [`REFERENCE_EDGE`]:
+/// [`rgba16_bytes`].
+pub fn render_reference(
+    app_handle: &tauri::AppHandle,
+    state: &tauri::State<AppState>,
+    cache: &RenderCache<CACHED_REFERENCES>,
+    path: &str,
+) -> Result<Arc<Vec<u8>>, String> {
+    render(app_handle, state, cache, path, None, Stage::Finished)
+}
+
+fn render<const N: usize>(
+    app_handle: &tauri::AppHandle,
+    state: &tauri::State<AppState>,
+    cache: &RenderCache<N>,
+    path: &str,
+    active: Option<Value>,
+    stage: Stage,
 ) -> Result<Arc<Vec<u8>>, String> {
     let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
     let (source_path, sidecar_path) = parse_virtual_path(path);
@@ -119,11 +171,13 @@ pub fn render_photo(
     )?;
     let is_raw = is_raw_file(&source);
     let tonemapper_override = resolve_tonemapper_override_from_handle(app_handle, is_raw);
-    let steps_after_lut = uses_steps_after_lut(&get_all_adjustments_from_json(
-        &adjustments,
-        is_raw,
-        tonemapper_override,
-    ));
+    // A finished render has every step, so nothing is missing from it.
+    let steps_after_lut = stage == Stage::LutInput
+        && uses_steps_after_lut(&get_all_adjustments_from_json(
+            &adjustments,
+            is_raw,
+            tonemapper_override,
+        ));
     let rendered = render_full_size(
         &source,
         &base_image,
@@ -133,17 +187,27 @@ pub fn render_photo(
         FullSizeInputs {
             lane: &state.editor_gpu,
             warped_image: |_: &[MaskDefinition]| mask_photo,
-            // The probe stops before the LUT stage.
-            lut: None,
+            // The probe stops before the LUT stage, so a preview photo needs no LUT.
+            lut: match stage {
+                Stage::LutInput => None,
+                Stage::Finished => lut_for_adjustments(state, &adjustments),
+            },
             tonemapper_override,
-            probe: Some(SampleProbe::LutInput),
+            probe: (stage == Stage::LutInput).then_some(SampleProbe::LutInput),
         },
         is_raw,
-        "lut_studio_input",
+        match stage {
+            Stage::LutInput => "lut_studio_input",
+            Stage::Finished => "lut_studio_reference",
+        },
         RenderOutputPrecision::SixteenBit,
     )?;
-    let fitted = if rendered.width().max(rendered.height()) > PREVIEW_EDGE {
-        rendered.resize(PREVIEW_EDGE, PREVIEW_EDGE, FilterType::Lanczos3)
+    let edge = match stage {
+        Stage::LutInput => PREVIEW_EDGE,
+        Stage::Finished => REFERENCE_EDGE,
+    };
+    let fitted = if rendered.width().max(rendered.height()) > edge {
+        rendered.resize(edge, edge, FilterType::Lanczos3)
     } else {
         rendered
     };
@@ -183,6 +247,16 @@ mod tests {
         assert_eq!(bytes.len(), 12 + 2 * 4 * 2);
         assert_eq!(&bytes[12..20], &[0, 0, 0x34, 0x12, 0, 0, 0xff, 0xff]);
         assert_eq!(&rgba16_bytes(&image, false)[8..12], &[0, 0, 0, 0]);
+        // Read back: the size and the colours, alpha dropped.
+        let (w, h, pixels) = rgb_pixels(&bytes);
+        assert_eq!((w, h), (2, 1));
+        assert_eq!(
+            pixels,
+            vec![
+                [0.0, 0x1234 as f64 / 65535.0, 0.0],
+                [1.0 / 65535.0, 0x1234 as f64 / 65535.0, 0.0]
+            ]
+        );
     }
 
     #[test]
@@ -213,7 +287,7 @@ mod tests {
 
     #[test]
     fn the_cache_keeps_the_newest_renders() {
-        let cache = RenderCache::default();
+        let cache = RenderCache::<CACHED_RENDERS>::default();
         for i in 0..=CACHED_RENDERS {
             cache.insert(i.to_string(), Arc::new(vec![i as u8]));
         }

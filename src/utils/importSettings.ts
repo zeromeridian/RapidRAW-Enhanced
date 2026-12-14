@@ -56,10 +56,11 @@ export const readLastImportSettings = (value: unknown): LastImportSettings => {
 };
 
 /**
- * Asks for photos to import in the system's file dialog: the supported ones, or null when none
- * were picked or an unsupported one was (which is reported). Android names content URIs first.
+ * Asks for photos to import (or, with its own `title`, any photos ThisIsRAW reads) in the system's
+ * file dialog: the supported ones, or null when none were picked or an unsupported one was (which is
+ * reported). Android names content URIs first.
  */
-export const pickImportFiles = async (): Promise<Array<string> | null> => {
+export const pickImportFiles = async (title = 'Select files to import'): Promise<Array<string> | null> => {
   const { supportedTypes, osPlatform } = useSettingsStore.getState();
   const isAndroid = osPlatform === 'android';
 
@@ -79,7 +80,7 @@ export const pickImportFiles = async (): Promise<Array<string> | null> => {
           { name: 'All Files', extensions: ['*'] },
         ];
 
-    const selected = await open({ filters: typeFilters, multiple: true, title: 'Select files to import' });
+    const selected = await open({ filters: typeFilters, multiple: true, title });
     if (!Array.isArray(selected) || selected.length === 0) return null;
 
     const allowedExtensions = new Set(allImageExtensions.map((e) => e.toLowerCase()));

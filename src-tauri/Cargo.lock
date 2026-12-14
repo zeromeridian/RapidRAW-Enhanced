@@ -43,6 +43,7 @@ dependencies = [
  "little_exif",
  "log",
  "lsdetect",
+ "matcher",
  "memmap2",
  "mimalloc",
  "moxcms",
