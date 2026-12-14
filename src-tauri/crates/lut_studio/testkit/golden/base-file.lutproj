@@ -1,0 +1,40 @@
+{
+  "format": "LUT Studio project",
+  "version": 1,
+  "name": "File base",
+  "base": {
+    "kind": "cube",
+    "path": "base-file.cube",
+    "sha256": "f4026a6e67169d43ef94933c33fddcfb11f01f92100f07f8d122d1ac5a434803",
+    "embedded": null
+  },
+  "pre": [],
+  "layers": [
+    {
+      "type": "grade",
+      "id": "l1",
+      "name": "Cool shadows",
+      "enabled": true,
+      "opacity": 1.0,
+      "params": {
+        "wheels": {
+          "shadows": {
+            "hue": 220,
+            "strength": 40,
+            "lightness": 0
+          }
+        }
+      }
+    }
+  ],
+  "intensity": 1.0,
+  "export": {
+    "size": 33,
+    "title": "File base",
+    "interp": "tetrahedral"
+  },
+  "preview": {
+    "images": []
+  },
+  "references": []
+}

@@ -1,0 +1,27 @@
+{
+  "format": "LUT Studio project",
+  "version": 1,
+  "name": "Golden hue and saturation blends",
+  "layers": [
+    {
+      "type": "grade",
+      "id": "g1",
+      "name": "Saturation only",
+      "enabled": true,
+      "opacity": 1.0,
+      "blend": "saturation",
+      "params": { "contrast": 30, "saturation": 50, "wheels": { "shadows": { "hue": 200, "strength": 40 } } }
+    },
+    {
+      "type": "grade",
+      "id": "g2",
+      "name": "Hue only",
+      "enabled": true,
+      "opacity": 0.8,
+      "blend": "hue",
+      "params": { "saturation": -20, "wheels": { "midtones": { "hue": 30, "strength": 50 } } }
+    }
+  ],
+  "intensity": 1.0,
+  "export": { "size": 17, "title": "Golden hue and saturation blends" }
+}

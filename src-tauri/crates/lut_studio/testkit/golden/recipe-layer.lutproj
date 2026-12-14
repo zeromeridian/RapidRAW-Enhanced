@@ -1,0 +1,23 @@
+{
+  "format": "LUT Studio project",
+  "version": 1,
+  "name": "Golden recipe layer",
+  "layers": [
+    {
+      "type": "tirRecipe",
+      "id": "l1",
+      "name": "Warm Fade",
+      "enabled": true,
+      "opacity": 0.8,
+      "params": {
+        "gain": [1.08, 1.0, 0.9],
+        "exposure": 0.25,
+        "contrast": 18,
+        "lift": [0.04, 0.03, 0.02],
+        "splitTone": { "shadowHue": 190, "shadowStrength": 30 },
+        "curves": { "luma": [[0, 18], [64, 70], [190, 200], [255, 245]] }
+      }
+    }
+  ],
+  "export": { "size": 17, "title": "Golden recipe layer" }
+}

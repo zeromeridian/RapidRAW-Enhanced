@@ -1,0 +1,9 @@
+{
+  "_note": "Round-trip test recipe: maximum contrast, full desaturation, highlight-only split tone, monochrome off with a zero-sum mix.",
+  "name": "Deep Contrast",
+  "size": 65,
+  "contrast": 100,
+  "saturation": -100,
+  "splitTone": { "shadowHue": 0, "shadowStrength": 0, "highlightHue": 300, "highlightStrength": 70, "balance": -100 },
+  "monochrome": { "enabled": false, "mix": [0, 0, 0] }
+}

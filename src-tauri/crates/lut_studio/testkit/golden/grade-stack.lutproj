@@ -1,0 +1,49 @@
+{
+  "format": "LUT Studio project",
+  "version": 1,
+  "name": "Golden grade stack",
+  "layers": [
+    {
+      "type": "grade",
+      "id": "g1",
+      "name": "Base grade",
+      "enabled": true,
+      "opacity": 1.0,
+      "params": {
+        "calibration": { "red": { "hue": 20, "saturation": 10 }, "blue": { "hue": -30, "saturation": 25 } },
+        "contrast": 25,
+        "curves": { "luma": [[0, 8], [128, 126], [255, 250]] },
+        "hsl": {
+          "orange": { "hue": -10, "saturation": 15, "lightness": 10 },
+          "green": { "hue": 30, "saturation": -40, "lightness": -10 },
+          "blue": { "hue": -15, "saturation": 20, "lightness": -20 }
+        },
+        "saturation": -10,
+        "wheels": {
+          "shadows": { "hue": 220, "strength": 35, "lightness": -10 },
+          "midtones": { "hue": 80, "strength": 10, "lightness": 0 },
+          "highlights": { "hue": 60, "strength": 30, "lightness": 5 },
+          "balance": -15
+        }
+      }
+    },
+    {
+      "type": "tirRecipe",
+      "id": "l2",
+      "name": "Mono wash",
+      "enabled": true,
+      "opacity": 0.35,
+      "params": { "monochrome": { "enabled": true } }
+    },
+    {
+      "type": "grade",
+      "id": "g3",
+      "name": "Disabled",
+      "enabled": false,
+      "opacity": 1.0,
+      "params": { "saturation": 100 }
+    }
+  ],
+  "intensity": 0.9,
+  "export": { "size": 17, "title": "Golden grade stack" }
+}

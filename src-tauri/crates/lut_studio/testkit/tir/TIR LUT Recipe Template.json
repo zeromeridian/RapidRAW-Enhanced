@@ -1,0 +1,49 @@
+{
+  "_howTo": [
+    "Fill in the values below (any key left out keeps its default = no change).",
+    "Run: python3 tir_cube_from_recipe.py \"TIR LUT Recipe Template.json\"",
+    "Import the .cube in ThisIsRAW: Effects > LUT > Import, then pick it.",
+    "Keys starting with _ are ignored."
+  ],
+  "_ranges": {
+    "size": "2..65 lattice points per axis (33 recommended)",
+    "gain": "[R,G,B] linear multipliers, 1.0 = none (e.g. [1.05,1.0,0.95] warms)",
+    "exposure": "stops, -5..5",
+    "contrast": "-100..100",
+    "lift": "[R,G,B] -0.5..0.5, raises (+) or crushes (-) the darks",
+    "gamma": "[R,G,B] 0.2..5, >1 brightens mids",
+    "wheelGain": "[R,G,B] 0..2, scales the brights",
+    "saturation": "-100..100 (-100 = grey)",
+    "splitTone": "hues 0..360, strengths 0..100, balance -100..100 (+ = more shadows tinted)",
+    "monochrome.mix": "[R,G,B] B&W channel weights, normalised to sum 1",
+    "curves": "per channel [[x,y],...] in 0..255, must include x=0 and x=255",
+    "amount": "0..100 overall strength"
+  },
+  "name": "My Look",
+  "size": 33,
+  "gain": [1.0, 1.0, 1.0],
+  "exposure": 0.0,
+  "contrast": 0,
+  "lift": [0.0, 0.0, 0.0],
+  "gamma": [1.0, 1.0, 1.0],
+  "wheelGain": [1.0, 1.0, 1.0],
+  "saturation": 0,
+  "splitTone": {
+    "shadowHue": 220,
+    "shadowStrength": 0,
+    "highlightHue": 40,
+    "highlightStrength": 0,
+    "balance": 0
+  },
+  "monochrome": {
+    "enabled": false,
+    "mix": [0.30, 0.59, 0.11]
+  },
+  "curves": {
+    "luma": [[0, 0], [255, 255]],
+    "red": [[0, 0], [255, 255]],
+    "green": [[0, 0], [255, 255]],
+    "blue": [[0, 0], [255, 255]]
+  },
+  "amount": 100
+}

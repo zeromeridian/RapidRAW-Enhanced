@@ -1,0 +1,37 @@
+{
+  "format": "LUT Studio project",
+  "version": 1,
+  "name": "Golden tone range",
+  "layers": [
+    {
+      "type": "grade",
+      "id": "g1",
+      "name": "Cool shadows",
+      "enabled": true,
+      "opacity": 1.0,
+      "range": [0, 0, 30, 55],
+      "params": { "wheels": { "midtones": { "hue": 220, "strength": 40 } }, "saturation": 20 }
+    },
+    {
+      "type": "grade",
+      "id": "g2",
+      "name": "Warm highlights, colour only",
+      "enabled": true,
+      "opacity": 0.8,
+      "blend": "color",
+      "range": [60, 80, 100, 100],
+      "params": { "wheels": { "midtones": { "hue": 60, "strength": 35 } } }
+    },
+    {
+      "type": "tirRecipe",
+      "id": "t3",
+      "name": "Midtone contrast",
+      "enabled": true,
+      "opacity": 1.0,
+      "range": [25, 45, 70, 90],
+      "params": { "contrast": 30 }
+    }
+  ],
+  "intensity": 1.0,
+  "export": { "size": 17, "title": "Golden tone range" }
+}

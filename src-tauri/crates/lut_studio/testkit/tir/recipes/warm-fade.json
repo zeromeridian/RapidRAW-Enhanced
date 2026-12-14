@@ -1,0 +1,12 @@
+{
+  "_note": "Round-trip test recipe: linear gain, exposure, contrast, lift and a faded luma curve.",
+  "name": "Warm Fade",
+  "size": 33,
+  "gain": [1.08, 1.0, 0.9],
+  "exposure": 0.25,
+  "contrast": 18,
+  "lift": [0.04, 0.03, 0.02],
+  "curves": {
+    "luma": [[0, 18], [64, 70], [190, 200], [255, 245]]
+  }
+}

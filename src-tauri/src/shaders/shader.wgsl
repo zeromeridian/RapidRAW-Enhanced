@@ -2440,6 +2440,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
+    if (SAMPLE_PROBE == SAMPLE_PROBE_LUT_INPUT) {
+        store_output(id.xy, vec4<f32>(final_rgb, 1.0));
+        return;
+    }
     if (adjustments.global.has_lut == 1u) {
         let lut_color = sample_tetrahedral(lut_texture, final_rgb);
         final_rgb = mix(final_rgb, lut_color, adjustments.global.lut_intensity);

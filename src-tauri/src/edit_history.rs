@@ -1127,4 +1127,26 @@ mod tests {
         assert!(!merge_snapshots_from_xmp(&mut here, &encoded));
         assert!(!merge_snapshots_from_xmp(&mut here, "not base64"));
     }
+
+    /// The digest of saved edits must not move when a dependency switches on serde_json
+    /// features (`preserve_order` reorders object keys; `float_roundtrip` changes how
+    /// numbers are read). The fixture is read from text with keys out of alphabetical order
+    /// and floats with 17 significant digits, so either feature changes the pinned hash.
+    #[test]
+    fn adjustments_digest_is_pinned() {
+        let adjustments: Value = serde_json::from_str(
+            r#"{
+                "exposure": 0.33333333333333331,
+                "contrast": -12,
+                "masks": [{ "visible": true, "name": "Sky", "adjustments": { "saturation": 9.8765432109876543 } }],
+                "curves": { "red": [{ "y": 0.12345678901234567, "x": 0 }], "luma": [] },
+                "blacks": 1.0000000000000002e-7
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            adjustments_digest(&adjustments),
+            "bcc02c6a4775e97deb34238f16ac6d3a25fe9b81310cd9908d9878e7ec378f22"
+        );
+    }
 }

@@ -1,0 +1,52 @@
+{
+  "format": "LUT Studio project",
+  "version": 1,
+  "name": "Embedded base",
+  "base": {
+    "kind": "cube",
+    "sha256": "golden-embedded-teal-5",
+    "embedded": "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"
+  },
+  "pre": [
+    {
+      "type": "tirRecipe",
+      "id": "p1",
+      "name": "Pre exposure",
+      "enabled": true,
+      "opacity": 1.0,
+      "params": {
+        "exposure": -0.3
+      }
+    }
+  ],
+  "layers": [
+    {
+      "type": "grade",
+      "id": "l1",
+      "name": "Post grade",
+      "enabled": true,
+      "opacity": 0.7,
+      "params": {
+        "contrast": 15,
+        "saturation": -20,
+        "wheels": {
+          "highlights": {
+            "hue": 60,
+            "strength": 30,
+            "lightness": 0
+          }
+        }
+      }
+    }
+  ],
+  "intensity": 0.85,
+  "export": {
+    "size": 17,
+    "title": "Embedded base",
+    "interp": "tetrahedral"
+  },
+  "preview": {
+    "images": []
+  },
+  "references": []
+}

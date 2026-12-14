@@ -60,6 +60,8 @@ mod library_catalog;
 mod lightroom_xmp;
 mod lights_out_cover;
 mod lut_processing;
+#[cfg(test)]
+mod lut_studio;
 mod mask_generation;
 mod models_location;
 mod motion_blur;

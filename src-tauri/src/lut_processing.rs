@@ -1273,4 +1273,71 @@ mod tests {
         };
         assert!(embed_lut(&lut).is_none());
     }
+
+    /// `parse_cube` and LUT Studio's `cube_io::parse_cube` read the same table from every
+    /// kind of `.cube` ThisIsRAW accepts (`LUT_STUDIO_PLAN.md` phase 0): sizes 2 to 66,
+    /// comments and CRLF, lower-case keywords and extra tokens, values outside 0–1, a domain.
+    #[test]
+    fn lut_studio_reads_the_same_tables() {
+        let graded = |n| {
+            cube_io::Cube::from_fn(n, |[r, g, b]| {
+                [
+                    0.04 + 0.92 * r.powf(1.1),
+                    0.02 + 0.95 * g,
+                    0.1 + 0.8 * b.sqrt() - 0.05 * r,
+                ]
+            })
+        };
+        let lines = |n: usize, line: &dyn Fn([f64; 3]) -> String| -> String {
+            cube_io::Cube::identity(n)
+                .data
+                .iter()
+                .map(|&rgb| line(rgb))
+                .collect()
+        };
+        let mut cubes: Vec<(String, String)> = [2, 3, 17, 32, 33, 64, 65, 66]
+            .map(|n| {
+                let text = cube_io::write_cube(&graded(n), &["a comment"]);
+                (format!("graded {n}"), text)
+            })
+            .into();
+        cubes.push((
+            "CRLF and comments".into(),
+            format!(
+                "# made elsewhere\r\nTITLE \"Some look\"\r\n\r\nDOMAIN_MIN 0 0 0\r\nDOMAIN_MAX 1 1 1\r\nLUT_3D_SIZE 5\r\n{}",
+                lines(5, &|[r, g, b]| format!("{r:.4} {g:.4} {b:.4}\r\n"))
+            ),
+        ));
+        cubes.push((
+            "lower case and extras".into(),
+            format!(
+                "title \"x\"\nlut_3d_input_range 0 1\nlut_3d_size 4 extra\n{}",
+                lines(4, &|[r, g, b]| format!("  {r} {g}\t{b} 1.0  \n# note\n"))
+            ),
+        ));
+        cubes.push((
+            "out of range".into(),
+            format!(
+                "LUT_3D_SIZE 3\n{}",
+                lines(3, &|[r, g, b]| {
+                    let (r, b) = (r * 1.3 - 0.1, b * 0.5);
+                    format!("{r} {g} {b}\n")
+                })
+            ),
+        ));
+        cubes.push((
+            "domain".into(),
+            format!(
+                "DOMAIN_MIN 0 0 0\nDOMAIN_MAX 2 2 2\nLUT_3D_SIZE 2\n{}",
+                lines(2, &|[r, g, b]| format!("{r} {g} {b}\n"))
+            ),
+        ));
+        for (name, text) in cubes {
+            let ours = parse_cube(BufReader::new(Cursor::new(&text))).unwrap();
+            let studio = cube_io::parse_cube(&text).unwrap();
+            assert_eq!(ours.size as usize, studio.size, "{name}");
+            let table: Vec<f32> = studio.data.iter().flatten().map(|&v| v as f32).collect();
+            assert_eq!(ours.data, table, "{name}");
+        }
+    }
 }

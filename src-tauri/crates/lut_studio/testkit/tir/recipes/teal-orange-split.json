@@ -1,0 +1,14 @@
+{
+  "_note": "Round-trip test recipe: split tone with balance, saturation, partial amount.",
+  "name": "Teal Orange Split",
+  "size": 33,
+  "saturation": 22,
+  "splitTone": {
+    "shadowHue": 190,
+    "shadowStrength": 45,
+    "highlightHue": 32,
+    "highlightStrength": 55,
+    "balance": -20
+  },
+  "amount": 80
+}

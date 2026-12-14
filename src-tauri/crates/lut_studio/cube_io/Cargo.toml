@@ -1,0 +1,13 @@
+[package]
+name = "cube_io"
+description = ".cube parser, writer and validator (mirrors TIR's parse_cube)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

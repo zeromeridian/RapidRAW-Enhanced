@@ -1,0 +1,18 @@
+{
+  "_note": "Round-trip test recipe: controls at the ends of their documented ranges, many curve points.",
+  "name": "Range Limits",
+  "size": 17,
+  "gain": [2.0, 0.0, 1.5],
+  "exposure": 5,
+  "contrast": -100,
+  "lift": [0.5, -0.5, 0.0],
+  "gamma": [0.2, 5.0, 1.0],
+  "wheelGain": [2.0, 0.0, 1.0],
+  "saturation": 100,
+  "splitTone": { "shadowHue": 360, "shadowStrength": 100, "highlightHue": 0, "highlightStrength": 100, "balance": 100 },
+  "curves": {
+    "luma": [[0, 255], [30, 200], [60, 210], [90, 40], [120, 45], [160, 180], [200, 10], [255, 0]],
+    "green": [[255, 255], [0, 0], [100, 100]]
+  },
+  "amount": 100
+}

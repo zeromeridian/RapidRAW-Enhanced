@@ -55,10 +55,13 @@ pub enum SampleProbe {
     ZoneTint,
     /// The colour before any white balance, as channel ratios (`white_balance::pick`).
     WhiteBalance,
+    /// The colour a LUT is applied to: display-encoded, after the tone curves and the mask
+    /// curves, before the LUT and everything after it (LUT Studio's preview photos).
+    LutInput,
 }
 
 impl SampleProbe {
-    const COUNT: usize = 6;
+    const COUNT: usize = 7;
 
     fn index(self) -> usize {
         self as usize
@@ -875,7 +878,50 @@ pub struct GpuPipelines {
 
 struct HighPrecisionPipeline {
     bgl: wgpu::BindGroupLayout,
+    layout: wgpu::PipelineLayout,
+    module: wgpu::ShaderModule,
     pipeline: wgpu::ComputePipeline,
+    sample_probes: [std::sync::OnceLock<wgpu::ComputePipeline>; SampleProbe::COUNT],
+}
+
+/// The 16-bit output constant, set in every pipeline built from the 16-bit shader.
+const HIGH_PRECISION_OUTPUT: (&str, f64) = ("HIGH_PRECISION_OUTPUT", 1.0);
+
+impl HighPrecisionPipeline {
+    /// A sample probe's 16-bit pipeline, compiled on first use.
+    fn sample_probe(&self, device: &wgpu::Device, probe: SampleProbe) -> &wgpu::ComputePipeline {
+        self.sample_probes[probe.index()].get_or_init(|| {
+            sample_probe_pipeline(
+                device,
+                &self.layout,
+                &self.module,
+                &[
+                    HIGH_PRECISION_OUTPUT,
+                    ("SAMPLE_PROBE", probe.shader_value()),
+                ],
+            )
+        })
+    }
+}
+
+/// A sample probe's pipeline: the image shader's `main` with `SAMPLE_PROBE` overridden.
+fn sample_probe_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    constants: &[(&str, f64)],
+) -> wgpu::ComputePipeline {
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("Sample Probe Pipeline"),
+        layout: Some(layout),
+        module,
+        entry_point: Some("main"),
+        compilation_options: wgpu::PipelineCompilationOptions {
+            constants,
+            ..Default::default()
+        },
+        cache: None,
+    })
 }
 
 pub struct GpuProcessor {
@@ -1404,17 +1450,12 @@ impl GpuPipelines {
     /// A sample probe's pipeline, compiled on first use (only targeted adjustments need it).
     fn sample_probe(&self, device: &wgpu::Device, probe: SampleProbe) -> &wgpu::ComputePipeline {
         self.sample_probes[probe.index()].get_or_init(|| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("Sample Probe Pipeline"),
-                layout: Some(&self.main_pipeline_layout),
-                module: &self.main_shader_module,
-                entry_point: Some("main"),
-                compilation_options: wgpu::PipelineCompilationOptions {
-                    constants: &[("SAMPLE_PROBE", probe.shader_value())],
-                    ..Default::default()
-                },
-                cache: None,
-            })
+            sample_probe_pipeline(
+                device,
+                &self.main_pipeline_layout,
+                &self.main_shader_module,
+                &[("SAMPLE_PROBE", probe.shader_value())],
+            )
         })
     }
 
@@ -1449,14 +1490,17 @@ impl GpuPipelines {
                     module: &high_precision_shader,
                     entry_point: Some("main"),
                     compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &[("HIGH_PRECISION_OUTPUT", 1.0)],
+                        constants: &[HIGH_PRECISION_OUTPUT],
                         ..Default::default()
                     },
                     cache: None,
                 });
             HighPrecisionPipeline {
                 bgl: high_precision_bgl,
+                layout: high_precision_pipeline_layout,
+                module: high_precision_shader,
                 pipeline: high_precision_pipeline,
+                sample_probes: Default::default(),
             }
         })
     }
@@ -1851,12 +1895,8 @@ impl GpuProcessor {
                 "High-precision GPU output is only supported for CPU-readback renders.".to_string(),
             );
         }
-        if request.probe.is_some()
-            && (skip_cpu_readback
-                || output_to_display
-                || output_precision != RenderOutputPrecision::EightBit)
-        {
-            return Err("Sample probes are only supported for 8-bit CPU-readback renders.".into());
+        if request.probe.is_some() && (skip_cpu_readback || output_to_display) {
+            return Err("Sample probes are only supported for CPU-readback renders.".into());
         }
 
         let high_precision_tile = if output_precision == RenderOutputPrecision::SixteenBit {
@@ -1868,7 +1908,10 @@ impl GpuProcessor {
             if let Some(high_precision_tile) = high_precision_tile {
                 let high_precision = self.pipelines.high_precision(&self.context.device);
                 (
-                    &high_precision.pipeline,
+                    match request.probe {
+                        Some(probe) => high_precision.sample_probe(device, probe),
+                        None => &high_precision.pipeline,
+                    },
                     &high_precision.bgl,
                     &high_precision_tile.texture,
                     &high_precision_tile.view,
@@ -2981,6 +3024,7 @@ mod tests {
             (SampleProbe::PointColor, "SAMPLE_PROBE_POINT_COLOR"),
             (SampleProbe::ZoneTint, "SAMPLE_PROBE_ZONE_TINT"),
             (SampleProbe::WhiteBalance, "SAMPLE_PROBE_WHITE_BALANCE"),
+            (SampleProbe::LutInput, "SAMPLE_PROBE_LUT_INPUT"),
         ] {
             let constant = format!("const {name}: u32 = {}u;", probe.shader_value());
             assert!(source.contains(&constant), "missing `{constant}`");
@@ -3196,6 +3240,81 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The `LutInput` probe returns the colour the LUT stage reads: a cube applied to it with
+    /// LUT Studio's interpolation (`cube_io::Cube::sample`) matches the render with that cube
+    /// applied, within 1/1023 (`LUT_STUDIO_PLAN.md` phase 0). Most of the difference is the
+    /// half-precision table the shader samples.
+    #[test]
+    fn lut_input_probe_and_lut_studio_cube_match_the_rendered_lut() {
+        let Some(context) = headless_gpu_context() else {
+            eprintln!("No GPU adapter; skipping the LUT input parity test.");
+            return;
+        };
+        let (width, height) = (128, 128);
+        let image =
+            image::DynamicImage::ImageRgb32F(image::ImageBuffer::from_fn(width, height, |x, y| {
+                let ripple = ((x * 7 + y * 13) % 97) as f32 / 96.0;
+                image::Rgb([x as f32 / 127.0, y as f32 / 127.0, ripple])
+            }));
+        let input = upload_test_image(&context, &image);
+        let processor = super::GpuProcessor::new(context, 256, 256).expect("processor");
+        let mask_view = processor.mask_texture_view(&[], width, height);
+        let cube = cube_io::Cube::from_fn(17, |[r, g, b]| {
+            [
+                r.powf(0.8) * 0.9 + 0.1 * b,
+                0.7 * g * g + 0.3 * r,
+                1.0 - (1.0 - b).powf(1.5) * 0.95,
+            ]
+        });
+        let lut = std::sync::Arc::new(crate::lut_processing::Lut {
+            size: cube.size as u32,
+            data: cube.data.iter().flatten().map(|&v| v as f32).collect(),
+        });
+        let render = |lut, probe| -> Vec<u16> {
+            let mut adjustments = AllAdjustments::default();
+            adjustments.global.has_lut = 1;
+            adjustments.global.lut_intensity = 1.0;
+            let request = super::RenderRequest {
+                adjustments,
+                mask_bitmaps: &[],
+                lut,
+                profile: None,
+                roi: None,
+                probe,
+                motion_blur: Default::default(),
+            };
+            match processor
+                .run(
+                    super::RenderInput::from_cache(&input),
+                    &mask_view,
+                    request,
+                    false,
+                    false,
+                    super::RenderOutputPrecision::SixteenBit,
+                )
+                .expect("render")
+                .0
+            {
+                super::RenderedPixels::U16(pixels) => pixels,
+                super::RenderedPixels::U8(_) => unreachable!("16-bit render"),
+            }
+        };
+        let applied = render(Some(lut), None);
+        let lut_input = render(None, Some(SampleProbe::LutInput));
+        assert_ne!(applied, lut_input, "the cube changes the photo");
+
+        let mut worst = 0.0f64;
+        for (rendered, read) in applied.chunks(4).zip(lut_input.chunks(4)) {
+            let expected = cube.sample([0, 1, 2].map(|c| f64::from(read[c]) / 65535.0));
+            for c in 0..3 {
+                let got = f64::from(rendered[c]) / 65535.0;
+                worst = worst.max((got - expected[c].clamp(0.0, 1.0)).abs());
+            }
+        }
+        eprintln!("LUT input parity: worst {:.3}/1023", worst * 1023.0);
+        assert!(worst <= 1.0 / 1023.0, "worst {:.3}/1023", worst * 1023.0);
     }
 
     #[test]

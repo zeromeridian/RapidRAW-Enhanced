@@ -5,6 +5,37 @@ authors = ["ColrBent"]
 edition = "2024"
 rust-version = "1.96"
 
+# LUT Studio's core crates (Plan item 140), copied unchanged from Huebend; see
+# crates/lut_studio/SOURCE.md. Their `*.workspace = true` entries read the tables below.
+[workspace]
+members = [
+    "crates/lut_studio/cube_io",
+    "crates/lut_studio/project",
+    "crates/lut_studio/engine",
+    "crates/lut_studio/matcher",
+    "crates/lut_studio/decompose",
+    "crates/lut_studio/testkit",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+# Never `preserve_order` or `float_roundtrip`: Cargo would switch them on for all of
+# ThisIsRAW, changing the key order of saved edits and `adjustments_digest`
+# (LUT_STUDIO_PLAN.md decision 13; pinned by `adjustments_digest_is_pinned`).
+serde_json = "1.0"
+thiserror = "2"
+proptest = "1"
+cube_io = { path = "crates/lut_studio/cube_io" }
+engine = { path = "crates/lut_studio/engine" }
+project = { path = "crates/lut_studio/project" }
+testkit = { path = "crates/lut_studio/testkit" }
+
 [lib]
 name = "this_is_raw_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
@@ -12,8 +43,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [dependencies]
 tauri = { version = "2.11", features = [ "macos-private-api", "rustls-tls", "protocol-asset" ] }
 tauri-plugin-dialog = "2.7.1"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde.workspace = true
+serde_json.workspace = true
 image = "0.25.10"
 tiff = "0.11.3"
 crc32fast = "1.5.0"
@@ -78,6 +109,12 @@ zstd = "0.13"
 moxcms = "0.8.1"
 # Back Up / Restore Settings (`settings_backup.rs`); deflate through the existing flate2.
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+# LUT Studio's core (Plan item 140): phase 0 only tests it; phase 1 makes these dependencies.
+cube_io.workspace = true
+engine.workspace = true
+project.workspace = true
 
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 trash = "5.2.6"

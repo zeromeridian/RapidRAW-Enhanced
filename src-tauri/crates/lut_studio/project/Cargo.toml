@@ -1,0 +1,15 @@
+[package]
+name = "project"
+description = ".lutproj schema, migrations and atomic save"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.23"
+cube_io.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2 = "0.11.3"
+thiserror.workspace = true

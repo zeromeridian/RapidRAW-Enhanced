@@ -1,0 +1,36 @@
+{
+  "format": "LUT Studio project",
+  "version": 1,
+  "name": "Golden blend modes",
+  "layers": [
+    {
+      "type": "grade",
+      "id": "g1",
+      "name": "Contrast, lightness only",
+      "enabled": true,
+      "opacity": 1.0,
+      "blend": "luminosity",
+      "params": { "contrast": 35, "saturation": 40, "curves": { "luma": [[0, 10], [128, 120], [255, 248]] } }
+    },
+    {
+      "type": "grade",
+      "id": "g2",
+      "name": "Warm wash, colour only",
+      "enabled": true,
+      "opacity": 0.7,
+      "blend": "color",
+      "params": { "wheels": { "midtones": { "hue": 60, "strength": 40, "lightness": 30 } } }
+    },
+    {
+      "type": "tirRecipe",
+      "id": "t3",
+      "name": "Normal",
+      "enabled": true,
+      "opacity": 0.5,
+      "blend": "normal",
+      "params": { "gain": [1.05, 1.0, 0.95] }
+    }
+  ],
+  "intensity": 1.0,
+  "export": { "size": 17, "title": "Golden blend modes" }
+}

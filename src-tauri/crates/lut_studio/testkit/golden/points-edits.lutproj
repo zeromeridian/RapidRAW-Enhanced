@@ -1,0 +1,33 @@
+{
+  "format": "LUT Studio project",
+  "version": 1,
+  "name": "Golden point edits",
+  "layers": [
+    {
+      "type": "grade",
+      "id": "g1",
+      "name": "Base grade",
+      "enabled": true,
+      "opacity": 1.0,
+      "params": { "contrast": 15, "wheels": { "shadows": { "hue": 220, "strength": 20 } } }
+    },
+    {
+      "type": "points",
+      "id": "p1",
+      "name": "Skin and sky",
+      "enabled": true,
+      "opacity": 0.8,
+      "params": {
+        "points": [
+          { "src": [0.78, 0.55, 0.45], "shift": { "h": -6, "c": -0.02, "l": 0.02 }, "radius": 0.08 },
+          { "src": [0.45, 0.62, 0.85], "shift": { "h": 10, "c": 0.04, "l": -0.05 }, "radius": 0.15 },
+          { "src": [0.80, 0.56, 0.46], "shift": { "h": 4, "c": 0.0, "l": 0.0 }, "radius": 0.05 },
+          { "src": [0.20, 0.50, 0.20], "shift": { "h": 30, "c": 0.1, "l": 0.1 }, "radius": 0.1, "enabled": false },
+          { "src": [0.50, 0.50, 0.50], "shift": { "h": 0, "c": 0.05, "l": 0.25 }, "radius": 0.1 }
+        ]
+      }
+    }
+  ],
+  "intensity": 1.0,
+  "export": { "size": 17, "title": "Golden point edits" }
+}

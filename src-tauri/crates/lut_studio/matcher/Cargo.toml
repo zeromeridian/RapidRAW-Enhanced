@@ -1,0 +1,17 @@
+[package]
+name = "matcher"
+description = "Reference image statistics, consensus and bounded fitter (M5)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine.workspace = true
+project.workspace = true
+rayon = "1"
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+testkit.workspace = true
