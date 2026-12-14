@@ -1086,8 +1086,19 @@ details are in `RELEASE_NOTES.MD`.
   each with Opacity, a blend mode (Normal, Luminosity, Color, Hue,
   Saturation) and a tone range (presets, four handles, Show where it
   applies). Add, duplicate, delete, turn off and reorder by arrows or
-  drag; project undo and redo, one step per drag. Point edits and
-  leftovers are shown, not edited yet.
+  drag; project undo and redo, one step per drag. Point edits are shown,
+  not edited yet.
+- **Base cube**: any `.cube` as the look's starting point, linked (path
+  and SHA-256, checked on change and when the window regains focus, with
+  Locate… and Use the Changed File) or embedded in the project; Replace
+  and Remove. Layers above it apply before it.
+- **Turn into Sliders** replaces the base cube with the closest Grade and
+  a locked leftover layer that keeps the look exact (within the core's
+  ΔE limit), after a report on how much the sliders explain and a
+  preview of the cube beside the sliders alone. A cube that can't be
+  matched is kept.
+- **Edit in LUT Studio** on a `.cube` in Looks → LUTs opens the project
+  saved beside it, or a new project with it as the base cube.
 - Project settings: name, Intensity, export size (17³ / 33³ / 65³) and
   the cube's title. Readouts in Words or Numbers.
 - The LUT is previewed on Library photos as ThisIsRAW renders them up to

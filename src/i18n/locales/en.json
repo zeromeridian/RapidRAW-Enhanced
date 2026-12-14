@@ -1895,12 +1895,36 @@
   },
   "lutStudio": {
     "base": {
-      "cubeTitle": "Cube title",
-      "embedded": "In the project",
+      "choose": "Choose a Cube LUT",
+      "cubeTitle": "TITLE “{{title}}”",
+      "embedded": "Embedded",
+      "embeddedHelp": "The cube's data is saved inside the project, so it opens without the file.",
+      "embeddedHelpSize": "The cube's data is saved inside the project (about {{size}}), so it opens without the file.",
       "file": "File",
-      "linked": "Linked cube file",
-      "stored": "Stored",
-      "title": "Base"
+      "import": "Import Base Cube…",
+      "keepExact": "Export at {{size}}³ to keep it exact.",
+      "kilobytes": "{{value}} KB",
+      "linked": "Linked File",
+      "linkedHelp": "The project keeps the file's path and fingerprint (SHA-256). If the file goes missing or changes, you are told.",
+      "locate": "Locate…",
+      "megabytes": "{{value}} MB",
+      "noFile": "Embedded only: no file is linked.",
+      "order": "Layers above the base apply before it, layers below after it. Move a layer past the base with the arrows or by dragging.",
+      "otherContents": "“{{name}}” is not the cube the project used (its contents differ), so the look changes. Undo to go back.",
+      "readFailed": "Could not read the cube: {{error}}",
+      "readWarnings": "The cube was read with warnings: {{warnings}}",
+      "remove": "Remove Base",
+      "replace": "Replace Base Cube…",
+      "resamples": "Exporting at {{exportSize}}³ resamples this {{size}}³ cube, so values between its points can move slightly.",
+      "sizeUnknown": "Size unknown",
+      "state": {
+        "changed": "File changed",
+        "error": "Can't be read",
+        "missing": "File missing"
+      },
+      "stored": "Stored in the Project as",
+      "title": "Base Cube",
+      "useChanged": "Use the Changed File"
     },
     "blend": {
       "color": "Color",
@@ -1932,6 +1956,49 @@
     "curve": {
       "help": "Click to add a point, drag to move it, double-click a point to remove it"
     },
+    "decompose": {
+      "again": "Try Again",
+      "alone": "Sliders alone",
+      "aloneNumbers": "ΔE {{mean}} mean, {{max}} max",
+      "chainNumbers": "ΔE {{max}} at most",
+      "difference": {
+        "barely": "Barely visible",
+        "large": "Large",
+        "none": "No visible difference",
+        "noticeable": "Noticeable",
+        "slight": "Slight"
+      },
+      "doesNotFit": {
+        "numbers": "This cube can't be turned into sliders: with a {{size}}³ leftover the result would differ from it by up to ΔE {{max}} (limit {{limit}}). The cube is kept as it is.",
+        "words": "This cube can't be turned into sliders: even with the finest leftover, the result would differ from it in places. The cube is kept as it is."
+      },
+      "dropped": "The project changed while the cube was being turned into sliders, so the result was dropped. Run it again.",
+      "explained": {
+        "all": "All of it",
+        "almostAll": "Almost all of it",
+        "broadShape": "The broad shape",
+        "most": "Most of it",
+        "roughOutline": "Only a rough outline"
+      },
+      "explainedNumbers": "Sliders alone: mean ΔE {{mean}}, max {{max}} · with leftover: max {{chain}}",
+      "failed": "Could not turn the cube into sliders: {{error}}",
+      "help": "Finds the Grade settings closest to this cube and keeps whatever they can't express in a locked leftover layer, so the look stays as it is and you can edit it with sliders.",
+      "howMuch": "How much the sliders explain",
+      "keep": "Keep the Cube",
+      "lattice": "Leftover lattice",
+      "nonlinear": "This cube is mostly non-linear (typical of film emulations): the sliders capture its broad shape, and the leftover does much of the work. Editing still works, but big slider moves may look less natural.",
+      "onAverage": "{{difference}} on average",
+      "previewNote": "The preview shows the cube and the sliders alone side by side. The export stays the same either way.",
+      "ready": "Ready to Replace the Cube",
+      "replace": "Replace with Sliders",
+      "running": "Turning into Sliders…",
+      "runningHelp": "Fitting the sliders, then the leftover. This takes a few seconds; you can keep working.",
+      "start": "Turn into Sliders",
+      "theCube": "The cube",
+      "title": "Turn into Sliders",
+      "withLeftover": "Sliders + leftover"
+    },
+    "editFailed": "Could not open “{{name}}” in LUT Studio: {{error}}",
     "grade": {
       "balance": "Balance",
       "band": {
@@ -1973,7 +2040,6 @@
       "on": "On",
       "opacity": "Opacity",
       "pointEdits": "Point edits",
-      "size": "Size",
       "unknownType": "This layer type ({{type}}) can't be edited in this version. It is kept when you save.",
       "withLeftover": "Set to match a decomposed cube. A slider move changes the look by just that move: the leftover under it keeps everything else."
     },
@@ -1985,12 +2051,13 @@
     },
     "layers": {
       "add": "Add Layer",
+      "addBase": "+ Base cube…",
       "addGrade": "+ Grade",
       "addRecipe": "+ ThisIsRAW recipe",
       "delete": "Delete",
       "dragTooltip": "Drag to reorder",
       "duplicate": "Duplicate",
-      "empty": "No layers yet, so the look changes nothing. Add a Grade or a ThisIsRAW recipe layer.",
+      "empty": "No layers yet, so the look changes nothing. Add a Grade or a ThisIsRAW recipe layer, or start from a base cube.",
       "moveDown": "Move down",
       "moveUp": "Move up",
       "order": "Top to bottom = applied first to last",
@@ -2000,6 +2067,14 @@
       "turnOff": "Turn off {{name}}",
       "turnOn": "Turn on {{name}}",
       "unnamed": "Unnamed layer"
+    },
+    "leftover": {
+      "about": "The part of the decomposed cube the Grade above can't express. It has no controls: turn it off (the eye) to see the sliders alone. A slider move changes the look by just that move; the leftover keeps everything else.",
+      "missingOwner": "A missing layer",
+      "movesWith": "It moves and deletes with its layer, and stays right under it.",
+      "ownerGone": "The layer this leftover belongs to is gone, so the look can't be built. Delete the leftover or undo.",
+      "tiedTo": "Tied to",
+      "unknownSize": "Unknown"
     },
     "menu": {
       "export": "Export LUT…",
@@ -3526,6 +3601,7 @@
     },
     "lut": {
       "embeddedSaveFailed": "Could not save the LUT: {{error}}",
+      "editInLutStudio": "Edit in LUT Studio",
       "embeddedSaved": "“{{name}}” saved to your LUTs",
       "empty": "No LUTs yet — import some",
       "filterLabel": "LUT Files",

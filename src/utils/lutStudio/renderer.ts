@@ -2,7 +2,7 @@
 // applies a .cube. The lattice comes from the Rust core; this file only samples it. Adapted from Huebend's
 // `ui/src/preview/renderer.ts` (`src-tauri/crates/lut_studio/SOURCE.md`): the photo is ThisIsRAW's 16-bit
 // render as half floats, the canvas clears to transparent so the panel shows around the photo, and the
-// matching look on the before side and the accuracy check's measure (later phases) are left out.
+// accuracy check's measure (a later phase) is left out.
 
 import type { Lattice, Photo } from './api';
 
@@ -26,6 +26,10 @@ out vec4 outColor;
 uniform sampler2D uPhoto;
 uniform sampler3D uLut;
 uniform int uSize;
+// The "before" side: the photo itself (uBeforeSize 0) or another look, e.g. a base cube next to the sliders
+// it was turned into.
+uniform sampler3D uBefore;
+uniform int uBeforeSize;
 uniform int uMode;    // 0 before, 1 split, 2 after
 uniform float uSplit; // split position in photo x, 0..1
 
@@ -61,7 +65,8 @@ vec3 tetrahedral(sampler3D lut, int size, vec3 c) {
 void main() {
   vec3 src = texture(uPhoto, vUv).rgb;
   bool graded = uMode == 2 || (uMode == 1 && vUv.x >= uSplit);
-  outColor = vec4(graded ? tetrahedral(uLut, uSize, src) : src, 1.0);
+  vec3 before = uBeforeSize > 0 ? tetrahedral(uBefore, uBeforeSize, src) : src;
+  outColor = vec4(graded ? tetrahedral(uLut, uSize, src) : before, 1.0);
 }`;
 
 function compile(gl: WebGL2RenderingContext, type: number, src: string) {
@@ -78,6 +83,8 @@ export class PreviewRenderer {
   private photoTex: WebGLTexture;
   private lutTex: WebGLTexture;
   private lutSize = 0;
+  private beforeTex: WebGLTexture;
+  private beforeSize = 0;
   private photo: { width: number; height: number } | null = null;
   private u: Record<string, WebGLUniformLocation | null> = {};
   /** Photo rect in canvas CSS pixels, for mapping the split handle. */
@@ -94,7 +101,7 @@ export class PreviewRenderer {
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link error');
     this.program = p;
-    for (const name of ['uRect', 'uPhoto', 'uLut', 'uSize', 'uMode', 'uSplit']) {
+    for (const name of ['uRect', 'uPhoto', 'uLut', 'uSize', 'uBefore', 'uBeforeSize', 'uMode', 'uSplit']) {
       this.u[name] = gl.getUniformLocation(p, name);
     }
     const quad = gl.createBuffer();
@@ -104,6 +111,7 @@ export class PreviewRenderer {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.photoTex = gl.createTexture()!;
     this.lutTex = gl.createTexture()!;
+    this.beforeTex = gl.createTexture()!;
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   }
 
@@ -129,6 +137,23 @@ export class PreviewRenderer {
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     this.lutSize = n;
+  }
+
+  /** The look for the "before" side of the split; `null` shows the photo itself there. Texture unit 3, as in
+   *  Huebend, where unit 2 is the accuracy check's target. */
+  setBeforeLattice(lattice: Lattice | null) {
+    const gl = this.gl;
+    if (!lattice) {
+      this.beforeSize = 0;
+      return;
+    }
+    const n = lattice.size;
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_3D, this.beforeTex);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, n, n, n, 0, gl.RGB, gl.FLOAT, lattice.data);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    this.beforeSize = n;
   }
 
   draw(mode: CompareMode, split: number) {
@@ -160,12 +185,16 @@ export class PreviewRenderer {
     gl.uniform1i(this.u.uPhoto, 0);
     gl.uniform1i(this.u.uLut, 1);
     gl.uniform1i(this.u.uSize, this.lutSize);
+    gl.uniform1i(this.u.uBefore, 3);
+    gl.uniform1i(this.u.uBeforeSize, this.beforeSize);
     gl.uniform1i(this.u.uMode, mode === 'before' ? 0 : mode === 'split' ? 1 : 2);
     gl.uniform1f(this.u.uSplit, split);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.photoTex);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_3D, this.lutTex);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_3D, this.beforeTex);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }

@@ -58,25 +58,32 @@ change below.
 From the same commit, outside `crates/`. The copied file is listed first,
 then its ThisIsRAW path:
 
-- **Unchanged:** `ui/src/model.ts` → `src/utils/lutStudio/model.ts`.
-  `.prettierignore` excludes it, so it stays byte-identical.
-- **Adapted:**
+- **Unchanged:**
+  - `ui/src/model.ts` → `src/utils/lutStudio/model.ts`.
+    `.prettierignore` excludes it, so it stays byte-identical.
   - `src-tauri/src/base.rs` → `src-tauri/src/lut_studio/base.rs`.
-    `ImportedBase` and `read_file` were removed until base import
-    (Locate/Replace) arrives in phase 3; the tests import
-    `read_cube_file` themselves.
+- **Adapted:**
+  - `src-tauri/src/decomposing.rs` →
+    `src-tauri/src/lut_studio/decomposing.rs`. The report carries
+    numbers and word codes (`Difference`, `Explained`, the thresholds of
+    `words.rs`'s `difference` and `explained`) for the UI to word, in a
+    tagged `DecomposeView` (fits, or does not fit), not English text.
+  - `ui/src/decompose.tsx` → `src/components/lutStudio/Decompose.tsx`,
+    with i18next strings. The leftover's name, opacity and delete are in
+    the inspector's head, like every layer's.
   - `src-tauri/src/preview.rs` → `src-tauri/src/lut_studio/preview.rs`.
   - `src-tauri/src/commands.rs` → `src-tauri/src/lut_studio/mod.rs`
-    (open, save and export) and `reopen.rs` (its tests). Export writes
-    into a ThisIsRAW LUT group, with the `.lutproj` beside the cube.
+    (open, save, export, reading a base cube, decomposing) and
+    `reopen.rs` (its tests). Export writes into a ThisIsRAW LUT group,
+    with the `.lutproj` beside the cube, which `sibling_project` finds
+    again for Edit in LUT Studio. The file dialog is the UI's.
   - `ui/src/api.ts` → `src/utils/lutStudio/api.ts`. It calls ThisIsRAW's
     commands, and preview photos come from ThisIsRAW's renderer.
   - `ui/src/preview/renderer.ts` → `src/utils/lutStudio/renderer.ts`.
-    Photos upload as 16-bit floats; there is no before lattice and no
-    `measure`.
+    Photos upload as 16-bit floats; there is no `measure` yet.
   - `ui/src/preview/Preview.tsx` →
     `src/components/lutStudio/LutPreview.tsx`, restyled with ThisIsRAW's
-    Tailwind classes.
+    Tailwind classes; the split's corner labels are a prop.
   - `src-tauri/src/range.rs` → `src-tauri/src/lut_studio/range.rs`,
     copied, then one path changed (`crate::preview` → `super::preview`).
   - `ui/src/controls.tsx` → `src/components/lutStudio/controls.tsx`: the
@@ -91,7 +98,10 @@ then its ThisIsRAW path:
     the inspector head, the project box and the preview's bake queue
     (33³ while dragging, the export size once settled), split over
     `LayerList.tsx`, `LayerInspector.tsx`, `ProjectSettings.tsx` and
-    `LutStudioView.tsx`.
+    `LutStudioView.tsx`; the base cube panel → `BasePanel.tsx`; the base
+    and decomposition handlers (import, Locate, Use the changed file,
+    focus checks, a result dropped when the project changes) →
+    `src/store/useLutStudioStore.ts`.
 
 ## ThisIsRAW only (not to send back)
 

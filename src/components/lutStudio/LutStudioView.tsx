@@ -18,6 +18,7 @@ import {
   type ReadoutMode,
   isLutStudioDirty,
   pickPreviewPhotos,
+  refreshLutBaseStatus,
   removePreviewPhoto,
   sealLutHistory,
   setLutReadouts,
@@ -26,6 +27,7 @@ import {
 } from '../../store/useLutStudioStore';
 import { useUIStore } from '../../store/useUIStore';
 import {
+  type DecomposeView,
   type Lattice,
   type LayerDefaults,
   type Photo,
@@ -35,7 +37,7 @@ import {
   layerDefaults,
   renderPhoto,
 } from '../../utils/lutStudio/api';
-import { findLayer } from '../../utils/lutStudio/model';
+import { BASE_ID, editLayer, findLayer } from '../../utils/lutStudio/model';
 import type { CompareMode } from '../../utils/lutStudio/renderer';
 import { TextColors, TextVariants } from '../../types/typography';
 
@@ -90,6 +92,25 @@ const activeAdjustmentsOf = (path: string) => {
 };
 
 const renderShownPhoto = (path: string): Promise<Photo> => renderPhoto(path, activeAdjustmentsOf(path));
+
+type DecomposedView = Extract<DecomposeView, { kind: 'fits' }>;
+
+/** A Turn into sliders result's Grade without its leftover, at the export size: "Sliders alone". */
+const bakeSlidersAlone = (view: DecomposedView) => {
+  const alone = editLayer(view.project, view.residual_id, (layer) => ({ ...layer, enabled: false }));
+  return bake(alone, alone.export.size);
+};
+
+/** The result whose report is shown: the base is selected and its Turn into sliders result fits. */
+const shownDecomposition = (state: ReturnType<typeof useLutStudioStore.getState>) => {
+  const { decomposition } = state;
+  return state.selectedId === BASE_ID &&
+    decomposition !== null &&
+    decomposition !== 'running' &&
+    decomposition.kind === 'fits'
+    ? decomposition
+    : null;
+};
 
 /**
  * The project's look as a lattice: each change bakes coarse at once and at the export size once changes
@@ -168,6 +189,20 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
 
   const lattice = useLookLattice(project, rangeLayer?.id ?? null);
   const photo = useLatest(shownPath, renderShownPhoto);
+  // While a Turn into sliders report is shown, the split shows the cube against the sliders alone.
+  const slidersAlone = useLatest(useLutStudioStore(shownDecomposition), bakeSlidersAlone);
+  const sideLattice = slidersAlone.value;
+
+  // The base is checked when it changes and when the window regains focus (its file may have changed).
+  const base = project?.base;
+  useEffect(() => {
+    void refreshLutBaseStatus();
+  }, [base]);
+  useEffect(() => {
+    const onFocus = () => void refreshLutBaseStatus();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
 
   // A drag of one control is one undo step: it ends when the pointer is released or a field is left.
   useEffect(() => {
@@ -210,7 +245,7 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
     ]);
   };
 
-  const message = lattice.error ?? photo.error;
+  const message = lattice.error ?? photo.error ?? slidersAlone.error;
   const isBaking = lattice.lattice === null && !lattice.error;
 
   return (
@@ -271,8 +306,10 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
             {shownPath ? (
               <LutPreview
                 photo={photo.value}
-                lattice={lattice.lattice}
-                mode={compareMode}
+                lattice={sideLattice ?? lattice.lattice}
+                beforeLattice={sideLattice ? lattice.lattice : null}
+                labels={sideLattice ? [t('lutStudio.decompose.theCube'), t('lutStudio.decompose.alone')] : undefined}
+                mode={sideLattice ? 'split' : compareMode}
                 split={split}
                 onSplit={(next) => useLutStudioStore.setState({ split: next })}
               />

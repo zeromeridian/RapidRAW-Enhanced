@@ -14,6 +14,10 @@ interface Rect {
 interface LutPreviewProps {
   photo: Photo | null;
   lattice: Lattice | null;
+  /** The look on the "before" side of the split; the photo itself when null. */
+  beforeLattice?: Lattice | null;
+  /** The split's corner labels, when they are not Before and After. */
+  labels?: [string, string];
   mode: CompareMode;
   split: number;
   onSplit(split: number): void;
@@ -23,10 +27,18 @@ const TAG_CLASS = 'absolute px-2 py-0.5 rounded bg-black/60 text-white text-xs f
 
 /**
  * The photo through the baked look, with a draggable before/after split. Adapted from Huebend's
- * `ui/src/preview/Preview.tsx` (`src-tauri/crates/lut_studio/SOURCE.md`): ThisIsRAW's styles and strings, and
- * without the overlays, the matching look and the accuracy check of later phases.
+ * `ui/src/preview/Preview.tsx` (`src-tauri/crates/lut_studio/SOURCE.md`): ThisIsRAW's styles and strings, the
+ * corner labels as props, and without the point markers and the accuracy check of later phases.
  */
-export default function LutPreview({ photo, lattice, mode, split, onSplit }: LutPreviewProps) {
+export default function LutPreview({
+  photo,
+  lattice,
+  beforeLattice = null,
+  labels,
+  mode,
+  split,
+  onSplit,
+}: LutPreviewProps) {
   const { t } = useTranslation();
   const canvas = useRef<HTMLCanvasElement>(null);
   const renderer = useRef<PreviewRenderer | null>(null);
@@ -67,6 +79,10 @@ export default function LutPreview({ photo, lattice, mode, split, onSplit }: Lut
     if (lattice) renderer.current?.setLattice(lattice);
   }, [lattice]);
 
+  useLayoutEffect(() => {
+    renderer.current?.setBeforeLattice(beforeLattice);
+  }, [beforeLattice]);
+
   useLayoutEffect(draw);
 
   const dragSplit = (e: React.PointerEvent) => {
@@ -104,10 +120,10 @@ export default function LutPreview({ photo, lattice, mode, split, onSplit }: Lut
             </div>
           </div>
           <span className={TAG_CLASS} style={{ left: rect.x + 12, top: rect.y + 12 }}>
-            {t('lutStudio.preview.before')}
+            {labels?.[0] ?? t('lutStudio.preview.before')}
           </span>
           <span className={`${TAG_CLASS} -translate-x-full`} style={{ left: rect.x + rect.w - 12, top: rect.y + 12 }}>
-            {t('lutStudio.preview.after')}
+            {labels?.[1] ?? t('lutStudio.preview.after')}
           </span>
         </>
       )}

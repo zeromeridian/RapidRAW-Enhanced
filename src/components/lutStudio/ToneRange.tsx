@@ -150,7 +150,7 @@ export default function ToneRange({ layer, onChange }: ToneRangeProps) {
         }))}
       />
       <div
-        className="relative h-12 pb-3"
+        className="relative h-18"
         onDoubleClick={() => onChange(ALL_RANGE, false)}
         data-tooltip={t('lutStudio.range.resetTooltip')}
       >
@@ -158,14 +158,18 @@ export default function ToneRange({ layer, onChange }: ToneRangeProps) {
           aria-hidden="true"
           viewBox="0 0 100 40"
           preserveAspectRatio="none"
-          className="absolute inset-x-[7px] top-0 h-8"
+          // An absolutely placed svg does not stretch between `left` and `right`, so it gets the track's width.
+          className="absolute left-[7px] top-0 w-[calc(100%-14px)] h-14"
         >
           {line && <path d={`${line} L100 40 L0 40 Z`} className="fill-accent/25" />}
           {line && (
             <path d={line} className="stroke-accent fill-none" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
           )}
         </svg>
-        <div ref={track} className="absolute inset-x-[7px] top-8 h-1.5 rounded-sm bg-linear-to-r from-black to-white" />
+        <div
+          ref={track}
+          className="absolute inset-x-[7px] top-14 h-1.5 rounded-sm bg-linear-to-r from-black to-white"
+        />
         {range.map((x, i) => {
           const label = t(`lutStudio.range.handles.${HANDLES[i]}` as ParseKeys, { value: Math.round(x) });
           return (
@@ -174,7 +178,7 @@ export default function ToneRange({ layer, onChange }: ToneRangeProps) {
               type="button"
               aria-label={label}
               data-tooltip={label}
-              className="absolute top-9 w-3.5 h-3 -ml-[7px] text-text-primary cursor-ew-resize touch-none focus:outline-hidden focus-visible:text-accent"
+              className="absolute top-15 w-3.5 h-3 -ml-[7px] text-text-primary cursor-ew-resize touch-none focus:outline-hidden focus-visible:text-accent"
               style={{ left: `calc(7px + (100% - 14px) * ${x / 100})` }}
               onPointerDown={(event) => drag(event, i)}
               onKeyDown={(event) => nudge(event, i)}

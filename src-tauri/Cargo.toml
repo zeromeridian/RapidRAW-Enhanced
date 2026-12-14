@@ -32,6 +32,7 @@ serde_json = "1.0"
 thiserror = "2"
 proptest = "1"
 cube_io = { path = "crates/lut_studio/cube_io" }
+decompose = { path = "crates/lut_studio/decompose" }
 engine = { path = "crates/lut_studio/engine" }
 project = { path = "crates/lut_studio/project" }
 testkit = { path = "crates/lut_studio/testkit" }
@@ -111,6 +112,7 @@ moxcms = "0.8.1"
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2"] }
 # LUT Studio's core (Plan item 140).
 cube_io.workspace = true
+decompose.workspace = true
 engine.workspace = true
 project.workspace = true
 

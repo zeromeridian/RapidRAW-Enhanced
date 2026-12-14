@@ -4,11 +4,15 @@ import { ArrowDown, ArrowUp, Box, Eye, EyeOff, Lock, Plus, Trash2 } from 'lucide
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import Text from '../ui/Text';
+import { OPTION_SEPARATOR } from '../ui/AppProperties';
+import { BUTTON_CLASS } from './styles';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import {
   addLutLayer,
   deleteLutLayer,
   editLutLayer,
+  importLutBase,
+  isLutBaseUnusable,
   moveLutLayer,
   reorderLutLayer,
   selectLutRow,
@@ -20,6 +24,7 @@ import {
   blendOf,
   blockOf,
   canMove,
+  fileStem,
   hasBase,
   isLeftover,
   presetOf,
@@ -155,6 +160,7 @@ export default function LayerList({ project }: { project: Project }) {
   const { showContextMenu } = useContextMenu();
   const summary = useLayerSummary(project);
   const selectedId = useLutStudioStore((state) => state.selectedId);
+  const baseStatus = useLutStudioStore((state) => state.baseStatus);
   const list = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
 
@@ -293,10 +299,23 @@ export default function LayerList({ project }: { project: Project }) {
     showContextMenu(box.left, box.bottom, [
       { label: t('lutStudio.layers.addGrade'), onClick: () => addLutLayer('grade') },
       { label: t('lutStudio.layers.addRecipe'), onClick: () => addLutLayer('tirRecipe') },
+      { type: OPTION_SEPARATOR },
+      {
+        label: t(hasBase(project) ? 'lutStudio.base.replace' : 'lutStudio.base.import'),
+        onClick: importLutBase,
+      },
     ]);
   };
 
   const isEmpty = !hasBase(project) && project.layers.length === 0;
+  const baseSummary = isLutBaseUnusable(baseStatus)
+    ? t(`lutStudio.base.state.${baseStatus?.state}` as ParseKeys)
+    : [
+        baseStatus?.size && `${baseStatus.size}³`,
+        project.base.embedded != null ? t('lutStudio.base.embedded') : fileStem(project.base.path ?? ''),
+      ]
+        .filter(Boolean)
+        .join(' · ');
 
   return (
     <div className="flex flex-col min-h-0 flex-1">
@@ -321,7 +340,7 @@ export default function LayerList({ project }: { project: Project }) {
           <Row
             id={BASE_ID}
             name={t('lutStudio.base.title')}
-            summary={project.base.embedded != null ? t('lutStudio.base.embedded') : (project.base.path ?? '')}
+            summary={baseSummary}
             isDraggable={false}
             dropClass={dropClass(BASE_ID)}
             leading={<Box size={14} className="shrink-0 mx-1 text-text-secondary" />}
@@ -332,19 +351,14 @@ export default function LayerList({ project }: { project: Project }) {
           <div className="flex flex-col gap-2 p-2">
             <Text variant={TextVariants.small}>{t('lutStudio.layers.empty')}</Text>
             <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => addLutLayer('grade')}
-                className="px-2.5 py-1 rounded-md text-xs bg-surface text-text-primary hover:bg-card-active"
-              >
+              <button type="button" onClick={() => addLutLayer('grade')} className={BUTTON_CLASS}>
                 {t('lutStudio.layers.addGrade')}
               </button>
-              <button
-                type="button"
-                onClick={() => addLutLayer('tirRecipe')}
-                className="px-2.5 py-1 rounded-md text-xs bg-surface text-text-primary hover:bg-card-active"
-              >
+              <button type="button" onClick={() => addLutLayer('tirRecipe')} className={BUTTON_CLASS}>
                 {t('lutStudio.layers.addRecipe')}
+              </button>
+              <button type="button" onClick={importLutBase} className={BUTTON_CLASS}>
+                {t('lutStudio.layers.addBase')}
               </button>
             </div>
           </div>

@@ -9,6 +9,7 @@
 //! Errors cross the IPC boundary as strings the UI can show as they are.
 
 mod base;
+mod decomposing;
 mod preview;
 mod range;
 mod render;
@@ -17,7 +18,7 @@ mod reopen;
 
 use crate::AppState;
 use crate::blocking_command::run_blocking;
-use crate::lut_processing::{get_luts_dir, lut_group_dir};
+use crate::lut_processing::{forget_lut, get_luts_dir, lut_group_dir};
 use base::BaseCache;
 use project::Project;
 use render::RenderCache;
@@ -142,6 +143,13 @@ pub fn export_lut(
     })
 }
 
+/// The project saved beside an exported cube (`<stem>.lutproj`, as `export_lut` writes it), if
+/// there is one.
+pub fn sibling_project(cube_path: &Path) -> Option<PathBuf> {
+    let path = cube_path.with_extension(PROJECT_EXT);
+    path.is_file().then_some(path)
+}
+
 /// Every param's default, per layer type, so the UI can show untouched controls without its
 /// own copy of the defaults.
 pub fn layer_defaults() -> Value {
@@ -200,7 +208,12 @@ pub async fn lut_studio_export_lut(
             .map_err(|e| e.to_string())?;
         let luts_dir = get_luts_dir(&data_dir).map_err(|e| e.to_string())?;
         let state = app_handle.state::<LutStudioState>();
-        export_lut(&luts_dir, &project, &name, &group, overwrite, &state.bases)
+        let outcome = export_lut(&luts_dir, &project, &name, &group, overwrite, &state.bases)?;
+        if let ExportOutcome::Exported { path, .. } = &outcome {
+            // A replaced LUT must not render from its old contents (previews, applying it again).
+            forget_lut(&app_handle.state::<AppState>().lut_cache, Path::new(path));
+        }
+        Ok(outcome)
     })
     .await
 }
@@ -270,6 +283,41 @@ pub async fn lut_studio_base_status(
     run_blocking(move || {
         let state = app_handle.state::<LutStudioState>();
         Ok(base::status(&project, &state.bases))
+    })
+    .await
+}
+
+/// Reads a `.cube` file for use as the base (linked, with its hash), keeping its lattice in the
+/// cache.
+#[tauri::command]
+pub async fn lut_studio_read_base_cube(
+    app_handle: AppHandle,
+    path: String,
+) -> Result<base::ImportedBase, String> {
+    run_blocking(move || {
+        let state = app_handle.state::<LutStudioState>();
+        base::read_file(Path::new(&path), &state.bases)
+    })
+    .await
+}
+
+/// Edit in LUT Studio: the project beside a LUT in the LUT folder, if it has one.
+#[tauri::command]
+pub fn lut_studio_sibling_project(cube_path: String) -> Option<String> {
+    sibling_project(Path::new(&cube_path)).map(|path| path.display().to_string())
+}
+
+/// Turns the base cube into a Grade and its leftover (`decomposing::run`); a file base must be
+/// there and unchanged.
+#[tauri::command]
+pub async fn lut_studio_decompose_base(
+    app_handle: AppHandle,
+    project: Project,
+) -> Result<decomposing::DecomposeView, String> {
+    run_blocking(move || {
+        let state = app_handle.state::<LutStudioState>();
+        let base = base::for_export(&project, &state.bases)?;
+        decomposing::run(&project, base)
     })
     .await
 }

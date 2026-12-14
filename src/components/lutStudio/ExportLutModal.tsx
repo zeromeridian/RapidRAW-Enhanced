@@ -10,7 +10,7 @@ import GroupPicker, {
   namedGroupOf,
   namedGroupsOf,
 } from '../ui/LooksBrowser/GroupPicker';
-import { refreshLutList, useLutStore } from '../../hooks/useLuts';
+import { markLutFilesRewritten, refreshLutList, useLutStore } from '../../hooks/useLuts';
 import { useLutStudioStore } from '../../store/useLutStudioStore';
 import { exportLut } from '../../utils/lutStudio/api';
 import { TextColors, TextVariants } from '../../types/typography';
@@ -55,6 +55,7 @@ export default function ExportLutModal() {
         setExistingPath(outcome.path);
         return;
       }
+      if (overwrite) markLutFilesRewritten();
       await refreshLutList();
       toast.success(t('lutStudio.export.done', { name: name.trim() }));
       outcome.warnings.forEach((warning) => toast.warning(warning));

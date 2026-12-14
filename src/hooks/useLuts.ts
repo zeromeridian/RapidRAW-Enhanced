@@ -32,10 +32,15 @@ interface LutState {
   entries: LutEntry[];
   /** The LUT folder's LUTs by fingerprint (`list_lut_fingerprints`), path each; null until listed. */
   fingerprints: Record<string, string> | null;
+  /** Counts LUT files rewritten in place (same path, new contents), so previews made from them are made again. */
+  revision: number;
 }
 
 /** The LUT folder as Looks → LUTs and Save as LUT's group list see it. */
-export const useLutStore = create<LutState>(() => ({ entries: [], fingerprints: null }));
+export const useLutStore = create<LutState>(() => ({ entries: [], fingerprints: null, revision: 0 }));
+
+/** A LUT file was rewritten at its path (LUT Studio's Export LUT replacing one): its previews are stale. */
+export const markLutFilesRewritten = () => useLutStore.setState((state) => ({ revision: state.revision + 1 }));
 
 const refreshFingerprints = async () => {
   try {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
-import { Eye, EyeOff, FileUp, Plus, Save, Trash2, Upload } from 'lucide-react';
+import { Eye, EyeOff, FileUp, Palette, Plus, Save, Trash2, Upload } from 'lucide-react';
 import clsx from 'clsx';
 import { isGroupVisible } from '../../../utils/adjustments';
 import { openLookDialog } from '../../../hooks/useLookDialog';
@@ -12,6 +12,8 @@ import { Invokes, OPTION_SEPARATOR } from '../../ui/AppProperties';
 import { LutEntry, useAppliedLut, useLuts, useLutStore } from '../../../hooks/useLuts';
 import { useAdjustmentSectionProps } from '../../../hooks/useAdjustmentSectionProps';
 import { useEditorStore } from '../../../store/useEditorStore';
+import { editLutInStudio } from '../../../store/useLutStudioStore';
+import { getActionPaths } from '../../../hooks/useLibraryActions';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 
 /** The previews' long side in pixels, and how many photo/folder states are kept. */
@@ -21,6 +23,8 @@ const previewCache = new Map<string, Record<string, string | null>>();
 
 const getPath = (entry: LutEntry) => entry.path;
 const getId = (entry: LutEntry) => entry.id;
+/** LUT Studio reads `.cube` files only. */
+const isCube = (entry: LutEntry) => entry.path.toLowerCase().endsWith('.cube');
 
 /** Looks → LUTs: the LUT folder by group (its subfolders), as a grid of previews or a list (Plan item 86). */
 export default function LutsBrowser() {
@@ -29,6 +33,7 @@ export default function LutsBrowser() {
     useLuts();
   const { showContextMenu } = useContextMenu();
   const entries = useLutStore((state) => state.entries);
+  const revision = useLutStore((state) => state.revision);
   const { adjustments, setAdjustments, onDragStateChange } = useAdjustmentSectionProps();
   const appliedLut = useAppliedLut(entries, adjustments);
   const selectedImagePath = useEditorStore((state) => state.selectedImage?.path ?? null);
@@ -46,7 +51,7 @@ export default function LutsBrowser() {
   useEffect(() => {
     if (!selectedImagePath || !isImageReady || entries.length === 0) return;
     const lutPaths = entries.map(getPath);
-    const key = `${selectedImagePath}|${lutPaths.join(',')}`;
+    const key = `${revision}|${selectedImagePath}|${lutPaths.join(',')}`;
     const cached = previewCache.get(key);
     if (cached) {
       setPreviews(cached);
@@ -69,7 +74,7 @@ export default function LutsBrowser() {
     return () => {
       isActive = false;
     };
-  }, [selectedImagePath, isImageReady, entries]);
+  }, [selectedImagePath, isImageReady, entries, revision]);
 
   const isApplied = (entry: LutEntry) => entry.path === appliedLut.path;
 
@@ -151,6 +156,16 @@ export default function LutsBrowser() {
       onHoverStart={startPreview}
       onHoverEnd={endPreview}
       itemMenu={(entry, moveToGroupOption) => [
+        ...(isCube(entry)
+          ? [
+              {
+                label: t('ui.lut.editInLutStudio'),
+                icon: Palette,
+                onClick: () => editLutInStudio(entry.path, getActionPaths()),
+              },
+              { type: OPTION_SEPARATOR },
+            ]
+          : []),
         moveToGroupOption,
         { type: OPTION_SEPARATOR },
         { label: t('ui.lut.removeLut'), icon: Trash2, isDestructive: true, onClick: () => removeLut(entry) },

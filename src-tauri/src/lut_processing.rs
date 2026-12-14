@@ -608,6 +608,15 @@ fn get_or_load_lut_in(cache: &LutCache, path: &str) -> Result<Arc<Lut>, String> 
     Ok(arc_lut)
 }
 
+/// Drops the parsed LUT of `path` after its file was rewritten in place (LUT Studio's Export LUT
+/// replacing one), so previews and applying it again read the new contents.
+pub fn forget_lut(cache: &LutCache, path: &Path) {
+    cache
+        .lock()
+        .unwrap()
+        .retain(|cached, _| Path::new(cached) != path);
+}
+
 /// The finishing LUT's table as an edit embeds it (`lutData`): `<format>:<table>`, the table
 /// stored as custom profiles store theirs (`custom_profile::encode_table`), exact to 16 bits.
 /// `None` for a LUT that does not fit that storage (larger than 65³).
@@ -1148,6 +1157,28 @@ mod tests {
         assert_ne!(lut_fingerprint(&other).as_ref(), Some(&fingerprint));
 
         assert!(save_embedded_lut_in(&dir, "Broken", "not a table", lut.size).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_rewritten_lut_is_read_again_once_forgotten() {
+        let dir = std::env::temp_dir().join(format!("tir-luts-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Look.cube");
+        let write = |lut: &Lut| std::fs::write(&path, cube_bytes(lut)).unwrap();
+        let cache = LutCache::default();
+        let key = path.to_string_lossy();
+
+        let lut = warm_lut();
+        write(&lut);
+        let first = get_or_load_lut_in(&cache, &key).unwrap();
+        let mut changed = lut.clone();
+        changed.data[4] = 0.25;
+        write(&changed);
+        assert_eq!(get_or_load_lut_in(&cache, &key).unwrap().data, first.data);
+
+        forget_lut(&cache, &path);
+        assert_eq!(get_or_load_lut_in(&cache, &key).unwrap().data[4], 0.25);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

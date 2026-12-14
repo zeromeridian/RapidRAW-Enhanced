@@ -5,6 +5,43 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.190.2-dev-lutstudio — 2026-12-14
+
+### LUT Studio
+
+- Export LUT replacing an existing LUT now updates it everywhere at
+  once: its preview in Looks → LUTs, the hover preview, and the look
+  applied when you choose it again. Photos that already use the LUT keep
+  the copy saved in their edit until you apply it again.
+
+## 1.190.1-dev-lutstudio — 2026-12-14
+
+### LUT Studio
+
+- A layer's tone range curve now spans the whole lightness track, from
+  black to white, and is twice as tall.
+
+## 1.190.0-dev-lutstudio — 2026-12-14
+
+### LUT Studio
+
+- Start a LUT from a base cube: Import Base Cube… in the add menu (or
+  the empty project) uses any `.cube` file as the look's starting
+  point. Layers above the base apply before it, layers below after it.
+- The base cube is linked to its file or embedded in the project. A
+  linked file that goes missing or changes is noticed, also when you
+  come back to ThisIsRAW, with Locate… or Use the Changed File. Replace
+  Base Cube… and Remove Base are in its panel.
+- Turn into Sliders finds the Grade settings closest to the base cube
+  and keeps what they can't express in a locked leftover layer, so the
+  look stays the same and you can edit it with sliders. A report says
+  how much the sliders explain, and the preview shows the cube next to
+  the sliders alone before you choose Replace with Sliders or Keep the
+  Cube. A cube that can't be matched closely enough is kept as it is.
+- Edit in LUT Studio in the menu of a LUT in Looks → LUTs opens the
+  project saved with it, or a new project with the LUT as its base
+  cube.
+
 ## 1.189.0-dev-lutstudio — 2026-12-14
 
 ### LUT Studio

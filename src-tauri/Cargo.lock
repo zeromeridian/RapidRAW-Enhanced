@@ -14,6 +14,7 @@ dependencies = [
  "chrono",
  "crc32fast",
  "cube_io",
+ "decompose",
  "engine",
  "fern",
  "filetime",

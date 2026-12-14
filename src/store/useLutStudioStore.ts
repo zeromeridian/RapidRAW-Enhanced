@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import { useUIStore } from './useUIStore';
 import { runShortcutAction } from '../hooks/useKeyboardShortcuts';
 import * as api from '../utils/lutStudio/api';
-import type { Layer, LayerDefaults, Project } from '../utils/lutStudio/api';
+import type { BaseStatus, DecomposeView, ImportedBase, Layer, LayerDefaults, Project } from '../utils/lutStudio/api';
 import * as model from '../utils/lutStudio/model';
 import { BASE_ID, History, type Path, UNTITLED, allLayers, hasBase } from '../utils/lutStudio/model';
 import type { CompareMode } from '../utils/lutStudio/renderer';
@@ -38,6 +38,10 @@ interface LutStudioState {
   isShowingRange: boolean;
   /** Readouts in words or numbers; the other form is in the tooltip. */
   readouts: ReadoutMode;
+  /** Whether the base cube is there and unchanged; null without a base or before the first check. */
+  baseStatus: BaseStatus | null;
+  /** Turn into sliders: running, or its result waiting to be applied or kept. Any edit drops a result. */
+  decomposition: DecomposeView | 'running' | null;
   canUndo: boolean;
   canRedo: boolean;
 }
@@ -55,6 +59,8 @@ export const useLutStudioStore = create<LutStudioState>(() => ({
   isExportDialogOpen: false,
   isShowingRange: false,
   readouts: 'words',
+  baseStatus: null,
+  decomposition: null,
   canUndo: false,
   canRedo: false,
 }));
@@ -69,6 +75,7 @@ export function setLutReadouts(readouts: ReadoutMode) {
 const history = new History();
 
 const PROJECT_FILTERS = [{ name: 'LUT Studio', extensions: ['lutproj'] }];
+const CUBE_FILTERS = [{ name: 'Cube LUT', extensions: ['cube'] }];
 
 export const isLutStudioDirty = (state: LutStudioState) => state.project !== state.savedProject;
 
@@ -85,8 +92,22 @@ function startProject(project: Project, path: string | null, unknownKeys: string
     selectedId: firstRow(project),
     activePhoto: null,
     isShowingRange: false,
+    baseStatus: null,
+    decomposition: null,
     canUndo: false,
     canRedo: false,
+  });
+}
+
+/** Shows an edited, undone or redone project. A waiting Turn into sliders result is for the project as it
+ *  was (applying it would undo the change), so it is dropped. */
+function showChanged(project: Project) {
+  const { decomposition } = useLutStudioStore.getState();
+  useLutStudioStore.setState({
+    project,
+    decomposition: decomposition === 'running' ? decomposition : null,
+    canUndo: history.canUndo,
+    canRedo: history.canRedo,
   });
 }
 
@@ -100,7 +121,7 @@ export function editLutProject(change: (project: Project) => Project, coalesce?:
   const next = change(project);
   if (next === project) return;
   history.push(project, coalesce);
-  useLutStudioStore.setState({ project: next, canUndo: history.canUndo, canRedo: history.canRedo });
+  showChanged(next);
 }
 
 /** Ends the current drag's undo step (pointer released, field left). */
@@ -150,14 +171,143 @@ export const reorderLutLayer = (id: string, to: number) => editLutProject((proje
 export function undoLutProject() {
   const { project } = useLutStudioStore.getState();
   const previous = project && history.undo(project);
-  if (previous) useLutStudioStore.setState({ project: previous, canUndo: history.canUndo, canRedo: history.canRedo });
+  if (previous) showChanged(previous);
 }
 
 export function redoLutProject() {
   const { project } = useLutStudioStore.getState();
   const next = project && history.redo(project);
-  if (next) useLutStudioStore.setState({ project: next, canUndo: history.canUndo, canRedo: history.canRedo });
+  if (next) showChanged(next);
 }
+
+/** Checks whether the base cube is there and unchanged (when it changes, and when the window regains focus,
+ *  as its file may have changed meanwhile). Only the latest check is shown. */
+let baseCheck = 0;
+
+export async function refreshLutBaseStatus() {
+  const { project } = useLutStudioStore.getState();
+  const check = ++baseCheck;
+  if (!project || !hasBase(project)) {
+    useLutStudioStore.setState({ baseStatus: null });
+    return;
+  }
+  let status: BaseStatus;
+  try {
+    status = await api.baseStatus(project);
+  } catch (err) {
+    status = {
+      state: 'error',
+      message: String(err),
+      size: null,
+      title: null,
+      embedded: project.base.embedded != null,
+      found_sha256: null,
+    };
+  }
+  if (check === baseCheck) useLutStudioStore.setState({ baseStatus: status });
+}
+
+/** The base cube is missing, changed or unreadable, so it can't be exported or turned into sliders. */
+export const isLutBaseUnusable = (status: BaseStatus | null) =>
+  status !== null && status.state !== 'ok' && status.state !== 'none';
+
+/** Sets `imported` as the base (one undo step) and selects it; what reading the file warned about is shown. */
+function applyBase(imported: ImportedBase) {
+  editLutProject((project) => model.setBase(project, imported));
+  selectLutRow(BASE_ID);
+  if (imported.warnings.length > 0) {
+    toast.warning(i18n.t('lutStudio.base.readWarnings', { warnings: imported.warnings.join('; ') }));
+  }
+}
+
+async function readBase(path: string) {
+  try {
+    return await api.readBaseCube(path);
+  } catch (err) {
+    toast.error(i18n.t('lutStudio.base.readFailed', { error: String(err) }));
+    return null;
+  }
+}
+
+async function pickCube() {
+  const chosen = await open({
+    multiple: false,
+    directory: false,
+    filters: CUBE_FILTERS,
+    title: i18n.t('lutStudio.base.choose'),
+  });
+  return typeof chosen === 'string' ? chosen : null;
+}
+
+/** Import or Replace: a cube chosen in a dialog becomes the base. A replaced base stays embedded if it was. */
+export async function importLutBase() {
+  const path = await pickCube();
+  const imported = path && (await readBase(path));
+  if (imported) applyBase(imported);
+}
+
+/** Locate…: links a missing base to its file again. A file with other contents is still used, with a warning,
+ *  as the look changes. */
+export async function locateLutBase() {
+  const before = useLutStudioStore.getState().project?.base.sha256;
+  const path = await pickCube();
+  const imported = path && (await readBase(path));
+  if (!imported) return;
+  applyBase(imported);
+  if (before && imported.base.sha256 !== before) {
+    toast.warning(i18n.t('lutStudio.base.otherContents', { name: model.fileStem(imported.base.path ?? '') }));
+  }
+}
+
+/** Use the changed file: accepts the base's file as it is now. */
+export async function acceptChangedLutBase() {
+  const path = useLutStudioStore.getState().project?.base.path;
+  const imported = path && (await readBase(path));
+  if (imported) applyBase(imported);
+}
+
+/** Removes the base; its pre layers join the front of the list, so they still apply first. */
+export function removeLutBase() {
+  const { project } = useLutStudioStore.getState();
+  if (!project) return;
+  const next = model.removeBase(project);
+  editLutProject(() => next);
+  selectLutRow(firstRow(next));
+}
+
+/** Saves the base's data inside the project, or links its file again. */
+export const setLutBaseEmbedded = (embedded: boolean) =>
+  editLutProject((project) => model.setEmbedded(project, embedded));
+
+/** Turn into sliders, off the main thread; nothing changes until `applyLutDecomposition`. */
+export async function decomposeLutBase() {
+  const { project, decomposition } = useLutStudioStore.getState();
+  if (!project || decomposition === 'running') return;
+  useLutStudioStore.setState({ decomposition: 'running' });
+  try {
+    const view = await api.decomposeBase(project);
+    // Any change meanwhile makes the result stale (applying it would undo that change), so it is dropped.
+    if (useLutStudioStore.getState().project === project) {
+      useLutStudioStore.setState({ decomposition: view });
+      return;
+    }
+    toast.warning(i18n.t('lutStudio.decompose.dropped'));
+  } catch (err) {
+    toast.error(i18n.t('lutStudio.decompose.failed', { error: String(err) }));
+  }
+  useLutStudioStore.setState({ decomposition: null });
+}
+
+/** Replace with sliders: the base becomes the Grade and its leftover, in one undo step. */
+export function applyLutDecomposition() {
+  const { decomposition } = useLutStudioStore.getState();
+  if (!decomposition || decomposition === 'running' || decomposition.kind !== 'fits') return;
+  editLutProject(() => decomposition.project);
+  selectLutRow(decomposition.grade_id);
+}
+
+/** Keep the cube: the result is dropped. */
+export const keepLutBase = () => useLutStudioStore.setState({ decomposition: null });
 
 /**
  * The project with `paths` added to its preview photos, skipping ones it has. Any Library photo can be one
@@ -265,6 +415,31 @@ export function openLutProject(path?: string) {
       if (path) rememberRecent(path, false);
       toast.error(i18n.t('lutStudio.openFailed', { error: String(err) }));
     }
+  });
+}
+
+/**
+ * Edit in LUT Studio (Looks → LUTs): opens the project saved beside the cube when it has one, else a new
+ * project with the cube as its base; `photos` join the preview photos.
+ */
+export function editLutInStudio(cubePath: string, photos: string[]) {
+  confirmDiscardLutProject(async () => {
+    try {
+      const projectPath = await api.siblingProject(cubePath);
+      if (projectPath) {
+        const opened = await api.openProject(projectPath);
+        startProject(opened.project, opened.path, opened.unknown_keys);
+        rememberRecent(opened.path, true);
+      } else {
+        const [project, imported] = await Promise.all([api.newProject(UNTITLED), api.readBaseCube(cubePath)]);
+        startProject(project, null, []);
+        applyBase(imported);
+      }
+    } catch (err) {
+      toast.error(i18n.t('lutStudio.editFailed', { name: model.fileStem(cubePath), error: String(err) }));
+      return;
+    }
+    await enterLutStudio(photos);
   });
 }
 

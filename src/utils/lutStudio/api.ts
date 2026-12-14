@@ -97,6 +97,33 @@ export interface BaseStatus {
   found_sha256: string | null;
 }
 
+/** How large a colour difference (ΔE) looks (`decomposing.rs`). */
+export type Difference = 'none' | 'barely' | 'slight' | 'noticeable' | 'large';
+
+/** How much of a cube the sliders explain (`decomposing.rs`). */
+export type Explained = 'all' | 'almostAll' | 'most' | 'broadShape' | 'roughOutline';
+
+/** Turn into sliders: the project with the base replaced by a Grade and its leftover, or why the cube is
+ *  kept. */
+export type DecomposeView =
+  | {
+      kind: 'fits';
+      project: Project;
+      grade_id: string;
+      residual_id: string;
+      explained: Explained;
+      /** 0.05–1, for a bar. */
+      share: number;
+      grade_mean: number;
+      grade_max: number;
+      alone: Difference;
+      chain_max: number;
+      chain: Difference;
+      residual_size: number;
+      nonlinear: boolean;
+    }
+  | { kind: 'doesNotFit'; size: number; max: number; limit: number };
+
 export interface Lattice {
   size: number;
   /** RGB float32 triplets, red fastest. */
@@ -149,6 +176,15 @@ export const exportLut = (project: Project, name: string, group: string, overwri
 export const layerDefaults = () => invoke<LayerDefaults>(Invokes.LutStudioLayerDefaults);
 
 export const baseStatus = (project: Project) => invoke<BaseStatus>(Invokes.LutStudioBaseStatus, { project });
+
+/** Reads a `.cube` file for use as the base (linked). */
+export const readBaseCube = (path: string) => invoke<ImportedBase>(Invokes.LutStudioReadBaseCube, { path });
+
+export const decomposeBase = (project: Project) => invoke<DecomposeView>(Invokes.LutStudioDecomposeBase, { project });
+
+/** The project saved beside an exported cube, if it has one. */
+export const siblingProject = (cubePath: string) =>
+  invoke<string | null>(Invokes.LutStudioSiblingProject, { cubePath });
 
 const lattice = (buf: ArrayBuffer): Lattice => {
   const n = new DataView(buf).getUint32(0, true);

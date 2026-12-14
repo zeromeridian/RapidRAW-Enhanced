@@ -8,10 +8,11 @@
 //! never reaches a saved file.
 
 use cube_io::Cube;
-use project::base::{BaseCube, BaseError, encode_embedded};
+use project::base::{BaseCube, BaseError, encode_embedded, read_cube_file};
 use project::{Base, BaseKind, Project};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 /// `base.embedded` in the UI's copy of a project: "embedded, data held in
@@ -80,6 +81,29 @@ pub fn for_export(project: &Project, cache: &BaseCache) -> Result<Option<Arc<Cub
         Some(BaseCube { cube, sha256, .. }) => Ok(Some(cache.insert(&sha256, cube))),
         None => Ok(None),
     }
+}
+
+/// A cube file read for use as the base.
+#[derive(Debug, Serialize)]
+pub struct ImportedBase {
+    /// Path (absolute) and SHA-256; not embedded.
+    pub base: Base,
+    pub size: usize,
+    pub title: Option<String>,
+    pub warnings: Vec<String>,
+}
+
+pub fn read_file(path: &Path, cache: &BaseCache) -> Result<ImportedBase, String> {
+    let loaded = read_cube_file(path).map_err(|e| e.to_string())?;
+    let title = loaded.cube.title.clone();
+    let size = loaded.cube.size;
+    cache.insert(&loaded.sha256, loaded.cube);
+    Ok(ImportedBase {
+        base: Base::cube_file(&path.display().to_string(), &loaded.sha256),
+        size,
+        title,
+        warnings: loaded.warnings,
+    })
 }
 
 /// What the UI shows about the base.
@@ -170,8 +194,6 @@ pub fn restore_embedded(project: &mut Project, cache: &BaseCache) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use project::base::read_cube_file;
-    use std::path::Path;
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("huebend-base-{tag}-{}", std::process::id()));
@@ -190,9 +212,10 @@ mod tests {
         let cube = dir.join("a.cube");
         write_cube(&cube, 0.9);
         let cache = BaseCache::default();
-        let loaded = read_cube_file(&cube).unwrap();
+        let imp = read_file(&cube, &cache).unwrap();
+        assert_eq!(imp.size, 5);
         let mut p = Project::new("x");
-        p.base = Base::cube_file(&cube.display().to_string(), &loaded.sha256);
+        p.base = imp.base;
         let ok = status(&p, &cache);
         assert_eq!((ok.state, ok.size), ("ok", Some(5)));
 

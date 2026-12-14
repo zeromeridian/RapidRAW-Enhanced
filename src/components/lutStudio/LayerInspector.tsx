@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import type { ParseKeys } from 'i18next';
 import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +5,8 @@ import Dropdown from '../ui/Dropdown';
 import Input from '../ui/Input';
 import Slider from '../ui/Slider';
 import Text from '../ui/Text';
+import BasePanel from './BasePanel';
+import { LeftoverValues } from './Decompose';
 import { GradePanel, RecipePanel } from './LayerPanels';
 import { layerTypeKey } from './LayerList';
 import ToneRange from './ToneRange';
@@ -18,7 +19,7 @@ import {
   sealLutHistory,
   useLutStudioStore,
 } from '../../store/useLutStudioStore';
-import { type BaseStatus, type Layer, type LayerDefaults, type Project, baseStatus } from '../../utils/lutStudio/api';
+import type { Layer, LayerDefaults, Project } from '../../utils/lutStudio/api';
 import {
   BASE_ID,
   BLENDS,
@@ -27,8 +28,8 @@ import {
   blockOf,
   canMove,
   findLayer,
+  hasBase,
   isLeftover,
-  leftoverSize,
   pointsOf,
   setBlend,
   setRange,
@@ -164,58 +165,13 @@ function LayerHead({ project, layer }: { project: Project; layer: Layer }) {
   );
 }
 
-/** The controls of a layer type phase 2 does not edit yet: point edits and leftovers (phases 3–4). */
+/** The controls of a layer type this version does not edit yet: point edits (phase 4). */
 function OtherLayerValues({ layer }: { layer: Layer }) {
   const { t } = useTranslation();
-  const size = layer.type === 'residual' ? leftoverSize(layer) : null;
   if (layer.type === 'points') {
     return <Readout label={t('lutStudio.inspector.pointEdits')} value={String(pointsOf(layer).length)} />;
   }
-  if (size !== null) return <Readout label={t('lutStudio.inspector.size')} value={`${size}³`} />;
-  if (layer.type !== 'residual') {
-    return <Text variant={TextVariants.small}>{t('lutStudio.inspector.unknownType', { type: layer.type })}</Text>;
-  }
-  return null;
-}
-
-/** The base cube: where it is and whether it is there and unchanged. */
-function BaseValues({ project }: { project: Project }) {
-  const { t } = useTranslation();
-  const [status, setStatus] = useState<BaseStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let isActive = true;
-    baseStatus(project)
-      .then((next) => {
-        if (!isActive) return;
-        setStatus(next);
-        setError(next.state === 'ok' || next.state === 'none' ? null : next.message);
-      })
-      .catch((err) => {
-        if (isActive) setError(String(err));
-      });
-    return () => {
-      isActive = false;
-    };
-  }, [project.base]);
-
-  return (
-    <>
-      <Readout
-        label={t('lutStudio.base.stored')}
-        value={project.base.embedded != null ? t('lutStudio.base.embedded') : t('lutStudio.base.linked')}
-      />
-      {project.base.path && <Readout label={t('lutStudio.base.file')} value={project.base.path} />}
-      {status?.size != null && <Readout label={t('lutStudio.inspector.size')} value={`${status.size}³`} />}
-      {status?.title && <Readout label={t('lutStudio.base.cubeTitle')} value={status.title} />}
-      {error && (
-        <Text variant={TextVariants.small} color={TextColors.error} className="mt-2">
-          {error}
-        </Text>
-      )}
-    </>
-  );
+  return <Text variant={TextVariants.small}>{t('lutStudio.inspector.unknownType', { type: layer.type })}</Text>;
 }
 
 /** The right panel: the selected layer's controls, or the base cube's values. */
@@ -226,19 +182,23 @@ export default function LayerInspector({ project, defaults }: { project: Project
 
   return (
     <div className="flex flex-col p-3 overflow-y-auto custom-scrollbar">
-      {selectedId === BASE_ID ? (
-        <>
-          <Text variant={TextVariants.heading} className="mb-2 truncate">
-            {t('lutStudio.base.title')}
-          </Text>
-          <BaseValues project={project} />
-        </>
+      {selectedId === BASE_ID && hasBase(project) ? (
+        <BasePanel project={project} />
       ) : layer ? (
         <>
           <LayerHead project={project} layer={layer} />
-          {defaults && layer.type === 'grade' && <GradePanel layer={layer} defaults={defaults} />}
-          {defaults && layer.type === 'tirRecipe' && <RecipePanel layer={layer} defaults={defaults} />}
-          {layer.type !== 'grade' && layer.type !== 'tirRecipe' && <OtherLayerValues layer={layer} />}
+          {isLeftover(layer) ? (
+            <LeftoverValues project={project} layer={layer} />
+          ) : layer.type === 'grade' || layer.type === 'tirRecipe' ? (
+            defaults &&
+            (layer.type === 'grade' ? (
+              <GradePanel layer={layer} defaults={defaults} />
+            ) : (
+              <RecipePanel layer={layer} defaults={defaults} />
+            ))
+          ) : (
+            <OtherLayerValues layer={layer} />
+          )}
         </>
       ) : (
         <Text variant={TextVariants.small}>{t('lutStudio.inspector.none')}</Text>

@@ -4,7 +4,9 @@
 //! bit for bit, or a reopened project exports a different cube.
 
 use super::base::{self, BaseCache};
-use super::{ExportOutcome, export_lut, export_text, export_to, layer_defaults, load, save};
+use super::{
+    ExportOutcome, export_lut, export_text, export_to, layer_defaults, load, save, sibling_project,
+};
 use super::{PROJECT_EXT, with_extension};
 use project::Project;
 use std::path::{Path, PathBuf};
@@ -269,9 +271,10 @@ fn exports_into_a_lut_group_with_the_project_beside_it() {
     assert_eq!(Path::new(&path), cube_path);
     let cube = std::fs::read_to_string(&cube_path).unwrap();
     assert_eq!(cube, export_text(&project, &cache).unwrap());
-    let beside = load(&cube_path.with_extension(PROJECT_EXT), &cache)
-        .unwrap()
-        .project;
+    let beside_path = sibling_project(&cube_path).unwrap();
+    assert_eq!(beside_path, cube_path.with_extension(PROJECT_EXT));
+    assert_eq!(sibling_project(&luts.join("Film").join("Other.cube")), None);
+    let beside = load(&beside_path, &cache).unwrap().project;
     assert_eq!(export_text(&beside, &cache).unwrap(), cube);
 
     assert!(matches!(
