@@ -1,41 +1,39 @@
 import { useEffect, useState } from 'react';
 import type { ParseKeys } from 'i18next';
+import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import Dropdown from '../ui/Dropdown';
+import Input from '../ui/Input';
+import Slider from '../ui/Slider';
 import Text from '../ui/Text';
+import { GradePanel, RecipePanel } from './LayerPanels';
 import { layerTypeKey } from './LayerList';
-import { useLutStudioStore } from '../../store/useLutStudioStore';
+import ToneRange from './ToneRange';
+import {
+  deleteLutLayer,
+  duplicateLutLayer,
+  editLutLayer,
+  editLutProject,
+  moveLutLayer,
+  sealLutHistory,
+  useLutStudioStore,
+} from '../../store/useLutStudioStore';
 import { type BaseStatus, type Layer, type LayerDefaults, type Project, baseStatus } from '../../utils/lutStudio/api';
 import {
   BASE_ID,
-  type Path,
+  BLENDS,
+  type BlendMode,
   blendOf,
+  blockOf,
+  canMove,
   findLayer,
-  getIn,
+  isLeftover,
   leftoverSize,
-  param,
   pointsOf,
-  presetOf,
-  rangeOf,
+  setBlend,
+  setRange,
 } from '../../utils/lutStudio/model';
 import { TextColors, TextVariants } from '../../types/typography';
-
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
-/** Every leaf path of the layer's params and its type's defaults (arrays are leaves). */
-function leafPaths(own: unknown, defaults: unknown, prefix: Path = []): Path[] {
-  const keys = new Set([
-    ...(isPlainObject(own) ? Object.keys(own) : []),
-    ...(isPlainObject(defaults) ? Object.keys(defaults) : []),
-  ]);
-  return [...keys].flatMap((key) => {
-    const ownValue = isPlainObject(own) ? own[key] : undefined;
-    const defaultValue = isPlainObject(defaults) ? defaults[key] : undefined;
-    return isPlainObject(ownValue) || isPlainObject(defaultValue)
-      ? leafPaths(ownValue, defaultValue, [...prefix, key])
-      : [[...prefix, key]];
-  });
-}
 
 function Readout({ label, value }: { label: string; value: string }) {
   return (
@@ -50,64 +48,134 @@ function Readout({ label, value }: { label: string; value: string }) {
   );
 }
 
-function useFormat() {
-  const { t } = useTranslation();
-  return (value: unknown): string => {
-    if (typeof value === 'number') return String(Math.round(value * 100) / 100);
-    if (typeof value === 'boolean') return t(value ? 'lutStudio.inspector.on' : 'lutStudio.inspector.off');
-    if (typeof value === 'string') return value;
-    if (Array.isArray(value) && value.every((item) => typeof item === 'number')) {
-      return value.map((item) => String(Math.round(item * 100) / 100)).join(', ');
-    }
-    if (Array.isArray(value)) return t('lutStudio.inspector.points', { count: value.length });
-    return JSON.stringify(value);
-  };
+function IconButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick(): void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      data-tooltip={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="p-1.5 rounded-md text-text-secondary hover:bg-surface hover:text-text-primary disabled:opacity-40 disabled:pointer-events-none transition-colors"
+    >
+      {children}
+    </button>
+  );
 }
 
-/** The settings a layer changes from the core's defaults, read-only (phase 2 makes them editable). */
-function LayerValues({ layer, defaults }: { layer: Layer; defaults: LayerDefaults }) {
+/** What every layer has: name, opacity, blend, tone range, and the actions on it. */
+function LayerHead({ project, layer }: { project: Project; layer: Layer }) {
   const { t } = useTranslation();
-  const format = useFormat();
-  const typeDefaults = defaults[layer.type as keyof LayerDefaults];
-  const changed = leafPaths(layer.params, typeDefaults).filter(
-    (path) => JSON.stringify(param(layer, defaults, path)) !== JSON.stringify(getIn(typeDefaults, path)),
-  );
-  const range = presetOf(rangeOf(layer));
-  const size = layer.type === 'residual' ? leftoverSize(layer) : null;
+  const blendHint = blendOf(layer) === 'normal' ? null : t(`lutStudio.blendHint.${blendOf(layer)}` as ParseKeys);
+  const isPre = (project.pre ?? []).some((l) => l.id === layer.id);
+  const hasLeftover = blockOf(project, layer.id).length > 1;
 
   return (
-    <>
-      <Readout
-        label={t('lutStudio.inspector.type')}
-        value={t(layerTypeKey(layer.type), { defaultValue: layer.type })}
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <Input
+          placeholder={t('lutStudio.inspector.name')}
+          value={layer.name}
+          onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+            editLutLayer(layer.id, (l) => ({ ...l, name: event.target.value }), `${layer.id}:name`)
+          }
+          onBlur={sealLutHistory}
+          className="h-8"
+        />
+        <Text as="span" variant={TextVariants.small} className="shrink-0 px-1.5 py-0.5 rounded bg-surface">
+          {t(layerTypeKey(layer.type), { defaultValue: layer.type })}
+        </Text>
+      </div>
+      <Slider
+        label={t('lutStudio.inspector.opacity')}
+        value={Math.round(layer.opacity * 100)}
+        defaultValue={100}
+        min={0}
+        max={100}
+        step={1}
+        suffix="%"
+        onChange={(event) => {
+          const opacity = Math.min(100, Math.max(0, Number(event.target.value))) / 100;
+          editLutLayer(layer.id, (l) => ({ ...l, opacity }), `${layer.id}:opacity`);
+        }}
+        onDragStateChange={(isDragging) => {
+          if (!isDragging) sealLutHistory();
+        }}
       />
-      <Readout label={t('lutStudio.inspector.enabled')} value={format(layer.enabled !== false)} />
-      <Readout label={t('lutStudio.inspector.opacity')} value={`${Math.round(layer.opacity * 100)} %`} />
-      <Readout label={t('lutStudio.inspector.blend')} value={t(`lutStudio.blend.${blendOf(layer)}` as ParseKeys)} />
-      <Readout
-        label={t('lutStudio.inspector.range')}
-        value={range === 'custom' ? rangeOf(layer).join(' – ') : t(`lutStudio.range.${range}` as ParseKeys)}
-      />
-      {layer.type === 'points' && (
-        <Readout label={t('lutStudio.inspector.pointEdits')} value={String(pointsOf(layer).length)} />
-      )}
-      {size !== null && <Readout label={t('lutStudio.inspector.size')} value={`${size}³`} />}
-      {layer.type !== 'points' && layer.type !== 'residual' && (
+      {!isLeftover(layer) && (
         <>
-          <Text variant={TextVariants.label} className="mt-3 mb-1">
-            {t('lutStudio.inspector.changed')}
-          </Text>
-          {changed.length === 0 ? (
-            <Text variant={TextVariants.small}>{t('lutStudio.inspector.noChanges')}</Text>
-          ) : (
-            changed.map((path) => (
-              <Readout key={path.join('.')} label={path.join(' › ')} value={format(param(layer, defaults, path))} />
-            ))
-          )}
+          <div className="flex items-center justify-between gap-2">
+            <Text variant={TextVariants.label}>{t('lutStudio.inspector.blend')}</Text>
+            <Dropdown<BlendMode>
+              className="w-40"
+              value={blendOf(layer)}
+              onChange={(blend) => editLutProject((p) => setBlend(p, layer.id, blend))}
+              options={BLENDS.map((b) => ({ value: b.value, label: t(`lutStudio.blend.${b.value}` as ParseKeys) }))}
+            />
+          </div>
+          {blendHint && <Text variant={TextVariants.small}>{blendHint}</Text>}
+          <ToneRange
+            layer={layer}
+            onChange={(range, isLive) =>
+              editLutProject((p) => setRange(p, layer.id, range), isLive ? `${layer.id}:range` : undefined)
+            }
+          />
         </>
       )}
-    </>
+      {isPre && <Text variant={TextVariants.small}>{t('lutStudio.inspector.beforeBase')}</Text>}
+      {hasLeftover && <Text variant={TextVariants.small}>{t('lutStudio.inspector.withLeftover')}</Text>}
+      <div className="flex items-center gap-1">
+        {!isLeftover(layer) && (
+          <>
+            <IconButton
+              label={t('lutStudio.layers.moveUp')}
+              disabled={!canMove(project, layer.id, -1)}
+              onClick={() => moveLutLayer(layer.id, -1)}
+            >
+              <ArrowUp size={16} />
+            </IconButton>
+            <IconButton
+              label={t('lutStudio.layers.moveDown')}
+              disabled={!canMove(project, layer.id, 1)}
+              onClick={() => moveLutLayer(layer.id, 1)}
+            >
+              <ArrowDown size={16} />
+            </IconButton>
+            <IconButton label={t('lutStudio.layers.duplicate')} onClick={() => duplicateLutLayer(layer.id)}>
+              <Copy size={16} />
+            </IconButton>
+          </>
+        )}
+        <IconButton label={t('lutStudio.layers.delete')} onClick={() => deleteLutLayer(layer.id)}>
+          <Trash2 size={16} />
+        </IconButton>
+      </div>
+    </div>
   );
+}
+
+/** The controls of a layer type phase 2 does not edit yet: point edits and leftovers (phases 3–4). */
+function OtherLayerValues({ layer }: { layer: Layer }) {
+  const { t } = useTranslation();
+  const size = layer.type === 'residual' ? leftoverSize(layer) : null;
+  if (layer.type === 'points') {
+    return <Readout label={t('lutStudio.inspector.pointEdits')} value={String(pointsOf(layer).length)} />;
+  }
+  if (size !== null) return <Readout label={t('lutStudio.inspector.size')} value={`${size}³`} />;
+  if (layer.type !== 'residual') {
+    return <Text variant={TextVariants.small}>{t('lutStudio.inspector.unknownType', { type: layer.type })}</Text>;
+  }
+  return null;
 }
 
 /** The base cube: where it is and whether it is there and unchanged. */
@@ -130,7 +198,7 @@ function BaseValues({ project }: { project: Project }) {
     return () => {
       isActive = false;
     };
-  }, [project]);
+  }, [project.base]);
 
   return (
     <>
@@ -150,7 +218,7 @@ function BaseValues({ project }: { project: Project }) {
   );
 }
 
-/** The right panel: the selected layer's or the base cube's values. */
+/** The right panel: the selected layer's controls, or the base cube's values. */
 export default function LayerInspector({ project, defaults }: { project: Project; defaults: LayerDefaults | null }) {
   const { t } = useTranslation();
   const selectedId = useLutStudioStore((state) => state.selectedId);
@@ -158,13 +226,20 @@ export default function LayerInspector({ project, defaults }: { project: Project
 
   return (
     <div className="flex flex-col p-3 overflow-y-auto custom-scrollbar">
-      <Text variant={TextVariants.heading} className="mb-2 truncate">
-        {selectedId === BASE_ID ? t('lutStudio.base.title') : (layer?.name ?? t('lutStudio.inspector.title'))}
-      </Text>
       {selectedId === BASE_ID ? (
-        <BaseValues project={project} />
-      ) : layer && defaults ? (
-        <LayerValues layer={layer} defaults={defaults} />
+        <>
+          <Text variant={TextVariants.heading} className="mb-2 truncate">
+            {t('lutStudio.base.title')}
+          </Text>
+          <BaseValues project={project} />
+        </>
+      ) : layer ? (
+        <>
+          <LayerHead project={project} layer={layer} />
+          {defaults && layer.type === 'grade' && <GradePanel layer={layer} defaults={defaults} />}
+          {defaults && layer.type === 'tirRecipe' && <RecipePanel layer={layer} defaults={defaults} />}
+          {layer.type !== 'grade' && layer.type !== 'tirRecipe' && <OtherLayerValues layer={layer} />}
+        </>
       ) : (
         <Text variant={TextVariants.small}>{t('lutStudio.inspector.none')}</Text>
       )}

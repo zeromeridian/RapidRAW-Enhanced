@@ -1,101 +1,355 @@
+import { useRef, useState } from 'react';
 import clsx from 'clsx';
-import { Box, Eye, EyeOff } from 'lucide-react';
+import { ArrowDown, ArrowUp, Box, Eye, EyeOff, Lock, Plus, Trash2 } from 'lucide-react';
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import Text from '../ui/Text';
-import { useLutStudioStore } from '../../store/useLutStudioStore';
+import { useContextMenu } from '../../context/ContextMenuContext';
+import {
+  addLutLayer,
+  deleteLutLayer,
+  editLutLayer,
+  moveLutLayer,
+  reorderLutLayer,
+  selectLutRow,
+  useLutStudioStore,
+} from '../../store/useLutStudioStore';
 import type { Layer, Project } from '../../utils/lutStudio/api';
-import { BASE_ID, blendOf, hasBase, isLeftover, presetOf, rangeOf } from '../../utils/lutStudio/model';
+import {
+  BASE_ID,
+  blendOf,
+  blockOf,
+  canMove,
+  hasBase,
+  isLeftover,
+  presetOf,
+  rangeOf,
+  tiedTo,
+} from '../../utils/lutStudio/model';
 import { TextColors, TextVariants } from '../../types/typography';
 
 /** A layer type's name; a type this version does not know shows as stored. */
 export const layerTypeKey = (type: string) => `lutStudio.layerTypes.${type}` as ParseKeys;
 
-/** What a row says under the name: type, then blend, tone range and opacity when not the default. */
-function useLayerSummary() {
+/** A press on a row becomes a drag after moving this many pixels. */
+const DRAG_START_PX = 4;
+
+/** What a row says under the name: type, then blend and tone range when not the default. */
+function useLayerSummary(project: Project) {
   const { t } = useTranslation();
   return (layer: Layer) => {
+    if (isLeftover(layer)) {
+      const owner = tiedTo(project, layer);
+      return owner ? t('lutStudio.layers.tiedTo', { name: owner.name }) : t('lutStudio.layers.tiedToMissing');
+    }
     const range = presetOf(rangeOf(layer));
     return [
       t(layerTypeKey(layer.type), { defaultValue: layer.type }),
       blendOf(layer) !== 'normal' && t(`lutStudio.blend.${blendOf(layer)}` as ParseKeys),
       range !== 'all' && t(`lutStudio.range.${range}` as ParseKeys),
-      layer.opacity < 1 && `${Math.round(layer.opacity * 100)} %`,
     ]
       .filter(Boolean)
       .join(' · ');
   };
 }
 
+interface DragState {
+  id: string;
+  /** The rows that move: the layer and its leftover. */
+  rows: string[];
+  /** The row the layer lands before; null past the last row. */
+  before: string | null;
+}
+
 interface RowProps {
   id: string;
   name: string;
   summary: string;
-  enabled: boolean;
+  isDraggable: boolean;
+  dropClass: string;
+  onPointerDown?(event: React.PointerEvent): void;
+  leading: React.ReactNode;
+  trailing?: React.ReactNode;
   isIndented?: boolean;
-  icon?: React.ReactNode;
+  isOff?: boolean;
+  summaryColor?: (typeof TextColors)[keyof typeof TextColors];
 }
 
-function Row({ id, name, summary, enabled, isIndented = false, icon }: RowProps) {
+function Row({
+  id,
+  name,
+  summary,
+  isDraggable,
+  dropClass,
+  onPointerDown,
+  leading,
+  trailing,
+  isIndented = false,
+  isOff = false,
+  summaryColor,
+}: RowProps) {
+  const { t } = useTranslation();
   const isSelected = useLutStudioStore((state) => state.selectedId === id);
-  const EnabledIcon = enabled ? Eye : EyeOff;
+  return (
+    <div
+      data-row={id}
+      className={clsx(
+        'group relative flex items-center gap-1.5 px-1.5 py-1 rounded-md transition-colors',
+        isIndented && 'pl-5',
+        isSelected ? 'bg-surface' : 'hover:bg-surface/60',
+        dropClass,
+      )}
+    >
+      {leading}
+      <button
+        type="button"
+        onClick={() => selectLutRow(id)}
+        onPointerDown={onPointerDown}
+        data-tooltip={isDraggable ? t('lutStudio.layers.dragTooltip') : undefined}
+        className="min-w-0 flex-1 text-left"
+      >
+        <Text as="span" className="block truncate" color={isOff ? TextColors.secondary : TextColors.primary}>
+          {name || t('lutStudio.layers.unnamed')}
+        </Text>
+        <Text as="span" variant={TextVariants.small} color={summaryColor} className="block truncate">
+          {summary}
+        </Text>
+      </button>
+      {trailing}
+    </div>
+  );
+}
+
+function RowAction({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick(): void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
-      onClick={() => useLutStudioStore.setState({ selectedId: id })}
-      className={clsx(
-        'w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left transition-colors',
-        isIndented && 'pl-6',
-        isSelected ? 'bg-surface' : 'hover:bg-surface/60',
-      )}
+      aria-label={label}
+      data-tooltip={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-card-active disabled:opacity-30 disabled:pointer-events-none"
     >
-      {icon ?? <EnabledIcon size={14} className={clsx('shrink-0', enabled ? 'text-text-secondary' : 'opacity-40')} />}
-      <span className="min-w-0 flex-1">
-        <Text as="span" className="block truncate" color={enabled ? TextColors.primary : TextColors.secondary}>
-          {name}
-        </Text>
-        <Text as="span" variant={TextVariants.small} className="block truncate">
-          {summary}
-        </Text>
-      </span>
+      {children}
     </button>
   );
 }
 
-/** Layers in the order they apply: pre layers, the base cube, then the layers; leftovers under theirs. */
+/**
+ * Layers top to bottom in the order they apply: pre layers, the base cube, then the layers, each leftover under
+ * its Grade. Rows drag by their name to reorder (pointer events, not HTML drag and drop, which the webview's
+ * file drop can swallow); a layer moves with its leftover, and one drag is one undo step.
+ */
 export default function LayerList({ project }: { project: Project }) {
   const { t } = useTranslation();
-  const summary = useLayerSummary();
-  const layerRow = (layer: Layer) => (
-    <Row
-      key={layer.id}
-      id={layer.id}
-      name={layer.name}
-      summary={summary(layer)}
-      enabled={layer.enabled !== false}
-      isIndented={isLeftover(layer)}
-    />
-  );
+  const { showContextMenu } = useContextMenu();
+  const summary = useLayerSummary(project);
+  const selectedId = useLutStudioStore((state) => state.selectedId);
+  const list = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+
+  const rowElements = (moving: string[]) =>
+    [...(list.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].filter(
+      (row) => !moving.includes(row.dataset.row ?? ''),
+    );
+
+  const startDrag = (event: React.PointerEvent, id: string) => {
+    if (event.button !== 0) return;
+    const moving = blockOf(project, id);
+    const startY = event.clientY;
+    let isActive = false;
+    let to = -1;
+    const target = (y: number) => {
+      const rows = rowElements(moving);
+      const index = rows.filter((row) => {
+        const box = row.getBoundingClientRect();
+        return box.top + box.height / 2 < y;
+      }).length;
+      return { to: index, before: rows[index]?.dataset.row ?? null };
+    };
+    const move = (moveEvent: PointerEvent) => {
+      if (!isActive && Math.abs(moveEvent.clientY - startY) < DRAG_START_PX) return;
+      isActive = true;
+      const next = target(moveEvent.clientY);
+      to = next.to;
+      setDrag({ id, rows: moving, before: next.before });
+    };
+    const stop = (commit: boolean) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', key, true);
+      setDrag(null);
+      if (commit && isActive && to >= 0) reorderLutLayer(id, to);
+    };
+    const up = () => stop(true);
+    const cancel = () => stop(false);
+    const key = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key !== 'Escape') return;
+      keyEvent.stopPropagation();
+      stop(false);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', key, true);
+  };
+
+  const dropClass = (id: string) => {
+    if (!drag) return '';
+    if (drag.rows.includes(id)) return 'opacity-40';
+    if (drag.before === id) return 'shadow-[inset_0_2px_0_var(--color-accent)]';
+    if (drag.before === null && rowElements(drag.rows).at(-1)?.dataset.row === id) {
+      return 'shadow-[inset_0_-2px_0_var(--color-accent)]';
+    }
+    return '';
+  };
+
+  const layerRow = (layer: Layer) => {
+    const isOff = layer.enabled === false;
+    const EnabledIcon = isOff ? EyeOff : Eye;
+    const leftover = isLeftover(layer);
+    const isFocused = layer.id === selectedId;
+    return (
+      <Row
+        key={layer.id}
+        id={layer.id}
+        name={layer.name}
+        summary={summary(layer)}
+        isDraggable={!leftover}
+        isIndented={leftover}
+        isOff={isOff}
+        dropClass={dropClass(layer.id)}
+        onPointerDown={leftover ? undefined : (event) => startDrag(event, layer.id)}
+        leading={
+          <>
+            {leftover && <Lock size={12} className="shrink-0 text-text-secondary" />}
+            <RowAction
+              label={t(isOff ? 'lutStudio.layers.turnOn' : 'lutStudio.layers.turnOff', { name: layer.name })}
+              onClick={() => editLutLayer(layer.id, (l) => ({ ...l, enabled: l.enabled === false }))}
+            >
+              <EnabledIcon size={14} className={clsx(isOff && 'opacity-50')} />
+            </RowAction>
+          </>
+        }
+        trailing={
+          <>
+            <Text
+              as="span"
+              variant={TextVariants.small}
+              className={clsx(
+                'shrink-0 tabular-nums',
+                isFocused ? 'hidden' : 'group-hover:hidden group-focus-within:hidden',
+              )}
+            >
+              {Math.round(layer.opacity * 100)}%
+            </Text>
+            <span
+              className={clsx(
+                'shrink-0 items-center',
+                isFocused ? 'flex' : 'hidden group-hover:flex group-focus-within:flex',
+              )}
+            >
+              {!leftover && (
+                <>
+                  <RowAction
+                    label={t('lutStudio.layers.moveUp')}
+                    disabled={!canMove(project, layer.id, -1)}
+                    onClick={() => moveLutLayer(layer.id, -1)}
+                  >
+                    <ArrowUp size={14} />
+                  </RowAction>
+                  <RowAction
+                    label={t('lutStudio.layers.moveDown')}
+                    disabled={!canMove(project, layer.id, 1)}
+                    onClick={() => moveLutLayer(layer.id, 1)}
+                  >
+                    <ArrowDown size={14} />
+                  </RowAction>
+                </>
+              )}
+              <RowAction label={t('lutStudio.layers.delete')} onClick={() => deleteLutLayer(layer.id)}>
+                <Trash2 size={14} />
+              </RowAction>
+            </span>
+          </>
+        }
+      />
+    );
+  };
+
+  const openAddMenu = (event: React.MouseEvent) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    showContextMenu(box.left, box.bottom, [
+      { label: t('lutStudio.layers.addGrade'), onClick: () => addLutLayer('grade') },
+      { label: t('lutStudio.layers.addRecipe'), onClick: () => addLutLayer('tirRecipe') },
+    ]);
+  };
+
   const isEmpty = !hasBase(project) && project.layers.length === 0;
 
   return (
-    <div className="flex flex-col gap-0.5 p-2 overflow-y-auto custom-scrollbar">
-      {(project.pre ?? []).map(layerRow)}
-      {hasBase(project) && (
-        <Row
-          id={BASE_ID}
-          name={t('lutStudio.base.title')}
-          summary={project.base.embedded != null ? t('lutStudio.base.embedded') : (project.base.path ?? '')}
-          enabled
-          icon={<Box size={14} className="shrink-0 text-text-secondary" />}
-        />
-      )}
-      {project.layers.map(layerRow)}
-      {isEmpty && (
-        <Text variant={TextVariants.small} className="p-2">
-          {t('lutStudio.layers.empty')}
-        </Text>
-      )}
+    <div className="flex flex-col min-h-0 flex-1">
+      <div className="flex items-center justify-between px-3 pt-2">
+        <Text variant={TextVariants.label}>{t('lutStudio.layers.title')}</Text>
+        <button
+          type="button"
+          aria-label={t('lutStudio.layers.add')}
+          data-tooltip={t('lutStudio.layers.add')}
+          onClick={openAddMenu}
+          className="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-card-active"
+        >
+          <Plus size={16} />
+        </button>
+      </div>
+      <Text variant={TextVariants.small} className="px-3">
+        {t('lutStudio.layers.order')}
+      </Text>
+      <div ref={list} className="flex flex-col gap-0.5 p-2 overflow-y-auto custom-scrollbar">
+        {(project.pre ?? []).map(layerRow)}
+        {hasBase(project) && (
+          <Row
+            id={BASE_ID}
+            name={t('lutStudio.base.title')}
+            summary={project.base.embedded != null ? t('lutStudio.base.embedded') : (project.base.path ?? '')}
+            isDraggable={false}
+            dropClass={dropClass(BASE_ID)}
+            leading={<Box size={14} className="shrink-0 mx-1 text-text-secondary" />}
+          />
+        )}
+        {project.layers.map(layerRow)}
+        {isEmpty && (
+          <div className="flex flex-col gap-2 p-2">
+            <Text variant={TextVariants.small}>{t('lutStudio.layers.empty')}</Text>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => addLutLayer('grade')}
+                className="px-2.5 py-1 rounded-md text-xs bg-surface text-text-primary hover:bg-card-active"
+              >
+                {t('lutStudio.layers.addGrade')}
+              </button>
+              <button
+                type="button"
+                onClick={() => addLutLayer('tirRecipe')}
+                className="px-2.5 py-1 rounded-md text-xs bg-surface text-text-primary hover:bg-card-active"
+              >
+                {t('lutStudio.layers.addRecipe')}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

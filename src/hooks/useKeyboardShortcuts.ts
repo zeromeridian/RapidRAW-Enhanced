@@ -10,12 +10,14 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { canToggleLibraryPanel, isModalOpen, useUIStore } from '../store/useUIStore';
 import { useProcessStore } from '../store/useProcessStore';
 import {
+  deleteLutLayer,
   enterLutStudio,
   leaveLutStudio,
   redoLutProject,
   undoLutProject,
   useLutStudioStore,
 } from '../store/useLutStudioStore';
+import { findLayer } from '../utils/lutStudio/model';
 import { applyCrop, cancelCrop, clearHistory, toggleAutoSync, useEditorActions } from './useEditorActions';
 import {
   canRefinePhotos,
@@ -880,6 +882,17 @@ export const useKeyboardShortcuts = ({
     // LUT Studio (Plan item 140) has keys of its own: Undo and Redo act on its project, the module keys leave
     // it for the Library or Develop as they were, and the keys of the hidden Library and Develop do nothing.
     type StoreState = ReturnType<typeof getStoreState>;
+    const deleteLayerKey = {
+      shouldFire: () => {
+        const { project, selectedId } = useLutStudioStore.getState();
+        return !!project && findLayer(project, selectedId) !== null;
+      },
+      execute: (e: KeyboardEvent) => {
+        e.preventDefault();
+        const { selectedId } = useLutStudioStore.getState();
+        if (selectedId) deleteLutLayer(selectedId);
+      },
+    };
     const lutStudioActions: Record<
       string,
       { shouldFire: (s: StoreState) => boolean; execute: (e: KeyboardEvent, s: StoreState) => void }
@@ -898,6 +911,9 @@ export const useKeyboardShortcuts = ({
           redoLutProject();
         },
       },
+      // The Library's Delete and Backspace delete the selected layer here (Huebend's ⌫).
+      delete_selected: deleteLayerKey,
+      cull_remove: deleteLayerKey,
       show_library_grid: {
         shouldFire: () => true,
         execute: (e: KeyboardEvent) => {

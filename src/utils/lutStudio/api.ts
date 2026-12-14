@@ -6,6 +6,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { Invokes } from '../../components/ui/AppProperties';
 
+/** The lattice sizes a LUT exports at. */
+export const EXPORT_SIZES = [17, 33, 65] as const;
+
 export type Params = Record<string, unknown>;
 
 /** A layer object as stored in the project (Huebend's docs/FORMAT.md). */
@@ -147,11 +150,28 @@ export const layerDefaults = () => invoke<LayerDefaults>(Invokes.LutStudioLayerD
 
 export const baseStatus = (project: Project) => invoke<BaseStatus>(Invokes.LutStudioBaseStatus, { project });
 
-export async function bake(project: Project, size: number): Promise<Lattice> {
-  const buf = await invoke<ArrayBuffer>(Invokes.LutStudioBake, { project, size });
+const lattice = (buf: ArrayBuffer): Lattice => {
   const n = new DataView(buf).getUint32(0, true);
   return { size: n, data: new Float32Array(buf, 4, n * n * n * 3) };
-}
+};
+
+export const bake = async (project: Project, size: number) =>
+  lattice(await invoke<ArrayBuffer>(Invokes.LutStudioBake, { project, size }));
+
+/** "Show where it applies": the layer's tone range as a lattice, white where the layer applies fully. */
+export const bakeRange = async (project: Project, layerId: string, size: number) =>
+  lattice(await invoke<ArrayBuffer>(Invokes.LutStudioBakeRange, { project, layerId, size }));
+
+/** A tone range's weight at lightness 0, 2, …, 100. */
+export const rangeCurve = (range: [number, number, number, number]) =>
+  invoke<number[]>(Invokes.LutStudioRangeCurve, { range });
+
+/** `count` samples (0–1) of the curve through `points` (0–255), as the core applies it. */
+export const curveSamples = (points: [number, number][], count: number) =>
+  invoke<number[]>(Invokes.LutStudioCurveSamples, { points, count });
+
+/** CSS colours of the Grade wheels' OKLab hue ring, hue 0 first. */
+export const wheelRing = (count: number) => invoke<string[]>(Invokes.LutStudioWheelRing, { count });
 
 /** The photo at `path` through its edit up to the LUT; `activeAdjustments` is Develop's edit when `path` is
  *  the photo open there, which may not be saved yet. */

@@ -31,6 +31,8 @@ export const UI_STATE_CHOICES = {
   compareMode: COMPARE_MODES,
   /** Looks → Presets: A–Z (the default) or the user's own drag order (Plan item 135). */
   presetOrder: ['name', 'custom'],
+  /** LUT Studio's readouts in words (the default) or numbers (Plan item 140). */
+  lutStudioReadouts: ['words', 'numbers'],
 } as const;
 
 /** Entries that hold a short list of names, newest first, with their longest length; add new ones here. */

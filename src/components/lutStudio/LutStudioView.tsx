@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { ImagePlus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -10,13 +10,17 @@ import ExportLutModal from './ExportLutModal';
 import LayerInspector from './LayerInspector';
 import LayerList from './LayerList';
 import LutPreview from './LutPreview';
+import ProjectSettings from './ProjectSettings';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import {
+  type ReadoutMode,
   isLutStudioDirty,
   pickPreviewPhotos,
   removePreviewPhoto,
+  sealLutHistory,
+  setLutReadouts,
   shownPreviewPhoto,
   useLutStudioStore,
 } from '../../store/useLutStudioStore';
@@ -27,16 +31,21 @@ import {
   type Photo,
   type Project,
   bake,
+  bakeRange,
   layerDefaults,
   renderPhoto,
 } from '../../utils/lutStudio/api';
+import { findLayer } from '../../utils/lutStudio/model';
 import type { CompareMode } from '../../utils/lutStudio/renderer';
 import { TextColors, TextVariants } from '../../types/typography';
 
-/** The lattice the preview bakes once a change settles (plan step 3; drags bake 33³ from phase 2). */
-const SETTLED_LATTICE_SIZE = 65;
+/** While a control moves, the preview bakes this coarse lattice for speed (Huebend's `FAST`)… */
+const LIVE_LATTICE_SIZE = 33;
+/** …and this long after the last change, the export size, so it shows exactly the cube that is exported. */
+const SETTLE_MS = 180;
 
 const COMPARE_MODES: ReadonlyArray<CompareMode> = ['before', 'split', 'after'];
+const READOUT_MODES: ReadonlyArray<ReadoutMode> = ['words', 'numbers'];
 
 /** The core's param defaults, fetched once. */
 let defaultsRequest: Promise<LayerDefaults> | null = null;
@@ -81,7 +90,52 @@ const activeAdjustmentsOf = (path: string) => {
 };
 
 const renderShownPhoto = (path: string): Promise<Photo> => renderPhoto(path, activeAdjustmentsOf(path));
-const bakeSettled = (project: Project): Promise<Lattice> => bake(project, SETTLED_LATTICE_SIZE);
+
+/**
+ * The project's look as a lattice: each change bakes coarse at once and at the export size once changes
+ * settle. One bake runs at a time; changes meanwhile are baked next, at the larger size asked for. With
+ * `rangeLayerId` it bakes that layer's tone range as a mask instead ("Show where it applies").
+ */
+function useLookLattice(project: Project | null, rangeLayerId: string | null) {
+  const [lattice, setLattice] = useState<Lattice | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const latest = useRef({ project, rangeLayerId });
+  latest.current = { project, rangeLayerId };
+  const queue = useRef<{ isRunning: boolean; nextSize: number | null }>({ isRunning: false, nextSize: null });
+
+  const request = useCallback((size: number) => {
+    const state = queue.current;
+    if (state.isRunning) {
+      state.nextSize = Math.max(state.nextSize ?? 0, size);
+      return;
+    }
+    const { project: current, rangeLayerId: layerId } = latest.current;
+    if (!current) return;
+    state.isRunning = true;
+    (layerId ? bakeRange(current, layerId, size) : bake(current, size))
+      .then((next) => {
+        setLattice(next);
+        setError(null);
+      })
+      .catch((err) => setError(String(err)))
+      .finally(() => {
+        state.isRunning = false;
+        const next = state.nextSize;
+        state.nextSize = null;
+        if (next !== null) request(next);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!project) return;
+    const full = project.export.size;
+    request(Math.min(LIVE_LATTICE_SIZE, full));
+    const timer = setTimeout(() => request(full), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [project, rangeLayerId, request]);
+
+  return { lattice, error };
+}
 
 interface LutStudioViewProps {
   requestThumbnails(paths: string[]): void;
@@ -107,9 +161,23 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
   const filmstripHeight = useUIStore((state) => state.bottomPanelHeight);
   const imageRatings = useLibraryStore((state) => state.imageRatings);
   const defaults = useLayerDefaults();
+  const readouts = useLutStudioStore((state) => state.readouts);
+  const rangeLayer = useLutStudioStore((state) =>
+    state.isShowingRange && state.project ? findLayer(state.project, state.selectedId) : null,
+  );
 
-  const lattice = useLatest(project, bakeSettled);
+  const lattice = useLookLattice(project, rangeLayer?.id ?? null);
   const photo = useLatest(shownPath, renderShownPhoto);
+
+  // A drag of one control is one undo step: it ends when the pointer is released or a field is left.
+  useEffect(() => {
+    window.addEventListener('pointerup', sealLutHistory);
+    window.addEventListener('focusout', sealLutHistory);
+    return () => {
+      window.removeEventListener('pointerup', sealLutHistory);
+      window.removeEventListener('focusout', sealLutHistory);
+    };
+  }, []);
 
   const images = useMemo(() => project?.preview.images ?? [], [project]);
   const [imageFiles, setImageFiles] = useState<ImageFile[]>([]);
@@ -143,6 +211,7 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
   };
 
   const message = lattice.error ?? photo.error;
+  const isBaking = lattice.lattice === null && !lattice.error;
 
   return (
     <div className="flex-1 flex flex-row min-h-0 gap-2">
@@ -162,6 +231,7 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
           )}
         </div>
         <LayerList project={project} />
+        <ProjectSettings project={project} />
       </aside>
 
       <main className="flex-1 flex flex-col min-w-0 min-h-0 gap-2">
@@ -172,15 +242,36 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
               options={COMPARE_MODES.map((mode) => ({ value: mode, label: t(`lutStudio.preview.${mode}`) }))}
               value={compareMode}
             />
-            {(photo.isLoading || lattice.isLoading) && (
-              <Text variant={TextVariants.small}>{t('lutStudio.preview.rendering')}</Text>
-            )}
+            <div className="flex items-center gap-3">
+              {(photo.isLoading || isBaking) && (
+                <Text variant={TextVariants.small}>{t('lutStudio.preview.rendering')}</Text>
+              )}
+              <SegmentedSwitch
+                onChange={setLutReadouts}
+                options={READOUT_MODES.map((mode) => ({ value: mode, label: t(`lutStudio.readouts.${mode}`) }))}
+                value={readouts}
+              />
+            </div>
           </div>
+          {rangeLayer && (
+            <div className="flex items-center justify-between gap-2 mx-2 mb-2 px-3 py-1.5 rounded-md bg-surface">
+              <Text variant={TextVariants.small} color={TextColors.primary}>
+                {t('lutStudio.range.showing', { name: rangeLayer.name })}
+              </Text>
+              <button
+                type="button"
+                onClick={() => useLutStudioStore.setState({ isShowingRange: false })}
+                className="px-2 py-0.5 rounded text-xs bg-accent text-button-text"
+              >
+                {t('lutStudio.range.done')}
+              </button>
+            </div>
+          )}
           <div className="relative flex-1 min-h-0">
             {shownPath ? (
               <LutPreview
                 photo={photo.value}
-                lattice={lattice.value}
+                lattice={lattice.lattice}
                 mode={compareMode}
                 split={split}
                 onSplit={(next) => useLutStudioStore.setState({ split: next })}

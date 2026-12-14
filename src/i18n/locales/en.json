@@ -1923,22 +1923,59 @@
       "submit": "Export",
       "title": "Export LUT"
     },
+    "blendHint": {
+      "color": "Only this layer's hue and color change is used; lightness stays as it was.",
+      "hue": "Only this layer's hue change is used; lightness and color strength stay as they were.",
+      "luminosity": "Only this layer's lightness change is used; colors keep their hue and strength.",
+      "saturation": "Only this layer's color-strength change is used; hue and lightness stay as they were, and grays stay gray."
+    },
+    "curve": {
+      "help": "Click to add a point, drag to move it, double-click a point to remove it"
+    },
+    "grade": {
+      "balance": "Balance",
+      "band": {
+        "aqua": "Aqua",
+        "blue": "Blue",
+        "green": "Green",
+        "magenta": "Magenta",
+        "orange": "Orange",
+        "purple": "Purple",
+        "red": "Red",
+        "yellow": "Yellow"
+      },
+      "bands": "Color Bands",
+      "calibration": "Calibration",
+      "contrast": "Contrast",
+      "edited": "edited",
+      "highlights": "Highlights",
+      "hue": "Hue",
+      "lightness": "Lightness",
+      "midtones": "Midtones",
+      "primary": {
+        "blue": "Blue primary",
+        "green": "Green primary",
+        "red": "Red primary"
+      },
+      "saturation": "Saturation",
+      "shadows": "Shadows",
+      "tone": "Tone",
+      "wheelTooltip": "Drag to set the tint: the angle is its hue, the distance from the center its strength. Double-click to reset.",
+      "wheels": "Color Wheels",
+      "zoneLightness": "{{zone}} lightness"
+    },
     "inspector": {
+      "beforeBase": "Applied before the base cube",
       "blend": "Blend",
-      "changed": "Changed settings",
-      "enabled": "Enabled",
-      "noChanges": "All settings at their defaults",
-      "none": "Select a layer to see its settings.",
+      "name": "Layer name",
+      "none": "Select a layer to edit it.",
       "off": "Off",
       "on": "On",
       "opacity": "Opacity",
       "pointEdits": "Point edits",
-      "points_one": "{{count}} point",
-      "points_other": "{{count}} points",
-      "range": "Tone range",
       "size": "Size",
-      "title": "Inspector",
-      "type": "Type"
+      "unknownType": "This layer type ({{type}}) can't be edited in this version. It is kept when you save.",
+      "withLeftover": "Set to match a decomposed cube. A slider move changes the look by just that move: the leftover under it keeps everything else."
     },
     "layerTypes": {
       "grade": "Grade",
@@ -1947,7 +1984,22 @@
       "tirRecipe": "ThisIsRAW recipe"
     },
     "layers": {
-      "empty": "No layers yet"
+      "add": "Add Layer",
+      "addGrade": "+ Grade",
+      "addRecipe": "+ ThisIsRAW recipe",
+      "delete": "Delete",
+      "dragTooltip": "Drag to reorder",
+      "duplicate": "Duplicate",
+      "empty": "No layers yet, so the look changes nothing. Add a Grade or a ThisIsRAW recipe layer.",
+      "moveDown": "Move down",
+      "moveUp": "Move up",
+      "order": "Top to bottom = applied first to last",
+      "tiedTo": "Leftover · tied to {{name}}",
+      "tiedToMissing": "Leftover · tied to a missing layer",
+      "title": "Layers",
+      "turnOff": "Turn off {{name}}",
+      "turnOn": "Turn on {{name}}",
+      "unnamed": "Unnamed layer"
     },
     "menu": {
       "export": "Export LUT…",
@@ -1979,12 +2031,81 @@
       "split": "Split",
       "stepsAfterLut": "This photo's edit uses monochrome, Zone Editor, grain or mask blend modes. They come after the LUT, so they are not shown here."
     },
+    "project": {
+      "cubeTitle": "Title in the .cube",
+      "cubeTitlePlaceholder": "Uses the project name",
+      "exportSize": "Export size",
+      "intensity": "Intensity",
+      "name": "Name",
+      "title": "Project"
+    },
     "range": {
-      "all": "All tones",
+      "all": "All",
       "custom": "Custom",
+      "done": "Done",
+      "from": {
+        "black": "from black",
+        "highlights": "from the highlights",
+        "midtones": "from the midtones",
+        "shadows": "from the shadows"
+      },
+      "handles": {
+        "fadeIn": "Fades in from {{value}}",
+        "fadeOut": "Faded out by {{value}}",
+        "fullFrom": "Applies fully from {{value}}",
+        "fullTo": "Applies fully up to {{value}}"
+      },
+      "hardEdge": "A hard edge can show as a line across smooth gradients. Pull the outer handle out a little to soften it.",
+      "help": "Filled handles: where the layer applies fully. Hollow ones: how softly it fades out. Measured on the colors coming into this layer.",
       "highlights": "Highlights",
       "midtones": "Midtones",
-      "shadows": "Shadows"
+      "numbers": "Range {{values}} (fades in, full from, full to, faded out; lightness 0–100)",
+      "numbersAll": "Range 0 · 0 · 100 · 100 (all tones)",
+      "resetTooltip": "Double-click to reset to All",
+      "shadows": "Shadows",
+      "show": "Show where it applies",
+      "showing": "Showing where “{{name}}” applies: white fully, black not at all.",
+      "subtitle": "where the layer applies",
+      "title": "Tone range",
+      "to": {
+        "highlights": "to the highlights",
+        "midtones": "to the midtones",
+        "shadows": "to the shadows",
+        "white": "to white"
+      },
+      "words": {
+        "all": "All tones: the layer applies everywhere.",
+        "custom": {
+          "gentle": "Applies {{from}} {{to}}, fading out gently.",
+          "hard": "Applies {{from}} {{to}}, with a hard edge.",
+          "short": "Applies {{from}} {{to}}, with a short fade."
+        },
+        "highlights": "Highlights: applies to the brightest tones, fading out through the midtones.",
+        "midtones": "Midtones: applies to the middle tones, fading out towards black and white.",
+        "shadows": "Shadows: applies to the darkest tones, fading out through the midtones."
+      }
+    },
+    "readouts": {
+      "numbers": "Numbers",
+      "words": "Words"
+    },
+    "recipe": {
+      "color": "Color",
+      "curves": "Curves",
+      "exposure": "Exposure",
+      "gain": "Gain (linear)",
+      "gamma": "Gamma",
+      "highlightAmount": "Highlight amount",
+      "highlightHue": "Highlight hue",
+      "lift": "Lift",
+      "light": "Light",
+      "monochrome": "Monochrome",
+      "note": "Same sliders and maths as tir_cube_from_recipe.py, in the recipe template's ranges.",
+      "shadowAmount": "Shadow amount",
+      "shadowHue": "Shadow hue",
+      "splitTone": "Split tone",
+      "weight": "{{channel}} weight",
+      "wheelGain": "Wheel gain"
     },
     "saveFailed": "Could not save the project: {{error}}",
     "unknownKeys": "This project has settings this version does not know: {{keys}}. They are kept when saving."

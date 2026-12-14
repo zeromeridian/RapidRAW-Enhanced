@@ -5,8 +5,9 @@ import { create } from 'zustand';
 import { useUIStore } from './useUIStore';
 import { runShortcutAction } from '../hooks/useKeyboardShortcuts';
 import * as api from '../utils/lutStudio/api';
-import type { Project } from '../utils/lutStudio/api';
-import { BASE_ID, History, UNTITLED, allLayers, hasBase } from '../utils/lutStudio/model';
+import type { Layer, LayerDefaults, Project } from '../utils/lutStudio/api';
+import * as model from '../utils/lutStudio/model';
+import { BASE_ID, History, type Path, UNTITLED, allLayers, hasBase } from '../utils/lutStudio/model';
 import type { CompareMode } from '../utils/lutStudio/renderer';
 import { confirmWithAppModal } from '../utils/settingsBackup';
 import { UI_STATE_LISTS, currentUiState, rememberUiState } from '../utils/uiState';
@@ -33,6 +34,10 @@ interface LutStudioState {
   /** Add Photos…: the Library is shown to choose photos (`LutStudioPickBar`). */
   isPickingPhotos: boolean;
   isExportDialogOpen: boolean;
+  /** "Show where it applies": the preview shows the selected layer's tone range as a mask. */
+  isShowingRange: boolean;
+  /** Readouts in words or numbers; the other form is in the tooltip. */
+  readouts: ReadoutMode;
   canUndo: boolean;
   canRedo: boolean;
 }
@@ -48,9 +53,18 @@ export const useLutStudioStore = create<LutStudioState>(() => ({
   split: 0.5,
   isPickingPhotos: false,
   isExportDialogOpen: false,
+  isShowingRange: false,
+  readouts: 'words',
   canUndo: false,
   canRedo: false,
 }));
+
+export type ReadoutMode = 'words' | 'numbers';
+
+export function setLutReadouts(readouts: ReadoutMode) {
+  useLutStudioStore.setState({ readouts });
+  rememberUiState({ lutStudioReadouts: readouts });
+}
 
 const history = new History();
 
@@ -70,20 +84,68 @@ function startProject(project: Project, path: string | null, unknownKeys: string
     unknownKeys,
     selectedId: firstRow(project),
     activePhoto: null,
+    isShowingRange: false,
     canUndo: false,
     canRedo: false,
   });
 }
 
-/** One undo step: `change` returns the project itself when nothing changes. */
-export function editLutProject(change: (project: Project) => Project) {
+/**
+ * One undo step: `change` returns the project itself when nothing changes. Changes with the same `coalesce`
+ * key (one control) join one step until `sealLutHistory`, so a drag is one step.
+ */
+export function editLutProject(change: (project: Project) => Project, coalesce?: string) {
   const { project } = useLutStudioStore.getState();
   if (!project) return;
   const next = change(project);
   if (next === project) return;
-  history.push(project);
+  history.push(project, coalesce);
   useLutStudioStore.setState({ project: next, canUndo: history.canUndo, canRedo: history.canRedo });
 }
+
+/** Ends the current drag's undo step (pointer released, field left). */
+export const sealLutHistory = () => history.seal();
+
+export const editLutLayer = (id: string, change: (layer: Layer) => Layer, coalesce?: string) =>
+  editLutProject((project) => model.editLayer(project, id, change), coalesce);
+
+/** Sets one param of layer `id`; a drag of one control is one undo step. */
+export const setLutParam = (defaults: LayerDefaults, id: string, path: Path, value: unknown) =>
+  editLutProject((project) => model.setParam(project, defaults, id, path, value), `${id}:${path.join('.')}`);
+
+/** Selects a row; "Show where it applies" ends with the selection it was for. */
+export const selectLutRow = (id: string | null) =>
+  useLutStudioStore.setState({ selectedId: id, isShowingRange: false });
+
+export function addLutLayer(type: model.NewLayerType) {
+  const { project } = useLutStudioStore.getState();
+  if (!project) return;
+  const added = model.addLayer(project, type);
+  editLutProject(() => added.project);
+  selectLutRow(added.id);
+}
+
+export function duplicateLutLayer(id: string) {
+  const { project } = useLutStudioStore.getState();
+  const copy = project && model.duplicateLayer(project, id);
+  if (!copy) return;
+  editLutProject(() => copy.project);
+  selectLutRow(copy.id);
+}
+
+/** Deletes a layer (a Grade with its leftover) and selects the next row, else the previous one. */
+export function deleteLutLayer(id: string) {
+  const { project } = useLutStudioStore.getState();
+  if (!project || !model.findLayer(project, id)) return;
+  const removed = model.deleteLayer(project, id);
+  editLutProject(() => removed.project);
+  selectLutRow(removed.selected);
+}
+
+export const moveLutLayer = (id: string, by: number) => editLutProject((project) => model.moveLayer(project, id, by));
+
+/** Drops a layer (with its leftover) at row `to` of the rows it does not take up. */
+export const reorderLutLayer = (id: string, to: number) => editLutProject((project) => model.reorder(project, id, to));
 
 export function undoLutProject() {
   const { project } = useLutStudioStore.getState();
@@ -139,7 +201,7 @@ export async function enterLutStudio(selectedPaths: string[]) {
     }
   }
   if (selectedPaths.length > 0) addPreviewPhotos(selectedPaths);
-  useLutStudioStore.setState({ isPickingPhotos: false });
+  useLutStudioStore.setState({ isPickingPhotos: false, readouts: currentUiState('lutStudioReadouts') ?? 'words' });
   useUIStore.getState().setUI({ activeView: 'lutStudio' });
 }
 

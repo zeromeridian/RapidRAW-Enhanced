@@ -10,6 +10,7 @@
 
 mod base;
 mod preview;
+mod range;
 mod render;
 #[cfg(test)]
 mod reopen;
@@ -217,6 +218,47 @@ pub async fn lut_studio_bake(
         preview::bake(&project, base, size).map(Response::new)
     })
     .await
+}
+
+/// "Show where it applies": `layer_id`'s tone range as a `size³` mask lattice (`range::bake_range`).
+#[tauri::command]
+pub async fn lut_studio_bake_range(
+    app_handle: AppHandle,
+    project: Project,
+    layer_id: String,
+    size: usize,
+) -> Result<Response, String> {
+    run_blocking(move || {
+        let state = app_handle.state::<LutStudioState>();
+        let base = base::for_preview(&project, &state.bases)?;
+        range::bake_range(&project, base, &layer_id, size).map(Response::new)
+    })
+    .await
+}
+
+/// A tone range's weight at 51 lightness steps, for drawing its curve.
+#[tauri::command]
+pub fn lut_studio_range_curve(range: [f64; 4]) -> Result<Vec<f64>, String> {
+    range::curve(range)
+}
+
+/// Samples of a tone curve through `points` (0..255), 0..1 in and out, for drawing it exactly as
+/// the engine applies it.
+#[tauri::command]
+pub fn lut_studio_curve_samples(points: Vec<[f64; 2]>, count: usize) -> Result<Vec<f64>, String> {
+    engine::swatch::curve_samples(&points, count.min(1024))
+}
+
+/// CSS colours around the Grade wheels' OKLab hue ring, hue 0 first.
+#[tauri::command]
+pub fn lut_studio_wheel_ring(count: usize) -> Vec<String> {
+    engine::swatch::wheel_ring(count.clamp(3, 360))
+        .iter()
+        .map(|c| {
+            let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
+            format!("#{r:02x}{g:02x}{b:02x}")
+        })
+        .collect()
 }
 
 /// Whether the project's base cube is there and unchanged, with its size and title.

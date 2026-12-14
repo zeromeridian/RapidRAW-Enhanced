@@ -5,6 +5,30 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.189.0-dev-lutstudio — 2026-12-14
+
+### LUT Studio
+
+- Edit LUTs: Grade layers have color wheels for shadows, midtones and
+  highlights with lightness and balance, Contrast and an RGB/R/G/B
+  curve, eight color bands (hue, saturation, lightness), Saturation and
+  Calibration. ThisIsRAW recipe layers have Exposure, Contrast, Gain,
+  Lift, Gamma, Wheel gain, Saturation, Split tone, Monochrome and
+  Curves.
+- Every layer has a name, Opacity, a blend mode (Normal, Luminosity,
+  Color, Hue, Saturation) and a tone range with presets and four
+  handles. Show where it applies turns the preview into a mask of where
+  the layer works.
+- Add, duplicate, delete (Delete or Backspace), turn on and off, and
+  reorder layers with the arrows or by dragging. Undo and redo cover
+  every change; one slider drag is one step.
+- Project settings: name, Intensity, export size (17³, 33³ or 65³) and
+  the title written into the cube.
+- The preview follows a slider while you drag and then settles at the
+  export size, so it shows exactly the cube you export.
+- A Words / Numbers switch shows readouts as a short description or as
+  numbers.
+
 ## 1.188.0-dev-lutstudio — 2026-12-14
 
 ### LUT Studio

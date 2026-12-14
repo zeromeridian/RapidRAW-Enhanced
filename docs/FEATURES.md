@@ -1079,14 +1079,23 @@ details are in `RELEASE_NOTES.MD`.
 
 - **LUT Studio**, a third module after Library and Develop (module switch,
   Window menu, Cmd/Ctrl+Opt+3), built from the standalone Huebend app.
-  It opens and saves `.lutproj` LUT projects (Open Recent included) and
-  shows the project's base and layers with their settings, read-only for
-  now.
+  It opens and saves `.lutproj` LUT projects (Open Recent included).
+- Layers: **Grade** (OKLab color wheels with lightness and balance,
+  Contrast, RGB/R/G/B curves, eight color bands, Saturation,
+  Calibration) and **ThisIsRAW recipe** (the recipe template's sliders),
+  each with Opacity, a blend mode (Normal, Luminosity, Color, Hue,
+  Saturation) and a tone range (presets, four handles, Show where it
+  applies). Add, duplicate, delete, turn off and reorder by arrows or
+  drag; project undo and redo, one step per drag. Point edits and
+  leftovers are shown, not edited yet.
+- Project settings: name, Intensity, export size (17³ / 33³ / 65³) and
+  the cube's title. Readouts in Words or Numbers.
 - The LUT is previewed on Library photos as ThisIsRAW renders them up to
   the LUT, with Before, Split and After views. The photos come from the
   Library selection when the module opens and from **Add Photos…**, which
   picks from anywhere in the Library; the photo open in Develop shows its
-  current edit. Monochrome, Zone Editor, grain and mask blend modes come
+  current edit. It bakes 33³ while a control moves and the export size
+  once it settles. Monochrome, Zone Editor, grain and mask blend modes come
   after the LUT and are not shown; a note says so.
 - **Export LUT** writes the cube into a LUT group with the project beside
   it, so it appears in Looks → LUTs at once; an existing LUT is replaced

@@ -77,6 +77,21 @@ then its ThisIsRAW path:
   - `ui/src/preview/Preview.tsx` →
     `src/components/lutStudio/LutPreview.tsx`, restyled with ThisIsRAW's
     Tailwind classes.
+  - `src-tauri/src/range.rs` → `src-tauri/src/lut_studio/range.rs`,
+    copied, then one path changed (`crate::preview` → `super::preview`).
+  - `ui/src/controls.tsx` → `src/components/lutStudio/controls.tsx`: the
+    colour wheel and curve editor only, restyled. Huebend's slider and
+    segmented buttons are replaced by ThisIsRAW's `Slider` and
+    `SegmentedSwitch`.
+  - `ui/src/panels.tsx` → `src/components/lutStudio/LayerPanels.tsx`
+    (Grade and TIR recipe), on ThisIsRAW's sliders, with i18next strings.
+  - `ui/src/range.tsx` and the range part of `ui/src/words.ts` →
+    `src/components/lutStudio/ToneRange.tsx`, with i18next strings.
+  - From `ui/src/App.tsx`: the layer list (drag to reorder, row actions),
+    the inspector head, the project box and the preview's bake queue
+    (33³ while dragging, the export size once settled), split over
+    `LayerList.tsx`, `LayerInspector.tsx`, `ProjectSettings.tsx` and
+    `LutStudioView.tsx`.
 
 ## ThisIsRAW only (not to send back)
 
