@@ -5,6 +5,17 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.192.2-dev-lutstudio — 2026-12-14
+
+### LUT Studio
+
+- Match References keeps all its controls in one panel: pick or create a
+  group from a dropdown, see its stills as a grid, add stills with the
+  Add from Library and Add Files buttons, then Lock Tone and Match. The
+  filmstrip keeps showing the photos being matched.
+- Buttons in the Match panel now look like the rest of ThisIsRAW.
+- The layer type under a layer's name is plain text instead of a badge.
+
 ## 1.192.1-dev-lutstudio — 2026-12-14
 
 ### LUT Studio

@@ -28,10 +28,9 @@ import MatchPanel from './MatchPanel';
 import PointOverlay from './PointOverlay';
 import PointTools from './PointTools';
 import ProjectSettings from './ProjectSettings';
-import ReferenceStrip from './ReferenceStrip';
 import TestChartTile from './TestChartTile';
 import { Readout } from './ToneRange';
-import { PRIMARY_BUTTON_CLASS, stripButtonClass } from './styles';
+import { PRIMARY_BUTTON_CLASS } from './styles';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import {
@@ -547,44 +546,42 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
         </div>
 
         <div className="shrink-0 flex flex-col gap-1 p-2 bg-cell-ground rounded-lg" style={{ height: filmstripHeight }}>
-          {isMatching ? (
-            <ReferenceStrip />
-          ) : (
-            <>
-              <div className="flex items-center justify-between">
-                <Text variant={TextVariants.small}>{t('lutStudio.photos.title', { count: images.length })}</Text>
-                <button type="button" onClick={pickPreviewPhotos} className={stripButtonClass()}>
-                  <ImagePlus size={14} />
-                  {t('lutStudio.photos.add')}
-                </button>
-              </div>
-              <div className="flex-1 min-h-0 flex gap-2">
-                <div className="flex-1 min-w-0">
-                  {images.length > 0 ? (
-                    <Filmstrip
-                      imageList={imageFiles}
-                      imageRatings={imageRatings}
-                      isLoading={false}
-                      multiSelectedPaths={isChartShown ? [] : [shownPath]}
-                      onContextMenu={handlePhotoContextMenu}
-                      onImageSelect={(photoPath) => useLutStudioStore.setState({ activePhoto: photoPath })}
-                      onRequestThumbnails={requestThumbnails}
-                      selectedPath={isChartShown ? undefined : shownPath}
-                      thumbnailAspectRatio={thumbnailAspectRatio}
-                    />
-                  ) : (
-                    <div className="h-full flex items-center px-2">
-                      <Text variant={TextVariants.small}>{t('lutStudio.photos.none')}</Text>
-                    </div>
-                  )}
-                </div>
-                <TestChartTile
-                  isSelected={isChartShown}
-                  onSelect={() => useLutStudioStore.setState({ activePhoto: TEST_CHART })}
+          <div className="flex items-center justify-between">
+            <Text variant={TextVariants.small}>{t('lutStudio.photos.title', { count: images.length })}</Text>
+            <button
+              type="button"
+              onClick={pickPreviewPhotos}
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs text-text-secondary hover:bg-surface hover:text-text-primary transition-colors"
+            >
+              <ImagePlus size={14} />
+              {t('lutStudio.photos.add')}
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 flex gap-2">
+            <div className="flex-1 min-w-0">
+              {images.length > 0 ? (
+                <Filmstrip
+                  imageList={imageFiles}
+                  imageRatings={imageRatings}
+                  isLoading={false}
+                  multiSelectedPaths={isChartShown ? [] : [shownPath]}
+                  onContextMenu={handlePhotoContextMenu}
+                  onImageSelect={(photoPath) => useLutStudioStore.setState({ activePhoto: photoPath })}
+                  onRequestThumbnails={requestThumbnails}
+                  selectedPath={isChartShown ? undefined : shownPath}
+                  thumbnailAspectRatio={thumbnailAspectRatio}
                 />
-              </div>
-            </>
-          )}
+              ) : (
+                <div className="h-full flex items-center px-2">
+                  <Text variant={TextVariants.small}>{t('lutStudio.photos.none')}</Text>
+                </div>
+              )}
+            </div>
+            <TestChartTile
+              isSelected={isChartShown}
+              onSelect={() => useLutStudioStore.setState({ activePhoto: TEST_CHART })}
+            />
+          </div>
         </div>
       </main>
 

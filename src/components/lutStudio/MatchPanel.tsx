@@ -1,5 +1,5 @@
-// Match References' panel, in the inspector's place: the group, Lock tone, Match and Cancel, then the report
-// and the suggestion's actions. From Huebend's `MatchPanel`, `Report`, `Score` and `MatchStrip` in
+// Match References' panel, in the inspector's place, with every matching control (owner, 2026-12-14): the group
+// and its stills (`ReferenceStills`), Lock Tone, Match and Cancel, then the report and the suggestion's actions. From Huebend's `MatchPanel`, `Report`, `Score` and `MatchStrip` in
 // `ui/src/matching.tsx` (`SOURCE.md`), on ThisIsRAW's controls and worded with i18next; the core measures,
 // fits and names, this only lays it out.
 
@@ -7,10 +7,11 @@ import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import PhotoThumb from './PhotoThumb';
+import ReferenceStills from './ReferenceStills';
 import { Section } from './LayerPanels';
 import { Readout } from './ToneRange';
-import { BUTTON_CLASS, NOTE_CLASS, PRIMARY_BUTTON_CLASS } from './styles';
-import Input from '../ui/Input';
+import { NOTE_CLASS } from './styles';
+import Button from '../ui/Button';
 import Switch from '../ui/Switch';
 import Text from '../ui/Text';
 import {
@@ -20,7 +21,6 @@ import {
   lutMatchGroups,
   matchLutReferences,
   pickPreviewPhotos,
-  renameLutMatchGroup,
   setLutLockTone,
   shownMatchGroup,
   useLutStudioStore,
@@ -215,9 +215,9 @@ function MatchResult({ view }: { view: MatchView }) {
           <Text variant={TextVariants.small} className="text-amber-400">
             {t('lutStudio.match.neutralSource')}
           </Text>
-          <button type="button" onClick={pickPreviewPhotos} className={clsx(BUTTON_CLASS, 'self-start')}>
+          <Button className="bg-surface text-text-primary self-start" onClick={pickPreviewPhotos}>
             {t('lutStudio.photos.add')}
-          </button>
+          </Button>
         </div>
       )}
       {view.skipped.length > 0 && (
@@ -266,17 +266,12 @@ function MatchResult({ view }: { view: MatchView }) {
       </Text>
       <Readout words={summary(time.words)} numbers={summary(time.numbers)} />
       <div className="flex gap-2">
-        <button
-          type="button"
-          disabled={isAdded}
-          onClick={addLutMatchLayer}
-          className={clsx(PRIMARY_BUTTON_CLASS, 'grow')}
-        >
+        <Button disabled={isAdded} onClick={addLutMatchLayer} className="grow">
           {t(isAdded ? 'lutStudio.match.added' : 'lutStudio.match.addLayer')}
-        </button>
-        <button type="button" onClick={clearLutMatch} className={BUTTON_CLASS}>
+        </Button>
+        <Button className="bg-surface text-text-primary" onClick={clearLutMatch}>
           {t(isAdded ? 'lutStudio.match.close' : 'lutStudio.match.discard')}
-        </button>
+        </Button>
       </div>
       {isAdded ? (
         <Text variant={TextVariants.small}>{t('lutStudio.match.addedNote')}</Text>
@@ -293,8 +288,6 @@ export default function MatchPanel() {
   const count = useLutStudioStore((state) => lutMatchGroups(state).find((g) => g.name === group)?.count ?? 0);
   const lockTone = useLutStudioStore((state) => state.lockTone);
   const match = useLutStudioStore((state) => state.match);
-  const [name, setName] = useState(group);
-  useEffect(() => setName(group), [group]);
   const isRunning = match === 'running';
   const result = match !== null && match !== 'running' ? match : null;
 
@@ -309,23 +302,8 @@ export default function MatchPanel() {
 
   return (
     <div className="flex flex-col gap-3 p-3 overflow-y-auto custom-scrollbar">
-      <div className="flex items-center gap-2">
-        <Input
-          aria-label={t('lutStudio.match.groupName')}
-          placeholder={t('lutStudio.match.groupName')}
-          value={name}
-          onChange={(event: React.ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
-          onBlur={() => (name.trim() ? renameLutMatchGroup(name) : setName(group))}
-          onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
-            if (event.key === 'Enter') event.currentTarget.blur();
-            if (event.key === 'Escape') setName(group);
-          }}
-          className="h-8"
-        />
-        <Text as="span" variant={TextVariants.small} className="shrink-0 px-1.5 py-0.5 rounded bg-surface">
-          {t('lutStudio.match.stills', { count })}
-        </Text>
-      </div>
+      <ReferenceStills />
+      <div className="border-t border-surface" />
       <Switch
         label={t('lutStudio.match.lockTone')}
         tooltip={t('lutStudio.match.lockToneHelp')}
@@ -334,24 +312,22 @@ export default function MatchPanel() {
       />
       {isRunning ? (
         <div className="flex gap-2">
-          <button type="button" disabled className={clsx(PRIMARY_BUTTON_CLASS, 'grow')}>
+          <Button disabled className="grow">
             {t('lutStudio.match.matching', { count })}
-          </button>
-          <button type="button" onClick={clearLutMatch} className={BUTTON_CLASS}>
+          </Button>
+          <Button className="bg-surface text-text-primary" onClick={clearLutMatch}>
             {t('lutStudio.match.cancel')}
-          </button>
+          </Button>
         </div>
       ) : (
-        <button
-          type="button"
+        <Button
           disabled={count === 0}
           onClick={() => void matchLutReferences()}
-          className={result?.kind === 'matched' ? BUTTON_CLASS : PRIMARY_BUTTON_CLASS}
+          className={result?.kind === 'matched' ? 'bg-surface text-text-primary' : undefined}
         >
           {t(result?.kind === 'matched' ? 'lutStudio.match.matchAgain' : 'lutStudio.match.match')}
-        </button>
+        </Button>
       )}
-      {count === 0 && <Text variant={TextVariants.small}>{t('lutStudio.match.emptyGroup')}</Text>}
       {failure && (
         <Text variant={TextVariants.small} color={TextColors.error} className={NOTE_CLASS}>
           {failure}

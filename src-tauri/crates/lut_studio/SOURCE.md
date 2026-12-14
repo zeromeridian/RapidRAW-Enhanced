@@ -118,8 +118,9 @@ then its ThisIsRAW path:
     Commands → `src-tauri/src/lut_studio/mod.rs`.
   - `ui/src/matching.tsx` → `src/components/lutStudio/MatchPanel.tsx`
     (group, Lock Tone, Match and Cancel, report, score, strip, Add as
-    Layer) and `ReferenceStrip.tsx` (groups and stills, in the
-    filmstrip's place, and the large viewer), with i18next strings; its
+    Layer) and `ReferenceStills.tsx` (group dropdown, name, stills grid
+    and add buttons at the top of the Match panel, on TIR's `Button` and
+    `Dropdown`, and the large viewer), with i18next strings; its
     state and handlers → `src/store/useLutStudioStore.ts`. The preview's
     split shows "Now" against "With Suggestion" (`LutStudioView.tsx`).
   - `Thumb` from `ui/src/preview/Preview.tsx` →

@@ -2170,9 +2170,9 @@
         "zone": "Zone"
       },
       "discard": "Discard",
-      "emptyGroup": "Add stills to this group to match it.",
       "failed": "Couldn't match the references: {{error}}",
       "groupName": "Group name",
+      "groupOption": "{{name}} ({{count}})",
       "intro": "Match measures the stills' tints, hues, color and tone, and suggests a Grade layer that takes your photos, as they look now, towards them. You can add it as a layer and edit it like any other.",
       "leaning": {
         "aqua": "aqua-leaning {{hue}}",
@@ -2443,8 +2443,6 @@
       "addFilesTitle": "Choose reference stills",
       "addFromLibrary": "Add from Library…",
       "empty": "Add stills that share the look you want, from the Library or as files. A Library photo counts with its edit.",
-      "hint": "Stills that share one look. Groups keep different looks apart.",
-      "newGroup": "New Group",
       "of": "{{index}} of {{count}} · ← →",
       "remove": "Remove {{name}} from “{{group}}”",
       "unreadable": "Can't be read"

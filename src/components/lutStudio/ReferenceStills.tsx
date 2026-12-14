@@ -1,13 +1,16 @@
-// Match References' stills, in the filmstrip's place (owner, 2026-12-14): the groups, adding stills from the
-// Library or as files, and each still as a match measures it, which opens large. From Huebend's
-// `ReferencesBar` and `PhotoViewer` in `ui/src/matching.tsx` (`SOURCE.md`).
+// Match References' group and its stills, at the top of the Match panel (owner, 2026-12-14: the matching
+// controls in one place, on TIR's controls): the group dropdown with New Group…, the group's name, its stills
+// as a grid, each as a match measures it, which opens large, and adding stills from the Library or as files.
+// From Huebend's `ReferencesBar` and `PhotoViewer` in `ui/src/matching.tsx` (`SOURCE.md`).
 
-import { useEffect, useState } from 'react';
-import { FilePlus, FolderPlus, ImagePlus, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { FilePlus, ImagePlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import PhotoThumb from './PhotoThumb';
-import { stripButtonClass } from './styles';
+import Button from '../ui/Button';
+import Dropdown from '../ui/Dropdown';
+import Input from '../ui/Input';
 import Text from '../ui/Text';
 import {
   lutMatchGroups,
@@ -16,6 +19,7 @@ import {
   pickLutReferenceFiles,
   pickLutReferencesFromLibrary,
   removeLutReference,
+  renameLutMatchGroup,
   shownMatchGroup,
   useLutStudioStore,
 } from '../../store/useLutStudioStore';
@@ -24,6 +28,9 @@ import { referencesIn } from '../../utils/lutStudio/model';
 import { TextColors, TextVariants } from '../../types/typography';
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+/** The dropdown's last entry, which starts a new group. */
+const NEW_GROUP = '\u0000new';
 
 /** A still's render: loading (undefined), or null when it can't be read. */
 type Render = Photo | null | undefined;
@@ -50,7 +57,35 @@ function useReferenceRenders(paths: string[]) {
   return renders;
 }
 
-export default function ReferenceStrip() {
+/** The group's name; a new group's name is selected, ready to be typed over. */
+function GroupName({ group }: { group: string }) {
+  const { t } = useTranslation();
+  const [name, setName] = useState(group);
+  const ref = useRef<HTMLInputElement>(null);
+  const isNew = useLutStudioStore((state) => state.extraGroup === group);
+  useEffect(() => setName(group), [group]);
+  useEffect(() => {
+    if (isNew) ref.current?.select();
+  }, [isNew, group]);
+
+  return (
+    <Input
+      ref={ref}
+      aria-label={t('lutStudio.match.groupName')}
+      placeholder={t('lutStudio.match.groupName')}
+      value={name}
+      onChange={(event: React.ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
+      onBlur={() => (name.trim() ? renameLutMatchGroup(name) : setName(group))}
+      onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+        if (event.key === 'Escape') setName(group);
+      }}
+      className="h-8"
+    />
+  );
+}
+
+export default function ReferenceStills() {
   const { t } = useTranslation();
   const groups = useLutStudioStore(lutMatchGroups);
   const group = useLutStudioStore(shownMatchGroup);
@@ -60,86 +95,77 @@ export default function ReferenceStrip() {
   const renders = useReferenceRenders(paths);
   const [viewing, setViewing] = useState<string | null>(null);
   const readable = paths.filter((path) => renders[path]);
+  const options = [
+    ...groups.map((g) => ({
+      label: t('lutStudio.match.groupOption', { name: g.name, count: g.count }),
+      value: g.name,
+    })),
+    { label: t('editor.looks.newGroup'), value: NEW_GROUP, dividerAbove: groups.length > 0 },
+  ];
 
   return (
-    <>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
-          {groups.map((g) => (
-            <button
-              type="button"
-              key={g.name}
-              aria-pressed={g.name === group}
-              onClick={() => pickLutMatchGroup(g.name)}
-              className={stripButtonClass(g.name === group)}
-            >
-              {g.name}
-              <span className="opacity-60">{g.count}</span>
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={newLutMatchGroup}
-            data-tooltip={t('lutStudio.references.hint')}
-            className={stripButtonClass()}
-          >
-            <FolderPlus size={14} />
-            {t('lutStudio.references.newGroup')}
-          </button>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <button type="button" onClick={pickLutReferencesFromLibrary} className={stripButtonClass()}>
-            <ImagePlus size={14} />
-            {t('lutStudio.references.addFromLibrary')}
-          </button>
-          <button type="button" onClick={() => void pickLutReferenceFiles()} className={stripButtonClass()}>
-            <FilePlus size={14} />
-            {t('lutStudio.references.addFiles')}
-          </button>
-        </div>
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-3">
+        <Text variant={TextVariants.label} className="shrink-0">
+          {t('editor.looks.group')}
+        </Text>
+        <Dropdown
+          className="flex-1 min-w-0"
+          options={options}
+          value={group}
+          onChange={(next) => (next === NEW_GROUP ? newLutMatchGroup() : pickLutMatchGroup(next))}
+        />
       </div>
-      <div className="flex-1 min-h-0 flex gap-2 overflow-x-auto">
-        {paths.length === 0 && (
-          <div className="h-full flex items-center px-2">
-            <Text variant={TextVariants.small}>{t('lutStudio.references.empty')}</Text>
-          </div>
-        )}
-        {paths.map((path) => (
-          <div key={path} className="group relative shrink-0 h-full aspect-[3/2] rounded-md overflow-hidden bg-surface">
-            <button
-              type="button"
-              disabled={!renders[path]}
-              onClick={() => setViewing(path)}
-              data-tooltip={path}
-              className="block w-full h-full"
-            >
-              {renders[path] === null ? (
-                <Text variant={TextVariants.small} color={TextColors.error} className="p-2">
-                  {t('lutStudio.references.unreadable')}
-                </Text>
-              ) : (
-                <PhotoThumb photo={renders[path] ?? null} width={192} height={128} className="block w-full h-full" />
-              )}
-              <span className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-black/50 text-[10px] text-white truncate text-left">
-                {fileName(path)}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => removeLutReference(path)}
-              aria-label={t('lutStudio.references.remove', { name: fileName(path), group })}
-              data-tooltip={t('lutStudio.references.remove', { name: fileName(path), group })}
-              className="absolute top-1 right-1 p-0.5 rounded-sm bg-black/50 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
-            >
-              <X size={12} />
-            </button>
-          </div>
-        ))}
+      <GroupName group={group} />
+      <Text variant={TextVariants.small}>
+        {paths.length > 0 ? t('lutStudio.match.stills', { count: paths.length }) : t('lutStudio.references.empty')}
+      </Text>
+      {paths.length > 0 && (
+        <div className="grid grid-cols-3 gap-1.5">
+          {paths.map((path) => (
+            <div key={path} className="group relative aspect-[3/2] rounded-md overflow-hidden bg-surface">
+              <button
+                type="button"
+                disabled={!renders[path]}
+                onClick={() => setViewing(path)}
+                data-tooltip={path}
+                className="block w-full h-full"
+              >
+                {renders[path] === null ? (
+                  <Text variant={TextVariants.small} color={TextColors.error} className="p-1.5">
+                    {t('lutStudio.references.unreadable')}
+                  </Text>
+                ) : (
+                  <PhotoThumb photo={renders[path] ?? null} width={192} height={128} className="block w-full h-full" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => removeLutReference(path)}
+                aria-label={t('lutStudio.references.remove', { name: fileName(path), group })}
+                data-tooltip={t('lutStudio.references.remove', { name: fileName(path), group })}
+                className="absolute top-1 right-1 p-0.5 rounded-sm bg-black/50 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <Button className="bg-surface text-text-primary" onClick={pickLutReferencesFromLibrary}>
+          <ImagePlus size={16} />
+          {t('lutStudio.references.addFromLibrary')}
+        </Button>
+        <Button className="bg-surface text-text-primary" onClick={() => void pickLutReferenceFiles()}>
+          <FilePlus size={16} />
+          {t('lutStudio.references.addFiles')}
+        </Button>
       </div>
       {viewing && renders[viewing] && (
         <ReferenceViewer path={viewing} photo={renders[viewing]} paths={readable} onShow={setViewing} />
       )}
-    </>
+    </div>
   );
 }
 

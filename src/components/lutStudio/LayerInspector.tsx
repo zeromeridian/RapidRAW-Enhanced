@@ -70,7 +70,7 @@ function LayerHead({ project, layer }: { project: Project; layer: Layer }) {
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-1">
         <Input
           placeholder={t('lutStudio.inspector.name')}
           value={layer.name}
@@ -80,9 +80,7 @@ function LayerHead({ project, layer }: { project: Project; layer: Layer }) {
           onBlur={sealLutHistory}
           className="h-8"
         />
-        <Text as="span" variant={TextVariants.small} className="shrink-0 px-1.5 py-0.5 rounded bg-surface">
-          {t(layerTypeKey(layer.type), { defaultValue: layer.type })}
-        </Text>
+        <Text variant={TextVariants.small}>{t(layerTypeKey(layer.type), { defaultValue: layer.type })}</Text>
       </div>
       <Slider
         label={t('lutStudio.inspector.opacity')}

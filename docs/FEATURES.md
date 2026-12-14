@@ -1098,9 +1098,10 @@ details are in `RELEASE_NOTES.MD`.
   offers the test chart; Check Accuracy measures how closely the preview
   follows the exact look at the export size. A built-in test chart is the
   filmstrip's last tile.
-- **Match References** (preview toolbar): reference stills in named groups
-  (from the Library or as files), shown in the filmstrip's place while
-  matching. Match suggests a Grade layer that takes the preview photos,
+- **Match References** (preview toolbar): one Match panel holds reference
+  stills in named groups (group dropdown with New Group…, stills grid, Add
+  from Library and Add Files), Lock Tone, Match and the result; the
+  filmstrip keeps the preview photos being matched. Match suggests a Grade layer that takes the preview photos,
   through the current layers, towards a group's look; the report compares
   tints, hue and color by band and tone before and after, with a
   difference score. Lock Tone matches color only. The split shows Now and
