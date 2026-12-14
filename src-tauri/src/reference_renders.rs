@@ -93,6 +93,7 @@ impl ReferenceRenderer {
                 },
                 lut: lut_for_adjustments_in(&self.luts, &adjustments),
                 tonemapper_override: resolve_tonemapper_override(&self.settings, is_raw),
+                probe: None,
             },
             is_raw,
             "reference_render",

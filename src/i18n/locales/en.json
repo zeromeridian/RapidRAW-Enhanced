@@ -1893,6 +1893,102 @@
       "importImages": "Import Images"
     }
   },
+  "lutStudio": {
+    "base": {
+      "cubeTitle": "Cube title",
+      "embedded": "In the project",
+      "file": "File",
+      "linked": "Linked cube file",
+      "stored": "Stored",
+      "title": "Base"
+    },
+    "blend": {
+      "color": "Color",
+      "hue": "Hue",
+      "luminosity": "Luminosity",
+      "normal": "Normal",
+      "saturation": "Saturation"
+    },
+    "discard": {
+      "confirm": "Discard",
+      "message": "“{{name}}” has changes that are not saved. Discard them?",
+      "title": "Unsaved Changes"
+    },
+    "export": {
+      "done": "Exported LUT “{{name}}”",
+      "exists": "A LUT named “{{name}}” already exists in this group.",
+      "failed": "Could not export the LUT: {{error}}",
+      "hint": "The cube and its project are saved in your LUTs, so the LUT shows in Looks → LUTs.",
+      "replace": "Replace",
+      "submit": "Export",
+      "title": "Export LUT"
+    },
+    "inspector": {
+      "blend": "Blend",
+      "changed": "Changed settings",
+      "enabled": "Enabled",
+      "noChanges": "All settings at their defaults",
+      "none": "Select a layer to see its settings.",
+      "off": "Off",
+      "on": "On",
+      "opacity": "Opacity",
+      "pointEdits": "Point edits",
+      "points_one": "{{count}} point",
+      "points_other": "{{count}} points",
+      "range": "Tone range",
+      "size": "Size",
+      "title": "Inspector",
+      "type": "Type"
+    },
+    "layerTypes": {
+      "grade": "Grade",
+      "points": "Points",
+      "residual": "Leftover",
+      "tirRecipe": "ThisIsRAW recipe"
+    },
+    "layers": {
+      "empty": "No layers yet"
+    },
+    "menu": {
+      "export": "Export LUT…",
+      "new": "New Project",
+      "open": "Open Project…",
+      "openRecent": "Open Recent",
+      "save": "Save Project",
+      "saveAs": "Save Project As…"
+    },
+    "notSaved": "Not saved",
+    "open": "Open LUT Project",
+    "openFailed": "Could not open the project: {{error}}",
+    "photos": {
+      "add": "Add Photos…",
+      "none": "Add photos from your Library to see the LUT on them.",
+      "remove": "Remove from Preview Photos",
+      "title_one": "{{count}} preview photo",
+      "title_other": "{{count}} preview photos"
+    },
+    "pick": {
+      "add_one": "Add {{count}} Photo",
+      "add_other": "Add {{count}} Photos",
+      "message": "Select photos to add to “{{name}}”"
+    },
+    "preview": {
+      "after": "After",
+      "before": "Before",
+      "rendering": "Rendering…",
+      "split": "Split",
+      "stepsAfterLut": "This photo's edit uses monochrome, Zone Editor, grain or mask blend modes. They come after the LUT, so they are not shown here."
+    },
+    "range": {
+      "all": "All tones",
+      "custom": "Custom",
+      "highlights": "Highlights",
+      "midtones": "Midtones",
+      "shadows": "Shadows"
+    },
+    "saveFailed": "Could not save the project: {{error}}",
+    "unknownKeys": "This project has settings this version does not know: {{keys}}. They are kept when saving."
+  },
   "masks": {
     "sectionEditsMask": "Edits the selected mask only, not the whole photo",
     "types": {
@@ -1968,6 +2064,7 @@
       "lightsOutBack": "Lights Out, Previous Step",
       "list": "List",
       "looks": "Looks",
+      "lutStudioModule": "LUT Studio",
       "markUpToDate": "Mark as Up-to-Date",
       "maskOverlay": "Mask Overlay",
       "masks": "Masks",
@@ -2992,7 +3089,13 @@
         "stack_selected": "Stack selected photos",
         "stack_by_name": "Stack by name",
         "toggle_stack": "Expand or collapse stack",
-        "move_to_top_of_stack": "Move to top of stack"
+        "move_to_top_of_stack": "Move to top of stack",
+        "open_lut_studio": "Open LUT Studio",
+        "lut_studio_new": "New LUT project",
+        "lut_studio_open": "Open LUT project",
+        "lut_studio_save": "Save LUT project",
+        "lut_studio_save_as": "Save LUT project as",
+        "lut_studio_export": "Export LUT"
       },
       "clearShortcut": "Clear shortcut",
       "restoreDefault": "Restore default shortcut",
@@ -3002,7 +3105,8 @@
         "panels": "Panels",
         "rating": "Rating & Labels",
         "view": "View",
-        "keywords": "Keywords"
+        "keywords": "Keywords",
+        "lutStudio": "LUT Studio"
       }
     },
     "language": "Language",

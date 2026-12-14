@@ -1075,6 +1075,25 @@ details are in `RELEASE_NOTES.MD`.
   focus range, fog start, depth-mask band, or selected light be dragged in
   depth; rotate, zoom, and pan the view. It only previews the settings.
 
+## LUT Studio
+
+- **LUT Studio**, a third module after Library and Develop (module switch,
+  Window menu, Cmd/Ctrl+Opt+3), built from the standalone Huebend app.
+  It opens and saves `.lutproj` LUT projects (Open Recent included) and
+  shows the project's base and layers with their settings, read-only for
+  now.
+- The LUT is previewed on Library photos as ThisIsRAW renders them up to
+  the LUT, with Before, Split and After views. The photos come from the
+  Library selection when the module opens and from **Add Photos…**, which
+  picks from anywhere in the Library; the photo open in Develop shows its
+  current edit. Monochrome, Zone Editor, grain and mask blend modes come
+  after the LUT and are not shown; a note says so.
+- **Export LUT** writes the cube into a LUT group with the project beside
+  it, so it appears in Looks → LUTs at once; an existing LUT is replaced
+  only after asking.
+- Unsaved changes are asked about before closing the window, New and
+  opening another project; switching modules keeps the project open.
+
 ## Files, export, and metadata
 
 - HEIF photos (`.heic`, `.heif`, and cameras' `.hif`) open, edit and get

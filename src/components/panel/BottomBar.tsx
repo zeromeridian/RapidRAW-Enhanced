@@ -1302,7 +1302,7 @@ export default function BottomBar({
               onContextMenu={onContextMenu}
               onImageSelect={onImageSelect}
               onRequestThumbnails={onRequestThumbnails}
-              selectedImage={selectedImage}
+              selectedPath={selectedImage?.path}
               thumbnailAspectRatio={thumbnailAspectRatio}
               groupBadgeInfo={groupBadgeInfo}
             />

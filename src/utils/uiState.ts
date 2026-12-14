@@ -33,12 +33,20 @@ export const UI_STATE_CHOICES = {
   presetOrder: ['name', 'custom'],
 } as const;
 
+/** Entries that hold a short list of names, newest first, with their longest length; add new ones here. */
+export const UI_STATE_LISTS = {
+  /** LUT Studio's File → Open Recent: project paths (Plan item 140). */
+  lutStudioRecent: { max: 10 },
+} as const;
+
 export type UiStateRangeKey = keyof typeof UI_STATE_RANGES;
 type UiStateChoiceKey = keyof typeof UI_STATE_CHOICES;
-export type UiStateKey = UiStateRangeKey | UiStateChoiceKey;
-export type UiState = Partial<Record<UiStateRangeKey, number>> & {
-  [K in UiStateChoiceKey]?: (typeof UI_STATE_CHOICES)[K][number];
-};
+type UiStateListKey = keyof typeof UI_STATE_LISTS;
+export type UiStateKey = UiStateRangeKey | UiStateChoiceKey | UiStateListKey;
+export type UiState = Partial<Record<UiStateRangeKey, number>> &
+  Partial<Record<UiStateListKey, string[]>> & {
+    [K in UiStateChoiceKey]?: (typeof UI_STATE_CHOICES)[K][number];
+  };
 type UiStateValue<K extends UiStateKey> = NonNullable<UiState[K]>;
 
 /** Saves wait this long for further changes, so a burst of changes is written once. */
@@ -51,9 +59,18 @@ export const clampUiState = (key: UiStateRangeKey, value: number): number => {
 };
 
 const isChoiceKey = (key: UiStateKey): key is UiStateChoiceKey => key in UI_STATE_CHOICES;
+const isListKey = (key: UiStateKey): key is UiStateListKey => key in UI_STATE_LISTS;
 
-/** `value` as `key` may hold it (a number kept within its range, or one of its names), or undefined. */
+/**
+ * `value` as `key` may hold it (a number kept within its range, one of its names, or a list of names cut to
+ * its length), or undefined.
+ */
 const validUiState = <K extends UiStateKey>(key: K, value: unknown): UiStateValue<K> | undefined => {
+  if (isListKey(key)) {
+    return Array.isArray(value) && value.every((item) => typeof item === 'string')
+      ? (value.slice(0, UI_STATE_LISTS[key].max) as UiStateValue<K>)
+      : undefined;
+  }
   if (isChoiceKey(key)) {
     const choices: ReadonlyArray<unknown> = UI_STATE_CHOICES[key];
     return choices.includes(value) ? (value as UiStateValue<K>) : undefined;
@@ -83,7 +100,10 @@ const savePendingChanges = () => {
   if (!appSettings) return;
 
   const saved = appSettings.uiState;
-  const changed = (Object.keys(changes) as Array<UiStateKey>).some((key) => readUiState(saved, key) !== changes[key]);
+  // JSON compares the lists by their names; numbers and names compare as themselves.
+  const changed = (Object.keys(changes) as Array<UiStateKey>).some(
+    (key) => JSON.stringify(readUiState(saved, key)) !== JSON.stringify(changes[key]),
+  );
   if (changed) void handleSettingsChange({ ...appSettings, uiState: { ...saved, ...changes } });
 };
 

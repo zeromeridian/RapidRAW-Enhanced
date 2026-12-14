@@ -1,6 +1,261 @@
 //! LUT Studio, the module that builds and edits LUTs from `.lutproj` projects (Plan item
-//! 140, `docs/LUT_STUDIO_PLAN.md`), on the core crates in `crates/lut_studio/`. Phase 0
-//! holds only the checks that those crates behave inside ThisIsRAW as they do in Huebend;
-//! the module's commands follow in phase 1.
+//! 140, `docs/LUT_STUDIO_PLAN.md`), on the core crates in `crates/lut_studio/`.
+//!
+//! Each `#[tauri::command]` is a thin wrapper around a plain function below, which the tests
+//! exercise; adapted from Huebend's `src-tauri/src/commands.rs` (`SOURCE.md`). ThisIsRAW asks
+//! for file paths in the UI, keeps Open Recent in its UI state and exports into its own LUT
+//! folder, so Huebend's dialog, recent-file and other-tool commands are left out here.
+//!
+//! Errors cross the IPC boundary as strings the UI can show as they are.
 
+mod base;
+mod preview;
+mod render;
+#[cfg(test)]
 mod reopen;
+
+use crate::AppState;
+use crate::blocking_command::run_blocking;
+use crate::lut_processing::{get_luts_dir, lut_group_dir};
+use base::BaseCache;
+use project::Project;
+use render::RenderCache;
+use serde::Serialize;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use tauri::ipc::Response;
+use tauri::{AppHandle, Manager};
+
+pub const PROJECT_EXT: &str = "lutproj";
+pub const CUBE_EXT: &str = "cube";
+
+/// What LUT Studio keeps between commands: base cubes by hash and recent preview renders.
+#[derive(Default)]
+pub struct LutStudioState {
+    bases: BaseCache,
+    renders: RenderCache,
+}
+
+/// A project as opened from disk.
+#[derive(Debug, Serialize)]
+pub struct Opened {
+    pub path: String,
+    pub project: Project,
+    /// Top-level keys this version does not understand; kept on save.
+    pub unknown_keys: Vec<String>,
+}
+
+/// Result of exporting into the LUT folder.
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum ExportOutcome {
+    /// The cube and its project were written.
+    Exported { path: String, warnings: Vec<String> },
+    /// A LUT of that name is already in the group; nothing was written.
+    Exists { path: String },
+}
+
+/// `path` with `ext` added unless it already ends in it (case-insensitive).
+pub fn with_extension(path: PathBuf, ext: &str) -> PathBuf {
+    let has = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(ext));
+    if has {
+        path
+    } else {
+        let mut s = path.into_os_string();
+        s.push(".");
+        s.push(ext);
+        PathBuf::from(s)
+    }
+}
+
+/// Opens a project: file paths become absolute, and an embedded base cube moves into the
+/// cache (`base::hold_embedded`).
+pub fn load(path: &Path, cache: &BaseCache) -> Result<Opened, String> {
+    let mut project = Project::load(path).map_err(|e| e.to_string())?;
+    preview::absolute_paths(&mut project, path);
+    base::hold_embedded(&mut project, cache)?;
+    Ok(Opened {
+        path: path.display().to_string(),
+        unknown_keys: project
+            .unknown_keys()
+            .iter()
+            .map(|k| k.to_string())
+            .collect(),
+        project,
+    })
+}
+
+/// Saves with file paths made relative to the project's folder and an embedded base cube's
+/// data put back.
+pub fn save(path: &Path, project: &Project, cache: &BaseCache) -> Result<(), String> {
+    let mut stored = project.clone();
+    base::restore_embedded(&mut stored, cache)?;
+    preview::relative_paths(&mut stored, path);
+    stored.save(path).map_err(|e| e.to_string())
+}
+
+/// The project's `.cube` text. A file base is read and its hash checked.
+pub fn export_text(project: &Project, cache: &BaseCache) -> Result<String, String> {
+    let base = base::for_export(project, cache)?;
+    engine::export_cube_with_base(project, base).map_err(|e| e.to_string())
+}
+
+/// Exports the project's cube to `path` (atomically) and returns the validator's warnings.
+pub fn export_to(path: &Path, project: &Project, cache: &BaseCache) -> Result<Vec<String>, String> {
+    let text = export_text(project, cache)?;
+    let warnings = cube_io::validate_cube(&text).warnings;
+    project::write_atomic(path, text.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(warnings)
+}
+
+/// Exports the cube as `<name>.cube` into `group` of the LUT folder (`luts_dir` itself when
+/// `group` is empty), with the project saved beside it under the same stem, so the LUT can be
+/// opened again for editing. An existing LUT of that name is replaced only with `overwrite`.
+pub fn export_lut(
+    luts_dir: &Path,
+    project: &Project,
+    name: &str,
+    group: &str,
+    overwrite: bool,
+    cache: &BaseCache,
+) -> Result<ExportOutcome, String> {
+    let stem = crate::naming::clean_file_stem(name);
+    if stem.is_empty() || stem.starts_with('.') {
+        return Err(format!("'{name}' cannot be a LUT name"));
+    }
+    let dir = lut_group_dir(luts_dir, group)?;
+    let cube_path = dir.join(format!("{stem}.{CUBE_EXT}"));
+    if cube_path.exists() && !overwrite {
+        return Ok(ExportOutcome::Exists {
+            path: cube_path.display().to_string(),
+        });
+    }
+    let warnings = export_to(&cube_path, project, cache)?;
+    save(&dir.join(format!("{stem}.{PROJECT_EXT}")), project, cache)?;
+    Ok(ExportOutcome::Exported {
+        path: cube_path.display().to_string(),
+        warnings,
+    })
+}
+
+/// Every param's default, per layer type, so the UI can show untouched controls without its
+/// own copy of the defaults.
+pub fn layer_defaults() -> Value {
+    use project::layer::{GradeParams, TirRecipeParams};
+    serde_json::json!({
+        project::layer::TIR_RECIPE: TirRecipeParams::default(),
+        project::layer::GRADE: GradeParams::default(),
+    })
+}
+
+#[tauri::command]
+pub fn lut_studio_new_project(name: String) -> Project {
+    Project::new(&name)
+}
+
+#[tauri::command]
+pub async fn lut_studio_open_project(
+    app_handle: AppHandle,
+    path: String,
+) -> Result<Opened, String> {
+    run_blocking(move || {
+        let state = app_handle.state::<LutStudioState>();
+        load(Path::new(&path), &state.bases)
+    })
+    .await
+}
+
+/// Saves to `path` (`.lutproj` added when missing) and returns the path saved to.
+#[tauri::command]
+pub async fn lut_studio_save_project(
+    app_handle: AppHandle,
+    project: Project,
+    path: String,
+) -> Result<String, String> {
+    run_blocking(move || {
+        let state = app_handle.state::<LutStudioState>();
+        let path = with_extension(PathBuf::from(path), PROJECT_EXT);
+        save(&path, &project, &state.bases)?;
+        Ok(path.display().to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lut_studio_export_lut(
+    app_handle: AppHandle,
+    project: Project,
+    name: String,
+    group: String,
+    overwrite: bool,
+) -> Result<ExportOutcome, String> {
+    run_blocking(move || {
+        let data_dir = app_handle
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?;
+        let luts_dir = get_luts_dir(&data_dir).map_err(|e| e.to_string())?;
+        let state = app_handle.state::<LutStudioState>();
+        export_lut(&luts_dir, &project, &name, &group, overwrite, &state.bases)
+    })
+    .await
+}
+
+/// The look baked to a `size³` lattice for the preview (binary, see `preview::bake`).
+#[tauri::command]
+pub async fn lut_studio_bake(
+    app_handle: AppHandle,
+    project: Project,
+    size: usize,
+) -> Result<Response, String> {
+    run_blocking(move || {
+        let state = app_handle.state::<LutStudioState>();
+        let base = base::for_preview(&project, &state.bases)?;
+        preview::bake(&project, base, size).map(Response::new)
+    })
+    .await
+}
+
+/// Whether the project's base cube is there and unchanged, with its size and title.
+#[tauri::command]
+pub async fn lut_studio_base_status(
+    app_handle: AppHandle,
+    project: Project,
+) -> Result<base::BaseStatus, String> {
+    run_blocking(move || {
+        let state = app_handle.state::<LutStudioState>();
+        Ok(base::status(&project, &state.bases))
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn lut_studio_layer_defaults() -> Value {
+    layer_defaults()
+}
+
+/// A preview photo through its edit up to the LUT stage (binary, see `render::render_photo`).
+/// `active_adjustments` is Develop's unsaved edit when `path` is the photo open there.
+#[tauri::command]
+pub async fn lut_studio_render_photo(
+    app_handle: AppHandle,
+    path: String,
+    active_adjustments: Option<Value>,
+) -> Result<Response, String> {
+    run_blocking(move || {
+        let app_state = app_handle.state::<AppState>();
+        let state = app_handle.state::<LutStudioState>();
+        let bytes = render::render_photo(
+            &app_handle,
+            &app_state,
+            &state.renders,
+            &path,
+            active_adjustments,
+        )?;
+        Ok(Response::new(bytes.as_ref().clone()))
+    })
+    .await
+}

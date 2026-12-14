@@ -6,7 +6,7 @@ export interface KeybindDefinition {
   description: string;
   /** Empty: bindable, but no key until the user sets one. */
   defaultCombo: string[];
-  section: 'library' | 'view' | 'rating' | 'keywords' | 'panels' | 'editing';
+  section: 'library' | 'view' | 'rating' | 'keywords' | 'panels' | 'editing' | 'lutStudio';
   /** The menu bar command the key runs (`useMenuBar`), so its menu entry shows the key. */
   command?: MenuCommand;
 }
@@ -23,6 +23,7 @@ export const KEYBIND_SECTIONS: KeybindSection[] = [
   { id: 'rating', label: 'settings.keybinds.sections.rating' },
   { id: 'keywords', label: 'settings.keybinds.sections.keywords' },
   { id: 'panels', label: 'settings.keybinds.sections.panels' },
+  { id: 'lutStudio', label: 'settings.keybinds.sections.lutStudio' },
 ];
 
 export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
@@ -36,6 +37,13 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     action: 'show_library_grid',
     description: 'settings.keybinds.actions.show_library_grid',
     defaultCombo: ['KeyG'],
+    section: 'library',
+  },
+  {
+    // Lightroom Classic numbers its modules (decision 7); Library and Develop keep their keys.
+    action: 'open_lut_studio',
+    description: 'settings.keybinds.actions.open_lut_studio',
+    defaultCombo: ['ctrl', 'alt', 'Digit3'],
     section: 'library',
   },
   {
@@ -594,6 +602,42 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     description: 'settings.keybinds.actions.brush_size_down',
     defaultCombo: ['BracketLeft'],
     section: 'editing',
+  },
+  // LUT Studio's File menu (Plan item 140); Cmd+N is New Album, so New has no key until the user sets one.
+  {
+    action: 'lut_studio_new',
+    description: 'settings.keybinds.actions.lut_studio_new',
+    defaultCombo: [],
+    section: 'lutStudio',
+    command: 'lutStudioNew',
+  },
+  {
+    action: 'lut_studio_open',
+    description: 'settings.keybinds.actions.lut_studio_open',
+    defaultCombo: ['ctrl', 'KeyO'],
+    section: 'lutStudio',
+    command: 'lutStudioOpen',
+  },
+  {
+    action: 'lut_studio_save',
+    description: 'settings.keybinds.actions.lut_studio_save',
+    defaultCombo: ['ctrl', 'KeyS'],
+    section: 'lutStudio',
+    command: 'lutStudioSave',
+  },
+  {
+    action: 'lut_studio_save_as',
+    description: 'settings.keybinds.actions.lut_studio_save_as',
+    defaultCombo: [],
+    section: 'lutStudio',
+    command: 'lutStudioSaveAs',
+  },
+  {
+    action: 'lut_studio_export',
+    description: 'settings.keybinds.actions.lut_studio_export',
+    defaultCombo: ['ctrl', 'shift', 'KeyE'],
+    section: 'lutStudio',
+    command: 'lutStudioExport',
   },
 ];
 

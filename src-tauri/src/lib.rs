@@ -60,7 +60,6 @@ mod library_catalog;
 mod lightroom_xmp;
 mod lights_out_cover;
 mod lut_processing;
-#[cfg(test)]
 mod lut_studio;
 mod mask_generation;
 mod models_location;
@@ -2998,6 +2997,7 @@ pub fn run() {
             disks_cache: Mutex::new(None),
             disks_cache_refreshing: AtomicBool::new(false),
         })
+        .manage(lut_studio::LutStudioState::default())
         .invoke_handler(tauri::generate_handler![
             apply_adjustments,
             generate_preview_for_path,
@@ -3023,6 +3023,14 @@ pub fn run() {
             lut_processing::list_lut_fingerprints,
             lut_processing::embedded_lut_fingerprint,
             lut_processing::save_embedded_lut,
+            lut_studio::lut_studio_new_project,
+            lut_studio::lut_studio_open_project,
+            lut_studio::lut_studio_save_project,
+            lut_studio::lut_studio_export_lut,
+            lut_studio::lut_studio_bake,
+            lut_studio::lut_studio_base_status,
+            lut_studio::lut_studio_layer_defaults,
+            lut_studio::lut_studio_render_photo,
             custom_profile::list_custom_profiles,
             custom_profile::load_custom_profile,
             custom_profile::delete_custom_profile,

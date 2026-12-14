@@ -5,6 +5,27 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.188.0-dev-lutstudio — 2026-12-14
+
+### LUT Studio
+
+- New LUT Studio module after Library and Develop (module switch, Window
+  menu, or Cmd/Ctrl+Opt+3). It opens and saves LUT projects
+  (`.lutproj`, with Open Recent) and shows the project's base and
+  layers with their settings.
+- See the LUT on your own photos as ThisIsRAW renders them, in Before,
+  Split or After view. The photos selected in the Library when you open
+  the module are added; Add Photos… picks more from anywhere in the
+  Library. The photo open in Develop shows its current edit.
+  Monochrome, Zone Editor, grain and mask blend modes come after the LUT
+  and are not shown yet; a note says when a photo uses them.
+- Export LUT saves the cube into a LUT group, with its project beside
+  it, and it appears in Looks → LUTs right away. An existing LUT is
+  replaced only after you confirm.
+- ThisIsRAW asks before closing the window, starting a new project or
+  opening another one while a project has unsaved changes. Switching
+  modules keeps the project open.
+
 ## 1.187.0-dev-kelvin-wb — 2026-12-13
 
 ### Develop and Library

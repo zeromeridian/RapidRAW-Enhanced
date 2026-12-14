@@ -81,9 +81,11 @@ export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
     return () => observer.disconnect();
   }, [osPlatform]);
 
-  // Shown with the main pane in Library and Develop. Their labels follow the language and toolbar
-  // settings, so their width is measured.
-  const showPanelToggles = Boolean(mainPaneBounds);
+  // Shown with the main pane in Library and Develop, and in LUT Studio, whose hidden Library and Develop
+  // panes publish no useful bounds (it shows only the module switch). Their labels follow the language and
+  // toolbar settings, so their width is measured.
+  const isLutStudio = useUIStore((state) => state.activeView === 'lutStudio');
+  const showPanelToggles = Boolean(mainPaneBounds) || isLutStudio;
   useLayoutEffect(() => {
     const element = panelTogglesRef.current;
     if (!element) {
@@ -219,7 +221,7 @@ export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
             </div>
           )}
         </div>
-        {mainPaneBounds && (
+        {mainPaneBounds && !isLutStudio && (
           <div
             className="flex items-center h-full min-w-0 z-10"
             style={{ marginLeft: filterControlsStart - titleWidth }}

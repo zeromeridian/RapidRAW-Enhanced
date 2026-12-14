@@ -4,3 +4,5 @@ src-tauri/target
 src-tauri/gen
 src-tauri/rawler
 data
+# Copied unchanged from Huebend (LUT Studio, src-tauri/crates/lut_studio/SOURCE.md).
+src/utils/lutStudio/model.ts

@@ -26,6 +26,10 @@ export const groupNamesOf = (items: ReadonlyArray<{ group: string }>) =>
 export const namedGroupsOf = (items: ReadonlyArray<{ group: string }>): Array<BrowserGroup> =>
   groupNamesOf(items).map((group) => ({ id: group, name: group }));
 
+/** The group name a choice gives an item grouped by name (profiles, LUTs); '' for none. */
+export const namedGroupOf = (choice: GroupChoice) =>
+  choice.type === 'none' ? '' : choice.type === 'new' ? choice.name.trim() : choice.id;
+
 /** The choice that keeps an item in `groupId`, or in no group. */
 export const groupChoiceOf = (groupId: string | null | undefined): GroupChoice =>
   groupId ? { type: 'existing', id: groupId } : NO_GROUP;

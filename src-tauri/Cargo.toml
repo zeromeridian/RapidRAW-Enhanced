@@ -109,9 +109,7 @@ zstd = "0.13"
 moxcms = "0.8.1"
 # Back Up / Restore Settings (`settings_backup.rs`); deflate through the existing flate2.
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2"] }
-
-[dev-dependencies]
-# LUT Studio's core (Plan item 140): phase 0 only tests it; phase 1 makes these dependencies.
+# LUT Studio's core (Plan item 140).
 cube_io.workspace = true
 engine.workspace = true
 project.workspace = true

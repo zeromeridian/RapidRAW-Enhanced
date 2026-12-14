@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { FileInput, Info, LayoutGrid, SlidersHorizontal, Tag } from 'lucide-react';
+import { FileInput, Info, LayoutGrid, Palette, SlidersHorizontal, Tag } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '../../store/useEditorStore';
@@ -15,14 +15,15 @@ import { getAlbumToExport } from '../../utils/albums';
 import { runShortcutAction } from '../../hooks/useKeyboardShortcuts';
 import { TOOLBAR_ICON_SIZE } from '../ui/Toolbar';
 
-type SidePanelToggle = LibraryPanel | 'library' | 'develop';
+type SidePanelToggle = LibraryPanel | 'library' | 'develop' | 'lutStudio';
 
-/** The module switch (Library, Develop) or the side panel switches (Info, Tagging, Export). */
+/** The module switch (Library, Develop, LUT Studio) or the side panel switches (Info, Tagging, Export). */
 type SidePanelToggleGroup = 'modules' | 'panels';
 
 const SIDE_PANEL_TOGGLES = [
   { id: 'library', group: 'modules', Icon: LayoutGrid, labelKey: 'menuBar.items.libraryModule' },
   { id: 'develop', group: 'modules', Icon: SlidersHorizontal, labelKey: 'editor.switcher.tooltips.develop' },
+  { id: 'lutStudio', group: 'modules', Icon: Palette, labelKey: 'menuBar.items.lutStudioModule' },
   { id: 'metadata', group: 'panels', Icon: Info, labelKey: 'editor.switcher.tooltips.info' },
   { id: 'tagging', group: 'panels', Icon: Tag, labelKey: 'editor.switcher.tooltips.tagging' },
   { id: 'export', group: 'panels', Icon: FileInput, labelKey: 'editor.switcher.tooltips.export' },
@@ -57,23 +58,35 @@ export function SidePanelToggles({
       hasPhotosToExport: state.multiSelectedPaths.length > 0 || getAlbumToExport(state) !== null,
     })),
   );
-  const { libraryPanel, activeRightPanel, lastEditingPanel, arePanelsHidden } = useUIStore(
+  const { libraryPanel, activeRightPanel, lastEditingPanel, arePanelsHidden, isLutStudio } = useUIStore(
     useShallow((state) => ({
       libraryPanel: getLibraryPanel(state, true),
       activeRightPanel: state.activeRightPanel,
       lastEditingPanel: state.lastEditingPanel,
       arePanelsHidden: state.isFullScreen,
+      isLutStudio: state.activeView === 'lutStudio',
     })),
   );
 
   const developPanelToggle = (Object.keys(DEVELOP_PANEL_BY_LIBRARY_PANEL) as LibraryPanel[]).find(
     (panel) => DEVELOP_PANEL_BY_LIBRARY_PANEL[panel] === activeRightPanel,
   );
-  const shownToggle: SidePanelToggle | null = isEditing
-    ? activeRightPanel && (developPanelToggle ?? 'develop')
-    : (libraryPanel ?? 'library');
+  const shownToggle: SidePanelToggle | null = isLutStudio
+    ? 'lutStudio'
+    : isEditing
+      ? activeRightPanel && (developPanelToggle ?? 'develop')
+      : (libraryPanel ?? 'library');
 
   const select = (toggle: SidePanelToggle) => {
+    // LUT Studio is entered and left through the Window menu's module actions (`useKeyboardShortcuts`).
+    if (toggle === 'lutStudio' || isLutStudio) {
+      if (toggle !== shownToggle) {
+        runShortcutAction(
+          toggle === 'lutStudio' ? 'open_lut_studio' : toggle === 'develop' ? 'open_image' : 'show_library_grid',
+        );
+      }
+      return;
+    }
     const ui = useUIStore.getState();
     // While Develop's panels are hidden, a switch brings them back instead of closing the one it shows.
     if (arePanelsHidden) {
@@ -94,13 +107,19 @@ export function SidePanelToggles({
   };
 
   const isDisabled = (toggle: SidePanelToggle) => {
-    if (isEditing || toggle === shownToggle || toggle === 'library') return false;
+    if (toggle === 'lutStudio' || toggle === shownToggle || toggle === 'library') return false;
+    if (isLutStudio) return toggle === 'develop' && !isEditing && !libraryActivePath;
+    if (isEditing) return false;
     // In the Library, Develop needs a photo to open; the panels follow `canToggleLibraryPanel`.
     if (toggle === 'develop') return !libraryActivePath;
     return !canToggleLibraryPanel(useUIStore.getState(), toggle, hasPhotosToExport);
   };
 
-  const toggles = SIDE_PANEL_TOGGLES.filter((toggle) => (!group || toggle.group === group) && isItemVisible(toggle.id));
+  // LUT Studio has no Library or Develop side panels.
+  const toggles = SIDE_PANEL_TOGGLES.filter(
+    (toggle) =>
+      (!group || toggle.group === group) && (!isLutStudio || toggle.group === 'modules') && isItemVisible(toggle.id),
+  );
   if (toggles.length === 0) return null;
 
   return (

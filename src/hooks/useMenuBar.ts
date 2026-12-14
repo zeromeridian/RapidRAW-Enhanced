@@ -16,6 +16,14 @@ import {
 } from '../components/ui/AppProperties';
 import { useEditorStore } from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
+import {
+  newLutProject,
+  openLutProject,
+  pickPreviewPhotos,
+  recentLutProjects,
+  saveLutProject,
+  useLutStudioStore,
+} from '../store/useLutStudioStore';
 import { useProcessStore } from '../store/useProcessStore';
 import { usePublishStore } from '../store/usePublishStore';
 import { useSettingsStore } from '../store/useSettingsStore';
@@ -25,12 +33,14 @@ import { getModifiedPublishedPaths, getOpenAlbum, getOpenAlbumPublishStatus, ope
 import { getRejectedPathsForLoadedFolder } from '../utils/imageFlags';
 import { findCommandKeybind, formatActionCombo } from '../utils/keyboardUtils';
 import { isCollectionView } from '../utils/libraryViews';
+import type { CompareMode } from '../utils/lutStudio/renderer';
 import {
   MenuCommand,
   MenuEntry,
   MenuOptionSource,
   MenuView,
   NativeMenuItem,
+  PhotoMenuOptionSource,
   getMenuAccelerator,
   menusForView,
 } from '../utils/menuBar';
@@ -49,7 +59,8 @@ interface MenuBarProps {
   handleDeleteRejected(): void;
   handleLibraryRefresh(): Promise<void>;
   libraryViewMode: LibraryViewMode;
-  menuOptions: Record<MenuOptionSource, () => Option>;
+  /** The right-click menus' submenus (LUT Studio's Open Recent is built here). */
+  menuOptions: Record<PhotoMenuOptionSource, () => Option>;
   photoCommands: Record<PhotoCommand, PathCommand>;
   readXmpFromFolder(folderPath: string): Promise<void>;
   setLibraryViewMode(mode: LibraryViewMode): void;
@@ -138,6 +149,19 @@ const toolPanel = (panel: Panel): MenuCommandHandler => ({
   run: () => useUIStore.getState().setRightPanel(panel),
 });
 
+/** Whether LUT Studio is shown with its project, so its entries and keys (Cmd+S) apply. */
+const isLutStudioOpen = () =>
+  useUIStore.getState().activeView === 'lutStudio' && useLutStudioStore.getState().project !== null;
+
+const lutStudioCommand = (run: () => void): MenuCommandHandler => ({ canRun: isLutStudioOpen, run });
+
+/** LUT Studio's View menu: how the preview compares the look with the photo. */
+const compareModeCommand = (mode: CompareMode): MenuCommandHandler => ({
+  canRun: isLutStudioOpen,
+  isChecked: () => useLutStudioStore.getState().compareMode === mode,
+  run: () => useLutStudioStore.setState({ compareMode: mode }),
+});
+
 /** What a right-click submenu shows; it is rebuilt only when this changes. */
 const optionSignature = (option: Option) =>
   `${JSON.stringify(option, ['label', 'disabled', 'type', 'submenu'])}\n${getActionPaths().join('\n')}`;
@@ -158,7 +182,9 @@ export function useMenuBar({
   const { t, i18n } = useTranslation();
   const osPlatform = useSettingsStore((state) => state.osPlatform);
   const keybinds = useSettingsStore((state) => state.appSettings?.keybinds);
-  const view: MenuView = useEditorStore((state) => (state.selectedImage ? 'develop' : 'library'));
+  const isDevelop = useEditorStore((state) => Boolean(state.selectedImage));
+  const isLutStudio = useUIStore((state) => state.activeView === 'lutStudio');
+  const view: MenuView = isLutStudio ? 'lutStudio' : isDevelop ? 'develop' : 'library';
 
   // The right-click menus' photo commands act on the selection, as the keys do.
   const photoMenuCommands = Object.fromEntries(
@@ -195,6 +221,15 @@ export function useMenuBar({
     keyboardShortcuts: openSettingsPage('shortcuts'),
     leftPanel: visibilityToggle('folderTree'),
     lensGeometry: toolPanel(Panel.LensGeometry),
+    lutStudioAddPhotos: lutStudioCommand(pickPreviewPhotos),
+    lutStudioAfter: compareModeCommand('after'),
+    lutStudioBefore: compareModeCommand('before'),
+    lutStudioExport: lutStudioCommand(() => useLutStudioStore.setState({ isExportDialogOpen: true })),
+    lutStudioNew: lutStudioCommand(newLutProject),
+    lutStudioOpen: lutStudioCommand(() => openLutProject()),
+    lutStudioSave: lutStudioCommand(() => void saveLutProject()),
+    lutStudioSaveAs: lutStudioCommand(() => void saveLutProject(true)),
+    lutStudioSplit: compareModeCommand('split'),
     markUpToDate: {
       canRun: () => {
         const modified = getModifiedPublishedPaths(getActionPaths());
@@ -288,8 +323,19 @@ export function useMenuBar({
     setMenuCommandSource(() => commandsRef.current);
     return () => setMenuCommandSource(null);
   }, []);
-  const menuOptionsRef = useRef(menuOptions);
-  menuOptionsRef.current = menuOptions;
+  const allMenuOptions: Record<MenuOptionSource, () => Option> = {
+    ...menuOptions,
+    lutStudioRecent: () => {
+      const recent = recentLutProjects();
+      return {
+        label: t('lutStudio.menu.openRecent'),
+        disabled: recent.length === 0,
+        submenu: recent.map((path) => ({ label: path, onClick: () => openLutProject(path) })),
+      };
+    },
+  };
+  const menuOptionsRef = useRef(allMenuOptions);
+  menuOptionsRef.current = allMenuOptions;
   const refreshRef = useRef<() => void>(() => {});
 
   // The view mode is the App's own state, not a store the menu listens to.
@@ -463,6 +509,7 @@ export function useMenuBar({
     const unsubscribes = [
       useEditorStore,
       useLibraryStore,
+      useLutStudioStore,
       useUIStore,
       useSettingsStore,
       useProcessStore,

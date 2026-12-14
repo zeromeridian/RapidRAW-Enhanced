@@ -5,13 +5,9 @@ import { useCustomProfiles, useCustomProfileStore } from '../../hooks/useCustomP
 import { useLuts, useLutStore } from '../../hooks/useLuts';
 import { findPresetFolderId, usePresets } from '../../hooks/usePresets';
 import { useEditorStore } from '../../store/useEditorStore';
-import { GroupChoice, NO_GROUP, groupChoiceOf, namedGroupsOf } from '../ui/LooksBrowser/GroupPicker';
+import { NO_GROUP, groupChoiceOf, namedGroupOf, namedGroupsOf } from '../ui/LooksBrowser/GroupPicker';
 import { PROFILE_BAKEABLE_KEYS, getInitialAdjustments } from '../../utils/adjustments';
 import { getEditedPresetKeys, getPresetKeys } from '../../utils/presetSettings';
-
-/** A profile or LUT group's name from the picker's choice (their ids are their names). */
-const namedGroupOf = (choice: GroupChoice) =>
-  choice.type === 'none' ? '' : choice.type === 'new' ? choice.name.trim() : choice.id;
 
 /**
  * Develop's one New Look dialog (Plan item 86 phase 4), opened from Looks' ＋, a preset's or

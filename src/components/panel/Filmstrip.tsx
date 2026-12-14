@@ -3,7 +3,7 @@ import { Image as ImageIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { Grid, useGridCallbackRef } from 'react-window';
 import { useTranslation } from 'react-i18next';
-import { ImageFile, SelectedImage, ThumbnailAspectRatio, GroupingMode } from '../ui/AppProperties';
+import { ImageFile, ThumbnailAspectRatio, GroupingMode } from '../ui/AppProperties';
 import Text from '../ui/Text';
 import { TextColors, TextVariants, TextWeights } from '../../types/typography';
 import { useProcessStore } from '../../store/useProcessStore';
@@ -598,7 +598,8 @@ interface FilmStripProps {
   onContextMenu?(event: any, path: string): void;
   onImageSelect?(path: string, event: any): void;
   onRequestThumbnails?(paths: string[]): void;
-  selectedImage?: SelectedImage;
+  /** The photo shown: Develop's, or LUT Studio's preview photo. */
+  selectedPath?: string;
   thumbnailAspectRatio: ThumbnailAspectRatio;
   totalImages?: number;
   groupBadgeInfo?: Map<string, GroupBadgeInfo> | null;
@@ -613,7 +614,7 @@ export default function Filmstrip({
   onContextMenu,
   onImageSelect,
   onRequestThumbnails,
-  selectedImage,
+  selectedPath,
   thumbnailAspectRatio,
   groupBadgeInfo,
 }: FilmStripProps) {
@@ -639,7 +640,7 @@ export default function Filmstrip({
   const fullImageList = useLibraryStore((s) => s.imageList);
 
   const filmstripActivePath = useMemo(() => {
-    const path = selectedImage?.path;
+    const path = selectedPath;
     if (!path || groupingMode === 'off') return path;
     if (path.includes('?vc=')) return path;
     if (imageList.some((img) => img.path === path)) return path;
@@ -647,10 +648,10 @@ export default function Filmstrip({
     if (!selected?.group_id) return path;
     const primary = imageList.find((img) => img.group_id === selected.group_id && !img.is_virtual_copy);
     return primary?.path ?? path;
-  }, [selectedImage?.path, imageList, fullImageList, groupingMode]);
+  }, [selectedPath, imageList, fullImageList, groupingMode]);
 
   const handleImageSelect = (path: string, event: any) => {
-    if (path !== selectedImage?.path) {
+    if (path !== selectedPath) {
       clickTriggeredScroll.current = true;
     }
     onImageSelect?.(path, event);

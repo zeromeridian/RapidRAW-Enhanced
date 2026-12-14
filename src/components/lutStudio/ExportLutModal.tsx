@@ -1,0 +1,131 @@
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'react-toastify';
+import Text from '../ui/Text';
+import GroupPicker, {
+  GroupChoice,
+  NO_GROUP,
+  isGroupChoiceValid,
+  namedGroupOf,
+  namedGroupsOf,
+} from '../ui/LooksBrowser/GroupPicker';
+import { refreshLutList, useLutStore } from '../../hooks/useLuts';
+import { useLutStudioStore } from '../../store/useLutStudioStore';
+import { exportLut } from '../../utils/lutStudio/api';
+import { TextColors, TextVariants } from '../../types/typography';
+
+/**
+ * Export LUT (decision 2): the project's cube into a group of the LUT folder, with the project saved beside
+ * it under the same name, so Looks → LUTs lists it and it can be opened again for editing.
+ */
+export default function ExportLutModal() {
+  const { t } = useTranslation();
+  const isOpen = useLutStudioStore((state) => state.isExportDialogOpen);
+  const project = useLutStudioStore((state) => state.project);
+  const lutEntries = useLutStore((state) => state.entries);
+  const [name, setName] = useState('');
+  const [group, setGroup] = useState<GroupChoice>(NO_GROUP);
+  /** The cube a LUT of the chosen name already has, which Replace overwrites. */
+  const [existingPath, setExistingPath] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
+
+  // The fields start from the project once, as the dialog opens.
+  useEffect(() => {
+    const opened = useLutStudioStore.getState().project;
+    if (!isOpen || !opened) return;
+    setName(opened.export.title || opened.name);
+    setGroup(NO_GROUP);
+    setExistingPath(null);
+    // The groups are listed even when Looks → LUTs has not been opened yet.
+    void refreshLutList();
+  }, [isOpen]);
+
+  if (!isOpen || !project) return null;
+
+  const close = () => useLutStudioStore.setState({ isExportDialogOpen: false });
+  const canExport = !isBusy && name.trim() !== '' && isGroupChoiceValid(group);
+
+  const runExport = async (overwrite: boolean) => {
+    if (!canExport) return;
+    setIsBusy(true);
+    try {
+      const outcome = await exportLut(project, name.trim(), namedGroupOf(group), overwrite);
+      if (outcome.status === 'exists') {
+        setExistingPath(outcome.path);
+        return;
+      }
+      await refreshLutList();
+      toast.success(t('lutStudio.export.done', { name: name.trim() }));
+      outcome.warnings.forEach((warning) => toast.warning(warning));
+      close();
+    } catch (err) {
+      toast.error(t('lutStudio.export.failed', { error: String(err) }));
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const changeName = (next: string) => {
+    setName(next);
+    setExistingPath(null);
+  };
+  const changeGroup = (next: GroupChoice) => {
+    setGroup(next);
+    setExistingPath(null);
+  };
+
+  return createPortal(
+    <div
+      className="fixed inset-0 flex items-center justify-center z-50 bg-black/30 backdrop-blur-xs"
+      onClick={close}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="bg-surface rounded-lg shadow-xl p-6 w-full max-w-md mx-4" onClick={(e) => e.stopPropagation()}>
+        <Text variant={TextVariants.title} className="mb-4">
+          {t('lutStudio.export.title')}
+        </Text>
+        <input
+          autoFocus
+          className="w-full bg-bg-primary text-text-primary border border-border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-accent"
+          onChange={(e) => changeName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void runExport(existingPath !== null);
+            else if (e.key === 'Escape') close();
+          }}
+          placeholder={t('modals.createProfile.lutNamePlaceholder')}
+          type="text"
+          value={name}
+        />
+        <div className="mt-3">
+          <GroupPicker groups={namedGroupsOf(lutEntries)} value={group} onChange={changeGroup} />
+        </div>
+        <Text variant={TextVariants.small} className="mt-3">
+          {t('lutStudio.export.hint')}
+        </Text>
+        {existingPath && (
+          <Text variant={TextVariants.small} color={TextColors.error} className="mt-3">
+            {t('lutStudio.export.exists', { name: name.trim() })}
+          </Text>
+        )}
+        <div className="flex justify-end gap-3 mt-6">
+          <button
+            className="px-4 py-2 rounded-md text-text-secondary hover:bg-surface transition-colors"
+            onClick={close}
+          >
+            {t('modals.configurePreset.cancel')}
+          </button>
+          <button
+            className="px-4 py-2 rounded-md bg-accent text-button-text font-semibold hover:bg-accent-hover disabled:bg-gray-500 disabled:text-white disabled:cursor-not-allowed transition-colors"
+            disabled={!canExport}
+            onClick={() => void runExport(existingPath !== null)}
+          >
+            {t(existingPath ? 'lutStudio.export.replace' : 'lutStudio.export.submit')}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

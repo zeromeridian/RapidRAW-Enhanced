@@ -53,6 +53,31 @@ change below.
    elimination borrows the pivot row and the current row through
    `split_at_mut`, same arithmetic in the same order.
 
+## App files taken from Huebend
+
+From the same commit, outside `crates/`. The copied file is listed first,
+then its ThisIsRAW path:
+
+- **Unchanged:** `ui/src/model.ts` → `src/utils/lutStudio/model.ts`.
+  `.prettierignore` excludes it, so it stays byte-identical.
+- **Adapted:**
+  - `src-tauri/src/base.rs` → `src-tauri/src/lut_studio/base.rs`.
+    `ImportedBase` and `read_file` were removed until base import
+    (Locate/Replace) arrives in phase 3; the tests import
+    `read_cube_file` themselves.
+  - `src-tauri/src/preview.rs` → `src-tauri/src/lut_studio/preview.rs`.
+  - `src-tauri/src/commands.rs` → `src-tauri/src/lut_studio/mod.rs`
+    (open, save and export) and `reopen.rs` (its tests). Export writes
+    into a ThisIsRAW LUT group, with the `.lutproj` beside the cube.
+  - `ui/src/api.ts` → `src/utils/lutStudio/api.ts`. It calls ThisIsRAW's
+    commands, and preview photos come from ThisIsRAW's renderer.
+  - `ui/src/preview/renderer.ts` → `src/utils/lutStudio/renderer.ts`.
+    Photos upload as 16-bit floats; there is no before lattice and no
+    `measure`.
+  - `ui/src/preview/Preview.tsx` →
+    `src/components/lutStudio/LutPreview.tsx`, restyled with ThisIsRAW's
+    Tailwind classes.
+
 ## ThisIsRAW only (not to send back)
 
 - `testkit/golden/exports.sha256`: regenerated in ThisIsRAW. Without

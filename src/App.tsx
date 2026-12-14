@@ -20,6 +20,8 @@ import PublishDialogs from './components/modals/PublishDialogs';
 
 import EditorView from './components/views/EditorView';
 import LibraryView from './components/views/LibraryView';
+import LutStudioView from './components/lutStudio/LutStudioView';
+import LutStudioPickBar from './components/lutStudio/LutStudioPickBar';
 
 import { ContextMenuProvider } from './context/ContextMenuContext';
 import { useSettingsStore } from './store/useSettingsStore';
@@ -31,6 +33,8 @@ import {
   useUIStore,
 } from './store/useUIStore';
 import { useLibraryStore } from './store/useLibraryStore';
+import { useLutStudioStore } from './store/useLutStudioStore';
+import { useLutStudioCloseGuard } from './hooks/useLutStudioCloseGuard';
 import { canvasToolState, useEditorStore } from './store/useEditorStore';
 import { useProcessStore } from './store/useProcessStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -426,10 +430,15 @@ function App() {
   useImagePreloader(sortedImageList);
 
   const isLibraryGridShown = activeView === 'library' && !selectedImage;
+  // LUT Studio keeps Develop and the Library mounted but hidden, so leaving it returns to them as they were.
+  const isLutStudio = activeView === 'lutStudio';
+  const isPickingPreviewPhotos = useLutStudioStore((state) => state.isPickingPhotos);
+  useLutStudioCloseGuard();
   // Develop has its own Export panel, so the Library's right panels never show beside it.
-  const libraryRightPanel = selectedImage
-    ? null
-    : getLibraryPanel({ isLibraryExportPanelVisible, uiVisibility }, isLibraryGridShown);
+  const libraryRightPanel =
+    selectedImage || isLutStudio
+      ? null
+      : getLibraryPanel({ isLibraryExportPanelVisible, uiVisibility }, isLibraryGridShown);
 
   const handleLibraryRefresh = useCallback(async () => {
     if (currentFolderPath) {
@@ -861,9 +870,11 @@ function App() {
 
   const shouldHideFolderTree = isAndroid;
   // A photo held on the native display while the next one renders must stay visible through the window too.
+  // LUT Studio covers the display: the window stays opaque while it is shown.
   const isWgpuActive =
-    (appSettings?.useWgpuRenderer !== false && selectedImage?.isReady && hasRenderedFirstFrame) ||
-    isPhotoHeld(photoSwapPhase);
+    !isLutStudio &&
+    ((appSettings?.useWgpuRenderer !== false && selectedImage?.isReady && hasRenderedFirstFrame) ||
+      isPhotoHeld(photoSwapPhase));
   // Lights Out squares the window so its corners darken with the screen covers.
   const useMacWindowShell =
     osPlatform === 'macos' && !appSettings?.decorations && !isWindowFullScreen && !isFullScreen && !isLightsOut;
@@ -902,9 +913,13 @@ function App() {
           )}
         >
           <div className="flex flex-row grow h-full min-h-0">
-            {!shouldHideFolderTree && renderFolderTree()}
+            {!shouldHideFolderTree && !isLutStudio && renderFolderTree()}
             <div className="relative flex-1 flex flex-col min-w-0">
-              {selectedImage && externalEditSession && (
+              {isPickingPreviewPhotos && isLibraryGridShown && <LutStudioPickBar />}
+              {isLutStudio && (
+                <LutStudioView requestThumbnails={requestThumbnails} thumbnailAspectRatio={thumbnailAspectRatio} />
+              )}
+              {selectedImage && externalEditSession && !isLutStudio && (
                 <ExternalEditBar
                   session={externalEditSession}
                   isFinishing={isExternalEditFinishing}
@@ -912,68 +927,70 @@ function App() {
                   onDone={finishExternalEdit}
                 />
               )}
-              {selectedImage ? (
-                <EditorView
-                  transformWrapperRef={transformWrapperRef}
-                  isResizing={isResizing}
-                  isCompactPortrait={isCompactPortrait}
-                  isAndroid={isAndroid}
-                  compactEditorPanelHeight={compactEditorPanelHeight}
-                  compactEditorPanelCollapsedHeight={compactEditorPanelCollapsedHeight}
-                  thumbnailAspectRatio={thumbnailAspectRatio}
-                  sortedImageList={sortedImageList}
-                  groupBadgeInfo={groupBadgeInfo}
-                  createResizeHandler={createResizeHandler}
-                  createResizeResetHandler={createResizeResetHandler}
-                  handleBackToLibrary={handleBackToLibrary}
-                  handleEditorContextMenu={handleEditorContextMenu}
-                  createSnapshotCopy={createSnapshotCopy}
-                  handleThumbnailContextMenu={handleThumbnailContextMenu}
-                  handleImageClick={handleImageClick}
-                  handleLibraryRefresh={handleLibraryRefresh}
-                  handleClearSelection={handleClearSelection}
-                  handleCopyAdjustments={handleCopyAdjustments}
-                  handlePasteAdjustments={handlePasteAdjustments}
-                  handleResetEdit={handleResetEdit}
-                  handleRate={handleRate}
-                  handleSetFlag={handleSetFlag}
-                  handleSetColorLabel={handleSetColorLabel}
-                  handleDeleteRejected={handleDeleteRejected}
-                  handleZoomChange={handleZoomChange}
-                  handleRightPanelSelect={handleRightPanelSelect}
-                  requestThumbnails={requestThumbnails}
-                />
-              ) : (
-                <LibraryView
-                  sortedImageList={sortedImageList}
-                  groupBadgeInfo={groupBadgeInfo}
-                  publishSections={publishSections}
-                  thumbnailSize={thumbnailSize}
-                  thumbnailAspectRatio={thumbnailAspectRatio}
-                  libraryViewMode={libraryViewMode}
-                  isAndroid={isAndroid}
-                  setThumbnailSize={setThumbnailSize}
-                  setThumbnailAspectRatio={setThumbnailAspectRatio}
-                  setLibraryViewMode={setLibraryViewMode}
-                  handleClearSelection={handleClearSelection}
-                  handleLibraryImageSingleClick={handleLibraryImageSingleClick}
-                  handleImageSelect={handleImageSelect}
-                  handleRate={handleRate}
-                  handleSetFlag={handleSetFlag}
-                  handleSetColorLabel={handleSetColorLabel}
-                  handleDeleteRejected={handleDeleteRejected}
-                  handleThumbnailContextMenu={handleThumbnailContextMenu}
-                  handleMainLibraryContextMenu={handleMainLibraryContextMenu}
-                  handleContinueSession={handleContinueSession}
-                  handleGoHome={handleGoHome}
-                  handleOpenFolder={handleOpenFolder}
-                  handleImportClick={handleImportClick}
-                  handleLibraryRefresh={handleLibraryRefresh}
-                  handleCopyAdjustments={handleCopyAdjustments}
-                  handlePasteAdjustments={handlePasteAdjustments}
-                  requestThumbnails={requestThumbnails}
-                />
-              )}
+              <div className={isLutStudio ? 'hidden' : 'contents'}>
+                {selectedImage ? (
+                  <EditorView
+                    transformWrapperRef={transformWrapperRef}
+                    isResizing={isResizing}
+                    isCompactPortrait={isCompactPortrait}
+                    isAndroid={isAndroid}
+                    compactEditorPanelHeight={compactEditorPanelHeight}
+                    compactEditorPanelCollapsedHeight={compactEditorPanelCollapsedHeight}
+                    thumbnailAspectRatio={thumbnailAspectRatio}
+                    sortedImageList={sortedImageList}
+                    groupBadgeInfo={groupBadgeInfo}
+                    createResizeHandler={createResizeHandler}
+                    createResizeResetHandler={createResizeResetHandler}
+                    handleBackToLibrary={handleBackToLibrary}
+                    handleEditorContextMenu={handleEditorContextMenu}
+                    createSnapshotCopy={createSnapshotCopy}
+                    handleThumbnailContextMenu={handleThumbnailContextMenu}
+                    handleImageClick={handleImageClick}
+                    handleLibraryRefresh={handleLibraryRefresh}
+                    handleClearSelection={handleClearSelection}
+                    handleCopyAdjustments={handleCopyAdjustments}
+                    handlePasteAdjustments={handlePasteAdjustments}
+                    handleResetEdit={handleResetEdit}
+                    handleRate={handleRate}
+                    handleSetFlag={handleSetFlag}
+                    handleSetColorLabel={handleSetColorLabel}
+                    handleDeleteRejected={handleDeleteRejected}
+                    handleZoomChange={handleZoomChange}
+                    handleRightPanelSelect={handleRightPanelSelect}
+                    requestThumbnails={requestThumbnails}
+                  />
+                ) : (
+                  <LibraryView
+                    sortedImageList={sortedImageList}
+                    groupBadgeInfo={groupBadgeInfo}
+                    publishSections={publishSections}
+                    thumbnailSize={thumbnailSize}
+                    thumbnailAspectRatio={thumbnailAspectRatio}
+                    libraryViewMode={libraryViewMode}
+                    isAndroid={isAndroid}
+                    setThumbnailSize={setThumbnailSize}
+                    setThumbnailAspectRatio={setThumbnailAspectRatio}
+                    setLibraryViewMode={setLibraryViewMode}
+                    handleClearSelection={handleClearSelection}
+                    handleLibraryImageSingleClick={handleLibraryImageSingleClick}
+                    handleImageSelect={handleImageSelect}
+                    handleRate={handleRate}
+                    handleSetFlag={handleSetFlag}
+                    handleSetColorLabel={handleSetColorLabel}
+                    handleDeleteRejected={handleDeleteRejected}
+                    handleThumbnailContextMenu={handleThumbnailContextMenu}
+                    handleMainLibraryContextMenu={handleMainLibraryContextMenu}
+                    handleContinueSession={handleContinueSession}
+                    handleGoHome={handleGoHome}
+                    handleOpenFolder={handleOpenFolder}
+                    handleImportClick={handleImportClick}
+                    handleLibraryRefresh={handleLibraryRefresh}
+                    handleCopyAdjustments={handleCopyAdjustments}
+                    handlePasteAdjustments={handlePasteAdjustments}
+                    requestThumbnails={requestThumbnails}
+                  />
+                )}
+              </div>
               {isSettingsOpen && appSettings && hasRoots && (
                 <div className="absolute inset-0 z-50 flex bg-bg-secondary rounded-lg">
                   <div className="w-full h-full flex flex-col p-4 lg:p-8 overflow-y-auto custom-scrollbar">

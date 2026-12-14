@@ -51,6 +51,15 @@ const setEntries = (entries: LutEntry[]) => {
   return refreshFingerprints();
 };
 
+/** Lists the LUT folder again (Looks → LUTs, a LUT saved from elsewhere, such as LUT Studio). */
+export const refreshLutList = async () => {
+  try {
+    await setEntries(await invoke<LutEntry[]>(Invokes.ListLuts));
+  } catch (err) {
+    console.error('Failed to list LUTs:', err);
+  }
+};
+
 let areFingerprintsRequested = false;
 
 /** The LUT folder's LUTs by fingerprint, listed the first time a view asks for them. */
@@ -120,14 +129,6 @@ export function useLuts() {
   const { t } = useTranslation();
   const { setAdjustments, handleLutSelect, setLutPreviewOverride } = useEditorActions();
 
-  const refreshList = useCallback(async () => {
-    try {
-      await setEntries(await invoke<LutEntry[]>(Invokes.ListLuts));
-    } catch (err) {
-      console.error('Failed to list LUTs:', err);
-    }
-  }, []);
-
   const clearLut = useCallback(() => setAdjustments(withoutLut, t('ui.lut.historyRemove')), [setAdjustments, t]);
 
   /** Chooses `entry` as the photo's LUT, or removes it when it is the photo's LUT (`isApplied`). */
@@ -147,7 +148,7 @@ export function useLuts() {
     const name = lutName || 'LUT';
     try {
       await invoke<string>(Invokes.SaveEmbeddedLut, { name, data: lutData, size: lutSize, group });
-      await refreshList();
+      await refreshLutList();
       toast.success(t('ui.lut.embeddedSaved', { name }));
     } catch (err) {
       toast.error(t('ui.lut.embeddedSaveFailed', { error: String(err) }));
@@ -242,7 +243,7 @@ export function useLuts() {
   const endPreview = useCallback(() => setLutPreviewOverride(null), [setLutPreviewOverride]);
 
   return {
-    refreshList,
+    refreshList: refreshLutList,
     selectLut,
     clearLut,
     saveEmbeddedLut,

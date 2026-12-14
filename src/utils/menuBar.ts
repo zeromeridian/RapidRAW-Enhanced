@@ -8,7 +8,7 @@ import { KEYWORD_SET_SIZE } from './keywords';
  * bound key. One list for every platform; menus without `views` are always shown.
  */
 
-export type MenuView = 'library' | 'develop';
+export type MenuView = 'library' | 'develop' | 'lutStudio';
 
 /**
  * Entries that are no keybind action: the right-click menus' photo commands (`usePhotoCommands`) and the
@@ -28,6 +28,15 @@ export type MenuCommand =
   | 'keyboardShortcuts'
   | 'leftPanel'
   | 'lensGeometry'
+  | 'lutStudioAddPhotos'
+  | 'lutStudioAfter'
+  | 'lutStudioBefore'
+  | 'lutStudioExport'
+  | 'lutStudioNew'
+  | 'lutStudioOpen'
+  | 'lutStudioSave'
+  | 'lutStudioSaveAs'
+  | 'lutStudioSplit'
   | 'markUpToDate'
   | 'newFolder'
   | 'newSmartAlbum'
@@ -45,8 +54,13 @@ export type MenuCommand =
   | 'toolbar'
   | 'zoneEditor';
 
-/** Submenus built from the right-click menus' entries, because they list the user's editors and albums. */
-export type MenuOptionSource = 'addToAlbum' | 'openIn';
+/**
+ * Submenus built when shown, because they list the user's editors and albums (the right-click menus'
+ * entries) or LUT Studio's recent projects.
+ */
+/** The submenus built for the photos the menus act on (`useAppContextMenus`). */
+export type PhotoMenuOptionSource = 'addToAlbum' | 'openIn';
+export type MenuOptionSource = PhotoMenuOptionSource | 'lutStudioRecent';
 
 /** OS-provided items (`PredefinedMenuItem`): text editing and the macOS app and window items. */
 export type NativeMenuItem =
@@ -137,6 +151,7 @@ export const MENU_BAR: MenuDefinition[] = [
   {
     id: 'file',
     label: 'menuBar.file',
+    views: ['library', 'develop'],
     entries: [
       action('import_photos', 'menuBar.items.importPhotos'),
       action('toggle_export', 'menuBar.items.export'),
@@ -158,8 +173,26 @@ export const MENU_BAR: MenuDefinition[] = [
     ],
   },
   {
+    id: 'lutStudioFile',
+    label: 'menuBar.file',
+    views: ['lutStudio'],
+    entries: [
+      command('lutStudioNew', 'lutStudio.menu.new'),
+      command('lutStudioOpen', 'lutStudio.menu.open'),
+      options('lutStudioRecent'),
+      SEPARATOR,
+      command('lutStudioSave', 'lutStudio.menu.save'),
+      command('lutStudioSaveAs', 'lutStudio.menu.saveAs'),
+      SEPARATOR,
+      command('lutStudioAddPhotos', 'lutStudio.photos.add'),
+      command('lutStudioExport', 'lutStudio.menu.export'),
+      ...onOtherPlatforms(SEPARATOR, command('quit', 'menuBar.items.exit')),
+    ],
+  },
+  {
     id: 'edit',
     label: 'menuBar.edit',
+    views: ['library', 'develop'],
     // The text items come before the photo items that share their keys (Cmd+C, Cmd+V, Cmd+A),
     // so the macOS menu gives those keys to a text field first.
     entries: [
@@ -175,6 +208,22 @@ export const MENU_BAR: MenuDefinition[] = [
       action('deselect_all', 'menuBar.items.selectNone'),
       SEPARATOR,
       action('focus_search', 'menuBar.items.find'),
+      ...onOtherPlatforms(SEPARATOR, action('open_settings', 'menuBar.items.settings')),
+    ],
+  },
+  {
+    id: 'lutStudioEdit',
+    label: 'menuBar.edit',
+    views: ['lutStudio'],
+    // Undo and Redo act on the project there (`useKeyboardShortcuts`).
+    entries: [
+      action('undo', 'contextMenus.editor.undo'),
+      action('redo', 'contextMenus.editor.redo'),
+      SEPARATOR,
+      native('Cut'),
+      native('Copy'),
+      native('Paste'),
+      native('SelectAll'),
       ...onOtherPlatforms(SEPARATOR, action('open_settings', 'menuBar.items.settings')),
     ],
   },
@@ -344,8 +393,19 @@ export const MENU_BAR: MenuDefinition[] = [
     ],
   },
   {
+    id: 'lutStudioView',
+    label: 'menuBar.view',
+    views: ['lutStudio'],
+    entries: [
+      command('lutStudioBefore', 'lutStudio.preview.before'),
+      command('lutStudioSplit', 'lutStudio.preview.split'),
+      command('lutStudioAfter', 'lutStudio.preview.after'),
+    ],
+  },
+  {
     id: 'view',
     label: 'menuBar.view',
+    views: ['library', 'develop'],
     entries: [
       action('zoom_in', 'menuBar.items.zoomIn'),
       action('zoom_out', 'menuBar.items.zoomOut'),
@@ -367,6 +427,7 @@ export const MENU_BAR: MenuDefinition[] = [
     entries: [
       action('show_library_grid', 'menuBar.items.libraryModule'),
       action('open_image', 'menuBar.items.developModule'),
+      action('open_lut_studio', 'menuBar.items.lutStudioModule'),
       SEPARATOR,
       command('leftPanel', 'menuBar.items.leftPanel'),
       command('filmstrip', 'menuBar.items.filmstrip'),

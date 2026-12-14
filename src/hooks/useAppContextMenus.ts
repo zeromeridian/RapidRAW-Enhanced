@@ -101,7 +101,7 @@ import {
 import { aiBaseTools, PhotoCommand, usePhotoCommands } from './usePhotoCommands';
 import { findImageStack, findToggleTargetStack, toggleImageStacks } from '../utils/imageStacks';
 import { isCollectionView, isPathWithin } from '../utils/libraryViews';
-import type { MenuOptionSource } from '../utils/menuBar';
+import type { PhotoMenuOptionSource } from '../utils/menuBar';
 import { getRejectedPathsForLoadedFolder, isImageFlagTag } from '../utils/imageFlags';
 import { USER_TAG_PREFIX } from '../utils/keywords';
 import { showProgressToast } from '../utils/progressToast';
@@ -1767,7 +1767,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
   );
 
   // The menu bar's submenus that list the user's editors and albums, for the photos the menus act on.
-  const menuOptions = useMemo<Record<MenuOptionSource, () => Option>>(() => {
+  const menuOptions = useMemo<Record<PhotoMenuOptionSource, () => Option>>(() => {
     const forActionPaths = (build: (paths: string[]) => Option) => () => {
       const paths = getActionPaths();
       const option = build(paths);

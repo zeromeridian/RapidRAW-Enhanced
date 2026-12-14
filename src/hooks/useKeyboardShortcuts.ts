@@ -9,6 +9,13 @@ import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { canToggleLibraryPanel, isModalOpen, useUIStore } from '../store/useUIStore';
 import { useProcessStore } from '../store/useProcessStore';
+import {
+  enterLutStudio,
+  leaveLutStudio,
+  redoLutProject,
+  undoLutProject,
+  useLutStudioStore,
+} from '../store/useLutStudioStore';
 import { applyCrop, cancelCrop, clearHistory, toggleAutoSync, useEditorActions } from './useEditorActions';
 import {
   canRefinePhotos,
@@ -248,6 +255,13 @@ export const useKeyboardShortcuts = ({
         execute: (e: any, s: any) => {
           e.preventDefault();
           handleImageSelect(s.library.libraryActivePath!);
+        },
+      },
+      open_lut_studio: {
+        shouldFire: (s: ReturnType<typeof getStoreState>) => s.ui.activeView !== 'lutStudio',
+        execute: (e: KeyboardEvent) => {
+          e.preventDefault();
+          void enterLutStudio(getActionPaths());
         },
       },
       show_library_grid: {
@@ -863,6 +877,53 @@ export const useKeyboardShortcuts = ({
       };
     }
 
+    // LUT Studio (Plan item 140) has keys of its own: Undo and Redo act on its project, the module keys leave
+    // it for the Library or Develop as they were, and the keys of the hidden Library and Develop do nothing.
+    type StoreState = ReturnType<typeof getStoreState>;
+    const lutStudioActions: Record<
+      string,
+      { shouldFire: (s: StoreState) => boolean; execute: (e: KeyboardEvent, s: StoreState) => void }
+    > = {
+      undo: {
+        shouldFire: () => useLutStudioStore.getState().canUndo,
+        execute: (e: KeyboardEvent) => {
+          e.preventDefault();
+          undoLutProject();
+        },
+      },
+      redo: {
+        shouldFire: () => useLutStudioStore.getState().canRedo,
+        execute: (e: KeyboardEvent) => {
+          e.preventDefault();
+          redoLutProject();
+        },
+      },
+      show_library_grid: {
+        shouldFire: () => true,
+        execute: (e: KeyboardEvent) => {
+          leaveLutStudio();
+          actions.show_library_grid.execute(e, getStoreState());
+        },
+      },
+      open_image: {
+        shouldFire: (s) => !!s.editor.selectedImage || s.library.libraryActivePath !== null,
+        execute: (e, s) => {
+          e.preventDefault();
+          leaveLutStudio();
+          if (!s.editor.selectedImage) handleImageSelect(s.library.libraryActivePath!);
+        },
+      },
+    };
+    const LUT_STUDIO_SHARED_ACTIONS = new Set(['open_settings', 'show_keyboard_shortcuts']);
+    const handlerFor = (action: string, state: StoreState) => {
+      if (state.ui.activeView !== 'lutStudio') return actions[action];
+      if (lutStudioActions[action]) return lutStudioActions[action];
+      const isShared =
+        LUT_STUDIO_SHARED_ACTIONS.has(action) ||
+        KEYBIND_DEFINITIONS.some((definition) => definition.action === action && definition.section === 'lutStudio');
+      return isShared ? actions[action] : undefined;
+    };
+
     const builtinShortcuts = [
       {
         match: (e: KeyboardEvent, s: ReturnType<typeof getStoreState>) =>
@@ -1002,15 +1063,18 @@ export const useKeyboardShortcuts = ({
       const isSliderFocused = focused instanceof HTMLInputElement && focused.type === 'range';
       if (isTyping || isSliderFocused) return;
 
-      for (const builtin of builtinShortcuts) {
-        if (builtin.match(event, state)) {
-          builtin.execute(event, state);
-          return;
+      // The built-in keys (Escape, arrows, Delete) act on the Library and Develop.
+      if (state.ui.activeView !== 'lutStudio') {
+        for (const builtin of builtinShortcuts) {
+          if (builtin.match(event, state)) {
+            builtin.execute(event, state);
+            return;
+          }
         }
       }
 
       if (action) {
-        const handler = actions[action];
+        const handler = handlerFor(action, state);
         if (handler && (!handler.shouldFire || handler.shouldFire(state))) {
           lastKeyAction = { action, time: performance.now() };
           handler.execute(event, state);
@@ -1022,13 +1086,14 @@ export const useKeyboardShortcuts = ({
     const canRun = (action: string) => {
       const state = getStoreState();
       if (isModalOpen(state.ui) || state.ui.isSettingsOpen) return false;
-      const handler = actions[action];
+      const handler = handlerFor(action, state);
       return !!handler && (!handler.shouldFire || handler.shouldFire(state));
     };
     shortcutRunner = {
       canRun,
       run: (action) => {
-        if (canRun(action)) actions[action].execute(MENU_EVENT, getStoreState());
+        const state = getStoreState();
+        if (canRun(action)) handlerFor(action, state).execute(MENU_EVENT, state);
       },
     };
 

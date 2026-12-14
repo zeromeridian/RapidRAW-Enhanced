@@ -31,7 +31,7 @@ use crate::file_management::{
     read_file_mapped, sanitize_filename_suffix, unique_output_path_avoiding,
 };
 use crate::formats::is_raw_file;
-use crate::gpu_processing::process_on_lane;
+use crate::gpu_processing::{SampleProbe, process_on_lane};
 use crate::image_loader::{BaseSize, load_base_image_from_bytes, prepare_base_image};
 use crate::image_processing::{
     AllAdjustments, Crop, GeometryParams, GpuContext, RenderOutputPrecision, RenderRequest,
@@ -921,6 +921,103 @@ pub(crate) fn load_export_source(
     }
 }
 
+/// A photo's saved edit as export renders it: its sidecar's adjustments, starting an unedited
+/// RAW in automatic lens correction (`apply_default_lens_profile`).
+pub(crate) fn load_sidecar_adjustments(
+    source_path: &Path,
+    sidecar_path: &Path,
+    settings: &crate::app_settings::AppSettings,
+) -> Value {
+    let mut metadata = crate::exif_processing::load_sidecar(sidecar_path);
+    apply_default_lens_profile(
+        &mut metadata.adjustments,
+        &metadata.exif,
+        source_path,
+        settings,
+    );
+    metadata.adjustments
+}
+
+/// A photo prepared for a full-size render as export makes it.
+pub(crate) struct PreparedPhoto {
+    /// The base with AI Denoise and Super Resolution applied.
+    pub base_image: DynamicImage,
+    /// The base's size over the decoded photo's (`ai_upscale::scale_between`).
+    pub base_scale: f32,
+    /// The photo its Color and Luminance masks read.
+    pub mask_photo: Option<MaskPhoto>,
+}
+
+/// Decodes the photo (or takes the editor's, when it is the photo open there), makes AI Denoise
+/// and Super Resolution ready and prepares the base. `check` runs between the slow steps and
+/// stops the work when it fails (a cancelled export).
+pub(crate) fn prepare_photo_for_render(
+    app_handle: &tauri::AppHandle,
+    state: &tauri::State<AppState>,
+    source_path_str: &str,
+    js_adjustments: &Value,
+    is_current_edit: bool,
+    settings: &crate::app_settings::AppSettings,
+    check: &dyn Fn() -> Result<(), String>,
+) -> Result<PreparedPhoto, String> {
+    let current_original = is_current_edit
+        .then(|| crate::get_original_image(state).ok())
+        .flatten()
+        .map(|(image, _)| image);
+    let decoded_in_editor = current_original.is_some();
+    let decoded_base = match current_original {
+        Some(image) => image,
+        None => Arc::new(load_export_source(source_path_str, settings)?),
+    };
+    check()?;
+    crate::ai_denoise::ensure_ready_blocking(
+        app_handle,
+        &decoded_base,
+        source_path_str,
+        js_adjustments,
+    )?;
+    check()?;
+    crate::ai_upscale::ensure_ready_blocking(
+        app_handle,
+        &decoded_base,
+        source_path_str,
+        js_adjustments,
+    )?;
+    let base_image = prepare_base_image(
+        &decoded_base,
+        source_path_str,
+        js_adjustments,
+        BaseSize::Upscaled,
+    )
+    .map_err(|e| format!("Failed to prepare base image: {}", e))?
+    .into_owned();
+    let base_scale = crate::ai_upscale::scale_between(&decoded_base, &base_image);
+    // Color and Luminance masks read this photo, never the editor's unless it is the one
+    // rendered.
+    let mask_definitions: Vec<MaskDefinition> = js_adjustments
+        .get("masks")
+        .and_then(|m| serde::Deserialize::deserialize(m).ok())
+        .unwrap_or_default();
+    let mask_photo = if decoded_in_editor {
+        MaskPhotoSource::editor()
+    } else {
+        MaskPhotoSource::decoded(
+            source_path_str,
+            &decoded_base,
+            1.0,
+            is_raw_file(source_path_str),
+        )
+    }
+    .for_masks(state, js_adjustments, &mask_definitions);
+    drop(decoded_base);
+    check()?;
+    Ok(PreparedPhoto {
+        base_image,
+        base_scale,
+        mask_photo,
+    })
+}
+
 /// The folder beside the source image, plus an optional subfolder. Only plain
 /// folder names are used, so the subfolder can never leave the source folder.
 fn source_export_dir(source_path: &Path, subfolder: Option<&str>) -> PathBuf {
@@ -1154,6 +1251,7 @@ fn process_image_for_export_pipeline(
             warped_image: |_: &[MaskDefinition]| mask_photo,
             lut: lut_for_adjustments(state, js_adjustments),
             tonemapper_override: resolve_tonemapper_override_from_handle(app_handle, is_raw),
+            probe: None,
         },
         is_raw,
         debug_tag,
@@ -1169,6 +1267,8 @@ pub(crate) struct FullSizeInputs<'a, W> {
     pub warped_image: W,
     pub lut: Option<Arc<Lut>>,
     pub tonemapper_override: Option<u32>,
+    /// A stage of the render instead of its result (LUT Studio's `LutInput`); `None` for export.
+    pub probe: Option<SampleProbe>,
 }
 
 /// The full-size render of `js_adjustments` on `base_image`, as export makes it.
@@ -1226,7 +1326,7 @@ where
             lut: inputs.lut,
             profile: crate::custom_profile::table_for_adjustments(js_adjustments),
             roi: None,
-            probe: None,
+            probe: inputs.probe,
             motion_blur: crate::motion_blur::MotionBlurs::new(
                 js_adjustments,
                 (img_w, img_h),
@@ -2175,22 +2275,12 @@ pub(crate) async fn export_images_impl(
                     ExportAdjustmentsMode::GlobalOverride(_) => false,
                 };
 
-                let load_sidecar_adjustments = || {
-                    let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-                    apply_default_lens_profile(
-                        &mut metadata.adjustments,
-                        &metadata.exif,
-                        &source_path,
-                        &settings,
-                    );
-                    metadata.adjustments
-                };
                 let mut js_adjustments = match &adjustments_mode {
                     ExportAdjustmentsMode::UseSidecars {
                         active_adjustments, ..
                     } => match active_adjustments {
                         Some(adj) if is_current_edit => adj.clone(),
-                        _ => load_sidecar_adjustments(),
+                        _ => load_sidecar_adjustments(&source_path, &sidecar_path, &settings),
                     },
                     ExportAdjustmentsMode::GlobalOverride(adj) => adj.clone(),
                 };
@@ -2243,52 +2333,19 @@ pub(crate) async fn export_images_impl(
                         return Ok(());
                     }
 
-                    let current_original = is_current_edit
-                        .then(|| crate::get_original_image(&state).ok())
-                        .flatten()
-                        .map(|(image, _)| image);
-                    let decoded_in_editor = current_original.is_some();
-                    let decoded_base = match current_original {
-                        Some(image) => image,
-                        None => Arc::new(load_export_source(&source_path_str, &settings)?),
-                    };
-                    ensure_export_not_cancelled(&cancellation_token_clone)?;
-                    crate::ai_denoise::ensure_ready_blocking(
+                    let PreparedPhoto {
+                        base_image,
+                        base_scale,
+                        mask_photo,
+                    } = prepare_photo_for_render(
                         &app_handle_clone,
-                        &decoded_base,
+                        &state,
                         &source_path_str,
                         &js_adjustments,
+                        is_current_edit,
+                        &settings,
+                        &|| ensure_export_not_cancelled(&cancellation_token_clone),
                     )?;
-                    ensure_export_not_cancelled(&cancellation_token_clone)?;
-                    crate::ai_upscale::ensure_ready_blocking(
-                        &app_handle_clone,
-                        &decoded_base,
-                        &source_path_str,
-                        &js_adjustments,
-                    )?;
-                    let base_image = prepare_base_image(
-                        &decoded_base,
-                        &source_path_str,
-                        &js_adjustments,
-                        BaseSize::Upscaled,
-                    )
-                    .map_err(|e| format!("Failed to prepare base image: {}", e))?
-                    .into_owned();
-                    let base_scale = crate::ai_upscale::scale_between(&decoded_base, &base_image);
-                    // Color and Luminance masks read this photo, never the editor's
-                    // unless it is the one exported.
-                    let mask_definitions: Vec<MaskDefinition> = js_adjustments
-                        .get("masks")
-                        .and_then(|m| serde::Deserialize::deserialize(m).ok())
-                        .unwrap_or_default();
-                    let mask_photo = if decoded_in_editor {
-                        MaskPhotoSource::editor()
-                    } else {
-                        MaskPhotoSource::decoded(&source_path_str, &decoded_base, 1.0, is_raw)
-                    }
-                    .for_masks(&state, &js_adjustments, &mask_definitions);
-                    drop(decoded_base);
-                    ensure_export_not_cancelled(&cancellation_token_clone)?;
 
                     let mut main_export_adjustments = js_adjustments.clone();
                     if export_settings.export_masks
