@@ -1894,6 +1894,36 @@
     }
   },
   "lutStudio": {
+    "accuracy": {
+      "check": "Check Accuracy",
+      "checking": "Checking preview accuracy…",
+      "exact": "Preview accuracy: OK, the preview is the export.",
+      "failed": "Preview accuracy: the check failed: {{error}}",
+      "notShowing": "Preview accuracy: the preview isn't showing, so it can't be checked.",
+      "off": "Preview accuracy: off, the preview differs from the export (most near {{colour}}).",
+      "offNumbers": "Preview accuracy: off, largest difference {{max}}/1023, mean {{mean}}/1023, over {{colours}} colors at {{size}}³ (worst at RGB {{worst}}; target 1/1023).",
+      "okNumbers": "Preview accuracy: OK, largest difference {{max}}/1023, mean {{mean}}/1023, over {{colours}} colors at {{size}}³.",
+      "tooltip": "Runs test colors through the preview on the GPU and compares them with the cube you would export",
+      "within": "Preview accuracy: OK, the preview matches the export within a 10-bit step."
+    },
+    "banding": {
+      "checking": "Checking for banding…",
+      "path": {
+        "greyRamp": "gray ramp",
+        "hueDark": "dark hue sweep",
+        "hueMuted": "muted hue sweep",
+        "hueSaturated": "saturated hue sweep"
+      },
+      "places": {
+        "count_one": "{{count}} place",
+        "count_other": "{{count}} places",
+        "few": "a few places",
+        "many": "many places",
+        "one": "one place"
+      },
+      "showChart": "Show the Test Chart",
+      "warning": "Banding check: {{places}} where tones step or kink, the strongest on the {{path}} near {{colour}}. Smooth gradients may show steps."
+    },
     "base": {
       "choose": "Choose a Cube LUT",
       "cubeTitle": "TITLE “{{title}}”",
@@ -1933,6 +1963,32 @@
       "normal": "Normal",
       "saturation": "Saturation"
     },
+    "colour": {
+      "dark": "dark {{hue}}",
+      "darkMuted": "dark muted {{hue}}",
+      "grey": {
+        "darkGrey": "dark gray",
+        "lightGrey": "light gray",
+        "midGrey": "mid gray",
+        "nearBlack": "near-black",
+        "nearWhite": "near-white"
+      },
+      "hue": {
+        "aqua": "aqua",
+        "blue": "blue",
+        "green": "green",
+        "magenta": "magenta",
+        "orange": "orange",
+        "purple": "purple",
+        "red": "red",
+        "yellow": "yellow"
+      },
+      "light": "light {{hue}}",
+      "lightMuted": "light muted {{hue}}",
+      "mid": "{{hue}}",
+      "midMuted": "muted {{hue}}",
+      "rgb": "R {{r}} · G {{g}} · B {{b}}"
+    },
     "discard": {
       "confirm": "Discard",
       "message": "“{{name}}” has changes that are not saved. Discard them?",
@@ -1945,6 +2001,7 @@
       "hint": "The cube and its project are saved in your LUTs, so the LUT shows in Looks → LUTs.",
       "replace": "Replace",
       "submit": "Export",
+      "submitAnyway": "Export Anyway",
       "title": "Export LUT"
     },
     "blendHint": {
@@ -2039,7 +2096,6 @@
       "off": "Off",
       "on": "On",
       "opacity": "Opacity",
-      "pointEdits": "Point edits",
       "unknownType": "This layer type ({{type}}) can't be edited in this version. It is kept when you save.",
       "withLeftover": "Set to match a decomposed cube. A slider move changes the look by just that move: the leftover under it keeps everything else."
     },
@@ -2053,11 +2109,12 @@
       "add": "Add Layer",
       "addBase": "+ Base cube…",
       "addGrade": "+ Grade",
+      "addPoints": "+ Point edits",
       "addRecipe": "+ ThisIsRAW recipe",
       "delete": "Delete",
       "dragTooltip": "Drag to reorder",
       "duplicate": "Duplicate",
-      "empty": "No layers yet, so the look changes nothing. Add a Grade or a ThisIsRAW recipe layer, or start from a base cube.",
+      "empty": "No layers yet, so the look changes nothing. Add a Grade, a ThisIsRAW recipe or a Point edits layer, or start from a base cube.",
       "moveDown": "Move down",
       "moveUp": "Move up",
       "order": "Top to bottom = applied first to last",
@@ -2089,8 +2146,10 @@
     "openFailed": "Could not open the project: {{error}}",
     "photos": {
       "add": "Add Photos…",
-      "none": "Add photos from your Library to see the LUT on them.",
+      "none": "Add photos from your Library to see the LUT on them. Until then, the test chart is shown.",
       "remove": "Remove from Preview Photos",
+      "testChart": "Test chart",
+      "testChartTooltip": "Built-in test chart: hue sweeps, a gray ramp, skin and sky, primaries, near-black and near-white steps",
       "title_one": "{{count}} preview photo",
       "title_other": "{{count}} preview photos"
     },
@@ -2098,6 +2157,70 @@
       "add_one": "Add {{count}} Photo",
       "add_other": "Add {{count}} Photos",
       "message": "Select photos to add to “{{name}}”"
+    },
+    "points": {
+      "addAt": "Click to add point {{number}}",
+      "asLayerSees": "as this layer sees it",
+      "delete": "Delete {{name}}",
+      "markerLabel": "Point {{number}}: drag sideways for hue, up and down for color, with Shift for lightness",
+      "move": {
+        "darker": "darker",
+        "hueFar": "hue moved far",
+        "hueNudged": "hue nudged",
+        "hueShifted": "hue shifted",
+        "lessColour": "less color",
+        "lighter": "lighter",
+        "moreColour": "more color",
+        "none": "no change",
+        "numbers": "H {{hue}} · C {{colour}} · L {{light}}",
+        "slightly": "slightly {{change}}"
+      },
+      "needsRadius": "This move needs a larger radius: it stops at the limit, so tones can't flip or band.",
+      "none": "No points yet",
+      "noneHelp": "Click the photo to pick a color. Pick Color is on while this layer has no points.",
+      "on": "on {{photo}}",
+      "pickAgain": "Pick Again",
+      "pickAgainAt": "Click to pick point {{number}} again",
+      "pickFailed": "Could not pick the color: {{error}}",
+      "picked": "Picked {{rgb}}",
+      "point": "Point {{number}}",
+      "reach": {
+        "broad": "Changes colors broadly like the picked color, fading out.",
+        "close": "Changes colors close to the picked color, fading out.",
+        "numbers": "Changes colors up to ΔE {{deltaE}} away, fading from the picked color out.",
+        "similar": "Changes colors similar to the picked color, fading out.",
+        "veryClose": "Changes colors very close to the picked color, fading out."
+      },
+      "setRadius": "Set Radius to {{radius}}",
+      "slider": {
+        "colour": "Color",
+        "hue": "Hue",
+        "light": "Lightness",
+        "radius": "Radius"
+      },
+      "subtitle": "picked color → result",
+      "testChart": "the test chart",
+      "title": "Points",
+      "tools": {
+        "area": "Show Area",
+        "areaHelp": "Dims everything the selected point doesn't change",
+        "dragHint": "Drag a marker: sideways = hue, up/down = color, Shift + up/down = lightness, Alt (⌥) + scroll = radius",
+        "markers": "Markers",
+        "markersHelp": "Shows or hides the point markers on the photo",
+        "pick": "Pick Color",
+        "pickHelp": "Click the photo to pick a color and add a point",
+        "pickHint": "Click the photo to pick a color · Esc to stop",
+        "withKey": "{{help}} ({{key}})"
+      },
+      "used": {
+        "atLimit": "at the limit",
+        "half": "about half of what this radius allows",
+        "little": "a little of what this radius allows",
+        "most": "most of what this radius allows",
+        "nearlyAll": "nearly all of what this radius allows",
+        "numbers": "{{pct}}% of what this radius allows",
+        "title": "Move used"
+      }
     },
     "preview": {
       "after": "After",
@@ -3291,7 +3414,10 @@
         "lut_studio_open": "Open LUT project",
         "lut_studio_save": "Save LUT project",
         "lut_studio_save_as": "Save LUT project as",
-        "lut_studio_export": "Export LUT"
+        "lut_studio_export": "Export LUT",
+        "lut_studio_pick_colour": "Pick color (point edits)",
+        "lut_studio_show_area": "Show area (point edits)",
+        "lut_studio_hide_markers": "Show or hide point markers"
       },
       "clearShortcut": "Clear shortcut",
       "restoreDefault": "Restore default shortcut",

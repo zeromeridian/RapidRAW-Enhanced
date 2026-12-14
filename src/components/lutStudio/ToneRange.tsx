@@ -7,6 +7,7 @@ import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import SegmentedSwitch from '../ui/SegmentedSwitch';
 import Text from '../ui/Text';
+import { toggleButtonClass } from './styles';
 import { useLutStudioStore } from '../../store/useLutStudioStore';
 import { type Layer, rangeCurve } from '../../utils/lutStudio/api';
 import {
@@ -205,10 +206,7 @@ export default function ToneRange({ layer, onChange }: ToneRangeProps) {
         type="button"
         aria-pressed={isShowing}
         onClick={() => useLutStudioStore.setState({ isShowingRange: !isShowing })}
-        className={clsx(
-          'self-start px-2.5 py-1 rounded-md text-xs transition-colors',
-          isShowing ? 'bg-accent text-button-text' : 'bg-surface text-text-primary hover:bg-card-active',
-        )}
+        className={clsx('self-start', toggleButtonClass(isShowing))}
       >
         {t('lutStudio.range.show')}
       </button>

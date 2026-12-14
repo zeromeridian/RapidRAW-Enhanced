@@ -3,7 +3,15 @@ import { toast } from 'react-toastify';
 import { ImageFile, Panel, ExifOverlay, LibraryDisplayMode, stepBrushSize } from '../components/ui/AppProperties';
 import { brushKindForPanel, updateBrushSettings } from '../utils/brushSettings';
 import i18n from 'i18next';
-import { KEYBIND_DEFINITIONS, getEffectiveCombo, isTextEntryTarget, normalizeCombo } from '../utils/keyboardUtils';
+import {
+  KEYBIND_DEFINITIONS,
+  type KeybindModules,
+  LUT_STUDIO_SHARED_ACTIONS,
+  getEffectiveCombo,
+  isTextEntryTarget,
+  keybindModules,
+  normalizeCombo,
+} from '../utils/keyboardUtils';
 import { EditorState, canClearHistory, canUndoEdit, getZoomPixelSize, useEditorStore } from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
@@ -14,6 +22,11 @@ import {
   enterLutStudio,
   leaveLutStudio,
   redoLutProject,
+  selectedLutPoints,
+  shownLutPoint,
+  toggleLutArea,
+  toggleLutMarkers,
+  toggleLutPicking,
   undoLutProject,
   useLutStudioStore,
 } from '../store/useLutStudioStore';
@@ -162,13 +175,17 @@ export const useKeyboardShortcuts = ({
       process: useProcessStore.getState(),
     });
 
-    const comboMap = new Map<string, string>();
+    // One combo map per module, so LUT Studio's keys can share combos with keys of the Library and Develop.
+    const comboMaps: Record<KeybindModules, Map<string, string>> = {
+      lutStudio: new Map(),
+      libraryAndDevelop: new Map(),
+    };
     const keybinds = useSettingsStore.getState().appSettings?.keybinds;
 
     for (const def of KEYBIND_DEFINITIONS) {
       const effective = getEffectiveCombo(def, keybinds);
       if (effective.length > 0) {
-        comboMap.set(effective.join('+'), def.action);
+        for (const module of keybindModules(def)) comboMaps[module].set(effective.join('+'), def.action);
       }
     }
 
@@ -893,6 +910,21 @@ export const useKeyboardShortcuts = ({
         if (selectedId) deleteLutLayer(selectedId);
       },
     };
+    /** A point tool's key: while a points layer is selected, outside the Export dialog. */
+    const pointToolKey = (run: () => void, needsPoint = false) => ({
+      shouldFire: () => {
+        const lutState = useLutStudioStore.getState();
+        return (
+          !lutState.isExportDialogOpen &&
+          selectedLutPoints(lutState) !== null &&
+          (!needsPoint || shownLutPoint(lutState) !== null)
+        );
+      },
+      execute: (e: KeyboardEvent) => {
+        e.preventDefault();
+        run();
+      },
+    });
     const lutStudioActions: Record<
       string,
       { shouldFire: (s: StoreState) => boolean; execute: (e: KeyboardEvent, s: StoreState) => void }
@@ -914,6 +946,9 @@ export const useKeyboardShortcuts = ({
       // The Library's Delete and Backspace delete the selected layer here (Huebend's ⌫).
       delete_selected: deleteLayerKey,
       cull_remove: deleteLayerKey,
+      lut_studio_pick_colour: pointToolKey(() => toggleLutPicking()),
+      lut_studio_show_area: pointToolKey(toggleLutArea, true),
+      lut_studio_hide_markers: pointToolKey(toggleLutMarkers),
       show_library_grid: {
         shouldFire: () => true,
         execute: (e: KeyboardEvent) => {
@@ -930,7 +965,6 @@ export const useKeyboardShortcuts = ({
         },
       },
     };
-    const LUT_STUDIO_SHARED_ACTIONS = new Set(['open_settings', 'show_keyboard_shortcuts']);
     const handlerFor = (action: string, state: StoreState) => {
       if (state.ui.activeView !== 'lutStudio') return actions[action];
       if (lutStudioActions[action]) return lutStudioActions[action];
@@ -1045,7 +1079,8 @@ export const useKeyboardShortcuts = ({
     const handleKeyDown = (event: KeyboardEvent) => {
       const state = getStoreState();
       const normalized = normalizeCombo(event, state.settings.osPlatform);
-      const action = comboMap.get(normalized.join('+'));
+      const module: KeybindModules = state.ui.activeView === 'lutStudio' ? 'lutStudio' : 'libraryAndDevelop';
+      const action = comboMaps[module].get(normalized.join('+'));
 
       if (state.ui.lightsOutMode !== 'off') {
         if (event.code === 'Escape') {

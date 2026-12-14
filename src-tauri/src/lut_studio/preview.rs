@@ -1,7 +1,7 @@
-//! The lattice bake behind the preview, and file paths (photos, base cube) relative to the
-//! project file. Adapted from Huebend's `src-tauri/src/preview.rs` (`SOURCE.md`): ThisIsRAW
-//! renders the preview photos itself (`render.rs`), so Huebend's photo decoder, test chart and
-//! accuracy check are left out.
+//! The lattice bake behind the preview, the accuracy check's test colours, and file paths
+//! (photos, base cube) relative to the project file. Adapted from Huebend's
+//! `src-tauri/src/preview.rs` (`SOURCE.md`): ThisIsRAW renders the preview photos itself
+//! (`render.rs`, also the test chart), so Huebend's photo decoder is left out.
 
 use cube_io::Cube;
 use engine::Look;
@@ -27,6 +27,56 @@ pub fn lattice_bytes(n: usize, data: &[f32]) -> Vec<u8> {
         out.extend_from_slice(&v.to_le_bytes());
     }
     out
+}
+
+/// Test colours for "Check accuracy": an 8-bit grid (17 levels per channel, so every lattice
+/// cell is reached at the export sizes) plus fixed pseudo-random colours, laid out as a
+/// [`CHECK_WIDTH`] × [`CHECK_HEIGHT`] image.
+pub const CHECK_WIDTH: usize = 128;
+pub const CHECK_HEIGHT: usize = 64;
+
+pub fn check_inputs() -> Vec<[u8; 3]> {
+    let level = |i: u32| ((i * 255 + 8) / 16) as u8;
+    let mut out = Vec::with_capacity(CHECK_WIDTH * CHECK_HEIGHT);
+    for b in 0..17 {
+        for g in 0..17 {
+            for r in 0..17 {
+                out.push([level(r), level(g), level(b)]);
+            }
+        }
+    }
+    let mut x: u32 = 0x2545_f491;
+    while out.len() < CHECK_WIDTH * CHECK_HEIGHT {
+        // xorshift32: fixed, so every run checks the same colours.
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        out.push([x as u8, (x >> 8) as u8, (x >> 16) as u8]);
+    }
+    out
+}
+
+/// The check's inputs and what the exported cube gives for them, sampled as ThisIsRAW samples it
+/// (`cube_io::Cube::sample`):
+/// `[width u32][height u32][cube size u32][rgba u8 …][expected f32 RGB …]`, row by row from the
+/// top. The preview must match the expected colours within 1/1023.
+pub fn check_targets(project: &Project, base: Option<Arc<Cube>>) -> Result<Vec<u8>, String> {
+    let text = engine::export_cube_with_base(project, base).map_err(|e| e.to_string())?;
+    let cube = cube_io::parse_cube(&text).map_err(|e| e.to_string())?;
+    let inputs = check_inputs();
+    let mut out = Vec::with_capacity(12 + inputs.len() * 16);
+    out.extend_from_slice(&(CHECK_WIDTH as u32).to_le_bytes());
+    out.extend_from_slice(&(CHECK_HEIGHT as u32).to_le_bytes());
+    out.extend_from_slice(&(cube.size as u32).to_le_bytes());
+    for c in &inputs {
+        out.extend_from_slice(&[c[0], c[1], c[2], 255]);
+    }
+    for c in &inputs {
+        for v in cube.sample(c.map(|v| f64::from(v) / 255.0)) {
+            out.extend_from_slice(&(v as f32).to_le_bytes());
+        }
+    }
+    Ok(out)
 }
 
 /// Every file path a project stores: preview photos, the base cube, the
@@ -181,5 +231,48 @@ mod tests {
         let last = f32::from_le_bytes(bytes[bytes.len() - 4..].try_into().unwrap());
         assert_eq!(last, 1.0);
         assert!(bake(&Project::new("x"), None, 99).is_err());
+    }
+
+    #[test]
+    fn check_inputs_cover_the_grid_and_are_fixed() {
+        let c = check_inputs();
+        assert_eq!(c.len(), CHECK_WIDTH * CHECK_HEIGHT);
+        assert_eq!(c[0], [0, 0, 0]);
+        assert_eq!(c[17 * 17 * 17 - 1], [255, 255, 255]);
+        assert_eq!(c[1], [16, 0, 0]);
+        assert_eq!(c, check_inputs());
+    }
+
+    #[test]
+    fn check_targets_of_identity_are_the_inputs() {
+        let bytes = check_targets(&Project::new("x"), None).unwrap();
+        let word =
+            |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap()) as usize;
+        let (w, h, size) = (word(0), word(1), word(2));
+        assert_eq!(
+            (w, h, size),
+            (CHECK_WIDTH, CHECK_HEIGHT, project::NEW_PROJECT_SIZE)
+        );
+        let n = w * h;
+        assert_eq!(bytes.len(), 12 + n * 4 + n * 12);
+        let rgba = &bytes[12..12 + n * 4];
+        let expected: Vec<f32> = bytes[12 + n * 4..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        for (i, (px, e)) in rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<3>().0)
+            .enumerate()
+        {
+            for (k, (&v, &e)) in px.iter().zip(e).enumerate() {
+                // The cube's 6-decimal text limits identity to ~1e-6.
+                assert!((e - f32::from(v) / 255.0).abs() < 2e-6, "{i}/{k}");
+            }
+        }
     }
 }

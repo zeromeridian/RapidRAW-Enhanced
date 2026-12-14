@@ -50,7 +50,7 @@ function useParams({ layer, defaults }: PanelProps) {
   return { num, set, slider };
 }
 
-function Section({ title, aside, children }: { title: string; aside?: string; children: React.ReactNode }) {
+export function Section({ title, aside, children }: { title: string; aside?: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-1.5 pt-3 mt-3 border-t border-surface">
       <div className="flex items-baseline justify-between gap-2">

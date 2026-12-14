@@ -10,14 +10,19 @@ import GroupPicker, {
   namedGroupOf,
   namedGroupsOf,
 } from '../ui/LooksBrowser/GroupPicker';
+import { Readout } from './ToneRange';
+import { BUTTON_CLASS, NOTE_CLASS } from './styles';
 import { markLutFilesRewritten, refreshLutList, useLutStore } from '../../hooks/useLuts';
-import { useLutStudioStore } from '../../store/useLutStudioStore';
-import { exportLut } from '../../utils/lutStudio/api';
+import { TEST_CHART, useLutStudioStore } from '../../store/useLutStudioStore';
+import { type BandingView, bandingCheck, exportLut } from '../../utils/lutStudio/api';
+import { banding as bandingWords } from '../../utils/lutStudio/words';
 import { TextColors, TextVariants } from '../../types/typography';
 
 /**
  * Export LUT (decision 2): the project's cube into a group of the LUT folder, with the project saved beside
- * it under the same name, so Looks → LUTs lists it and it can be opened again for editing.
+ * it under the same name, so Looks → LUTs lists it and it can be opened again for editing. Each time it opens,
+ * the banding check looks for places where smooth gradients would step; it never blocks the export, and
+ * shows nothing if the check itself fails.
  */
 export default function ExportLutModal() {
   const { t } = useTranslation();
@@ -29,8 +34,9 @@ export default function ExportLutModal() {
   /** The cube a LUT of the chosen name already has, which Replace overwrites. */
   const [existingPath, setExistingPath] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [banding, setBanding] = useState<BandingView | 'checking' | null>(null);
 
-  // The fields start from the project once, as the dialog opens.
+  // The fields start from the project once, as the dialog opens, and the banding check runs.
   useEffect(() => {
     const opened = useLutStudioStore.getState().project;
     if (!isOpen || !opened) return;
@@ -39,6 +45,14 @@ export default function ExportLutModal() {
     setExistingPath(null);
     // The groups are listed even when Looks → LUTs has not been opened yet.
     void refreshLutList();
+    let isActive = true;
+    setBanding('checking');
+    bandingCheck(opened)
+      .then((view) => isActive && setBanding(view))
+      .catch(() => isActive && setBanding(null));
+    return () => {
+      isActive = false;
+    };
   }, [isOpen]);
 
   if (!isOpen || !project) return null;
@@ -75,6 +89,12 @@ export default function ExportLutModal() {
     setGroup(next);
     setExistingPath(null);
   };
+  const showTestChart = () => {
+    useLutStudioStore.setState({ activePhoto: TEST_CHART });
+    close();
+  };
+  const hasBanding = banding !== null && banding !== 'checking' && banding.spikes > 0;
+  const bandingReadout = hasBanding ? bandingWords(banding.spikes, banding.path, banding.at8, banding.at_name) : null;
 
   return createPortal(
     <div
@@ -105,6 +125,19 @@ export default function ExportLutModal() {
         <Text variant={TextVariants.small} className="mt-3">
           {t('lutStudio.export.hint')}
         </Text>
+        {banding === 'checking' && (
+          <Text variant={TextVariants.small} className="mt-3">
+            {t('lutStudio.banding.checking')}
+          </Text>
+        )}
+        {bandingReadout && (
+          <div className={`${NOTE_CLASS} mt-3 flex flex-col items-start gap-1.5`}>
+            <Readout words={bandingReadout.words} numbers={bandingReadout.numbers} className="text-text-primary" />
+            <button type="button" className={BUTTON_CLASS} onClick={showTestChart}>
+              {t('lutStudio.banding.showChart')}
+            </button>
+          </div>
+        )}
         {existingPath && (
           <Text variant={TextVariants.small} color={TextColors.error} className="mt-3">
             {t('lutStudio.export.exists', { name: name.trim() })}
@@ -122,7 +155,13 @@ export default function ExportLutModal() {
             disabled={!canExport}
             onClick={() => void runExport(existingPath !== null)}
           >
-            {t(existingPath ? 'lutStudio.export.replace' : 'lutStudio.export.submit')}
+            {t(
+              existingPath
+                ? 'lutStudio.export.replace'
+                : hasBanding
+                  ? 'lutStudio.export.submitAnyway'
+                  : 'lutStudio.export.submit',
+            )}
           </button>
         </div>
       </div>

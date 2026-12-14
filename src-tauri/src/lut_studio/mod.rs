@@ -10,11 +10,14 @@
 
 mod base;
 mod decomposing;
+mod points;
 mod preview;
+pub mod quit;
 mod range;
 mod render;
 #[cfg(test)]
 mod reopen;
+mod words;
 
 use crate::AppState;
 use crate::blocking_command::run_blocking;
@@ -247,6 +250,91 @@ pub async fn lut_studio_bake_range(
         range::bake_range(&project, base, &layer_id, size).map(Response::new)
     })
     .await
+}
+
+/// Pick colour: the colour of `pixels` (RGB triplets, 0–1, around the clicked spot of a preview
+/// photo) as layer `layer_id` sees it (`points::pick`).
+#[tauri::command]
+pub async fn lut_studio_point_pick(
+    app_handle: AppHandle,
+    project: Project,
+    layer_id: String,
+    pixels: Vec<f32>,
+) -> Result<points::Picked, String> {
+    run_blocking(move || {
+        let state = app_handle.state::<LutStudioState>();
+        let base = base::for_preview(&project, &state.bases)?;
+        points::pick(&project, base, &layer_id, &pixels)
+    })
+    .await
+}
+
+/// Swatches and reach for each point of a points layer.
+#[tauri::command]
+pub fn lut_studio_point_info(
+    project: Project,
+    layer_id: String,
+) -> Result<Vec<points::PointView>, String> {
+    points::describe(&project, &layer_id)
+}
+
+/// "Show area": the look with what point `index` leaves alone dimmed, as a `size³` lattice.
+#[tauri::command]
+pub async fn lut_studio_bake_area(
+    app_handle: AppHandle,
+    project: Project,
+    layer_id: String,
+    index: usize,
+    size: usize,
+) -> Result<Response, String> {
+    run_blocking(move || {
+        let state = app_handle.state::<LutStudioState>();
+        let base = base::for_preview(&project, &state.bases)?;
+        points::bake_area(&project, base, &layer_id, index, size).map(Response::new)
+    })
+    .await
+}
+
+/// The banding check Export runs before writing the cube; a file base must be there and
+/// unchanged.
+#[tauri::command]
+pub async fn lut_studio_banding_check(
+    app_handle: AppHandle,
+    project: Project,
+) -> Result<points::BandingView, String> {
+    run_blocking(move || {
+        let state = app_handle.state::<LutStudioState>();
+        let base = base::for_export(&project, &state.bases)?;
+        points::banding(&project, base)
+    })
+    .await
+}
+
+/// "Check accuracy": test colours and what the exported cube gives for them (binary, see
+/// `preview::check_targets`).
+#[tauri::command]
+pub async fn lut_studio_check_targets(
+    app_handle: AppHandle,
+    project: Project,
+) -> Result<Response, String> {
+    run_blocking(move || {
+        let state = app_handle.state::<LutStudioState>();
+        let base = base::for_export(&project, &state.bases)?;
+        preview::check_targets(&project, base).map(Response::new)
+    })
+    .await
+}
+
+/// Colour names, as codes the UI words.
+#[tauri::command]
+pub fn lut_studio_colour_names(colours: Vec<[u8; 3]>) -> Vec<words::ColourName> {
+    colours.into_iter().map(words::colour_name8).collect()
+}
+
+/// The built-in test chart as a preview photo (binary, see `render::test_chart`).
+#[tauri::command]
+pub fn lut_studio_test_chart() -> Response {
+    Response::new(render::test_chart())
 }
 
 /// A tone range's weight at 51 lightness steps, for drawing its curve.

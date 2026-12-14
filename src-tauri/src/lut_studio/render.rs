@@ -152,6 +152,24 @@ pub fn render_photo(
     Ok(bytes)
 }
 
+/// Pixels per patch of the test chart, and patches per row (Huebend's layout).
+const CHART_CELL: u32 = 24;
+const CHART_COLUMNS: usize = 33;
+
+/// The generated test chart (`testkit::chart`): hue sweeps, a grey ramp, skin and sky patches,
+/// primaries, near-black and near-white steps, where looks usually go wrong. Its values are
+/// already display sRGB, the colour the LUT reads, so it needs no render: [`rgba16_bytes`].
+/// From Huebend's `preview::test_chart` (`SOURCE.md`).
+pub fn test_chart() -> Vec<u8> {
+    let chart = testkit::chart::render(CHART_CELL as usize, CHART_COLUMNS);
+    let image = image::ImageBuffer::from_fn(chart.width as u32, chart.height as u32, |x, y| {
+        let [r, g, b] = chart.pixels[y as usize * chart.width + x as usize]
+            .map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16);
+        image::Rgba([r, g, b, u16::MAX])
+    });
+    rgba16_bytes(&image, false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,6 +183,22 @@ mod tests {
         assert_eq!(bytes.len(), 12 + 2 * 4 * 2);
         assert_eq!(&bytes[12..20], &[0, 0, 0x34, 0x12, 0, 0, 0xff, 0xff]);
         assert_eq!(&rgba16_bytes(&image, false)[8..12], &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn test_chart_is_the_chart_at_sixteen_bits() {
+        let bytes = test_chart();
+        let word = |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+        let (w, h) = (word(0), word(1));
+        assert_eq!(w, CHART_CELL * CHART_COLUMNS as u32);
+        assert_eq!(word(2), 0);
+        assert_eq!(bytes.len(), 12 + (w * h) as usize * 4 * 2);
+        // The first patch, as the chart has it.
+        let first = testkit::chart::patches()[0]
+            .rgb
+            .map(|v| (v * 65535.0).round() as u16);
+        let red = u16::from_le_bytes([bytes[12], bytes[13]]);
+        assert_eq!(red, first[0]);
     }
 
     #[test]

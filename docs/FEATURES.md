@@ -1086,8 +1086,18 @@ details are in `RELEASE_NOTES.MD`.
   each with Opacity, a blend mode (Normal, Luminosity, Color, Hue,
   Saturation) and a tone range (presets, four handles, Show where it
   applies). Add, duplicate, delete, turn off and reorder by arrows or
-  drag; project undo and redo, one step per drag. Point edits are shown,
-  not edited yet.
+  drag; project undo and redo, one step per drag.
+- **Point edits**: pick colors on a photo or the test chart (Pick Color,
+  P; a loupe shows the 5×5 patch, read from the 16-bit preview) and move
+  each one's hue, color and light with a radius of reach. Markers can be
+  dragged, Alt+wheel changes the radius; Show Area (A) shows what a point
+  reaches, M shows or hides the markers. Each point says how much of its move the
+  look delivers, with Set Radius when neighbours hold it back. The three
+  keys are LUT Studio keybinds in Settings.
+- **Checks**: Export LUT warns about banding first, names where it is and
+  offers the test chart; Check Accuracy measures how closely the preview
+  follows the exact look at the export size. A built-in test chart is the
+  filmstrip's last tile.
 - **Base cube**: any `.cube` as the look's starting point, linked (path
   and SHA-256, checked on change and when the window regains focus, with
   Locate… and Use the Changed File) or embedded in the project; Replace
@@ -1111,8 +1121,9 @@ details are in `RELEASE_NOTES.MD`.
 - **Export LUT** writes the cube into a LUT group with the project beside
   it, so it appears in Looks → LUTs at once; an existing LUT is replaced
   only after asking.
-- Unsaved changes are asked about before closing the window, New and
-  opening another project; switching modules keeps the project open.
+- Unsaved changes are asked about before closing the window, quitting
+  (macOS Quit included), New and opening another project; switching
+  modules keeps the project open.
 
 ## Files, export, and metadata
 

@@ -9,6 +9,7 @@ import BasePanel from './BasePanel';
 import { LeftoverValues } from './Decompose';
 import { GradePanel, RecipePanel } from './LayerPanels';
 import { layerTypeKey } from './LayerList';
+import PointsPanel from './PointsPanel';
 import ToneRange from './ToneRange';
 import {
   deleteLutLayer,
@@ -30,24 +31,10 @@ import {
   findLayer,
   hasBase,
   isLeftover,
-  pointsOf,
   setBlend,
   setRange,
 } from '../../utils/lutStudio/model';
-import { TextColors, TextVariants } from '../../types/typography';
-
-function Readout({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-3 py-0.5">
-      <Text as="span" variant={TextVariants.small} className="min-w-0 break-words">
-        {label}
-      </Text>
-      <Text as="span" variant={TextVariants.small} color={TextColors.primary} className="text-right break-all">
-        {value}
-      </Text>
-    </div>
-  );
-}
+import { TextVariants } from '../../types/typography';
 
 function IconButton({
   label,
@@ -165,12 +152,9 @@ function LayerHead({ project, layer }: { project: Project; layer: Layer }) {
   );
 }
 
-/** The controls of a layer type this version does not edit yet: point edits (phase 4). */
-function OtherLayerValues({ layer }: { layer: Layer }) {
+/** A layer of a type this version can't edit, kept as it is. */
+function UnknownLayerValues({ layer }: { layer: Layer }) {
   const { t } = useTranslation();
-  if (layer.type === 'points') {
-    return <Readout label={t('lutStudio.inspector.pointEdits')} value={String(pointsOf(layer).length)} />;
-  }
   return <Text variant={TextVariants.small}>{t('lutStudio.inspector.unknownType', { type: layer.type })}</Text>;
 }
 
@@ -196,8 +180,10 @@ export default function LayerInspector({ project, defaults }: { project: Project
             ) : (
               <RecipePanel layer={layer} defaults={defaults} />
             ))
+          ) : layer.type === 'points' ? (
+            <PointsPanel project={project} layer={layer} />
           ) : (
-            <OtherLayerValues layer={layer} />
+            <UnknownLayerValues layer={layer} />
           )}
         </>
       ) : (

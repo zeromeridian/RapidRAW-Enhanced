@@ -5,7 +5,16 @@ import { create } from 'zustand';
 import { useUIStore } from './useUIStore';
 import { runShortcutAction } from '../hooks/useKeyboardShortcuts';
 import * as api from '../utils/lutStudio/api';
-import type { BaseStatus, DecomposeView, ImportedBase, Layer, LayerDefaults, Project } from '../utils/lutStudio/api';
+import type {
+  BaseStatus,
+  DecomposeView,
+  ImportedBase,
+  Layer,
+  LayerDefaults,
+  Picked,
+  Point,
+  Project,
+} from '../utils/lutStudio/api';
 import * as model from '../utils/lutStudio/model';
 import { BASE_ID, History, type Path, UNTITLED, allLayers, hasBase } from '../utils/lutStudio/model';
 import type { CompareMode } from '../utils/lutStudio/renderer';
@@ -36,6 +45,14 @@ interface LutStudioState {
   isExportDialogOpen: boolean;
   /** "Show where it applies": the preview shows the selected layer's tone range as a mask. */
   isShowingRange: boolean;
+  /** The selected point of the selected points layer; may be past its end after an undo. */
+  selectedPoint: number | null;
+  /** Pick colour: clicking the photo adds a point, or picks point `replace` again. */
+  picking: { replace: number | null } | null;
+  /** Show area: the preview dims every colour the selected point leaves alone. */
+  isShowingArea: boolean;
+  /** The selected points layer's markers are drawn on the photo. */
+  showMarkers: boolean;
   /** Readouts in words or numbers; the other form is in the tooltip. */
   readouts: ReadoutMode;
   /** Whether the base cube is there and unchanged; null without a base or before the first check. */
@@ -58,6 +75,10 @@ export const useLutStudioStore = create<LutStudioState>(() => ({
   isPickingPhotos: false,
   isExportDialogOpen: false,
   isShowingRange: false,
+  selectedPoint: null,
+  picking: null,
+  isShowingArea: false,
+  showMarkers: true,
   readouts: 'words',
   baseStatus: null,
   decomposition: null,
@@ -89,14 +110,13 @@ function startProject(project: Project, path: string | null, unknownKeys: string
     savedProject: project,
     path,
     unknownKeys,
-    selectedId: firstRow(project),
     activePhoto: null,
-    isShowingRange: false,
     baseStatus: null,
     decomposition: null,
     canUndo: false,
     canRedo: false,
   });
+  selectLutRow(firstRow(project));
 }
 
 /** Shows an edited, undone or redone project. A waiting Turn into sliders result is for the project as it
@@ -134,9 +154,30 @@ export const editLutLayer = (id: string, change: (layer: Layer) => Layer, coales
 export const setLutParam = (defaults: LayerDefaults, id: string, path: Path, value: unknown) =>
   editLutProject((project) => model.setParam(project, defaults, id, path, value), `${id}:${path.join('.')}`);
 
-/** Selects a row; "Show where it applies" ends with the selection it was for. */
-export const selectLutRow = (id: string | null) =>
-  useLutStudioStore.setState({ selectedId: id, isShowingRange: false });
+/** The points of the selected layer when it is a points layer, else null. */
+export const selectedLutPoints = (state: LutStudioState) => {
+  const layer = state.project ? model.findLayer(state.project, state.selectedId) : null;
+  return layer?.type === 'points' ? model.pointsOf(layer) : null;
+};
+
+/** The selected point's index while it exists (an undo can remove it), else null. */
+export const shownLutPoint = (state: LutStudioState) => {
+  const points = selectedLutPoints(state);
+  return points && state.selectedPoint !== null && state.selectedPoint < points.length ? state.selectedPoint : null;
+};
+
+/**
+ * Selects a row; "Show where it applies" and Show area end with the selection they were for. A points layer
+ * starts on its first point, and in Pick colour while it has none.
+ */
+export function selectLutRow(id: string | null) {
+  useLutStudioStore.setState({ selectedId: id, isShowingRange: false, isShowingArea: false });
+  const points = selectedLutPoints(useLutStudioStore.getState());
+  useLutStudioStore.setState({
+    selectedPoint: points?.length ? 0 : null,
+    picking: points?.length === 0 ? { replace: null } : null,
+  });
+}
 
 export function addLutLayer(type: model.NewLayerType) {
   const { project } = useLutStudioStore.getState();
@@ -167,6 +208,77 @@ export const moveLutLayer = (id: string, by: number) => editLutProject((project)
 
 /** Drops a layer (with its leftover) at row `to` of the rows it does not take up. */
 export const reorderLutLayer = (id: string, to: number) => editLutProject((project) => model.reorder(project, id, to));
+
+/** Changes point `index` of the selected points layer; changes with the same `coalesce` key are one step. */
+export function editLutPoint(index: number, change: (point: Point) => Point, coalesce?: string) {
+  const { selectedId } = useLutStudioStore.getState();
+  if (selectedId) editLutProject((project) => model.updatePoint(project, selectedId, index, change), coalesce);
+}
+
+/** Deletes point `index` of the selected points layer and selects the one now in its place. */
+export function deleteLutPoint(index: number) {
+  const state = useLutStudioStore.getState();
+  const points = selectedLutPoints(state);
+  if (!points || !state.selectedId) return;
+  const layerId = state.selectedId;
+  editLutProject((project) => model.deletePoint(project, layerId, index));
+  const left = points.length - 1;
+  useLutStudioStore.setState({ selectedPoint: left <= 0 ? null : Math.min(state.selectedPoint ?? 0, left - 1) });
+}
+
+/** Selects point `index`; one picked on another preview photo (or the test chart) shows that photo. */
+export function selectLutPoint(index: number) {
+  const state = useLutStudioStore.getState();
+  const image = selectedLutPoints(state)?.[index]?.at?.image;
+  const isShownElsewhere =
+    image !== undefined && (image === TEST_CHART || state.project?.preview.images.includes(image));
+  useLutStudioStore.setState({ selectedPoint: index, ...(isShownElsewhere ? { activePhoto: image } : {}) });
+}
+
+/** Pick colour (P): on to add points, off when it is on. */
+export const toggleLutPicking = () =>
+  useLutStudioStore.setState((state) => ({ picking: state.picking ? null : { replace: null } }));
+
+/** Pick again: the next click picks point `index`'s colour again. */
+export const pickLutPointAgain = (index: number) => useLutStudioStore.setState({ picking: { replace: index } });
+
+export const stopLutPicking = () => useLutStudioStore.setState({ picking: null });
+
+export const toggleLutArea = () => useLutStudioStore.setState((state) => ({ isShowingArea: !state.isShowingArea }));
+
+export const toggleLutMarkers = () => useLutStudioStore.setState((state) => ({ showMarkers: !state.showMarkers }));
+
+/**
+ * A click in Pick colour at (x, y) (0–1) of the shown photo: `pixels` (its RGB values around the spot) go
+ * through the layers before the selected one. Adds a point and stays in Pick colour, or picks point `replace`
+ * again and ends it.
+ */
+export async function pickLutPoint(x: number, y: number, pixels: number[]) {
+  const state = useLutStudioStore.getState();
+  const { project, selectedId: layerId, picking } = state;
+  if (!project || !layerId || !picking) return;
+  let picked: Picked;
+  try {
+    picked = await api.pointPick(project, layerId, pixels);
+  } catch (err) {
+    toast.error(i18n.t('lutStudio.points.pickFailed', { error: String(err) }));
+    return;
+  }
+  const at = { image: shownPreviewPhoto(useLutStudioStore.getState()), x, y };
+  const { replace } = picking;
+  if (replace !== null) {
+    editLutProject((current) =>
+      model.updatePoint(current, layerId, replace, (point) => ({ ...point, src: picked.rgb, at })),
+    );
+    useLutStudioStore.setState({ picking: null, selectedPoint: replace });
+    return;
+  }
+  const current = useLutStudioStore.getState().project;
+  if (!current) return;
+  const added = model.addPoint(current, layerId, model.newPoint(picked.rgb, at));
+  editLutProject(() => added.project);
+  useLutStudioStore.setState({ selectedPoint: added.index });
+}
 
 export function undoLutProject() {
   const { project } = useLutStudioStore.getState();
@@ -331,10 +443,17 @@ export const removePreviewPhoto = (path: string) =>
       : { ...project, preview: { ...project.preview, images } };
   });
 
-/** The preview photo shown: the one chosen while the project still has it, else its first. */
+/** The test chart's key where a preview photo's path goes (`activePhoto`, a point's `at.image`). */
+export const TEST_CHART = '';
+
+/** The preview photo shown: the one chosen while the project still has it (or the test chart), else its
+ *  first, else the test chart. */
 export const shownPreviewPhoto = (state: LutStudioState) => {
   const images = state.project?.preview.images ?? [];
-  return state.activePhoto && images.includes(state.activePhoto) ? state.activePhoto : (images[0] ?? null);
+  const { activePhoto } = state;
+  return activePhoto === TEST_CHART || (activePhoto !== null && images.includes(activePhoto))
+    ? activePhoto
+    : (images[0] ?? TEST_CHART);
 };
 
 /**

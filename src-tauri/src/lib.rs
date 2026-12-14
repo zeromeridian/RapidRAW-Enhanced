@@ -2664,6 +2664,8 @@ pub fn run() {
 
             let app_handle = app.handle().clone();
             keyword_index::follow_sidecar_writes(&app_handle);
+            #[cfg(target_os = "macos")]
+            lut_studio::quit::install(&app_handle);
 
             if let Ok(cache_dir) = app_handle.path().app_cache_dir() {
                 crate::ai_denoise::initialize_cache_dir(&cache_dir);
@@ -3038,6 +3040,14 @@ pub fn run() {
             lut_studio::lut_studio_sibling_project,
             lut_studio::lut_studio_layer_defaults,
             lut_studio::lut_studio_render_photo,
+            lut_studio::lut_studio_point_pick,
+            lut_studio::lut_studio_point_info,
+            lut_studio::lut_studio_bake_area,
+            lut_studio::lut_studio_banding_check,
+            lut_studio::lut_studio_check_targets,
+            lut_studio::lut_studio_colour_names,
+            lut_studio::lut_studio_test_chart,
+            lut_studio::quit::lut_studio_set_unsaved,
             custom_profile::list_custom_profiles,
             custom_profile::load_custom_profile,
             custom_profile::delete_custom_profile,

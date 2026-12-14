@@ -481,9 +481,10 @@ export function dragPoint(start: Point, dx: number, dy: number, shift: boolean):
     : setPointSlider(moved, "colour", s.colour - dy * DRAG_PER_PX.colour);
 }
 
-/** The RGB bytes of a 5 × 5 patch around (x, y) (0–1) of an RGBA image,
- *  clipped at its edges. Only copies bytes: the core averages them. */
-export function patchAround(pixels: Uint8Array, width: number, height: number, x: number, y: number, size = 5): number[] {
+/** The RGB values of a 5 × 5 patch around (x, y) (0–1) of an RGBA image
+ *  (bytes, or floats), clipped at its edges. Only copies values: the core
+ *  averages them. */
+export function patchAround(pixels: ArrayLike<number>, width: number, height: number, x: number, y: number, size = 5): number[] {
   const cx = clamp(Math.floor(x * width), 0, width - 1);
   const cy = clamp(Math.floor(y * height), 0, height - 1);
   const h = Math.floor(size / 2);

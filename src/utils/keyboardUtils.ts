@@ -639,7 +639,50 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     section: 'lutStudio',
     command: 'lutStudioExport',
   },
+  // LUT Studio's point tools, while a points layer is selected. Develop's Presets, Analytics and Masks
+  // panels have the same keys; they never run in the same module (`keybindModules`).
+  {
+    action: 'lut_studio_pick_colour',
+    description: 'settings.keybinds.actions.lut_studio_pick_colour',
+    defaultCombo: ['KeyP'],
+    section: 'lutStudio',
+  },
+  {
+    action: 'lut_studio_show_area',
+    description: 'settings.keybinds.actions.lut_studio_show_area',
+    defaultCombo: ['KeyA'],
+    section: 'lutStudio',
+  },
+  {
+    action: 'lut_studio_hide_markers',
+    description: 'settings.keybinds.actions.lut_studio_hide_markers',
+    defaultCombo: ['KeyM'],
+    section: 'lutStudio',
+  },
 ];
+
+/** Keys of the other sections that LUT Studio runs too: its own Undo, Redo and Delete, the keys that leave it
+ *  for the Library or Develop (`useKeyboardShortcuts`), and the keys every module shares. */
+export const LUT_STUDIO_REROUTED_ACTIONS = new Set([
+  'undo',
+  'redo',
+  'delete_selected',
+  'cull_remove',
+  'show_library_grid',
+  'open_image',
+]);
+export const LUT_STUDIO_SHARED_ACTIONS = new Set(['open_settings', 'show_keyboard_shortcuts']);
+
+/** Where a key runs: LUT Studio, or the Library and Develop. */
+export type KeybindModules = 'lutStudio' | 'libraryAndDevelop';
+
+/** The modules a key runs in. Two keys clash only when they share a combo and a module. */
+export function keybindModules(definition: KeybindDefinition): KeybindModules[] {
+  if (definition.section === 'lutStudio') return ['lutStudio'];
+  const isInLutStudio =
+    LUT_STUDIO_REROUTED_ACTIONS.has(definition.action) || LUT_STUDIO_SHARED_ACTIONS.has(definition.action);
+  return isInLutStudio ? ['lutStudio', 'libraryAndDevelop'] : ['libraryAndDevelop'];
+}
 
 const symMap: Record<string, string> = {
   Space: 'Space',

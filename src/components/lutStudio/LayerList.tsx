@@ -299,6 +299,7 @@ export default function LayerList({ project }: { project: Project }) {
     showContextMenu(box.left, box.bottom, [
       { label: t('lutStudio.layers.addGrade'), onClick: () => addLutLayer('grade') },
       { label: t('lutStudio.layers.addRecipe'), onClick: () => addLutLayer('tirRecipe') },
+      { label: t('lutStudio.layers.addPoints'), onClick: () => addLutLayer('points') },
       { type: OPTION_SEPARATOR },
       {
         label: t(hasBase(project) ? 'lutStudio.base.replace' : 'lutStudio.base.import'),
@@ -356,6 +357,9 @@ export default function LayerList({ project }: { project: Project }) {
               </button>
               <button type="button" onClick={() => addLutLayer('tirRecipe')} className={BUTTON_CLASS}>
                 {t('lutStudio.layers.addRecipe')}
+              </button>
+              <button type="button" onClick={() => addLutLayer('points')} className={BUTTON_CLASS}>
+                {t('lutStudio.layers.addPoints')}
               </button>
               <button type="button" onClick={importLutBase} className={BUTTON_CLASS}>
                 {t('lutStudio.layers.addBase')}

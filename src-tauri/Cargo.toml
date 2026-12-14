@@ -115,6 +115,8 @@ cube_io.workspace = true
 decompose.workspace = true
 engine.workspace = true
 project.workspace = true
+# LUT Studio's built-in test chart (`lut_studio/render.rs`); the crate has no dependencies.
+testkit.workspace = true
 
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 trash = "5.2.6"

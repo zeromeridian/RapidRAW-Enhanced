@@ -52,6 +52,11 @@ change below.
    lift/gamma/gain and split tone); in `matcher/src/fit.rs` `solve`, the row
    elimination borrows the pivot row and the current row through
    `split_at_mut`, same arithmetic in the same order.
+4. **`patchAround` takes floats too** (`ui/src/model.ts` →
+   `src/utils/lutStudio/model.ts`): its `pixels` parameter is
+   `ArrayLike<number>` instead of a byte array, and the doc says "RGB
+   values (bytes, or floats)", because ThisIsRAW picks from the 16-bit
+   preview (see "Deviations" below). The arithmetic is unchanged.
 
 ## App files taken from Huebend
 
@@ -59,8 +64,9 @@ From the same commit, outside `crates/`. The copied file is listed first,
 then its ThisIsRAW path:
 
 - **Unchanged:**
-  - `ui/src/model.ts` → `src/utils/lutStudio/model.ts`.
-    `.prettierignore` excludes it, so it stays byte-identical.
+  - `ui/src/model.ts` → `src/utils/lutStudio/model.ts`, except "To send
+    back" item 4. `.prettierignore` excludes it, so it stays otherwise
+    byte-identical.
   - `src-tauri/src/base.rs` → `src-tauri/src/lut_studio/base.rs`.
 - **Adapted:**
   - `src-tauri/src/decomposing.rs` →
@@ -80,10 +86,32 @@ then its ThisIsRAW path:
   - `ui/src/api.ts` → `src/utils/lutStudio/api.ts`. It calls ThisIsRAW's
     commands, and preview photos come from ThisIsRAW's renderer.
   - `ui/src/preview/renderer.ts` → `src/utils/lutStudio/renderer.ts`.
-    Photos upload as 16-bit floats; there is no `measure` yet.
+    Photos upload as 16-bit floats; `measure` is Huebend's.
+  - `ui/src/preview/check.ts` → `src/utils/lutStudio/check.ts`, without
+    `formatCheck` (the result is worded in `words.ts`).
   - `ui/src/preview/Preview.tsx` →
     `src/components/lutStudio/LutPreview.tsx`, restyled with ThisIsRAW's
-    Tailwind classes; the split's corner labels are a prop.
+    Tailwind classes; the split's corner labels are a prop, point markers
+    and the pick surface come in as an `overlay`, and `measureRef` lends
+    the renderer to the accuracy check.
+  - `src-tauri/src/points.rs` → `src-tauri/src/lut_studio/points.rs`:
+    pick, point info, area bake and the banding check. Results carry
+    numbers and codes (`BandingPath`, `ColourName`), not English text.
+  - `src-tauri/src/words.rs` → `src-tauri/src/lut_studio/words.rs`:
+    `colour_name` only, returning a tagged `ColourName` code.
+  - The check targets of `src-tauri/src/preview.rs` (`check_inputs`,
+    `check_targets`) → `src-tauri/src/lut_studio/preview.rs`.
+  - `ui/src/points.tsx` → `src/components/lutStudio/PointsPanel.tsx`
+    (swatches, list, selected point), `PointOverlay.tsx` (pick surface,
+    loupe, markers) and `PointTools.tsx` (Pick Color, Show Area,
+    Markers), on ThisIsRAW's sliders and keybinds, with i18next strings.
+  - The point, colour, banding and accuracy parts of `ui/src/words.ts` →
+    `src/utils/lutStudio/words.ts`, with i18next strings.
+  - From `ui/src/App.tsx`: the banding warning on export →
+    `ExportLutModal.tsx`; Check accuracy → `LutStudioView.tsx`.
+  - The test chart: Huebend draws `testkit::chart`; ThisIsRAW renders it
+    once in Rust at 16 bits (`render.rs` `test_chart`) and shows it as
+    the filmstrip's last tile (`TestChartTile.tsx`).
   - `src-tauri/src/range.rs` → `src-tauri/src/lut_studio/range.rs`,
     copied, then one path changed (`crate::preview` → `super::preview`).
   - `ui/src/controls.tsx` → `src/components/lutStudio/controls.tsx`: the
@@ -102,6 +130,13 @@ then its ThisIsRAW path:
     and decomposition handlers (import, Locate, Use the changed file,
     focus checks, a result dropped when the project changes) →
     `src/store/useLutStudioStore.ts`.
+
+## Deviations (owner decisions)
+
+- **Picking reads the 16-bit preview** (owner, 2026-12-14): the pick
+  averages a 5×5 patch of the preview's float pixels, not 8-bit screen
+  bytes, so a point can sit between two 8-bit values. The readout still
+  shows 8-bit R·G·B.
 
 ## ThisIsRAW only (not to send back)
 

@@ -10,18 +10,26 @@ import ExportLutModal from './ExportLutModal';
 import LayerInspector from './LayerInspector';
 import LayerList from './LayerList';
 import LutPreview from './LutPreview';
+import PointOverlay from './PointOverlay';
+import PointTools from './PointTools';
 import ProjectSettings from './ProjectSettings';
+import TestChartTile from './TestChartTile';
+import { Readout } from './ToneRange';
+import { BUTTON_CLASS } from './styles';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import {
   type ReadoutMode,
+  TEST_CHART,
   isLutStudioDirty,
   pickPreviewPhotos,
   refreshLutBaseStatus,
   removePreviewPhoto,
   sealLutHistory,
+  selectedLutPoints,
   setLutReadouts,
+  shownLutPoint,
   shownPreviewPhoto,
   useLutStudioStore,
 } from '../../store/useLutStudioStore';
@@ -33,12 +41,18 @@ import {
   type Photo,
   type Project,
   bake,
+  bakeArea,
   bakeRange,
+  checkTargets,
+  colourNames,
   layerDefaults,
   renderPhoto,
+  testChart,
 } from '../../utils/lutStudio/api';
+import { compare } from '../../utils/lutStudio/check';
 import { BASE_ID, editLayer, findLayer } from '../../utils/lutStudio/model';
-import type { CompareMode } from '../../utils/lutStudio/renderer';
+import type { CompareMode, PreviewRenderer } from '../../utils/lutStudio/renderer';
+import { type ReadoutText, accuracy } from '../../utils/lutStudio/words';
 import { TextColors, TextVariants } from '../../types/typography';
 
 /** While a control moves, the preview bakes this coarse lattice for speed (Huebend's `FAST`)… */
@@ -91,7 +105,8 @@ const activeAdjustmentsOf = (path: string) => {
   return editor.selectedImage?.path === path ? editor.adjustments : null;
 };
 
-const renderShownPhoto = (path: string): Promise<Photo> => renderPhoto(path, activeAdjustmentsOf(path));
+const renderShownPhoto = (path: string): Promise<Photo> =>
+  path === TEST_CHART ? testChart() : renderPhoto(path, activeAdjustmentsOf(path));
 
 type DecomposedView = Extract<DecomposeView, { kind: 'fits' }>;
 
@@ -112,16 +127,27 @@ const shownDecomposition = (state: ReturnType<typeof useLutStudioStore.getState>
     : null;
 };
 
+/** What the preview shows instead of the look: a layer's tone range ("Show where it applies"), or the look
+ *  with what a point leaves alone dimmed (Show area). */
+type LatticeView = { kind: 'range'; layerId: string } | { kind: 'area'; layerId: string; index: number };
+
+const bakeView = (project: Project, view: LatticeView | null, size: number) =>
+  view?.kind === 'range'
+    ? bakeRange(project, view.layerId, size)
+    : view?.kind === 'area'
+      ? bakeArea(project, view.layerId, view.index, size)
+      : bake(project, size);
+
 /**
  * The project's look as a lattice: each change bakes coarse at once and at the export size once changes
  * settle. One bake runs at a time; changes meanwhile are baked next, at the larger size asked for. With
- * `rangeLayerId` it bakes that layer's tone range as a mask instead ("Show where it applies").
+ * `view` it bakes that instead of the look.
  */
-function useLookLattice(project: Project | null, rangeLayerId: string | null) {
+function useLookLattice(project: Project | null, view: LatticeView | null) {
   const [lattice, setLattice] = useState<Lattice | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const latest = useRef({ project, rangeLayerId });
-  latest.current = { project, rangeLayerId };
+  const latest = useRef({ project, view });
+  latest.current = { project, view };
   const queue = useRef<{ isRunning: boolean; nextSize: number | null }>({ isRunning: false, nextSize: null });
 
   const request = useCallback((size: number) => {
@@ -130,10 +156,10 @@ function useLookLattice(project: Project | null, rangeLayerId: string | null) {
       state.nextSize = Math.max(state.nextSize ?? 0, size);
       return;
     }
-    const { project: current, rangeLayerId: layerId } = latest.current;
+    const { project: current, view: currentView } = latest.current;
     if (!current) return;
     state.isRunning = true;
-    (layerId ? bakeRange(current, layerId, size) : bake(current, size))
+    bakeView(current, currentView, size)
       .then((next) => {
         setLattice(next);
         setError(null);
@@ -153,9 +179,66 @@ function useLookLattice(project: Project | null, rangeLayerId: string | null) {
     request(Math.min(LIVE_LATTICE_SIZE, full));
     const timer = setTimeout(() => request(full), SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [project, rangeLayerId, request]);
+  }, [project, view, request]);
 
   return { lattice, error };
+}
+
+/** The view the preview bakes: "Show where it applies" for the selected layer, or Show area for its
+ *  selected point; the same object while they stay the same, so it bakes only when they change. */
+function useLatticeView(): LatticeView | null {
+  const rangeLayerId = useLutStudioStore((state) =>
+    state.isShowingRange && state.project ? (findLayer(state.project, state.selectedId)?.id ?? null) : null,
+  );
+  const areaLayerId = useLutStudioStore((state) =>
+    state.isShowingArea && shownLutPoint(state) !== null ? state.selectedId : null,
+  );
+  const areaIndex = useLutStudioStore(shownLutPoint);
+  return useMemo(
+    () =>
+      areaLayerId !== null && areaIndex !== null
+        ? { kind: 'area', layerId: areaLayerId, index: areaIndex }
+        : rangeLayerId !== null
+          ? { kind: 'range', layerId: rangeLayerId }
+          : null,
+    [rangeLayerId, areaLayerId, areaIndex],
+  );
+}
+
+/** Check Accuracy: runs test colours through the preview's shader on the GPU and compares them with the cube
+ *  that would be exported. Its result is for the project it checked, so it goes when the project changes. */
+function useAccuracyCheck(project: Project | null) {
+  const { t } = useTranslation();
+  const measureRef = useRef<PreviewRenderer['measure'] | null>(null);
+  const [result, setResult] = useState<{ readout: ReadoutText; isOk: boolean } | 'checking' | null>(null);
+  useEffect(() => setResult(null), [project]);
+
+  const run = async () => {
+    const measure = measureRef.current;
+    if (!project) return;
+    if (!measure) {
+      const notShowing = t('lutStudio.accuracy.notShowing');
+      setResult({ readout: { words: notShowing, numbers: notShowing }, isOk: false });
+      return;
+    }
+    setResult('checking');
+    try {
+      const [targets, exported] = await Promise.all([checkTargets(project), bake(project, project.export.size)]);
+      const compared = compare(
+        targets.inputs,
+        targets.expected,
+        measure(targets.inputs, targets.width, targets.height, exported),
+      );
+      const [worst] = compared.pass ? [null] : await colourNames([compared.worst]);
+      if (useLutStudioStore.getState().project === project) {
+        setResult({ readout: accuracy(compared, targets.size, worst), isOk: compared.pass });
+      }
+    } catch (err) {
+      const failed = t('lutStudio.accuracy.failed', { error: String(err) });
+      setResult({ readout: { words: failed, numbers: failed }, isOk: false });
+    }
+  };
+  return { measureRef, result, run };
 }
 
 interface LutStudioViewProps {
@@ -186,12 +269,17 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
   const rangeLayer = useLutStudioStore((state) =>
     state.isShowingRange && state.project ? findLayer(state.project, state.selectedId) : null,
   );
+  const points = useLutStudioStore(selectedLutPoints);
+  const selectedPoint = useLutStudioStore(shownLutPoint);
+  const selectedId = useLutStudioStore((state) => state.selectedId);
 
-  const lattice = useLookLattice(project, rangeLayer?.id ?? null);
+  const latticeView = useLatticeView();
+  const lattice = useLookLattice(project, latticeView);
   const photo = useLatest(shownPath, renderShownPhoto);
   // While a Turn into sliders report is shown, the split shows the cube against the sliders alone.
   const slidersAlone = useLatest(useLutStudioStore(shownDecomposition), bakeSlidersAlone);
   const sideLattice = slidersAlone.value;
+  const accuracyCheck = useAccuracyCheck(project);
 
   // The base is checked when it changes and when the window regains focus (its file may have changed).
   const base = project?.base;
@@ -246,6 +334,7 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
   };
 
   const message = lattice.error ?? photo.error ?? slidersAlone.error;
+  const isChartShown = shownPath === TEST_CHART;
   const isBaking = lattice.lattice === null && !lattice.error;
 
   return (
@@ -281,6 +370,15 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
               {(photo.isLoading || isBaking) && (
                 <Text variant={TextVariants.small}>{t('lutStudio.preview.rendering')}</Text>
               )}
+              <button
+                type="button"
+                onClick={() => void accuracyCheck.run()}
+                disabled={accuracyCheck.result === 'checking'}
+                data-tooltip={t('lutStudio.accuracy.tooltip')}
+                className={BUTTON_CLASS}
+              >
+                {t('lutStudio.accuracy.check')}
+              </button>
               <SegmentedSwitch
                 onChange={setLutReadouts}
                 options={READOUT_MODES.map((mode) => ({ value: mode, label: t(`lutStudio.readouts.${mode}`) }))}
@@ -302,30 +400,33 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
               </button>
             </div>
           )}
+          {points && !sideLattice && <PointTools />}
           <div className="relative flex-1 min-h-0">
-            {shownPath ? (
-              <LutPreview
-                photo={photo.value}
-                lattice={sideLattice ?? lattice.lattice}
-                beforeLattice={sideLattice ? lattice.lattice : null}
-                labels={sideLattice ? [t('lutStudio.decompose.theCube'), t('lutStudio.decompose.alone')] : undefined}
-                mode={sideLattice ? 'split' : compareMode}
-                split={split}
-                onSplit={(next) => useLutStudioStore.setState({ split: next })}
-              />
-            ) : (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
-                <Text>{t('lutStudio.photos.none')}</Text>
-                <button
-                  type="button"
-                  onClick={pickPreviewPhotos}
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-surface text-text-primary hover:bg-card-active transition-colors"
-                >
-                  <ImagePlus size={16} />
-                  {t('lutStudio.photos.add')}
-                </button>
-              </div>
-            )}
+            <LutPreview
+              photo={photo.value}
+              lattice={sideLattice ?? lattice.lattice}
+              beforeLattice={sideLattice ? lattice.lattice : null}
+              labels={sideLattice ? [t('lutStudio.decompose.theCube'), t('lutStudio.decompose.alone')] : undefined}
+              mode={sideLattice ? 'split' : latticeView?.kind === 'area' ? 'after' : compareMode}
+              split={split}
+              onSplit={(next) => useLutStudioStore.setState({ split: next })}
+              measureRef={accuracyCheck.measureRef}
+              overlay={
+                points && selectedId && !sideLattice
+                  ? (rect) => (
+                      <PointOverlay
+                        rect={rect}
+                        photo={photo.value}
+                        image={shownPath}
+                        project={project}
+                        layerId={selectedId}
+                        points={points}
+                        selected={selectedPoint}
+                      />
+                    )
+                  : undefined
+              }
+            />
           </div>
           {(message || photo.value?.usesStepsAfterLut) && (
             <Text
@@ -335,6 +436,19 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
             >
               {message ?? t('lutStudio.preview.stepsAfterLut')}
             </Text>
+          )}
+          {accuracyCheck.result && (
+            <div className="px-3 py-2">
+              {accuracyCheck.result === 'checking' ? (
+                <Text variant={TextVariants.small}>{t('lutStudio.accuracy.checking')}</Text>
+              ) : (
+                <Readout
+                  words={accuracyCheck.result.readout.words}
+                  numbers={accuracyCheck.result.readout.numbers}
+                  className={accuracyCheck.result.isOk ? undefined : 'text-amber-400'}
+                />
+              )}
+            </div>
           )}
         </div>
 
@@ -350,17 +464,29 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
               {t('lutStudio.photos.add')}
             </button>
           </div>
-          <div className="flex-1 min-h-0">
-            <Filmstrip
-              imageList={imageFiles}
-              imageRatings={imageRatings}
-              isLoading={false}
-              multiSelectedPaths={shownPath ? [shownPath] : []}
-              onContextMenu={handlePhotoContextMenu}
-              onImageSelect={(photoPath) => useLutStudioStore.setState({ activePhoto: photoPath })}
-              onRequestThumbnails={requestThumbnails}
-              selectedPath={shownPath ?? undefined}
-              thumbnailAspectRatio={thumbnailAspectRatio}
+          <div className="flex-1 min-h-0 flex gap-2">
+            <div className="flex-1 min-w-0">
+              {images.length > 0 ? (
+                <Filmstrip
+                  imageList={imageFiles}
+                  imageRatings={imageRatings}
+                  isLoading={false}
+                  multiSelectedPaths={isChartShown ? [] : [shownPath]}
+                  onContextMenu={handlePhotoContextMenu}
+                  onImageSelect={(photoPath) => useLutStudioStore.setState({ activePhoto: photoPath })}
+                  onRequestThumbnails={requestThumbnails}
+                  selectedPath={isChartShown ? undefined : shownPath}
+                  thumbnailAspectRatio={thumbnailAspectRatio}
+                />
+              ) : (
+                <div className="h-full flex items-center px-2">
+                  <Text variant={TextVariants.small}>{t('lutStudio.photos.none')}</Text>
+                </div>
+              )}
+            </div>
+            <TestChartTile
+              isSelected={isChartShown}
+              onSelect={() => useLutStudioStore.setState({ activePhoto: TEST_CHART })}
             />
           </div>
         </div>

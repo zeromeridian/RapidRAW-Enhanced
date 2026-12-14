@@ -161,6 +161,52 @@ export interface Point {
   [key: string]: unknown;
 }
 
+/** A colour picked on a photo, as the layer sees it. */
+export interface Picked {
+  rgb: [number, number, number];
+  rgb8: [number, number, number];
+}
+
+/** What the points list shows for one point (from the core). */
+export interface PointView {
+  src_hex: string;
+  src8: [number, number, number];
+  result_hex: string;
+  /** Share of the radius's reach the move uses; above 1 it is cut short. */
+  used: number;
+  /** The smallest radius that fits the move (0–1 units). */
+  fitting_radius: number;
+}
+
+/** A colour named as codes (`words.rs`); `hue` is an HSL band (`red` … `magenta`). */
+export type ColourName =
+  | { kind: 'grey'; tone: 'nearBlack' | 'darkGrey' | 'midGrey' | 'lightGrey' | 'nearWhite' }
+  | { kind: 'hue'; hue: string; lightness: 'dark' | 'mid' | 'light'; muted: boolean };
+
+/** Which banding check path a spike is on (`points.rs`). */
+export type BandingPath = 'greyRamp' | 'hueSaturated' | 'hueMuted' | 'hueDark';
+
+/** The banding check's result: `spikes` places, the strongest on `path` near the input colour `at8`. */
+export interface BandingView {
+  spikes: number;
+  path: BandingPath;
+  at8: [number, number, number];
+  at_name: ColourName;
+}
+
+/** Test colours and what the exported cube gives for them (sampled as ThisIsRAW samples it), for Check
+ *  Accuracy. */
+export interface CheckTargets {
+  width: number;
+  height: number;
+  /** The exported cube's size. */
+  size: number;
+  /** 8-bit RGBA, row by row from the top. */
+  inputs: Uint8Array;
+  /** Expected RGB per input. */
+  expected: Float32Array;
+}
+
 export const newProject = (name: string) => invoke<Project>(Invokes.LutStudioNewProject, { name });
 
 export const openProject = (path: string) => invoke<Opened>(Invokes.LutStudioOpenProject, { path });
@@ -198,6 +244,38 @@ export const bake = async (project: Project, size: number) =>
 export const bakeRange = async (project: Project, layerId: string, size: number) =>
   lattice(await invoke<ArrayBuffer>(Invokes.LutStudioBakeRange, { project, layerId, size }));
 
+/** Show Area: the look with the colours point `index` doesn't change drawn darker. */
+export const bakeArea = async (project: Project, layerId: string, index: number, size: number) =>
+  lattice(await invoke<ArrayBuffer>(Invokes.LutStudioBakeArea, { project, layerId, index, size }));
+
+/** The colour a points layer sees, from RGB pixels (0–1) of the 16-bit preview photo around a spot. */
+export const pointPick = (project: Project, layerId: string, pixels: number[]) =>
+  invoke<Picked>(Invokes.LutStudioPointPick, { project, layerId, pixels });
+
+export const pointInfo = (project: Project, layerId: string) =>
+  invoke<PointView[]>(Invokes.LutStudioPointInfo, { project, layerId });
+
+/** 8-bit sRGB colours named, as codes. */
+export const colourNames = (colours: [number, number, number][]) =>
+  invoke<ColourName[]>(Invokes.LutStudioColourNames, { colours });
+
+export const bandingCheck = (project: Project) => invoke<BandingView>(Invokes.LutStudioBandingCheck, { project });
+
+export async function checkTargets(project: Project): Promise<CheckTargets> {
+  const buf = await invoke<ArrayBuffer>(Invokes.LutStudioCheckTargets, { project });
+  const view = new DataView(buf);
+  const width = view.getUint32(0, true);
+  const height = view.getUint32(4, true);
+  const n = width * height;
+  return {
+    width,
+    height,
+    size: view.getUint32(8, true),
+    inputs: new Uint8Array(buf, 12, n * 4),
+    expected: new Float32Array(buf, 12 + n * 4, n * 3),
+  };
+}
+
 /** A tone range's weight at lightness 0, 2, …, 100. */
 export const rangeCurve = (range: [number, number, number, number]) =>
   invoke<number[]>(Invokes.LutStudioRangeCurve, { range });
@@ -211,8 +289,27 @@ export const wheelRing = (count: number) => invoke<string[]>(Invokes.LutStudioWh
 
 /** The photo at `path` through its edit up to the LUT; `activeAdjustments` is Develop's edit when `path` is
  *  the photo open there, which may not be saved yet. */
-export async function renderPhoto(path: string, activeAdjustments: unknown): Promise<Photo> {
-  const buf = await invoke<ArrayBuffer>(Invokes.LutStudioRenderPhoto, { path, activeAdjustments });
+export const renderPhoto = async (path: string, activeAdjustments: unknown) =>
+  photoFrom(await invoke<ArrayBuffer>(Invokes.LutStudioRenderPhoto, { path, activeAdjustments }));
+
+let chartRequest: Promise<Photo> | null = null;
+
+/** The built-in test chart, as a preview photo; it never changes, so it is made once. */
+export function testChart(): Promise<Photo> {
+  chartRequest ??= invoke<ArrayBuffer>(Invokes.LutStudioTestChart)
+    .then(photoFrom)
+    .catch((err) => {
+      chartRequest = null;
+      throw err;
+    });
+  return chartRequest;
+}
+
+/** Tells the core whether the project has unsaved changes, for macOS Quit (`quit.rs`). */
+export const setUnsaved = (unsaved: boolean) => invoke<void>(Invokes.LutStudioSetUnsaved, { unsaved });
+
+/** A preview photo from `render.rs`'s 16-bit format. */
+function photoFrom(buf: ArrayBuffer): Photo {
   const view = new DataView(buf);
   const width = view.getUint32(0, true);
   const height = view.getUint32(4, true);

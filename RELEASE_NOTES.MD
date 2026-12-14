@@ -5,6 +5,29 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.191.0-dev-lutstudio — 2026-12-14
+
+### LUT Studio
+
+- Point edits: add a Point edits layer and pick colors on your photo or
+  the test chart with Pick Color (P). A loupe shows exactly what you
+  pick. Move each point's hue, color and lightness, and set how far its
+  change reaches.
+- Drag a point's marker to pick again elsewhere, or hold Alt and scroll
+  to change its radius. Show Area (A) shows what the selected point
+  changes; M shows or hides the markers. Each point says how much of its move the
+  look delivers, with Set Radius when its neighbours hold it back.
+- Pick Color, Show Area and the markers have their own LUT Studio
+  shortcuts in Settings.
+- Export LUT checks the look for banding first, says where it shows, and
+  can show you the test chart; Export Anyway still exports.
+- Check Accuracy measures how closely the preview matches the exact look
+  at the export size.
+- A built-in test chart is always the last tile in the filmstrip, and
+  shows until you add photos.
+- On macOS, quitting with unsaved changes in the LUT project now asks
+  first, like closing the window.
+
 ## 1.190.2-dev-lutstudio — 2026-12-14
 
 ### LUT Studio

@@ -12,6 +12,7 @@ import {
   KeybindDefinition,
   KEYBIND_DEFINITIONS,
   KEYBIND_SECTIONS,
+  keybindModules,
   normalizeCombo,
 } from '../../../utils/keyboardUtils';
 import { DEFAULT_SPEED_EDIT_ADJUSTMENTS, SPEED_EDIT_ADJUSTMENTS } from '../../../utils/adjustments';
@@ -218,14 +219,17 @@ export default function ShortcutsSettings({ query }: SettingsPageProps) {
   const userKeybinds = useMemo<Record<string, string[]>>(() => appSettings?.keybinds || {}, [appSettings?.keybinds]);
   const speedEditAdjustments: string[] = appSettings?.speedEditAdjustments ?? DEFAULT_SPEED_EDIT_ADJUSTMENTS;
 
+  // Keys clash when they share a combo in a module where both run (`keybindModules`).
   const conflictingKeys = useMemo(() => {
     const actionsByCombo = new Map<string, Set<string>>();
     for (const def of KEYBIND_DEFINITIONS) {
       const effective = getEffectiveCombo(def, userKeybinds);
       if (effective.length === 0) continue;
-      const combo = effective.join('+');
-      if (!actionsByCombo.has(combo)) actionsByCombo.set(combo, new Set());
-      actionsByCombo.get(combo)!.add(def.action);
+      for (const module of keybindModules(def)) {
+        const combo = `${module}:${effective.join('+')}`;
+        if (!actionsByCombo.has(combo)) actionsByCombo.set(combo, new Set());
+        actionsByCombo.get(combo)!.add(def.action);
+      }
     }
     const keys = new Set<string>();
     for (const actions of actionsByCombo.values()) {

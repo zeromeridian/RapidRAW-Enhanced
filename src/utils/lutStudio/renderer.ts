@@ -1,8 +1,7 @@
 // WebGL2 preview: draws a photo through the baked lattice with tetrahedral interpolation, as ThisIsRAW
 // applies a .cube. The lattice comes from the Rust core; this file only samples it. Adapted from Huebend's
 // `ui/src/preview/renderer.ts` (`src-tauri/crates/lut_studio/SOURCE.md`): the photo is ThisIsRAW's 16-bit
-// render as half floats, the canvas clears to transparent so the panel shows around the photo, and the
-// accuracy check's measure (a later phase) is left out.
+// render as half floats, and the canvas clears to transparent so the panel shows around the photo.
 
 import type { Lattice, Photo } from './api';
 
@@ -154,6 +153,73 @@ export class PreviewRenderer {
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     this.beforeSize = n;
+  }
+
+  /** Runs `inputs` (8-bit RGBA, `width` × `height`, top row first) through the preview shader with
+   *  `lattice`, into a float buffer, so nothing is rounded to the display's 8 bits. Returns RGB per input,
+   *  top row first. Used by Check Accuracy; the displayed photo and lattice are left as they were. */
+  measure(inputs: Uint8Array, width: number, height: number, lattice: Lattice): Float32Array {
+    const gl = this.gl;
+    if (!gl.getExtension('EXT_color_buffer_float')) {
+      throw new Error("this GPU can't render to a float buffer, so the check can't run");
+    }
+    const texture = (target: number) => {
+      const t = gl.createTexture()!;
+      gl.bindTexture(target, t);
+      gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      return t;
+    };
+    gl.activeTexture(gl.TEXTURE0);
+    const src = texture(gl.TEXTURE_2D);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, inputs);
+    gl.activeTexture(gl.TEXTURE1);
+    const lut = texture(gl.TEXTURE_3D);
+    const n = lattice.size;
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, n, n, n, 0, gl.RGB, gl.FLOAT, lattice.data);
+    gl.activeTexture(gl.TEXTURE2);
+    const target = texture(gl.TEXTURE_2D);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, width, height, 0, gl.RGBA, gl.FLOAT, null);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+    try {
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        throw new Error("the float buffer for the check couldn't be set up");
+      }
+      gl.viewport(0, 0, width, height);
+      gl.useProgram(this.program);
+      gl.uniform4f(this.u.uRect, -1, -1, 1, 1);
+      gl.uniform1i(this.u.uPhoto, 0);
+      gl.uniform1i(this.u.uLut, 1);
+      gl.uniform1i(this.u.uSize, n);
+      gl.uniform1i(this.u.uBefore, 3);
+      gl.uniform1i(this.u.uBeforeSize, 0);
+      gl.uniform1i(this.u.uMode, 2);
+      gl.uniform1f(this.u.uSplit, 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      const rgba = new Float32Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, rgba);
+      // readPixels starts at the bottom row, where the vertex shader puts the input's last row
+      // (vUv.y = 1 - aPos.y): result row r is input row height-1-r.
+      const out = new Float32Array(width * height * 3);
+      for (let y = 0; y < height; y++) {
+        const from = (height - 1 - y) * width;
+        for (let x = 0; x < width; x++) {
+          for (let k = 0; k < 3; k++) out[(y * width + x) * 3 + k] = rgba[(from + x) * 4 + k];
+        }
+      }
+      return out;
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(fb);
+      for (const t of [src, lut, target]) gl.deleteTexture(t);
+      // Put the preview's own textures back on their units.
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.photoTex);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_3D, this.lutTex);
+    }
   }
 
   draw(mode: CompareMode, split: number) {

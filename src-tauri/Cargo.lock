@@ -85,6 +85,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-wayland-nvidia-quirk",
  "tempfile",
+ "testkit",
  "tiff",
  "tokenizers",
  "tokio",

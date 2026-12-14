@@ -1,10 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Lattice, Photo } from '../../utils/lutStudio/api';
 import { type CompareMode, PreviewRenderer } from '../../utils/lutStudio/renderer';
 
 /** The photo's place in the preview, in CSS pixels. */
-interface Rect {
+export interface Rect {
   x: number;
   y: number;
   w: number;
@@ -21,14 +21,19 @@ interface LutPreviewProps {
   mode: CompareMode;
   split: number;
   onSplit(split: number): void;
+  /** Set to the renderer's `measure` while the preview exists, for Check Accuracy. */
+  measureRef?: { current: PreviewRenderer['measure'] | null };
+  /** Drawn over the photo (point markers, Pick colour). Elements that take pointer input stop it, so it
+   *  doesn't move the split line. */
+  overlay?: (rect: Rect) => ReactNode;
 }
 
 const TAG_CLASS = 'absolute px-2 py-0.5 rounded bg-black/60 text-white text-xs font-semibold pointer-events-none';
 
 /**
  * The photo through the baked look, with a draggable before/after split. Adapted from Huebend's
- * `ui/src/preview/Preview.tsx` (`src-tauri/crates/lut_studio/SOURCE.md`): ThisIsRAW's styles and strings, the
- * corner labels as props, and without the point markers and the accuracy check of later phases.
+ * `ui/src/preview/Preview.tsx` (`src-tauri/crates/lut_studio/SOURCE.md`): ThisIsRAW's styles and strings, and
+ * the corner labels as props.
  */
 export default function LutPreview({
   photo,
@@ -38,6 +43,8 @@ export default function LutPreview({
   mode,
   split,
   onSplit,
+  measureRef,
+  overlay,
 }: LutPreviewProps) {
   const { t } = useTranslation();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -62,13 +69,19 @@ export default function LutPreview({
   // even when this view remounts with a photo already loaded.
   useLayoutEffect(() => {
     try {
-      renderer.current = new PreviewRenderer(canvas.current!);
+      const r = new PreviewRenderer(canvas.current!);
+      renderer.current = r;
+      if (measureRef) measureRef.current = r.measure.bind(r);
     } catch (e) {
       setError(String(e));
     }
     const ro = new ResizeObserver(() => drawRef.current());
     ro.observe(canvas.current!);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      if (measureRef) measureRef.current = null;
+    };
+    // The renderer is made once; `measureRef` is a stable ref object.
   }, []);
 
   useLayoutEffect(() => {
@@ -127,6 +140,7 @@ export default function LutPreview({
           </span>
         </>
       )}
+      {overlay && rect.w > 0 && overlay(rect)}
     </div>
   );
 }
