@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
+import Button from '../ui/Button';
 import Text from '../ui/Text';
 import GroupPicker, {
   GroupChoice,
@@ -11,7 +12,7 @@ import GroupPicker, {
   namedGroupsOf,
 } from '../ui/LooksBrowser/GroupPicker';
 import { Readout } from './ToneRange';
-import { BUTTON_CLASS, NOTE_CLASS } from './styles';
+import { NOTE_CLASS, SECONDARY_BUTTON } from './styles';
 import { markLutFilesRewritten, refreshLutList, useLutStore } from '../../hooks/useLuts';
 import { TEST_CHART, useLutStudioStore } from '../../store/useLutStudioStore';
 import { type BandingView, bandingCheck, exportLut } from '../../utils/lutStudio/api';
@@ -133,9 +134,9 @@ export default function ExportLutModal() {
         {bandingReadout && (
           <div className={`${NOTE_CLASS} mt-3 flex flex-col items-start gap-1.5`}>
             <Readout words={bandingReadout.words} numbers={bandingReadout.numbers} className="text-text-primary" />
-            <button type="button" className={BUTTON_CLASS} onClick={showTestChart}>
+            <Button className={SECONDARY_BUTTON} onClick={showTestChart}>
               {t('lutStudio.banding.showChart')}
-            </button>
+            </Button>
           </div>
         )}
         {existingPath && (

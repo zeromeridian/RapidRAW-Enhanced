@@ -7,13 +7,16 @@ import clsx from 'clsx';
 import type { ParseKeys } from 'i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import CurveChannelPicker, { CURVE_CHANNEL_COLORS } from '../ui/CurveChannelPicker';
 import SegmentedSwitch from '../ui/SegmentedSwitch';
 import Slider from '../ui/Slider';
 import Text from '../ui/Text';
 import { CurveEditor, LutWheel } from './controls';
+import { HEADING_CLASS } from './styles';
 import { sealLutHistory, setLutParam } from '../../store/useLutStudioStore';
+import { ActiveChannel } from '../../utils/adjustments';
 import type { Layer, LayerDefaults } from '../../utils/lutStudio/api';
-import { type Path, getIn, param } from '../../utils/lutStudio/model';
+import { type Path, getIn, isDefault, param } from '../../utils/lutStudio/model';
 import { TextVariants } from '../../types/typography';
 
 export interface PanelProps {
@@ -50,11 +53,14 @@ function useParams({ layer, defaults }: PanelProps) {
   return { num, set, slider };
 }
 
+/** A section of a LUT Studio panel; its title is a TIR section heading, as Export's sections. */
 export function Section({ title, aside, children }: { title: string; aside?: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-1.5 pt-3 mt-3 border-t border-surface">
       <div className="flex items-baseline justify-between gap-2">
-        <Text variant={TextVariants.label}>{title}</Text>
+        <Text variant={TextVariants.heading} className={HEADING_CLASS}>
+          {title}
+        </Text>
         {aside && <Text variant={TextVariants.small}>{aside}</Text>}
       </div>
       {children}
@@ -73,7 +79,7 @@ function Collapsible({ title, aside, children }: { title: string; aside?: string
         onClick={() => setIsOpen(!isOpen)}
         className="flex items-center justify-between gap-2 text-left"
       >
-        <Text as="span" variant={TextVariants.label}>
+        <Text as="span" variant={TextVariants.heading} className={HEADING_CLASS}>
           {title}
         </Text>
         <span className="flex items-center gap-1">
@@ -86,27 +92,23 @@ function Collapsible({ title, aside, children }: { title: string; aside?: string
   );
 }
 
-const CHANNELS = [
-  { value: 'luma', label: 'RGB', colour: '#ececef' },
-  { value: 'red', label: 'R', colour: '#ff8a8a' },
-  { value: 'green', label: 'G', colour: '#7ee08a' },
-  { value: 'blue', label: 'B', colour: '#8ab4ff' },
-] as const;
-type Channel = (typeof CHANNELS)[number]['value'];
-
+/** The Grade's curves, with Develop's channel buttons and colours. */
 function Curves(props: PanelProps) {
-  const [channel, setChannel] = useState<Channel>('luma');
+  const [channel, setChannel] = useState(ActiveChannel.Luma);
   const { set } = useParams(props);
   const points = param(props.layer, props.defaults, ['curves', channel]) as [number, number][];
-  const { colour } = CHANNELS.find((c) => c.value === channel)!;
   return (
     <div className="flex flex-col gap-1.5">
-      <SegmentedSwitch<Channel>
+      <CurveChannelPicker
         value={channel}
         onChange={setChannel}
-        options={CHANNELS.map((c) => ({ value: c.value, label: <span style={{ color: c.colour }}>{c.label}</span> }))}
+        isAdjusted={(c) => !isDefault(props.layer, props.defaults, ['curves', c])}
       />
-      <CurveEditor points={points} colour={colour} onChange={(next) => set(['curves', channel], next)} />
+      <CurveEditor
+        points={points}
+        colour={CURVE_CHANNEL_COLORS[channel]}
+        onChange={(next) => set(['curves', channel], next)}
+      />
     </div>
   );
 }
@@ -206,7 +208,7 @@ export function GradePanel(props: PanelProps) {
       >
         {PRIMARIES.map((primary) => (
           <div key={primary} className="flex flex-col gap-1.5">
-            <Text variant={TextVariants.small}>{t(`lutStudio.grade.primary.${primary}` as ParseKeys)}</Text>
+            <Text variant={TextVariants.label}>{t(`lutStudio.grade.primary.${primary}` as ParseKeys)}</Text>
             {slider(t('lutStudio.grade.hue'), ['calibration', primary, 'hue'], -100, 100)}
             {slider(t('lutStudio.grade.saturation'), ['calibration', primary, 'saturation'], -100, 100)}
           </div>

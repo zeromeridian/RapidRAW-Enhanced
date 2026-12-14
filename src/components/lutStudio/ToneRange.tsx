@@ -5,9 +5,10 @@ import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import Button from '../ui/Button';
 import SegmentedSwitch from '../ui/SegmentedSwitch';
 import Text from '../ui/Text';
-import { toggleButtonClass } from './styles';
+import { SECONDARY_BUTTON } from './styles';
 import { useLutStudioStore } from '../../store/useLutStudioStore';
 import { type Layer, rangeCurve } from '../../utils/lutStudio/api';
 import {
@@ -202,14 +203,13 @@ export default function ToneRange({ layer, onChange }: ToneRangeProps) {
           {t('lutStudio.range.hardEdge')}
         </Text>
       )}
-      <button
-        type="button"
+      <Button
         aria-pressed={isShowing}
         onClick={() => useLutStudioStore.setState({ isShowingRange: !isShowing })}
-        className={clsx('self-start', toggleButtonClass(isShowing))}
+        className={isShowing ? undefined : SECONDARY_BUTTON}
       >
         {t('lutStudio.range.show')}
-      </button>
+      </Button>
       <Text variant={TextVariants.small}>{t('lutStudio.range.help')}</Text>
     </section>
   );

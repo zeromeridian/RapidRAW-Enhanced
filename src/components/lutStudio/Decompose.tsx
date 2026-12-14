@@ -5,8 +5,9 @@
 
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import Button from '../ui/Button';
 import Text from '../ui/Text';
-import { BUTTON_CLASS, NOTE_CLASS, PRIMARY_BUTTON_CLASS } from './styles';
+import { NOTE_CLASS, SECONDARY_BUTTON } from './styles';
 import { Readout } from './ToneRange';
 import { applyLutDecomposition, keepLutBase } from '../../store/useLutStudioStore';
 import type { DecomposeView, Difference, Layer, Project } from '../../utils/lutStudio/api';
@@ -89,13 +90,13 @@ export function DecomposeReport({ view }: { view: Fits }) {
         </Text>
       )}
       <Text variant={TextVariants.small}>{t('lutStudio.decompose.previewNote')}</Text>
-      <div className="flex gap-1.5">
-        <button type="button" autoFocus onClick={applyLutDecomposition} className={`grow ${PRIMARY_BUTTON_CLASS}`}>
+      <div className="flex gap-2">
+        <Button autoFocus onClick={applyLutDecomposition} className="grow">
           {t('lutStudio.decompose.replace')}
-        </button>
-        <button type="button" onClick={keepLutBase} className={BUTTON_CLASS}>
+        </Button>
+        <Button className={SECONDARY_BUTTON} onClick={keepLutBase}>
           {t('lutStudio.decompose.keep')}
-        </button>
+        </Button>
       </div>
     </div>
   );

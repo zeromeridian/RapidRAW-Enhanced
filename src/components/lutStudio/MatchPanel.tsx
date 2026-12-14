@@ -10,7 +10,7 @@ import PhotoThumb from './PhotoThumb';
 import ReferenceStills from './ReferenceStills';
 import { Section } from './LayerPanels';
 import { Readout } from './ToneRange';
-import { NOTE_CLASS } from './styles';
+import { NOTE_CLASS, SECONDARY_BUTTON } from './styles';
 import Button from '../ui/Button';
 import Switch from '../ui/Switch';
 import Text from '../ui/Text';
@@ -215,7 +215,7 @@ function MatchResult({ view }: { view: MatchView }) {
           <Text variant={TextVariants.small} className="text-amber-400">
             {t('lutStudio.match.neutralSource')}
           </Text>
-          <Button className="bg-surface text-text-primary self-start" onClick={pickPreviewPhotos}>
+          <Button className={SECONDARY_BUTTON} onClick={pickPreviewPhotos}>
             {t('lutStudio.photos.add')}
           </Button>
         </div>
@@ -269,7 +269,7 @@ function MatchResult({ view }: { view: MatchView }) {
         <Button disabled={isAdded} onClick={addLutMatchLayer} className="grow">
           {t(isAdded ? 'lutStudio.match.added' : 'lutStudio.match.addLayer')}
         </Button>
-        <Button className="bg-surface text-text-primary" onClick={clearLutMatch}>
+        <Button className={SECONDARY_BUTTON} onClick={clearLutMatch}>
           {t(isAdded ? 'lutStudio.match.close' : 'lutStudio.match.discard')}
         </Button>
       </div>
@@ -315,7 +315,7 @@ export default function MatchPanel() {
           <Button disabled className="grow">
             {t('lutStudio.match.matching', { count })}
           </Button>
-          <Button className="bg-surface text-text-primary" onClick={clearLutMatch}>
+          <Button className={SECONDARY_BUTTON} onClick={clearLutMatch}>
             {t('lutStudio.match.cancel')}
           </Button>
         </div>
@@ -323,7 +323,7 @@ export default function MatchPanel() {
         <Button
           disabled={count === 0}
           onClick={() => void matchLutReferences()}
-          className={result?.kind === 'matched' ? 'bg-surface text-text-primary' : undefined}
+          className={result?.kind === 'matched' ? SECONDARY_BUTTON : undefined}
         >
           {t(result?.kind === 'matched' ? 'lutStudio.match.matchAgain' : 'lutStudio.match.match')}
         </Button>

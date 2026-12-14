@@ -7,10 +7,11 @@ import clsx from 'clsx';
 import type { ParseKeys } from 'i18next';
 import { Eye, EyeOff, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import Button from '../ui/Button';
 import Slider from '../ui/Slider';
 import Text from '../ui/Text';
 import { Section } from './LayerPanels';
-import { BUTTON_CLASS, NOTE_CLASS } from './styles';
+import { NOTE_CLASS, SECONDARY_BUTTON } from './styles';
 import { Readout } from './ToneRange';
 import {
   TEST_CHART,
@@ -90,13 +91,12 @@ function MoveUsed({ index, view }: { index: number; view: PointView }) {
           <Text variant={TextVariants.small} color={TextColors.primary}>
             {t('lutStudio.points.needsRadius')}
           </Text>
-          <button
-            type="button"
-            className={BUTTON_CLASS}
+          <Button
+            className={SECONDARY_BUTTON}
             onClick={() => editLutPoint(index, (point) => ({ ...point, radius: view.fitting_radius }))}
           >
             {t('lutStudio.points.setRadius', { radius: fitting })}
-          </button>
+          </Button>
         </div>
       )}
     </div>

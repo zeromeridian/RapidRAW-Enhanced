@@ -30,7 +30,8 @@ import PointTools from './PointTools';
 import ProjectSettings from './ProjectSettings';
 import TestChartTile from './TestChartTile';
 import { Readout } from './ToneRange';
-import { PRIMARY_BUTTON_CLASS } from './styles';
+import { BAR_BUTTON, SECONDARY_BUTTON } from './styles';
+import Button from '../ui/Button';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import {
@@ -481,17 +482,11 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
             </div>
           </div>
           {rangeLayer && (
-            <div className="flex items-center justify-between gap-2 mx-2 mb-2 px-3 py-1.5 rounded-md bg-surface">
-              <Text variant={TextVariants.small} color={TextColors.primary}>
-                {t('lutStudio.range.showing', { name: rangeLayer.name })}
-              </Text>
-              <button
-                type="button"
-                onClick={() => useLutStudioStore.setState({ isShowingRange: false })}
-                className={PRIMARY_BUTTON_CLASS}
-              >
+            <div className="flex items-center justify-between gap-3 mx-2 mb-2 px-4 py-2 bg-bg-secondary border border-surface rounded-lg">
+              <Text color={TextColors.primary}>{t('lutStudio.range.showing', { name: rangeLayer.name })}</Text>
+              <Button onClick={() => useLutStudioStore.setState({ isShowingRange: false })} className={BAR_BUTTON}>
                 {t('lutStudio.range.done')}
-              </button>
+              </Button>
             </div>
           )}
           <div className="relative flex-1 min-h-0">
@@ -548,14 +543,10 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
         <div className="shrink-0 flex flex-col gap-1 p-2 bg-cell-ground rounded-lg" style={{ height: filmstripHeight }}>
           <div className="flex items-center justify-between">
             <Text variant={TextVariants.small}>{t('lutStudio.photos.title', { count: images.length })}</Text>
-            <button
-              type="button"
-              onClick={pickPreviewPhotos}
-              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs text-text-secondary hover:bg-surface hover:text-text-primary transition-colors"
-            >
-              <ImagePlus size={14} />
+            <Button onClick={pickPreviewPhotos} className={`${SECONDARY_BUTTON} ${BAR_BUTTON}`}>
+              <ImagePlus size={16} />
               {t('lutStudio.photos.add')}
-            </button>
+            </Button>
           </div>
           <div className="flex-1 min-h-0 flex gap-2">
             <div className="flex-1 min-w-0">

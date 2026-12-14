@@ -8,6 +8,7 @@ import { FilePlus, ImagePlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import PhotoThumb from './PhotoThumb';
+import { SECONDARY_BUTTON } from './styles';
 import Button from '../ui/Button';
 import Dropdown from '../ui/Dropdown';
 import Input from '../ui/Input';
@@ -153,11 +154,11 @@ export default function ReferenceStills() {
         </div>
       )}
       <div className="grid grid-cols-2 gap-2">
-        <Button className="bg-surface text-text-primary" onClick={pickLutReferencesFromLibrary}>
+        <Button className={SECONDARY_BUTTON} onClick={pickLutReferencesFromLibrary}>
           <ImagePlus size={16} />
           {t('lutStudio.references.addFromLibrary')}
         </Button>
-        <Button className="bg-surface text-text-primary" onClick={() => void pickLutReferenceFiles()}>
+        <Button className={SECONDARY_BUTTON} onClick={() => void pickLutReferenceFiles()}>
           <FilePlus size={16} />
           {t('lutStudio.references.addFiles')}
         </Button>

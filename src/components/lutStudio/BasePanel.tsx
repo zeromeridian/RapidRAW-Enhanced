@@ -1,9 +1,11 @@
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import Button from '../ui/Button';
 import SegmentedSwitch from '../ui/SegmentedSwitch';
 import Text from '../ui/Text';
 import { DecomposeReport, DoesNotFit } from './Decompose';
-import { BUTTON_CLASS, NOTE_CLASS, PRIMARY_BUTTON_CLASS } from './styles';
+import { Section } from './LayerPanels';
+import { NOTE_CLASS, SECONDARY_BUTTON } from './styles';
 import {
   acceptChangedLutBase,
   decomposeLutBase,
@@ -21,15 +23,6 @@ type Storage = 'link' | 'embed';
 
 /** The size of an embedded `n³` cube in the project: base64 of float32 RGB, 12 bytes a point, 4/3 for base64. */
 const embeddedMegabytes = (n: number) => (n * n * n * 16) / 1e6;
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col gap-1.5 pt-3 mt-3 border-t border-surface">
-      <Text variant={TextVariants.label}>{title}</Text>
-      {children}
-    </section>
-  );
-}
 
 /**
  * The base cube: its file and size, linked or embedded, whether it is there and unchanged, and Turn into
@@ -67,26 +60,24 @@ export default function BasePanel({ project }: { project: Project }) {
           <Text variant={TextVariants.small} color={TextColors.error}>
             {status.message}
           </Text>
-          <div>
-            {status.state === 'changed' ? (
-              <button type="button" onClick={acceptChangedLutBase} className={BUTTON_CLASS}>
-                {t('lutStudio.base.useChanged')}
-              </button>
-            ) : (
-              <button type="button" onClick={locateLutBase} className={BUTTON_CLASS}>
-                {t('lutStudio.base.locate')}
-              </button>
-            )}
-          </div>
+          {status.state === 'changed' ? (
+            <Button className={SECONDARY_BUTTON} onClick={acceptChangedLutBase}>
+              {t('lutStudio.base.useChanged')}
+            </Button>
+          ) : (
+            <Button className={SECONDARY_BUTTON} onClick={locateLutBase}>
+              {t('lutStudio.base.locate')}
+            </Button>
+          )}
         </div>
       )}
-      <div className="flex gap-1.5 mt-2">
-        <button type="button" onClick={importLutBase} className={BUTTON_CLASS}>
+      <div className="grid grid-cols-2 gap-2 mt-2">
+        <Button className={SECONDARY_BUTTON} onClick={importLutBase}>
           {t('lutStudio.base.replace')}
-        </button>
-        <button type="button" onClick={removeLutBase} className={BUTTON_CLASS}>
+        </Button>
+        <Button className={SECONDARY_BUTTON} onClick={removeLutBase}>
           {t('lutStudio.base.remove')}
-        </button>
+        </Button>
       </div>
 
       <Section title={t('lutStudio.base.file')}>
@@ -128,22 +119,15 @@ export default function BasePanel({ project }: { project: Project }) {
 
       <Section title={t('lutStudio.decompose.title')}>
         <Text variant={TextVariants.small}>{t('lutStudio.decompose.help')}</Text>
-        <div>
-          <button
-            type="button"
-            onClick={decomposeLutBase}
-            disabled={isRunning || isUnusable}
-            className={PRIMARY_BUTTON_CLASS}
-          >
-            {t(
-              isRunning
-                ? 'lutStudio.decompose.running'
-                : result?.kind === 'doesNotFit'
-                  ? 'lutStudio.decompose.again'
-                  : 'lutStudio.decompose.start',
-            )}
-          </button>
-        </div>
+        <Button onClick={decomposeLutBase} disabled={isRunning || isUnusable}>
+          {t(
+            isRunning
+              ? 'lutStudio.decompose.running'
+              : result?.kind === 'doesNotFit'
+                ? 'lutStudio.decompose.again'
+                : 'lutStudio.decompose.start',
+          )}
+        </Button>
         {isRunning && <Text variant={TextVariants.small}>{t('lutStudio.decompose.runningHelp')}</Text>}
         {result?.kind === 'doesNotFit' && <DoesNotFit view={result} />}
       </Section>

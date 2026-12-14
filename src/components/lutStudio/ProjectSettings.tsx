@@ -3,6 +3,7 @@ import Input from '../ui/Input';
 import SegmentedSwitch from '../ui/SegmentedSwitch';
 import Slider from '../ui/Slider';
 import Text from '../ui/Text';
+import { HEADING_CLASS } from './styles';
 import { editLutProject, sealLutHistory } from '../../store/useLutStudioStore';
 import { EXPORT_SIZES, type Project } from '../../utils/lutStudio/api';
 import { TextVariants } from '../../types/typography';
@@ -16,9 +17,11 @@ export default function ProjectSettings({ project }: { project: Project }) {
 
   return (
     <div className="flex flex-col gap-2 p-3 border-t border-surface">
-      <Text variant={TextVariants.label}>{t('lutStudio.project.title')}</Text>
+      <Text variant={TextVariants.heading} className={HEADING_CLASS}>
+        {t('lutStudio.project.title')}
+      </Text>
       <label className="flex flex-col gap-1">
-        <Text as="span" variant={TextVariants.small}>
+        <Text as="span" variant={TextVariants.label}>
           {t('lutStudio.project.name')}
         </Text>
         <Input
@@ -46,8 +49,8 @@ export default function ProjectSettings({ project }: { project: Project }) {
           if (!isDragging) sealLutHistory();
         }}
       />
-      <div className="flex items-center justify-between gap-2">
-        <Text as="span" variant={TextVariants.small}>
+      <div className="flex flex-col gap-1">
+        <Text as="span" variant={TextVariants.label}>
           {t('lutStudio.project.exportSize')}
         </Text>
         <SegmentedSwitch<ExportSize>
@@ -57,7 +60,7 @@ export default function ProjectSettings({ project }: { project: Project }) {
         />
       </div>
       <label className="flex flex-col gap-1">
-        <Text as="span" variant={TextVariants.small}>
+        <Text as="span" variant={TextVariants.label}>
           {t('lutStudio.project.cubeTitle')}
         </Text>
         <Input

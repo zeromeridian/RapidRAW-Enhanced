@@ -108,6 +108,7 @@ const CURVE_HEIGHT = 160;
 
 interface CurveEditorProps {
   points: CurvePoint[];
+  /** Any CSS colour, a theme variable too (`var(--color-accent)` for RGB, as Develop's curve). */
   colour: string;
   onChange(points: CurvePoint[]): void;
 }
@@ -188,7 +189,7 @@ export function CurveEditor({ points, colour, onChange }: CurveEditorProps) {
     >
       <path d={grid} className="stroke-surface" strokeWidth="1" fill="none" />
       <path d={`M0 ${CURVE_HEIGHT}L${CURVE_WIDTH} 0`} className="stroke-surface" strokeWidth="1" fill="none" />
-      <path d={line} fill="none" stroke={colour} strokeWidth="1.6" pointerEvents="none" />
+      <path d={line} fill="none" style={{ stroke: colour }} strokeWidth="1.6" pointerEvents="none" />
       {sorted.map((point, i) => {
         const [cx, cy] = toXY(point);
         return (
@@ -197,7 +198,7 @@ export function CurveEditor({ points, colour, onChange }: CurveEditorProps) {
             cx={cx}
             cy={cy}
             r={5}
-            fill={colour}
+            style={{ fill: colour }}
             className="cursor-grab stroke-bg-primary"
             strokeWidth="1.5"
             onPointerDown={(event) => {

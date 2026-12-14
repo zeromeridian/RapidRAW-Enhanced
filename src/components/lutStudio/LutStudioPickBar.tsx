@@ -1,4 +1,6 @@
 import { useTranslation } from 'react-i18next';
+import { BAR_BUTTON, SECONDARY_BUTTON } from './styles';
+import Button from '../ui/Button';
 import Text from '../ui/Text';
 import { getActionPaths } from '../../hooks/useLibraryActions';
 import { useLibraryStore } from '../../store/useLibraryStore';
@@ -19,24 +21,15 @@ export default function LutStudioPickBar() {
   const count = useLibraryStore((state) => state.multiSelectedPaths.length || (state.libraryActivePath ? 1 : 0));
 
   return (
-    <div className="flex items-center justify-between gap-3 mb-2 px-3 py-2 bg-surface rounded-lg">
+    <div className="flex items-center justify-between gap-3 mb-2 px-4 py-2 bg-bg-secondary border border-surface rounded-lg">
       <Text>{message}</Text>
       <div className="flex items-center gap-2 shrink-0">
-        <button
-          type="button"
-          className="px-3 py-1.5 rounded-md text-text-secondary hover:bg-bg-primary transition-colors"
-          onClick={() => void enterLutStudio([])}
-        >
+        <Button className={`${SECONDARY_BUTTON} ${BAR_BUTTON}`} onClick={() => void enterLutStudio([])}>
           {t('modals.configurePreset.cancel')}
-        </button>
-        <button
-          type="button"
-          disabled={count === 0}
-          className="px-3 py-1.5 rounded-md bg-accent text-button-text font-semibold hover:bg-accent-hover disabled:bg-gray-500 disabled:text-white disabled:cursor-not-allowed transition-colors"
-          onClick={() => void enterLutStudio(getActionPaths())}
-        >
+        </Button>
+        <Button disabled={count === 0} className={BAR_BUTTON} onClick={() => void enterLutStudio(getActionPaths())}>
           {t('lutStudio.pick.add', { count })}
-        </button>
+        </Button>
       </div>
     </div>
   );

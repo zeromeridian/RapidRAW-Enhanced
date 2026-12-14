@@ -14,12 +14,13 @@ import {
 } from '../../utils/adjustments';
 import { Theme, OPTION_SEPARATOR } from '../ui/AppProperties';
 import { useContextMenu } from '../../context/ContextMenuContext';
+import CurveChannelPicker, { CURVE_CHANNEL_COLORS } from '../ui/CurveChannelPicker';
 import Text from '../ui/Text';
 import Slider from '../ui/Slider';
 import Dropdown from '../ui/Dropdown';
 import ConfirmModal from '../modals/ConfirmModal';
 import PresetNameModal from '../modals/PresetNameModal';
-import { TextColors, TextVariants, TextWeights } from '../../types/typography';
+import { TextVariants } from '../../types/typography';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { canvasToolState, useEditorStore } from '../../store/useEditorStore';
 import { buildParametricPoints } from '../../utils/toneCurve';
@@ -505,10 +506,10 @@ export default function CurveGraph({
 
   const channelConfig: ChannelConfig = useMemo(
     () => ({
-      luma: { color: 'var(--color-accent)', data: histogram?.luma },
-      red: { color: '#FF6B6B', data: histogram?.red },
-      green: { color: '#6BCB77', data: histogram?.green },
-      blue: { color: '#4D96FF', data: histogram?.blue },
+      luma: { color: CURVE_CHANNEL_COLORS[ActiveChannel.Luma], data: histogram?.luma },
+      red: { color: CURVE_CHANNEL_COLORS[ActiveChannel.Red], data: histogram?.red },
+      green: { color: CURVE_CHANNEL_COLORS[ActiveChannel.Green], data: histogram?.green },
+      blue: { color: CURVE_CHANNEL_COLORS[ActiveChannel.Blue], data: histogram?.blue },
     }),
     [histogram],
   );
@@ -920,40 +921,7 @@ export default function CurveGraph({
           </button>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          {Object.keys(channelConfig).map((channel: any) => {
-            const selected = activeChannel === channel;
-            const channelLabel = t(`adjustments.curves.channels.${channel}`);
-            const isAdjusted = isChannelAdjusted(channel as ActiveChannel);
-            return (
-              <div key={channel} className="flex flex-col items-center gap-1.5">
-                <button
-                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
-                    selected ? 'ring-2 ring-offset-2 ring-offset-surface ring-accent' : 'bg-surface-secondary'
-                  } ${channel === ActiveChannel.Luma ? 'text-text-primary' : ''}`}
-                  onClick={() => setActiveChannel(channel as ActiveChannel)}
-                  type="button"
-                  style={{
-                    backgroundColor:
-                      channel !== ActiveChannel.Luma && !selected ? channelConfig[channel].color + '40' : undefined,
-                  }}
-                  title={t(isAdjusted ? 'adjustments.curves.channelTitleAdjusted' : 'adjustments.curves.channelTitle', {
-                    channel: channelLabel,
-                  })}
-                >
-                  <Text variant={TextVariants.small} color={TextColors.primary} weight={TextWeights.bold}>
-                    {channelLabel.charAt(0).toUpperCase()}
-                  </Text>
-                </button>
-                <span
-                  aria-hidden="true"
-                  className={`w-1 h-1 rounded-full transition-opacity ${isAdjusted ? 'opacity-100' : 'opacity-0'}`}
-                  style={{ backgroundColor: channelConfig[channel].color }}
-                />
-              </div>
-            );
-          })}
-        </div>
+        <CurveChannelPicker value={activeChannel} onChange={setActiveChannel} isAdjusted={isChannelAdjusted} />
       </div>
 
       <div className="relative">

@@ -143,7 +143,10 @@ then its ThisIsRAW path:
   - `src-tauri/src/range.rs` → `src-tauri/src/lut_studio/range.rs`,
     copied, then one path changed (`crate::preview` → `super::preview`).
   - `ui/src/controls.tsx` → `src/components/lutStudio/controls.tsx`: the
-    colour wheel and curve editor only, restyled. Huebend's slider and
+    colour wheel and curve editor only, restyled; the curve's colour is
+    set as a style, so it can be a theme variable. The Grade's curve
+    channels use TIR's `ui/CurveChannelPicker` and Develop's channel
+    colours (`LayerPanels.tsx`), not Huebend's segmented RGB/R/G/B. Huebend's slider and
     segmented buttons are replaced by ThisIsRAW's `Slider` and
     `SegmentedSwitch`.
   - `ui/src/panels.tsx` → `src/components/lutStudio/LayerPanels.tsx`

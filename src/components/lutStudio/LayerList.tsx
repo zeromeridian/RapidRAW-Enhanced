@@ -3,9 +3,10 @@ import clsx from 'clsx';
 import { ArrowDown, ArrowUp, Box, Eye, EyeOff, Lock, Plus, Trash2 } from 'lucide-react';
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import Button from '../ui/Button';
 import Text from '../ui/Text';
 import { OPTION_SEPARATOR } from '../ui/AppProperties';
-import { BUTTON_CLASS } from './styles';
+import { HEADING_CLASS, SECONDARY_BUTTON } from './styles';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import {
   addLutLayer,
@@ -321,7 +322,9 @@ export default function LayerList({ project }: { project: Project }) {
   return (
     <div className="flex flex-col min-h-0 flex-1">
       <div className="flex items-center justify-between px-3 pt-2">
-        <Text variant={TextVariants.label}>{t('lutStudio.layers.title')}</Text>
+        <Text variant={TextVariants.heading} className={HEADING_CLASS}>
+          {t('lutStudio.layers.title')}
+        </Text>
         <button
           type="button"
           aria-label={t('lutStudio.layers.add')}
@@ -351,19 +354,19 @@ export default function LayerList({ project }: { project: Project }) {
         {isEmpty && (
           <div className="flex flex-col gap-2 p-2">
             <Text variant={TextVariants.small}>{t('lutStudio.layers.empty')}</Text>
-            <div className="flex flex-wrap gap-1.5">
-              <button type="button" onClick={() => addLutLayer('grade')} className={BUTTON_CLASS}>
+            <div className="flex flex-col gap-2">
+              <Button className={SECONDARY_BUTTON} onClick={() => addLutLayer('grade')}>
                 {t('lutStudio.layers.addGrade')}
-              </button>
-              <button type="button" onClick={() => addLutLayer('tirRecipe')} className={BUTTON_CLASS}>
+              </Button>
+              <Button className={SECONDARY_BUTTON} onClick={() => addLutLayer('tirRecipe')}>
                 {t('lutStudio.layers.addRecipe')}
-              </button>
-              <button type="button" onClick={() => addLutLayer('points')} className={BUTTON_CLASS}>
+              </Button>
+              <Button className={SECONDARY_BUTTON} onClick={() => addLutLayer('points')}>
                 {t('lutStudio.layers.addPoints')}
-              </button>
-              <button type="button" onClick={importLutBase} className={BUTTON_CLASS}>
+              </Button>
+              <Button className={SECONDARY_BUTTON} onClick={importLutBase}>
                 {t('lutStudio.layers.addBase')}
-              </button>
+              </Button>
             </div>
           </div>
         )}

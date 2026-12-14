@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.192.3-dev-lutstudio — 2026-12-14
+
+### LUT Studio
+
+- All LUT Studio buttons now look like the rest of ThisIsRAW: the Base
+  cube and Turn into Sliders actions, the empty layer list's add
+  buttons, Show where it applies, Set Radius, Show the Test Chart, Add
+  Photos… and the bars above the preview and the Library.
+- Export size spans the panel, so 17³, 33³ and 65³ are easy to read and
+  click.
+- The Grade's curve uses Develop's round RGB, R, G and B buttons and
+  channel colors, with a dot on each channel you have changed; the
+  selected RGB button no longer looks blank.
+- Section titles, field labels and hints follow ThisIsRAW's text sizes,
+  so Name, Export size and Title in the .cube match Intensity.
+- Notes that need attention are outlined, so their buttons stand out.
+
 ## 1.192.2-dev-lutstudio — 2026-12-14
 
 ### LUT Studio
