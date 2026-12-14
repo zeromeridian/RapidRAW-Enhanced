@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.191.1-dev-lutstudio — 2026-12-14
+
+### LUT Studio
+
+- The preview's toolbar now looks like Develop's: Before, Split and
+  After, Check Accuracy, Words and Numbers, and the point tools (Pick
+  Color, Show Area, Markers) are icon buttons in one row, with their
+  names and keys in the tooltips.
+
 ## 1.191.0-dev-lutstudio — 2026-12-14
 
 ### LUT Studio

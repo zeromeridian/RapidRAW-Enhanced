@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { ImagePlus, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Hash, ImagePlus, Loader2, ScanEye, SquareSplitHorizontal, Trash2, Type } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import Filmstrip from '../panel/Filmstrip';
+import { TOOLBAR_ROW } from '../panel/editor/EditorToolbar';
 import Text from '../ui/Text';
-import SegmentedSwitch from '../ui/SegmentedSwitch';
+import { TOOLBAR_ICON_SIZE, ToolbarDivider, toolbarButtonClass } from '../ui/Toolbar';
 import { ImageFile, Invokes, ThumbnailAspectRatio } from '../ui/AppProperties';
 import ExportLutModal from './ExportLutModal';
 import LayerInspector from './LayerInspector';
@@ -15,7 +18,7 @@ import PointTools from './PointTools';
 import ProjectSettings from './ProjectSettings';
 import TestChartTile from './TestChartTile';
 import { Readout } from './ToneRange';
-import { BUTTON_CLASS } from './styles';
+import { PRIMARY_BUTTON_CLASS } from './styles';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
@@ -60,8 +63,17 @@ const LIVE_LATTICE_SIZE = 33;
 /** …and this long after the last change, the export size, so it shows exactly the cube that is exported. */
 const SETTLE_MS = 180;
 
-const COMPARE_MODES: ReadonlyArray<CompareMode> = ['before', 'split', 'after'];
-const READOUT_MODES: ReadonlyArray<ReadoutMode> = ['words', 'numbers'];
+/** The preview's views, as toolbar tiles (Before shows the photo without the look, as Develop's Show Original). */
+const COMPARE_MODES: ReadonlyArray<{ mode: CompareMode; Icon: LucideIcon }> = [
+  { mode: 'before', Icon: EyeOff },
+  { mode: 'split', Icon: SquareSplitHorizontal },
+  { mode: 'after', Icon: Eye },
+];
+/** How readouts read: a short description or numbers. */
+const READOUT_MODES: ReadonlyArray<{ mode: ReadoutMode; Icon: LucideIcon }> = [
+  { mode: 'words', Icon: Type },
+  { mode: 'numbers', Icon: Hash },
+];
 
 /** The core's param defaults, fetched once. */
 let defaultsRequest: Promise<LayerDefaults> | null = null;
@@ -360,30 +372,55 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
 
       <main className="flex-1 flex flex-col min-w-0 min-h-0 gap-2">
         <div className="flex-1 flex flex-col min-h-0 bg-bg-secondary rounded-lg">
-          <div className="flex items-center justify-between gap-2 p-2">
-            <SegmentedSwitch
-              onChange={(mode) => useLutStudioStore.setState({ compareMode: mode })}
-              options={COMPARE_MODES.map((mode) => ({ value: mode, label: t(`lutStudio.preview.${mode}`) }))}
-              value={compareMode}
-            />
-            <div className="flex items-center gap-3">
+          <div className={clsx('shrink-0 flex items-center justify-between gap-4 compact:gap-2', TOOLBAR_ROW)}>
+            <div className="flex items-center gap-2 min-w-0">
+              {COMPARE_MODES.map(({ mode, Icon }) => (
+                <button
+                  type="button"
+                  key={mode}
+                  aria-label={t(`lutStudio.preview.${mode}`)}
+                  aria-pressed={compareMode === mode}
+                  onClick={() => useLutStudioStore.setState({ compareMode: mode })}
+                  data-tooltip={t(`lutStudio.preview.${mode}`)}
+                  className={toolbarButtonClass(compareMode === mode)}
+                >
+                  <Icon size={TOOLBAR_ICON_SIZE} />
+                </button>
+              ))}
+              {points && !sideLattice && <PointTools />}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
               {(photo.isLoading || isBaking) && (
-                <Text variant={TextVariants.small}>{t('lutStudio.preview.rendering')}</Text>
+                <Loader2
+                  size={TOOLBAR_ICON_SIZE}
+                  className="text-text-secondary animate-spin"
+                  aria-label={t('lutStudio.preview.rendering')}
+                />
               )}
               <button
                 type="button"
+                aria-label={t('lutStudio.accuracy.check')}
                 onClick={() => void accuracyCheck.run()}
                 disabled={accuracyCheck.result === 'checking'}
-                data-tooltip={t('lutStudio.accuracy.tooltip')}
-                className={BUTTON_CLASS}
+                data-tooltip={`${t('lutStudio.accuracy.check')}: ${t('lutStudio.accuracy.tooltip')}`}
+                className={toolbarButtonClass()}
               >
-                {t('lutStudio.accuracy.check')}
+                <ScanEye size={TOOLBAR_ICON_SIZE} />
               </button>
-              <SegmentedSwitch
-                onChange={setLutReadouts}
-                options={READOUT_MODES.map((mode) => ({ value: mode, label: t(`lutStudio.readouts.${mode}`) }))}
-                value={readouts}
-              />
+              <ToolbarDivider />
+              {READOUT_MODES.map(({ mode, Icon }) => (
+                <button
+                  type="button"
+                  key={mode}
+                  aria-label={t(`lutStudio.readouts.${mode}`)}
+                  aria-pressed={readouts === mode}
+                  onClick={() => setLutReadouts(mode)}
+                  data-tooltip={t(`lutStudio.readouts.${mode}`)}
+                  className={toolbarButtonClass(readouts === mode)}
+                >
+                  <Icon size={TOOLBAR_ICON_SIZE} />
+                </button>
+              ))}
             </div>
           </div>
           {rangeLayer && (
@@ -394,13 +431,12 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
               <button
                 type="button"
                 onClick={() => useLutStudioStore.setState({ isShowingRange: false })}
-                className="px-2 py-0.5 rounded text-xs bg-accent text-button-text"
+                className={PRIMARY_BUTTON_CLASS}
               >
                 {t('lutStudio.range.done')}
               </button>
             </div>
           )}
-          {points && !sideLattice && <PointTools />}
           <div className="relative flex-1 min-h-0">
             <LutPreview
               photo={photo.value}
