@@ -5,6 +5,11 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.0.1-fix-lint — 2026-12-15
+
+- Fixes the Linux and Windows builds, which failed the code check after
+  LUT Studio's quit guard was added. No change in how the app works.
+
 ## 2.0.0-dev-lutstudio — 2026-12-15
 
 ThisIsRAW 2.0: LUT Studio and the new interface.
