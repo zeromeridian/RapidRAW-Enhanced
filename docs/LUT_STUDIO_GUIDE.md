@@ -1,7 +1,7 @@
 # LUT Studio: How It Works
 
 This guide explains everything LUT Studio does, in plain words with
-worked examples. It describes ThisIsRAW `1.193.0`. LUT Studio is the
+worked examples. It describes ThisIsRAW `2.0.0`. LUT Studio is the
 third module, after Library and Develop. It began as the standalone
 Huebend app and now lives inside ThisIsRAW, so it previews your looks on
 your own photos exactly as ThisIsRAW renders them.
