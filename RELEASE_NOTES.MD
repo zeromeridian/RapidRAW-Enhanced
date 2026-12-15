@@ -5,6 +5,11 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.1.1-dev-lo-filename — 2026-12-15
+
+- Stacks of a RAW and its JPEG keep the photo you put on top after the
+  app restarts; before, some of them came back with the JPEG on top.
+
 ## 2.1.0-dev-lo-filename — 2026-12-15
 
 - Lights Out can show the photo's file name, with its extension, quietly

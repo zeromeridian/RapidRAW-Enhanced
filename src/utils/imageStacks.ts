@@ -153,10 +153,22 @@ export function mergeXmpImageStacks(stacks: ImageStack[], images: ImageFile[]): 
   const importedStacks: ImageStack[] = [];
   for (const [id, members] of membersByStack) {
     if (members.length < 2) continue;
-    members.sort((left, right) => (left.xmpStack?.order ?? 0) - (right.xmpStack?.order ?? 0));
-    const cover = members.find((member) => member.xmpStack?.isCover) || members[0];
     // XMP leaves out the stack's local-only members (exports) and its origin; keep what this install knows.
     const knownStack = stacks.find((stack) => stack.id === id);
+    // A RAW and its JPEG share one sidecar (`IMG_1.xmp`), so both read whichever stack fields were written last:
+    // the same order, and both or neither the cover. This install's own stack then settles what XMP cannot.
+    const knownIndex = (member: ImageFile) => knownStack?.paths.indexOf(member.path) ?? -1;
+    members.sort(
+      (left, right) =>
+        (left.xmpStack?.order ?? 0) - (right.xmpStack?.order ?? 0) || knownIndex(left) - knownIndex(right),
+    );
+    const claimedCovers = members.filter((member) => member.xmpStack?.isCover);
+    const cover =
+      claimedCovers.length === 1
+        ? claimedCovers[0]
+        : members.find((member) => member.path === knownStack?.coverPath) ||
+          members.find((member) => member.is_raw) ||
+          members[0];
     const localPaths = knownStack?.localPaths || [];
     const memberPaths = members.map((member) => member.path);
     importedStacks.push(
