@@ -5,6 +5,20 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.194.0-dev-lutstudio — 2026-12-15
+
+### LUT Studio
+
+- The preview now shows the steps ThisIsRAW applies after the LUT: Black
+  & White, the Zone Editor (the photo's and a custom profile's), grain
+  and mask blend modes. A Black & White photo stays Black & White while
+  you build a look for it, and every change stays live. Grain is drawn
+  at the preview's size, so its pattern is a close likeness rather than
+  the exported photo's grain pixel for pixel. The note that said these
+  steps were not shown is gone.
+- Add Photos… has moved to the bar above the preview, next to a new
+  Export LUT… button that does the same as File → Export LUT….
+
 ## 1.193.1-dev-lutstudio — 2026-12-15
 
 ### LUT Studio

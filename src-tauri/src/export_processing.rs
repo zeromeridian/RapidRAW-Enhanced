@@ -1251,7 +1251,6 @@ fn process_image_for_export_pipeline(
             warped_image: |_: &[MaskDefinition]| mask_photo,
             lut: lut_for_adjustments(state, js_adjustments),
             tonemapper_override: resolve_tonemapper_override_from_handle(app_handle, is_raw),
-            probe: None,
         },
         is_raw,
         debug_tag,
@@ -1267,8 +1266,6 @@ pub(crate) struct FullSizeInputs<'a, W> {
     pub warped_image: W,
     pub lut: Option<Arc<Lut>>,
     pub tonemapper_override: Option<u32>,
-    /// A stage of the render instead of its result (LUT Studio's `LutInput`); `None` for export.
-    pub probe: Option<SampleProbe>,
 }
 
 /// The full-size render of `js_adjustments` on `base_image`, as export makes it.
@@ -1284,6 +1281,83 @@ pub(crate) fn render_full_size<W>(
     debug_tag: &str,
     output_precision: RenderOutputPrecision,
 ) -> Result<DynamicImage, String>
+where
+    W: FnOnce(&[MaskDefinition]) -> Option<MaskPhoto>,
+{
+    with_full_size_job(
+        path,
+        base_image,
+        base_scale,
+        js_adjustments,
+        context,
+        inputs,
+        is_raw,
+        |job| job.render(None, debug_tag, output_precision),
+    )
+}
+
+/// A photo set up for full-size renders as export sets it up (frame, masks, edit), so stages
+/// of one render can share the setup (LUT Studio's preview photos, `lut_studio::render`).
+pub(crate) struct FullSizeJob<'a> {
+    context: &'a GpuContext,
+    lane: &'a GpuLane,
+    source: RenderSource<'a>,
+    mask_bitmaps: Vec<GrayImage>,
+    adjustments: AllAdjustments,
+    lut: Option<Arc<Lut>>,
+    profile: Option<Arc<crate::custom_profile::ProfileTable>>,
+    motion_blur: crate::motion_blur::MotionBlurs,
+}
+
+impl FullSizeJob<'_> {
+    /// The masks as the render reads them: bitmap `i` belongs to `adjustments().mask_adjustments[i]`.
+    pub fn mask_bitmaps(&self) -> &[GrayImage] {
+        &self.mask_bitmaps
+    }
+
+    /// The edit as the render reads it.
+    pub fn adjustments(&self) -> &AllAdjustments {
+        &self.adjustments
+    }
+
+    /// The render, or with `probe` one of its stages.
+    pub fn render(
+        &self,
+        probe: Option<SampleProbe>,
+        debug_tag: &str,
+        output_precision: RenderOutputPrecision,
+    ) -> Result<DynamicImage, String> {
+        process_on_lane(
+            self.context,
+            self.lane,
+            &self.source,
+            RenderRequest {
+                adjustments: self.adjustments,
+                mask_bitmaps: &self.mask_bitmaps,
+                lut: self.lut.clone(),
+                profile: self.profile.clone(),
+                roi: None,
+                probe,
+                motion_blur: self.motion_blur.clone(),
+            },
+            debug_tag,
+            output_precision,
+        )
+    }
+}
+
+/// Sets up `js_adjustments` on `base_image` for full-size renders and hands the job to `run`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn with_full_size_job<W, R>(
+    path: &str,
+    base_image: &DynamicImage,
+    base_scale: f32,
+    js_adjustments: &Value,
+    context: &GpuContext,
+    inputs: FullSizeInputs<W>,
+    is_raw: bool,
+    run: impl FnOnce(&FullSizeJob) -> R,
+) -> R
 where
     W: FnOnce(&[MaskDefinition]) -> Option<MaskPhoto>,
 {
@@ -1312,31 +1386,25 @@ where
         })
         .collect();
 
-    let mut all_adjustments =
+    let mut adjustments =
         get_adjustments_for_file(js_adjustments, is_raw, inputs.tonemapper_override, path);
-    all_adjustments.global.clear_preview_views();
+    adjustments.global.clear_preview_views();
 
-    process_on_lane(
+    run(&FullSizeJob {
         context,
-        inputs.lane,
-        &source,
-        RenderRequest {
-            adjustments: all_adjustments,
-            mask_bitmaps: &mask_bitmaps,
-            lut: inputs.lut,
-            profile: crate::custom_profile::table_for_adjustments(js_adjustments),
-            roi: None,
-            probe: inputs.probe,
-            motion_blur: crate::motion_blur::MotionBlurs::new(
-                js_adjustments,
-                (img_w, img_h),
-                crop_offset,
-                frame.render_extent,
-            ),
-        },
-        debug_tag,
-        output_precision,
-    )
+        lane: inputs.lane,
+        source,
+        mask_bitmaps,
+        adjustments,
+        lut: inputs.lut,
+        profile: crate::custom_profile::table_for_adjustments(js_adjustments),
+        motion_blur: crate::motion_blur::MotionBlurs::new(
+            js_adjustments,
+            (img_w, img_h),
+            crop_offset,
+            frame.render_extent,
+        ),
+    })
 }
 
 fn render_output_precision(

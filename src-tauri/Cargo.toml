@@ -120,6 +120,10 @@ project.workspace = true
 # LUT Studio's built-in test chart (`lut_studio/render.rs`); the crate has no dependencies.
 testkit.workspace = true
 
+[dev-dependencies]
+# LUT Studio's after-LUT parity test runs the preview's GLSL (`afterLut.glsl`) on wgpu.
+wgpu = { version = "30.0", features = ["glsl"] }
+
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 trash = "5.2.6"
 tauri-plugin-single-instance = "2.4.2"

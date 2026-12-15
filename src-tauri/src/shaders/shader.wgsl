@@ -2037,6 +2037,34 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         clamp(color_from_texture, vec3<f32>(0.0), vec3<f32>(1.0)),
         is_raw == 0u
     );
+    let zone_smoothing_factor = zone_tint_smoothing_factor(
+        absolute_coord,
+        is_raw,
+        adjustments.global.zone_tint.smoothing.x
+    );
+    // LUT Studio's preview runs the steps after the LUT itself; these probes give it what those
+    // steps read that does not depend on the LUT.
+    if (SAMPLE_PROBE == SAMPLE_PROBE_BLEND_BACKDROP) {
+        // `blend_colors` clamps its backdrop, so the stored 0–1 value is exactly what it reads.
+        let backdrop = select(
+            blend_backdrop_rgb,
+            monochrome_blend_backdrop(blend_backdrop_rgb, absolute_coord, is_raw, zone_smoothing_factor),
+            adjustments.global.monochrome == 1u
+        );
+        store_output(id.xy, vec4<f32>(clamp(backdrop, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0));
+        return;
+    }
+    if (SAMPLE_PROBE == SAMPLE_PROBE_ZONE_SMOOTHING) {
+        // The photo's and the profile's factors, each as f / (1 + f) so any factor fits in 0–1.
+        let profile_factor = zone_tint_smoothing_factor(
+            absolute_coord,
+            is_raw,
+            adjustments.global.profile_zone_tint.smoothing.x
+        );
+        let factors = vec2<f32>(zone_smoothing_factor, profile_factor);
+        store_output(id.xy, vec4<f32>(factors / (1.0 + factors), 0.0, 1.0));
+        return;
+    }
 
     var t_exposure = adjustments.global.exposure;
     var t_brightness = adjustments.global.brightness;
@@ -2460,11 +2488,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     // After every tonal step and the Black & White conversion, before grain, so the zones
     // follow the tones on screen and grain stays neutral.
-    let zone_smoothing_factor = zone_tint_smoothing_factor(
-        absolute_coord,
-        is_raw,
-        adjustments.global.zone_tint.smoothing.x
-    );
     if (SAMPLE_PROBE == SAMPLE_PROBE_ZONE_TINT) {
         // Red: the pixel's L (the pickers); green: the smoothed L the colour is weighed by
         // (the mask preview).
@@ -2510,8 +2533,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             let influence = get_mask_influence(i, absolute_coord);
             if (influence > 0.001) {
                 if (!backdrop_ready) {
-                    backdrop_rgb = apply_zone_tints(
-                        monochrome_srgb(backdrop_rgb),
+                    backdrop_rgb = monochrome_blend_backdrop(
+                        backdrop_rgb,
                         absolute_coord,
                         is_raw,
                         zone_smoothing_factor

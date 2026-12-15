@@ -11,6 +11,8 @@ const SAMPLE_PROBE_POINT_COLOR: u32 = 4u;
 const SAMPLE_PROBE_ZONE_TINT: u32 = 5u;
 const SAMPLE_PROBE_WHITE_BALANCE: u32 = 6u;
 const SAMPLE_PROBE_LUT_INPUT: u32 = 7u;
+const SAMPLE_PROBE_BLEND_BACKDROP: u32 = 8u;
+const SAMPLE_PROBE_ZONE_SMOOTHING: u32 = 9u;
 
 // The hue (0-1), saturation and value `apply_hsl_panel` weighs its bands by;
 // neutral pixels, which it leaves alone, read as zero.

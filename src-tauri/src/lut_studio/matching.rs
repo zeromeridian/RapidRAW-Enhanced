@@ -349,7 +349,7 @@ pub fn strip(
                     .map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16);
                 image::Rgba([r, g, b, u16::MAX])
             });
-            out.extend(rgba16_bytes(&graded, false));
+            out.extend(rgba16_bytes(&graded));
         }
     }
     Ok(out)
@@ -453,7 +453,7 @@ mod tests {
         let w = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
         let h = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
         assert_eq!((w, h), (96, 64));
-        assert_eq!(bytes.len(), 4 + 2 * (12 + w * h * 8));
+        assert_eq!(bytes.len(), 4 + 2 * (8 + w * h * 8));
     }
 
     #[test]

@@ -15,7 +15,7 @@ mod points;
 mod preview;
 pub mod quit;
 mod range;
-mod render;
+pub(crate) mod render;
 #[cfg(test)]
 mod reopen;
 mod words;

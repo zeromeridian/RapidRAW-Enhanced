@@ -94,14 +94,19 @@ then its ThisIsRAW path:
   - `ui/src/api.ts` → `src/utils/lutStudio/api.ts`. It calls ThisIsRAW's
     commands, and preview photos come from ThisIsRAW's renderer.
   - `ui/src/preview/renderer.ts` → `src/utils/lutStudio/renderer.ts`.
-    Photos upload as 16-bit floats; `measure` is Huebend's.
+    Photos upload as 16-bit floats. The photo is graded at its own size
+    first (look, then ThisIsRAW's steps after the LUT from
+    `src/utils/lutStudio/afterLut.glsl`, a TIR-only file), then drawn
+    scaled; `measure` runs that grading pass with the steps off.
   - `ui/src/preview/check.ts` → `src/utils/lutStudio/check.ts`, without
     `formatCheck` (the result is worded in `words.ts`).
   - `ui/src/preview/Preview.tsx` →
     `src/components/lutStudio/LutPreview.tsx`, restyled with ThisIsRAW's
     Tailwind classes; the split's corner labels are a prop, point markers
-    and the pick surface come in as an `overlay`, and `measureRef` lends
-    the renderer to the accuracy check.
+    and the pick surface come in as an `overlay`, `measureRef` lends
+    the renderer to the accuracy check, and `showsStepsAfterLut` turns
+    ThisIsRAW's steps after the LUT off while it shows where a layer or
+    point applies.
   - `src-tauri/src/points.rs` → `src-tauri/src/lut_studio/points.rs`:
     pick, point info, area bake and the banding check. Results carry
     numbers and codes (`BandingPath`, `ColourName`), not English text.

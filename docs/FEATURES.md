@@ -1121,13 +1121,16 @@ details are in `RELEASE_NOTES.MD`.
   the cube's title. Readouts in Words or Numbers.
 - The LUT is previewed on Library photos as ThisIsRAW renders them up to
   the LUT, with Before, Split and After views. The photos come from the
-  Library selection when the module opens and from **Add Photos…**, which
-  picks from anywhere in the Library; the photo open in Develop shows its
-  current edit. It bakes 33³ while a control moves and the export size
-  once it settles. Monochrome, Zone Editor, grain and mask blend modes come
-  after the LUT and are not shown; a note says so.
-- **Export LUT** writes the cube into a LUT group with the project beside
-  it, so it appears in Looks → LUTs at once; an existing LUT is replaced
+  Library selection when the module opens and from **Add Photos…** above
+  the preview, which picks from anywhere in the Library; the photo open in
+  Develop shows its current edit. It bakes 33³ while a control moves and
+  the export size once it settles. The steps after the LUT (Black & White,
+  the photo's and the profile's Zone Editor, grain, mask blend modes) run
+  live in the preview after the look, as in Develop; grain is drawn at
+  preview size.
+- **Export LUT** (File menu or the button above the preview) writes the
+  cube into a LUT group with the project beside it, so it appears in
+  Looks → LUTs at once; an existing LUT is replaced
   only after asking. It suggests the LUT the project was exported as (the
   last export, or the LUT opened with Edit in LUT Studio), so a changed
   version replaces it. Photos get the LUT in Looks → LUTs; LUT Studio

@@ -130,15 +130,28 @@ export interface Lattice {
   data: Float32Array;
 }
 
-/** A preview photo as ThisIsRAW feeds it to a LUT (`render.rs`). */
+/** What the steps after the LUT (Black & White, Zone tints, grain, mask blend modes) read for a preview photo,
+ *  besides the colour through the LUT (`render.rs`, `preview_bytes`); each plane is the photo's size, top row
+ *  first. */
+export interface AfterLut {
+  /** `afterLut.glsl`'s `AfterLut`, laid out as its uniform block. */
+  settings: Uint8Array;
+  /** The blend backdrop, RGB, 0–65535; present when a mask has a blend mode. */
+  backdrop: Uint16Array | null;
+  /** The photo's and the profile's Zone smoothing factors, RG, as `SampleProbe::ZoneSmoothing` stores them. */
+  smoothing: Uint16Array | null;
+  /** One influence plane (0–255) per mask the settings list. */
+  masks: Uint8Array[];
+}
+
+/** A photo as ThisIsRAW feeds it to a LUT (`render.rs`). */
 export interface Photo {
   width: number;
   height: number;
   /** RGBA, 0–1, top row first. */
   pixels: Float32Array;
-  /** The photo's edit uses Black & White, Zone tints, grain or a mask blend mode, which run after the LUT
-   *  and so are missing from the preview. */
-  usesStepsAfterLut: boolean;
+  /** The steps after the LUT, for a preview photo whose edit has any. */
+  afterLut: AfterLut | null;
 }
 
 export type LayerDefaults = { tirRecipe: Params; grade: Params };
@@ -341,7 +354,7 @@ export const wheelRing = (count: number) => invoke<string[]>(Invokes.LutStudioWh
 /** The photo at `path` through its edit up to the LUT; `activeAdjustments` is Develop's edit when `path` is
  *  the photo open there, which may not be saved yet. */
 export const renderPhoto = async (path: string, activeAdjustments: unknown) =>
-  photoFrom(await invoke<ArrayBuffer>(Invokes.LutStudioRenderPhoto, { path, activeAdjustments }));
+  previewPhotoFrom(await invoke<ArrayBuffer>(Invokes.LutStudioRenderPhoto, { path, activeAdjustments }));
 
 let chartRequest: Promise<Photo> | null = null;
 
@@ -392,15 +405,48 @@ export async function matchStrip(project: Project, params: Params, active: Activ
 }
 
 /** A photo's size in `render.rs`'s 16-bit format. */
-const photoBytes = (photo: Photo) => 12 + photo.width * photo.height * 8;
+const photoBytes = (photo: Photo) => 8 + photo.width * photo.height * 8;
 
 /** A photo from `render.rs`'s 16-bit format, starting `at` bytes into `buf`. */
 function photoFrom(buf: ArrayBuffer, at = 0): Photo {
   const view = new DataView(buf, at);
   const width = view.getUint32(0, true);
   const height = view.getUint32(4, true);
-  const values = new Uint16Array(buf, at + 12, width * height * 4);
+  const values = new Uint16Array(buf, at + 8, width * height * 4);
   const pixels = new Float32Array(values.length);
   for (let i = 0; i < values.length; i++) pixels[i] = values[i] / 65535;
-  return { width, height, pixels, usesStepsAfterLut: view.getUint32(8, true) === 1 };
+  return { width, height, pixels, afterLut: null };
+}
+
+/** `preview_bytes`' flags. */
+const ANY_STEP = 1;
+const HAS_BACKDROP = 2;
+const HAS_SMOOTHING = 4;
+
+/** A preview photo (`render.rs`, `preview_bytes`): the photo, then what its steps after the LUT read. */
+function previewPhotoFrom(buf: ArrayBuffer): Photo {
+  const photo = photoFrom(buf);
+  let at = photoBytes(photo);
+  const view = new DataView(buf, at);
+  const flags = view.getUint32(0, true);
+  const maskCount = view.getUint32(4, true);
+  const settingsLength = view.getUint32(8, true);
+  at += 16;
+  if (!(flags & ANY_STEP)) return photo;
+  const settings = new Uint8Array(buf, at, settingsLength);
+  at += settingsLength;
+  const pixelCount = photo.width * photo.height;
+  const plane = (channels: number) => {
+    const values = new Uint16Array(buf, at, pixelCount * channels);
+    at += values.byteLength;
+    return values;
+  };
+  const backdrop = flags & HAS_BACKDROP ? plane(3) : null;
+  const smoothing = flags & HAS_SMOOTHING ? plane(2) : null;
+  const masks = Array.from({ length: maskCount }, () => {
+    const values = new Uint8Array(buf, at, pixelCount);
+    at += pixelCount;
+    return values;
+  });
+  return { ...photo, afterLut: { settings, backdrop, smoothing, masks } };
 }

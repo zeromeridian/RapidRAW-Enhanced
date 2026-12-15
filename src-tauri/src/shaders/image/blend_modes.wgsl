@@ -57,6 +57,12 @@ fn vivid_light_channel(backdrop: f32, source: f32) -> f32 {
     return color_dodge_channel(backdrop, 2.0 * (source - 0.5));
 }
 
+// A Black & White photo's backdrop: monochrome and zone-tinted like the photo, so a blend
+// cannot reintroduce colour and keeps the Zone Tint.
+fn monochrome_blend_backdrop(backdrop: vec3<f32>, coord: vec2<u32>, is_raw: u32, smoothing_factor: f32) -> vec3<f32> {
+    return apply_zone_tints(monochrome_srgb(backdrop), coord, is_raw, smoothing_factor);
+}
+
 fn blend_colors(backdrop_input: vec3<f32>, source_input: vec3<f32>, mode: u32) -> vec3<f32> {
     let backdrop = clamp(backdrop_input, vec3<f32>(0.0), vec3<f32>(1.0));
     let source = clamp(source_input, vec3<f32>(0.0), vec3<f32>(1.0));

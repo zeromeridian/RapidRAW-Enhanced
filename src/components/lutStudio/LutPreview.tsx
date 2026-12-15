@@ -21,6 +21,9 @@ interface LutPreviewProps {
   mode: CompareMode;
   split: number;
   onSplit(split: number): void;
+  /** Runs the steps ThisIsRAW applies after the LUT (Black & White, Zone tints, grain, mask blend modes) when
+   *  the photo's edit has any; off while the preview shows where a layer or point applies. */
+  showsStepsAfterLut: boolean;
   /** Set to the renderer's `measure` while the preview exists, for Check Accuracy. */
   measureRef?: { current: PreviewRenderer['measure'] | null };
   /** Drawn over the photo (point markers, Pick colour). Elements that take pointer input stop it, so it
@@ -31,9 +34,9 @@ interface LutPreviewProps {
 const TAG_CLASS = 'absolute px-2 py-0.5 rounded bg-black/60 text-white text-xs font-semibold pointer-events-none';
 
 /**
- * The photo through the baked look, with a draggable before/after split. Adapted from Huebend's
- * `ui/src/preview/Preview.tsx` (`src-tauri/crates/lut_studio/SOURCE.md`): ThisIsRAW's styles and strings, and
- * the corner labels as props.
+ * The photo through the baked look and the steps ThisIsRAW runs after it, with a draggable before/after
+ * split. Adapted from Huebend's `ui/src/preview/Preview.tsx` (`src-tauri/crates/lut_studio/SOURCE.md`):
+ * ThisIsRAW's styles and strings, and the corner labels as props.
  */
 export default function LutPreview({
   photo,
@@ -43,6 +46,7 @@ export default function LutPreview({
   mode,
   split,
   onSplit,
+  showsStepsAfterLut,
   measureRef,
   overlay,
 }: LutPreviewProps) {
@@ -55,7 +59,7 @@ export default function LutPreview({
   const draw = () => {
     const r = renderer.current;
     if (!r) return;
-    r.draw(mode, split);
+    r.draw(mode, split, showsStepsAfterLut);
     const next = r.rect;
     setRect((old) =>
       old.x === next.x && old.y === next.y && old.w === next.w && old.h === next.h ? old : { ...next },

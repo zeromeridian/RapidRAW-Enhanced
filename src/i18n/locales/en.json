@@ -2377,8 +2377,7 @@
       "after": "After",
       "before": "Before",
       "rendering": "Rendering…",
-      "split": "Split",
-      "stepsAfterLut": "This photo's edit uses monochrome, Zone Editor, grain or mask blend modes. They come after the LUT, so they are not shown here."
+      "split": "Split"
     },
     "project": {
       "cubeTitle": "Title in the .cube",

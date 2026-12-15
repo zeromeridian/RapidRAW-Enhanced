@@ -38,8 +38,8 @@ LUT Studio itself never changes a photo.
 | **Header** (top left) | The project's name, a • when it has unsaved changes, and where it is saved ("Not saved" until it is). |
 | **Layers** (left) | The steps of the look, top to bottom = applied first to last. The **+** button adds a layer or a base cube. Each row has an eye (on/off) and shows its type, blend mode and tone range when they are not the default. |
 | **Project** (left, under the layers) | Name, Intensity, Export size and the Title written into the `.cube`. |
-| **Preview** (centre) | The shown photo with the look, in Before, Split or After. Above it: the compare buttons, the point tools (for a points layer), Check Accuracy, Match References and the Words / Numbers switch. |
-| **Filmstrip** (bottom) | The preview photos, **Add Photos…**, and the built-in **test chart** as the last tile. |
+| **Preview** (centre) | The shown photo with the look, in Before, Split or After. Above it: the compare buttons and the point tools (for a points layer) on the left; on the right **Add Photos…**, **Export LUT…**, then Check Accuracy, Match References and the Words / Numbers switch. |
+| **Filmstrip** (bottom) | The preview photos, and the built-in **test chart** as the last tile. |
 | **Inspector** (right) | The selected layer's settings: name, Opacity, Blend, Tone range, Move up / Move down / Duplicate / Delete, then its own controls. In Match References it becomes the Match panel. |
 | **Menus** | File: New Project, Open Project…, Open Recent, Save Project, Save Project As…, Add Photos…, Export LUT…. Edit: Undo and Redo for the project. View: Before, Split, After. |
 
@@ -67,8 +67,21 @@ Black & White, the Zone Editor, grain and mask blend modes. The preview
 photos are rendered by ThisIsRAW up to exactly that point, so what you
 see in LUT Studio is what the LUT will do to that photo in Develop. A
 photo that already has a LUT shows LUT Studio's look instead of its own.
-The steps after the LUT are not shown yet: a note under the preview says
-so when the photo uses one of them.
+The steps after the LUT are shown too: the preview runs them on the
+photo after the look, as Develop does, so a Black & White photo stays
+Black & White while you build a look for it. Grain is the exception in
+one detail: it looks like the photo's grain but is drawn at the
+preview's size, so its pattern is not the exported photo's grain
+pixel for pixel. Before shows the photo with those steps but without the
+look.
+
+### Example: a look for a Black & White photo
+
+A photo is set to Black & White with a warm Zone Editor tint in the
+highlights. In LUT Studio it shows in Black & White with that tint. Add
+a Grade and push Contrast: the photo's tones change in black and white,
+and the tint stays on the highlights, as it will in Develop once the LUT
+is applied there.
 
 ### Example 1: a first look
 
@@ -339,12 +352,16 @@ new layer's Opacity to 70 % for a softer version.
 ## The preview
 
 - **Preview photos** come from the Library: the selection when you open
-  the module, and **Add Photos…**, which shows the Library so you can
-  pick from any folder or album (**Add N Photos** confirms). Right-click a
-  photo in the filmstrip → **Remove from Preview Photos**.
-- Each photo is rendered by ThisIsRAW with its own edit up to the LUT
-  (see "How a look is built"); the photo open in Develop shows its
-  current edit.
+  the module, and **Add Photos…** (above the preview, on the right),
+  which shows the Library so you can pick from any folder or album
+  (**Add N Photos** confirms). Right-click a photo in the filmstrip →
+  **Remove from Preview Photos**.
+- Each photo is rendered by ThisIsRAW with its own edit up to the LUT,
+  and the steps after the LUT run on the look in the preview (see "How a
+  look is built"); the photo open in Develop shows its current edit.
+- **Show where it applies** and **Show area** show the look alone,
+  without the steps after the LUT, so the highlighted area is not
+  turned Black & White or tinted.
 - **The test chart** (last tile) shows hue sweeps, a grey ramp, skin and
   sky patches, primaries, near-black and near-white steps: the places
   where looks usually go wrong.
@@ -386,7 +403,8 @@ remembered.
 
 ## Export LUT
 
-**File → Export LUT…** (Cmd/Ctrl+Shift+E) opens a dialog:
+**File → Export LUT…** (Cmd/Ctrl+Shift+E), or the **Export LUT…** button
+above the preview, opens a dialog:
 
 - **Name** and **group**: where the LUT goes in your LUTs. The dialog
   suggests the LUT this project was exported as: the last export in this
@@ -481,9 +499,11 @@ New Album).
 
 - **Can LUT Studio put the LUT on my photos?** No, on purpose: it makes
   the LUT, and you apply it in Develop → Looks → LUTs like any other.
-- **Why does the preview not show my Black & White conversion?** Black &
-  White, the Zone Editor, grain and mask blend modes come after the LUT
-  in ThisIsRAW, and the preview does not show them yet; a note says so.
+- **Does the preview show my Black & White conversion?** Yes. Black &
+  White, the Zone Editor (the photo's and a custom profile's), grain and
+  mask blend modes come after the LUT in ThisIsRAW, and the preview runs
+  them after the look, as Develop does. Grain looks the same but its
+  pattern is drawn at the preview's size.
 - **Why did my photo not change after I exported a new version?** It
   keeps its own copy of the old version. Click the LUT in Looks → LUTs to
   take the new one.

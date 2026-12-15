@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   Eye,
   EyeOff,
+  FileInput,
   Hash,
   ImagePlus,
   Images,
@@ -445,6 +446,18 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
                   aria-label={t('lutStudio.preview.rendering')}
                 />
               )}
+              <Button onClick={pickPreviewPhotos} className={`${SECONDARY_BUTTON} ${BAR_BUTTON}`}>
+                <ImagePlus size={16} />
+                {t('lutStudio.photos.add')}
+              </Button>
+              <Button
+                onClick={() => useLutStudioStore.setState({ isExportDialogOpen: true })}
+                className={`${SECONDARY_BUTTON} ${BAR_BUTTON}`}
+              >
+                <FileInput size={16} />
+                {t('lutStudio.menu.export')}
+              </Button>
+              <ToolbarDivider />
               <button
                 type="button"
                 aria-label={t('lutStudio.accuracy.check')}
@@ -498,6 +511,7 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
               mode={sideLattice ? 'split' : latticeView?.kind === 'area' ? 'after' : compareMode}
               split={split}
               onSplit={(next) => useLutStudioStore.setState({ split: next })}
+              showsStepsAfterLut={latticeView === null}
               measureRef={accuracyCheck.measureRef}
               overlay={
                 points && selectedId && !sideLattice && !isMatching
@@ -516,13 +530,9 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
               }
             />
           </div>
-          {(message || photo.value?.usesStepsAfterLut) && (
-            <Text
-              variant={TextVariants.small}
-              color={message ? TextColors.error : TextColors.secondary}
-              className="px-3 py-2"
-            >
-              {message ?? t('lutStudio.preview.stepsAfterLut')}
+          {message && (
+            <Text variant={TextVariants.small} color={TextColors.error} className="px-3 py-2">
+              {message}
             </Text>
           )}
           {accuracyCheck.result && (
@@ -541,13 +551,7 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
         </div>
 
         <div className="shrink-0 flex flex-col gap-1 p-2 bg-cell-ground rounded-lg" style={{ height: filmstripHeight }}>
-          <div className="flex items-center justify-between">
-            <Text variant={TextVariants.small}>{t('lutStudio.photos.title', { count: images.length })}</Text>
-            <Button onClick={pickPreviewPhotos} className={`${SECONDARY_BUTTON} ${BAR_BUTTON}`}>
-              <ImagePlus size={16} />
-              {t('lutStudio.photos.add')}
-            </Button>
-          </div>
+          <Text variant={TextVariants.small}>{t('lutStudio.photos.title', { count: images.length })}</Text>
           <div className="flex-1 min-h-0 flex gap-2">
             <div className="flex-1 min-w-0">
               {images.length > 0 ? (

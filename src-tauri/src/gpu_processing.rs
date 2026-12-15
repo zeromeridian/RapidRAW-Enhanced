@@ -58,10 +58,16 @@ pub enum SampleProbe {
     /// The colour a LUT is applied to: display-encoded, after the tone curves and the mask
     /// curves, before the LUT and everything after it (LUT Studio's preview photos).
     LutInput,
+    /// The backdrop the mask blend modes composite against, 0–1, made monochrome and
+    /// zone-tinted when the photo is Black & White (LUT Studio's preview runs the blends).
+    BlendBackdrop,
+    /// Zone Tint's mask smoothing factors, the photo's in red and the custom profile's in
+    /// green, each `f` stored as `f / (1 + f)` (LUT Studio's preview runs the tints).
+    ZoneSmoothing,
 }
 
 impl SampleProbe {
-    const COUNT: usize = 7;
+    const COUNT: usize = 9;
 
     fn index(self) -> usize {
         self as usize
@@ -3025,6 +3031,8 @@ mod tests {
             (SampleProbe::ZoneTint, "SAMPLE_PROBE_ZONE_TINT"),
             (SampleProbe::WhiteBalance, "SAMPLE_PROBE_WHITE_BALANCE"),
             (SampleProbe::LutInput, "SAMPLE_PROBE_LUT_INPUT"),
+            (SampleProbe::BlendBackdrop, "SAMPLE_PROBE_BLEND_BACKDROP"),
+            (SampleProbe::ZoneSmoothing, "SAMPLE_PROBE_ZONE_SMOOTHING"),
         ] {
             let constant = format!("const {name}: u32 = {}u;", probe.shader_value());
             assert!(source.contains(&constant), "missing `{constant}`");
@@ -3315,6 +3323,323 @@ mod tests {
         }
         eprintln!("LUT input parity: worst {:.3}/1023", worst * 1023.0);
         assert!(worst <= 1.0 / 1023.0, "worst {:.3}/1023", worst * 1023.0);
+    }
+
+    /// LUT Studio's preview runs the steps after the LUT itself (`afterLut.glsl`): on the
+    /// `LutInput` probe through the cube, with the `BlendBackdrop` and `ZoneSmoothing` probes and
+    /// the masks, the GLSL run here on wgpu matches the render with the cube applied within
+    /// 1/1023 (`LUT_STUDIO_PLAN.md` phase 7), for a colour and a Black & White photo with Zone
+    /// tints (the photo's and the profile's), a Black & White mask and blend modes. Grain is a
+    /// look-alike in the preview, so it is left out.
+    #[test]
+    fn after_lut_glsl_matches_the_rendered_steps_after_the_lut() {
+        use crate::lut_studio::render::AfterLutSteps;
+        use crate::zone_tint::ZoneTintSettings;
+
+        // The GLSL parses and validates without a GPU, so that much is checked everywhere.
+        let module = wgpu::naga::front::glsl::Frontend::default()
+            .parse(
+                &wgpu::naga::front::glsl::Options::from(wgpu::naga::ShaderStage::Compute),
+                &after_lut_test_source(),
+            )
+            .unwrap_or_else(|errors| panic!("afterLut.glsl does not parse: {errors:?}"));
+        wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::default(),
+        )
+        .validate(&module)
+        .expect("afterLut.glsl validates");
+
+        let Some(context) = headless_gpu_context() else {
+            eprintln!("No GPU adapter; skipping the after-LUT parity test.");
+            return;
+        };
+        let (width, height) = (96u32, 64u32);
+        let image =
+            image::DynamicImage::ImageRgb32F(image::ImageBuffer::from_fn(width, height, |x, y| {
+                let ripple = ((x * 7 + y * 13) % 89) as f32 / 88.0;
+                image::Rgb([x as f32 / 95.0, y as f32 / 63.0, ripple])
+            }));
+        let input = upload_test_image(&context, &image);
+        let processor = super::GpuProcessor::new(context.clone(), 256, 256).expect("processor");
+        let ramp = |value: &dyn Fn(u32, u32) -> f32| {
+            image::GrayImage::from_fn(width, height, |x, y| {
+                image::Luma([(value(x, y).clamp(0.0, 1.0) * 255.0).round() as u8])
+            })
+        };
+        let masks = [
+            ramp(&|x, _| x as f32 / (width - 1) as f32),
+            ramp(&|_, y| y as f32 / (height - 1) as f32),
+            ramp(&|x, y| 1.0 - (x as f32 - 48.0).hypot(y as f32 - 32.0) / 40.0),
+        ];
+        let mask_view = processor.mask_texture_view(&masks, width, height);
+        let cube = cube_io::Cube::from_fn(17, |[r, g, b]| {
+            [
+                r.powf(0.8) * 0.9 + 0.1 * b,
+                0.7 * g * g + 0.3 * r,
+                1.0 - (1.0 - b).powf(1.5) * 0.95,
+            ]
+        });
+        let lut = std::sync::Arc::new(crate::lut_processing::Lut {
+            size: cube.size as u32,
+            data: cube.data.iter().flatten().map(|&v| v as f32).collect(),
+        });
+        // An identity table, so the profile's Zone Editor runs (a profile needs a table).
+        let profile = std::sync::Arc::new(crate::custom_profile::ProfileTable {
+            size: 2,
+            data: (0..8)
+                .flat_map(|point| [point % 2, point / 2 % 2, point / 4].map(|v| v as f32))
+                .collect(),
+        });
+        let zone_tint = |strength: f32, smoothing: f32| {
+            let mut tint = ZoneTintSettings {
+                enabled: 1,
+                protect: 0.05,
+                luminance_weight_cap: 40.0,
+                has_luminance: 1,
+                smoothing: [smoothing, 0.0, 0.0, 0.0],
+                ..Default::default()
+            };
+            for n in 0..tint.zones.len() {
+                let angle = n as f32 * 0.7;
+                let centre = n as f32 / 10.0;
+                tint.zones[n] = [
+                    strength * angle.cos(),
+                    strength * angle.sin(),
+                    centre,
+                    1.0 / (2.0 * 0.07 * 0.07),
+                ];
+                tint.luminance[n / 4][n % 4] = 0.03 * (n as f32 * 1.3).sin();
+            }
+            tint
+        };
+
+        for monochrome in [0, 1] {
+            let mut adjustments = AllAdjustments::default();
+            adjustments.global.monochrome = monochrome;
+            adjustments.global.zone_tint = zone_tint(0.04, 1.5);
+            adjustments.global.has_profile = 1;
+            adjustments.global.profile_amount = 0.7;
+            adjustments.global.profile_zone_tint = zone_tint(0.03, 0.8);
+            adjustments.mask_count = 3;
+            adjustments.mask_adjustments[0].monochrome = 1;
+            adjustments.mask_adjustments[1].blend_mode = 10; // Soft Light
+            adjustments.mask_adjustments[2].blend_mode = 18; // Color
+            let render = |lut: Option<std::sync::Arc<crate::lut_processing::Lut>>,
+                          probe: Option<SampleProbe>|
+             -> Vec<u16> {
+                let mut adjustments = adjustments;
+                adjustments.global.has_lut = u32::from(lut.is_some());
+                adjustments.global.lut_intensity = 1.0;
+                let request = super::RenderRequest {
+                    adjustments,
+                    mask_bitmaps: &masks,
+                    lut,
+                    profile: Some(profile.clone()),
+                    roi: None,
+                    probe,
+                    motion_blur: Default::default(),
+                };
+                match processor
+                    .run(
+                        super::RenderInput::from_cache(&input),
+                        &mask_view,
+                        request,
+                        false,
+                        false,
+                        super::RenderOutputPrecision::SixteenBit,
+                    )
+                    .expect("render")
+                    .0
+                {
+                    super::RenderedPixels::U16(pixels) => pixels,
+                    super::RenderedPixels::U8(_) => unreachable!("16-bit render"),
+                }
+            };
+            let unit = |value: u16| f32::from(value) / 65535.0;
+            let rendered = render(Some(lut.clone()), None);
+            let lut_input = render(None, Some(SampleProbe::LutInput));
+            let backdrop = render(None, Some(SampleProbe::BlendBackdrop));
+            let smoothing = render(None, Some(SampleProbe::ZoneSmoothing));
+
+            let steps = AfterLutSteps::of(&adjustments);
+            assert_eq!(steps.masks, vec![0, 1, 2]);
+            let colours: Vec<[f32; 4]> = lut_input
+                .chunks(4)
+                .map(|read| {
+                    let [r, g, b] = cube.sample([0, 1, 2].map(|c| f64::from(unit(read[c]))));
+                    [r as f32, g as f32, b as f32, 1.0]
+                })
+                .collect();
+            let backdrops: Vec<[f32; 4]> = backdrop
+                .chunks(4)
+                .map(|p| [unit(p[0]), unit(p[1]), unit(p[2]), 1.0])
+                .collect();
+            let smoothings: Vec<[f32; 2]> = smoothing
+                .chunks(4)
+                .map(|p| [unit(p[0]), unit(p[1])])
+                .collect();
+            let influences: Vec<f32> = steps
+                .masks
+                .iter()
+                .flat_map(|&index| masks[index].as_raw().iter().map(|&v| f32::from(v) / 255.0))
+                .collect();
+            let finished = run_after_lut_glsl(
+                &context,
+                bytemuck::bytes_of(&steps.settings),
+                &colours,
+                &backdrops,
+                &smoothings,
+                &influences,
+            );
+            assert_ne!(
+                finished.iter().map(|p| p[..3].to_vec()).collect::<Vec<_>>(),
+                colours.iter().map(|p| p[..3].to_vec()).collect::<Vec<_>>(),
+                "the steps change the photo"
+            );
+
+            let mut worst = 0.0f32;
+            for (pixel, (expected, got)) in rendered.chunks(4).zip(&finished).enumerate() {
+                for c in 0..3 {
+                    let difference = (unit(expected[c]) - got[c].clamp(0.0, 1.0)).abs();
+                    assert!(
+                        difference <= 1.0 / 1023.0,
+                        "B&W {monochrome}, pixel {pixel}, channel {c}: {:.3}/1023",
+                        difference * 1023.0
+                    );
+                    worst = worst.max(difference);
+                }
+            }
+            eprintln!(
+                "After-LUT parity (B&W {monochrome}): worst {:.3}/1023",
+                worst * 1023.0
+            );
+        }
+    }
+
+    /// A compute shader running `afterLut.glsl`'s `after_lut` on each pixel, with this test's
+    /// planes as the host functions it reads.
+    fn after_lut_test_source() -> String {
+        const HOST: &str = r"#version 450
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, std430) readonly buffer Colours { vec4 colours[]; };
+layout(set = 0, binding = 1, std430) readonly buffer Backdrops { vec4 backdrops[]; };
+layout(set = 0, binding = 2, std430) readonly buffer Smoothings { vec2 smoothings[]; };
+layout(set = 0, binding = 3, std430) readonly buffer Influences { float influences[]; };
+layout(set = 0, binding = 5, std430) buffer Results { vec4 results[]; };
+uint pixel;
+float mask_influence(uint i) { return influences[i * uint(colours.length()) + pixel]; }
+vec3 blend_backdrop() { return backdrops[pixel].rgb; }
+vec2 zone_smoothing_encoded() { return smoothings[pixel]; }
+#define AFTER_LUT_LAYOUT layout(std140, set = 0, binding = 4)
+";
+        const MAIN: &str = r"
+void main() {
+  pixel = gl_GlobalInvocationID.x;
+  if (pixel >= uint(colours.length())) { return; }
+  results[pixel] = vec4(after_lut(colours[pixel].rgb, vec2(0.0), 1.0), 1.0);
+}
+";
+        [
+            HOST,
+            include_str!("../../src/utils/lutStudio/afterLut.glsl"),
+            MAIN,
+        ]
+        .concat()
+    }
+
+    /// Runs [`after_lut_test_source`] on the GPU.
+    fn run_after_lut_glsl(
+        context: &crate::image_processing::GpuContext,
+        settings: &[u8],
+        colours: &[[f32; 4]],
+        backdrops: &[[f32; 4]],
+        smoothings: &[[f32; 2]],
+        influences: &[f32],
+    ) -> Vec<[f32; 4]> {
+        use wgpu::util::DeviceExt;
+        let device = &context.device;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("After-LUT parity"),
+            source: wgpu::ShaderSource::Glsl {
+                shader: after_lut_test_source().into(),
+                stage: wgpu::naga::ShaderStage::Compute,
+                defines: &[],
+            },
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("After-LUT parity"),
+            layout: None,
+            module: &module,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        // A buffer may not be empty.
+        let buffer = |bytes: &[u8], usage| {
+            let mut contents = bytes.to_vec();
+            contents.resize(contents.len().max(16), 0);
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: &contents,
+                usage,
+            })
+        };
+        let storage = wgpu::BufferUsages::STORAGE;
+        let inputs = [
+            buffer(bytemuck::cast_slice(colours), storage),
+            buffer(bytemuck::cast_slice(backdrops), storage),
+            buffer(bytemuck::cast_slice(smoothings), storage),
+            buffer(bytemuck::cast_slice(influences), storage),
+            buffer(settings, wgpu::BufferUsages::UNIFORM),
+        ];
+        let size = std::mem::size_of_val(colours) as u64;
+        let results = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let entries: Vec<wgpu::BindGroupEntry> = inputs
+            .iter()
+            .chain([&results])
+            .enumerate()
+            .map(|(binding, buffer)| wgpu::BindGroupEntry {
+                binding: binding as u32,
+                resource: buffer.as_entire_binding(),
+            })
+            .collect();
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &entries,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &bind_group, &[]);
+            pass.dispatch_workgroups((colours.len() as u32).div_ceil(64), 1, 1);
+        }
+        encoder.copy_buffer_to_buffer(&results, 0, &readback, 0, size);
+        context.queue.submit(Some(encoder.finish()));
+        let slice = readback.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |result| result.expect("map"));
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_secs(60)),
+            })
+            .expect("poll");
+        let pixels = bytemuck::cast_slice(&slice.get_mapped_range().expect("mapped")).to_vec();
+        readback.unmap();
+        pixels
     }
 
     #[test]
