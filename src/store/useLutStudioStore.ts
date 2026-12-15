@@ -625,10 +625,11 @@ export const shownPreviewPhoto = (state: LutStudioState) => {
 };
 
 /**
- * Opens LUT Studio, with a new project the first time; the photos selected in the Library (or the photo open
- * in Develop) join its preview photos (decision 5), or the shown reference group after Add from Library….
+ * Opens LUT Studio as it was left, with a new empty project the first time. Switching modules adds no photos
+ * (owner, 2026-12-15): only `addedPaths`, which the user chose to add (Add to LUT Studio, or the pick bar after
+ * Add Photos… or Add from Library…), join the preview photos or the shown reference group.
  */
-export async function enterLutStudio(selectedPaths: string[]) {
+export async function enterLutStudio(addedPaths: string[] = []) {
   if (!useLutStudioStore.getState().project) {
     try {
       startProject(await api.newProject(UNTITLED), null, []);
@@ -637,12 +638,19 @@ export async function enterLutStudio(selectedPaths: string[]) {
       return;
     }
   }
-  if (selectedPaths.length > 0) {
-    if (useLutStudioStore.getState().photoPick === 'references') addLutReferences(selectedPaths);
-    else addPreviewPhotos(selectedPaths);
+  if (addedPaths.length > 0) {
+    if (useLutStudioStore.getState().photoPick === 'references') addLutReferences(addedPaths);
+    else addPreviewPhotos(addedPaths);
   }
   useLutStudioStore.setState({ photoPick: null, readouts: currentUiState('lutStudioReadouts') ?? 'words' });
   useUIStore.getState().setUI({ activeView: 'lutStudio' });
+}
+
+/** Add to LUT Studio (the photo menus in the Library and Develop): `paths` join the preview photos, also
+ *  while an Add Photos… or Add from Library… pick is open, which it ends. */
+export function addToLutStudio(paths: string[]) {
+  useLutStudioStore.setState({ photoPick: null });
+  void enterLutStudio(paths);
 }
 
 /** Shows the Library with `LutStudioPickBar`, which comes back through `enterLutStudio`. */
@@ -686,6 +694,7 @@ const rememberRecent = (path: string, keep: boolean) => {
   rememberUiState({ lutStudioRecent: list.slice(0, UI_STATE_LISTS.lutStudioRecent.max) });
 };
 
+/** New Project (File menu and the left panel's header): an empty untitled project. */
 export function newLutProject() {
   confirmDiscardLutProject(async () => {
     try {
@@ -716,10 +725,9 @@ export function openLutProject(path?: string) {
 
 /**
  * Edit in LUT Studio (Looks → LUTs): opens the project saved beside the cube when it has one, else a new
- * project with the cube as its base; either way Export LUT suggests replacing `lut`. `photos` join the
- * preview photos.
+ * project with the cube as its base; either way Export LUT suggests replacing `lut`.
  */
-export function editLutInStudio(lut: LutEntry, photos: string[]) {
+export function editLutInStudio(lut: LutEntry) {
   confirmDiscardLutProject(async () => {
     const target: ExportTarget = { name: model.fileStem(lut.path), group: lut.group };
     try {
@@ -737,7 +745,7 @@ export function editLutInStudio(lut: LutEntry, photos: string[]) {
       toast.error(i18n.t('lutStudio.editFailed', { name: target.name, error: String(err) }));
       return;
     }
-    await enterLutStudio(photos);
+    await enterLutStudio();
   });
 }
 

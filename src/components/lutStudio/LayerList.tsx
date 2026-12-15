@@ -338,7 +338,12 @@ export default function LayerList({ project }: { project: Project }) {
       <Text variant={TextVariants.small} className="px-3">
         {t('lutStudio.layers.order')}
       </Text>
-      <div ref={list} className="flex flex-col gap-0.5 p-2 overflow-y-auto custom-scrollbar">
+      <div ref={list} className="flex flex-col gap-0.5 p-2 min-h-0 overflow-y-auto custom-scrollbar">
+        {isEmpty && (
+          <Text variant={TextVariants.small} className="p-2">
+            {t('lutStudio.layers.empty')}
+          </Text>
+        )}
         {(project.pre ?? []).map(layerRow)}
         {hasBase(project) && (
           <Row
@@ -351,25 +356,21 @@ export default function LayerList({ project }: { project: Project }) {
           />
         )}
         {project.layers.map(layerRow)}
-        {isEmpty && (
-          <div className="flex flex-col gap-2 p-2">
-            <Text variant={TextVariants.small}>{t('lutStudio.layers.empty')}</Text>
-            <div className="flex flex-col gap-2">
-              <Button className={SECONDARY_BUTTON} onClick={() => addLutLayer('grade')}>
-                {t('lutStudio.layers.addGrade')}
-              </Button>
-              <Button className={SECONDARY_BUTTON} onClick={() => addLutLayer('tirRecipe')}>
-                {t('lutStudio.layers.addRecipe')}
-              </Button>
-              <Button className={SECONDARY_BUTTON} onClick={() => addLutLayer('points')}>
-                {t('lutStudio.layers.addPoints')}
-              </Button>
-              <Button className={SECONDARY_BUTTON} onClick={importLutBase}>
-                {t('lutStudio.layers.addBase')}
-              </Button>
-            </div>
-          </div>
-        )}
+      </div>
+      {/* Under the rows and outside their scroll, so the add buttons stay in view however many layers there are. */}
+      <div className="shrink-0 flex flex-col gap-2 mx-2 px-2 pt-3 pb-2 border-t border-surface">
+        <Button className={SECONDARY_BUTTON} onClick={() => addLutLayer('grade')}>
+          {t('lutStudio.layers.addGrade')}
+        </Button>
+        <Button className={SECONDARY_BUTTON} onClick={() => addLutLayer('tirRecipe')}>
+          {t('lutStudio.layers.addRecipe')}
+        </Button>
+        <Button className={SECONDARY_BUTTON} onClick={() => addLutLayer('points')}>
+          {t('lutStudio.layers.addPoints')}
+        </Button>
+        <Button className={SECONDARY_BUTTON} onClick={importLutBase}>
+          {t(hasBase(project) ? 'lutStudio.base.replace' : 'lutStudio.layers.addBase')}
+        </Button>
       </div>
     </div>
   );

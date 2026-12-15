@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.0.0-dev-lutstudio — 2026-12-15
+
+ThisIsRAW 2.0: LUT Studio and the new interface.
+
+### LUT Studio
+
+- Switching to LUT Studio no longer adds the selected photos or the
+  photo open in Develop to the open project. Add photos on purpose with
+  the new **Add to LUT Studio** in the photo's right-click menu (Library
+  and Develop) or with Add Photos…. Edit in LUT Studio no longer adds
+  the selected photos either.
+- New Project is now also a button at the top of the left panel; a new
+  project starts empty.
+- The + Grade, + ThisIsRAW recipe, + Point edits and + Base cube… buttons
+  are always under the layers, after a divider, and stay in view however
+  many layers there are.
+
 ## 1.194.0-dev-lutstudio — 2026-12-15
 
 ### LUT Studio

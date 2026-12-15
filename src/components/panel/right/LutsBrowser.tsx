@@ -13,7 +13,6 @@ import { LutEntry, useAppliedLut, useLuts, useLutStore } from '../../../hooks/us
 import { useAdjustmentSectionProps } from '../../../hooks/useAdjustmentSectionProps';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { editLutInStudio } from '../../../store/useLutStudioStore';
-import { getActionPaths } from '../../../hooks/useLibraryActions';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 
 /** The previews' long side in pixels, and how many photo/folder states are kept. */
@@ -161,7 +160,7 @@ export default function LutsBrowser() {
               {
                 label: t('ui.lut.editInLutStudio'),
                 icon: Palette,
-                onClick: () => editLutInStudio(entry, getActionPaths()),
+                onClick: () => editLutInStudio(entry),
               },
               { type: OPTION_SEPARATOR },
             ]

@@ -64,6 +64,7 @@ import { useTranslation } from 'react-i18next';
 import { useContextMenu } from '../context/ContextMenuContext';
 import { canUndoEdit, useEditorStore } from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
+import { addToLutStudio } from '../store/useLutStudioStore';
 import { useProcessStore } from '../store/useProcessStore';
 import { useUIStore } from '../store/useUIStore';
 import { useSettingsStore } from '../store/useSettingsStore';
@@ -403,6 +404,15 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
     [buildOpenInOption],
   );
 
+  const buildAddToLutStudioOption = useCallback(
+    (paths: string[]): Option => ({
+      icon: Palette,
+      label: t('contextMenus.thumbnail.addToLutStudio'),
+      onClick: () => addToLutStudio(paths),
+    }),
+    [t],
+  );
+
   const buildAddToAlbumOption = useCallback(
     (paths: string[]): Option => {
       const { albumTree } = useLibraryStore.getState();
@@ -459,6 +469,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
         },
         // RAW files have no pixels an editor could save back, so only a rendered copy is offered.
         buildOpenInOption([selectedImage.path], { canEditOriginal: !selectedImage.isRaw }),
+        buildAddToLutStudioOption(paths),
         { type: OPTION_SEPARATOR },
         { label: t('contextMenus.editor.undo'), icon: Undo, onClick: undo, disabled: !canUndo },
         { label: t('contextMenus.editor.redo'), icon: Redo, onClick: redo, disabled: !canRedo },
@@ -561,6 +572,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
     },
     [
       buildOpenInOption,
+      buildAddToLutStudioOption,
       buildDeleteRejectedOption,
       getCommonTags,
       handleCopyAdjustments,
@@ -729,6 +741,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
             ]
           : [{ icon: FileInput, label: exportLabel, onClick: onExportClick }, { type: OPTION_SEPARATOR }]),
         buildOpenInOptionForPaths(finalSelection),
+        buildAddToLutStudioOption(finalSelection),
         {
           icon: Copy,
           label: t('contextMenus.editor.copyAdjustments'),
@@ -951,6 +964,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
     },
     [
       buildOpenInOptionForPaths,
+      buildAddToLutStudioOption,
       buildDeleteRejectedOption,
       getCommonTags,
       buildAddToAlbumOption,

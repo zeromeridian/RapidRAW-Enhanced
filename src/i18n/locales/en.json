@@ -443,6 +443,7 @@
     },
     "thumbnail": {
       "openIn": "Open in",
+      "addToLutStudio": "Add to LUT Studio",
       "addToAlbum": "Add to Album",
       "addToTargetAlbum": "Add to Target Album",
       "removeFromTargetAlbum": "Remove from Target Album",

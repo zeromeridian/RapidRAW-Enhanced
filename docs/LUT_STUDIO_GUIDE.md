@@ -23,9 +23,13 @@ LUT Studio itself never changes a photo.
 
 - Open it with the module switch (after Library and Develop), the Window
   menu, or **Cmd+Opt+3** (Ctrl+Alt+3 on Windows and Linux).
-- The photos selected in the Library when you open it (or the photo open
-  in Develop) join the **preview photos**: the photos you judge the look
-  on.
+- Opening it never adds photos: you find the project as you left it (an
+  empty one the first time, showing the test chart). The **preview
+  photos**, the photos you judge the look on, are added only on purpose:
+  - Right-click photos in the Library (or the photo in Develop) →
+    **Add to LUT Studio**: they join the open project's preview photos
+    and LUT Studio opens.
+  - **Add Photos…** above the preview (see "The preview").
 - Leave it with the module switch, the Library grid key (G) or the
   Develop key (Enter). You come back to where you were.
 - **The project stays open** while you work in the other modules. Come
@@ -35,8 +39,8 @@ LUT Studio itself never changes a photo.
 
 | Part | What it is |
 |---|---|
-| **Header** (top left) | The project's name, a • when it has unsaved changes, and where it is saved ("Not saved" until it is). |
-| **Layers** (left) | The steps of the look, top to bottom = applied first to last. The **+** button adds a layer or a base cube. Each row has an eye (on/off) and shows its type, blend mode and tone range when they are not the default. |
+| **Header** (top left) | The project's name, a • when it has unsaved changes, and where it is saved ("Not saved" until it is). The page icon at its right starts a **New Project**. |
+| **Layers** (left) | The steps of the look, top to bottom = applied first to last. Under the rows, after a line, **+ Grade**, **+ ThisIsRAW recipe**, **+ Point edits** and **+ Base cube…** (**Replace Base Cube…** once there is one) are always in view; with many layers the rows scroll above them. The **+** by the title offers the same in a menu. Each row has an eye (on/off) and shows its type, blend mode and tone range when they are not the default. |
 | **Project** (left, under the layers) | Name, Intensity, Export size and the Title written into the `.cube`. |
 | **Preview** (centre) | The shown photo with the look, in Before, Split or After. Above it: the compare buttons and the point tools (for a points layer) on the left; on the right **Add Photos…**, **Export LUT…**, then Check Accuracy, Match References and the Words / Numbers switch. |
 | **Filmstrip** (bottom) | The preview photos, and the built-in **test chart** as the last tile. |
@@ -85,7 +89,8 @@ is applied there.
 
 ### Example 1: a first look
 
-Open LUT Studio with three photos selected in the Library. The layer list
+Select three photos in the Library, right-click one → **Add to LUT
+Studio**. The layer list
 is empty ("No layers yet, so the look changes nothing"). Click
 **+ Grade**. In **Color Wheels**, drag the Shadows wheel towards blue and
 the Highlights wheel towards orange: the photos get cool shadows and
@@ -351,10 +356,11 @@ new layer's Opacity to 70 % for a softer version.
 
 ## The preview
 
-- **Preview photos** come from the Library: the selection when you open
-  the module, and **Add Photos…** (above the preview, on the right),
-  which shows the Library so you can pick from any folder or album
-  (**Add N Photos** confirms). Right-click a photo in the filmstrip →
+- **Preview photos** come from the Library: **Add to LUT Studio** in the
+  photo's right-click menu (Library or Develop), and **Add Photos…**
+  (above the preview, on the right), which shows the Library so you can
+  pick from any folder or album (**Add N Photos** confirms). Switching
+  to LUT Studio adds none. Right-click a photo in the filmstrip →
   **Remove from Preview Photos**.
 - Each photo is rendered by ThisIsRAW with its own edit up to the LUT,
   and the steps after the LUT run on the look in the preview (see "How a
@@ -387,7 +393,13 @@ remembered.
 
 - **New Project**, **Open Project…** (Cmd/Ctrl+O), **Open Recent**,
   **Save Project** (Cmd/Ctrl+S) and **Save Project As…** are in the File
-  menu.
+  menu. New Project is also the page icon at the top of the left panel.
+  A new project is empty.
+  Example: project "Teal Night" is open and saved. In Develop you work on
+  `DSC_0412.ARW` and switch to LUT Studio to check Teal Night: the photo
+  is not added, and nothing is unsaved. Now you want a new look for that
+  photo: press New Project (no question, as Teal Night is saved), go back
+  to Develop, right-click the photo → **Add to LUT Studio**.
 - Unsaved changes are asked about before New, opening another project,
   closing the window and quitting. Switching modules never asks: the
   project stays open.
@@ -443,9 +455,9 @@ LUT Studio makes the LUT; photos get it in Develop like any other LUT:
 **Changing a LUT later (the round trip):**
 
 1. In Looks → LUTs, right-click the LUT → **Edit in LUT Studio**. It
-   opens the project saved beside the cube, with the selected photos as
-   preview photos. (A cube without a project opens as a new project with
-   that cube as its base cube.)
+   opens the project saved beside the cube, with its own preview photos.
+   (A cube without a project opens as a new project with that cube as
+   its base cube and no photos yet.)
 2. Change what you like, then **Export LUT…**: the dialog suggests the
    same name and group, so **Replace** updates that LUT. For a cube
    that had no project, the new cube is the old one as base cube plus

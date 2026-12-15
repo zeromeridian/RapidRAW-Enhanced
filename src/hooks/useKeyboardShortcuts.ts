@@ -280,7 +280,7 @@ export const useKeyboardShortcuts = ({
         shouldFire: (s: ReturnType<typeof getStoreState>) => s.ui.activeView !== 'lutStudio',
         execute: (e: KeyboardEvent) => {
           e.preventDefault();
-          void enterLutStudio(getActionPaths());
+          void enterLutStudio();
         },
       },
       show_library_grid: {

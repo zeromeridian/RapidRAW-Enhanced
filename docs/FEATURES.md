@@ -1080,13 +1080,15 @@ details are in `RELEASE_NOTES.MD`.
 - **LUT Studio**, a third module after Library and Develop (module switch,
   Window menu, Cmd/Ctrl+Opt+3), built from the standalone Huebend app.
   It opens and saves `.lutproj` LUT projects (Open Recent included).
+  New Project is in the File menu and the left panel's header.
 - Layers: **Grade** (OKLab color wheels with lightness and balance,
   Contrast, RGB/R/G/B curves, eight color bands, Saturation,
   Calibration) and **ThisIsRAW recipe** (the recipe template's sliders),
   each with Opacity, a blend mode (Normal, Luminosity, Color, Hue,
   Saturation) and a tone range (presets, four handles, Show where it
-  applies). Add, duplicate, delete, turn off and reorder by arrows or
-  drag; project undo and redo, one step per drag.
+  applies). Add buttons stay in view under the layers. Add, duplicate,
+  delete, turn off and reorder by arrows or drag; project undo and redo,
+  one step per drag.
 - **Point edits**: pick colors on a photo or the test chart (Pick Color,
   P; a loupe shows the 5×5 patch, read from the 16-bit preview) and move
   each one's hue, color and light with a radius of reach. Markers can be
@@ -1120,9 +1122,10 @@ details are in `RELEASE_NOTES.MD`.
 - Project settings: name, Intensity, export size (17³ / 33³ / 65³) and
   the cube's title. Readouts in Words or Numbers.
 - The LUT is previewed on Library photos as ThisIsRAW renders them up to
-  the LUT, with Before, Split and After views. The photos come from the
-  Library selection when the module opens and from **Add Photos…** above
-  the preview, which picks from anywhere in the Library; the photo open in
+  the LUT, with Before, Split and After views. Photos are added only on
+  purpose: **Add to LUT Studio** in the photo menu of the Library and
+  Develop, and **Add Photos…** above the preview, which picks from
+  anywhere in the Library (switching modules adds none); the photo open in
   Develop shows its current edit. It bakes 33³ while a control moves and
   the export size once it settles. The steps after the LUT (Black & White,
   the photo's and the profile's Zone Editor, grain, mask blend modes) run

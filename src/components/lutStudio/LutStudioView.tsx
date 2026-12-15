@@ -4,6 +4,7 @@ import {
   Eye,
   EyeOff,
   FileInput,
+  FilePlus,
   Hash,
   ImagePlus,
   Images,
@@ -40,6 +41,7 @@ import {
   TEST_CHART,
   activeLutEdit,
   isLutStudioDirty,
+  newLutProject,
   pickPreviewPhotos,
   refreshLutBaseStatus,
   removePreviewPhoto,
@@ -401,19 +403,30 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
   return (
     <div className="flex-1 flex flex-row min-h-0 gap-2">
       <aside className="shrink-0 flex flex-col min-h-0 bg-bg-secondary rounded-lg" style={{ width: leftPanelWidth }}>
-        <div className="px-3 pt-3 pb-2 border-b border-surface" data-tooltip={path ?? undefined}>
-          <Text variant={TextVariants.heading} className="truncate">
-            {project.name}
-            {isDirty && <span className="text-text-secondary"> •</span>}
-          </Text>
-          <Text variant={TextVariants.small} className="truncate">
-            {path ?? t('lutStudio.notSaved')}
-          </Text>
-          {unknownKeys.length > 0 && (
-            <Text variant={TextVariants.small} className="mt-1">
-              {t('lutStudio.unknownKeys', { keys: unknownKeys.join(', ') })}
+        <div className="flex items-start gap-2 px-3 pt-3 pb-2 border-b border-surface">
+          <div className="min-w-0 flex-1" data-tooltip={path ?? undefined}>
+            <Text variant={TextVariants.heading} className="truncate">
+              {project.name}
+              {isDirty && <span className="text-text-secondary"> •</span>}
             </Text>
-          )}
+            <Text variant={TextVariants.small} className="truncate">
+              {path ?? t('lutStudio.notSaved')}
+            </Text>
+            {unknownKeys.length > 0 && (
+              <Text variant={TextVariants.small} className="mt-1">
+                {t('lutStudio.unknownKeys', { keys: unknownKeys.join(', ') })}
+              </Text>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label={t('lutStudio.menu.new')}
+            data-tooltip={t('lutStudio.menu.new')}
+            onClick={newLutProject}
+            className="shrink-0 p-1 rounded text-text-secondary hover:text-text-primary hover:bg-card-active"
+          >
+            <FilePlus size={16} />
+          </button>
         </div>
         <LayerList project={project} />
         <ProjectSettings project={project} />
