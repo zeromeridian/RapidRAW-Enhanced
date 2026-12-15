@@ -7,23 +7,39 @@ import Text from '../ui/Text';
 import GroupPicker, {
   GroupChoice,
   NO_GROUP,
+  groupChoiceOf,
   isGroupChoiceValid,
   namedGroupOf,
   namedGroupsOf,
 } from '../ui/LooksBrowser/GroupPicker';
 import { Readout } from './ToneRange';
 import { NOTE_CLASS, SECONDARY_BUTTON } from './styles';
-import { markLutFilesRewritten, refreshLutList, useLutStore } from '../../hooks/useLuts';
-import { TEST_CHART, useLutStudioStore } from '../../store/useLutStudioStore';
+import { type LutEntry, markLutFilesRewritten, refreshLutList, useLutStore } from '../../hooks/useLuts';
+import { type ExportTarget, TEST_CHART, useLutStudioStore } from '../../store/useLutStudioStore';
 import { type BandingView, bandingCheck, exportLut } from '../../utils/lutStudio/api';
+import { fileStem } from '../../utils/lutStudio/model';
 import { banding as bandingWords } from '../../utils/lutStudio/words';
 import { TextColors, TextVariants } from '../../types/typography';
 
+const withoutExtension = (path: string) => path.replace(/\.[^.\\/]+$/, '');
+
+/**
+ * The LUT whose cube Export LUT saved `projectPath` beside (`<stem>.cube` next to `<stem>.lutproj`), as Edit in
+ * LUT Studio opens it; null for a project kept anywhere else.
+ */
+function lutBeside(projectPath: string | null, entries: ReadonlyArray<LutEntry>): ExportTarget | null {
+  if (!projectPath) return null;
+  const stem = withoutExtension(projectPath);
+  const entry = entries.find((e) => /\.cube$/i.test(e.path) && withoutExtension(e.path) === stem);
+  return entry ? { name: fileStem(entry.path), group: entry.group } : null;
+}
+
 /**
  * Export LUT (decision 2): the project's cube into a group of the LUT folder, with the project saved beside
- * it under the same name, so Looks → LUTs lists it and it can be opened again for editing. Each time it opens,
- * the banding check looks for places where smooth gradients would step; it never blocks the export, and
- * shows nothing if the check itself fails.
+ * it under the same name, so Looks → LUTs lists it and it can be opened again for editing. It suggests the LUT
+ * the project was exported as or opened from with Edit in LUT Studio, else the cube its file sits beside, so
+ * exporting again offers to replace that LUT. Each time it opens, the banding check looks for places where smooth gradients would step;
+ * it never blocks the export, and shows nothing if the check itself fails.
  */
 export default function ExportLutModal() {
   const { t } = useTranslation();
@@ -39,14 +55,22 @@ export default function ExportLutModal() {
 
   // The fields start from the project once, as the dialog opens, and the banding check runs.
   useEffect(() => {
-    const opened = useLutStudioStore.getState().project;
+    const { project: opened, path, exportedAs } = useLutStudioStore.getState();
     if (!isOpen || !opened) return;
-    setName(opened.export.title || opened.name);
-    setGroup(NO_GROUP);
-    setExistingPath(null);
-    // The groups are listed even when Looks → LUTs has not been opened yet.
-    void refreshLutList();
     let isActive = true;
+    const suggest = (target: ExportTarget | null) => {
+      setName(target?.name ?? (opened.export.title || opened.name));
+      setGroup(groupChoiceOf(target?.group));
+    };
+    const known = exportedAs ?? lutBeside(path, useLutStore.getState().entries);
+    suggest(known);
+    setExistingPath(null);
+    // The groups are listed even when Looks → LUTs has not been opened yet; then the cube beside the project
+    // may only be known afterwards.
+    void refreshLutList().then(() => {
+      const beside = known ? null : lutBeside(path, useLutStore.getState().entries);
+      if (isActive && beside) suggest(beside);
+    });
     setBanding('checking');
     bandingCheck(opened)
       .then((view) => isActive && setBanding(view))
@@ -71,6 +95,7 @@ export default function ExportLutModal() {
         return;
       }
       if (overwrite) markLutFilesRewritten();
+      useLutStudioStore.setState({ exportedAs: { name: name.trim(), group: namedGroupOf(group) } });
       await refreshLutList();
       toast.success(t('lutStudio.export.done', { name: name.trim() }));
       outcome.warnings.forEach((warning) => toast.warning(warning));

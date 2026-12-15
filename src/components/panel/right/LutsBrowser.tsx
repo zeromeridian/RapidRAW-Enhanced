@@ -161,7 +161,7 @@ export default function LutsBrowser() {
               {
                 label: t('ui.lut.editInLutStudio'),
                 icon: Palette,
-                onClick: () => editLutInStudio(entry.path, getActionPaths()),
+                onClick: () => editLutInStudio(entry, getActionPaths()),
               },
               { type: OPTION_SEPARATOR },
             ]

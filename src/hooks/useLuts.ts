@@ -86,13 +86,18 @@ export const isLutNotSaved = (mark: LutMark | null | undefined, fingerprints: Re
   !!mark?.fingerprint && fingerprints !== null && fingerprints[mark.fingerprint] === undefined;
 
 interface AppliedLut {
-  /** The listed LUT the photo's is: by path, else by the table the edit embeds. */
+  /** The listed LUT the photo's is: by the table the edit embeds, else by path. */
   path: string | null;
   /** The photo embeds a LUT this computer's LUT folder does not have. */
   isNotSaved: boolean;
 }
 
-/** The photo's LUT as Looks → LUTs shows it. */
+/**
+ * The photo's LUT as Looks → LUTs shows it. An embedded table is matched by its contents, so a LUT file
+ * rewritten since (LUT Studio's Export LUT replacing it) is not shown as the photo's: the photo keeps the old
+ * table, which shows as a LUT not in the LUT folder. Until the fingerprints are known, and for an edit that
+ * embeds no table, the path decides.
+ */
 export function useAppliedLut(entries: ReadonlyArray<LutEntry>, adjustments: Adjustments): AppliedLut {
   const fingerprints = useLutFingerprints();
   const { lutPath, lutData, lutSize } = adjustments;
@@ -100,7 +105,7 @@ export function useAppliedLut(entries: ReadonlyArray<LutEntry>, adjustments: Adj
   const [embedded, setEmbedded] = useState<{ data: string; fingerprint: string | null } | null>(null);
 
   useEffect(() => {
-    if (isListed || !lutData || !lutSize) return;
+    if (!lutData || !lutSize) return;
     let isActive = true;
     invoke<string | null>(Invokes.EmbeddedLutFingerprint, { data: lutData, size: lutSize })
       .then((fingerprint) => {
@@ -110,11 +115,10 @@ export function useAppliedLut(entries: ReadonlyArray<LutEntry>, adjustments: Adj
     return () => {
       isActive = false;
     };
-  }, [isListed, lutData, lutSize]);
+  }, [lutData, lutSize]);
 
-  if (isListed) return { path: lutPath ?? null, isNotSaved: false };
-  const fingerprint = embedded && embedded.data === lutData ? embedded.fingerprint : null;
-  if (!fingerprint || !fingerprints) return { path: null, isNotSaved: false };
+  const fingerprint = lutData && embedded?.data === lutData ? embedded.fingerprint : null;
+  if (!fingerprint || !fingerprints) return { path: isListed ? (lutPath ?? null) : null, isNotSaved: false };
   const path = fingerprints[fingerprint] ?? null;
   return { path, isNotSaved: path === null };
 }

@@ -5,6 +5,7 @@ import { create } from 'zustand';
 import { useEditorStore } from './useEditorStore';
 import { useUIStore } from './useUIStore';
 import { runShortcutAction } from '../hooks/useKeyboardShortcuts';
+import type { LutEntry } from '../hooks/useLuts';
 import * as api from '../utils/lutStudio/api';
 import type {
   BaseStatus,
@@ -59,6 +60,9 @@ interface LutStudioState {
   /** The last match's suggestion was added as a layer. */
   isMatchAdded: boolean;
   isExportDialogOpen: boolean;
+  /** The LUT Export LUT suggests: the one this project was last exported as in this session, else the one
+   *  Edit in LUT Studio opened it from. */
+  exportedAs: ExportTarget | null;
   /** "Show where it applies": the preview shows the selected layer's tone range as a mask. */
   isShowingRange: boolean;
   /** The selected point of the selected points layer; may be past its end after an undo. */
@@ -96,6 +100,7 @@ export const useLutStudioStore = create<LutStudioState>(() => ({
   match: null,
   isMatchAdded: false,
   isExportDialogOpen: false,
+  exportedAs: null,
   isShowingRange: false,
   selectedPoint: null,
   picking: null,
@@ -109,6 +114,12 @@ export const useLutStudioStore = create<LutStudioState>(() => ({
 }));
 
 export type ReadoutMode = 'words' | 'numbers';
+
+/** A LUT's name and group (`''` for none) in the LUT folder, as Export LUT writes it. */
+export interface ExportTarget {
+  name: string;
+  group: string;
+}
 
 export function setLutReadouts(readouts: ReadoutMode) {
   useLutStudioStore.setState({ readouts });
@@ -125,7 +136,12 @@ export const isLutStudioDirty = (state: LutStudioState) => state.project !== sta
 const firstRow = (project: Project) => (hasBase(project) ? BASE_ID : (allLayers(project)[0]?.id ?? null));
 
 /** Shows `project` as just opened or created: nothing to undo, nothing unsaved. */
-function startProject(project: Project, path: string | null, unknownKeys: string[]) {
+function startProject(
+  project: Project,
+  path: string | null,
+  unknownKeys: string[],
+  exportedAs: ExportTarget | null = null,
+) {
   history.clear();
   useLutStudioStore.setState({
     project,
@@ -133,6 +149,7 @@ function startProject(project: Project, path: string | null, unknownKeys: string
     path,
     unknownKeys,
     activePhoto: null,
+    exportedAs,
     baseStatus: null,
     decomposition: null,
     canUndo: false,
@@ -699,23 +716,25 @@ export function openLutProject(path?: string) {
 
 /**
  * Edit in LUT Studio (Looks → LUTs): opens the project saved beside the cube when it has one, else a new
- * project with the cube as its base; `photos` join the preview photos.
+ * project with the cube as its base; either way Export LUT suggests replacing `lut`. `photos` join the
+ * preview photos.
  */
-export function editLutInStudio(cubePath: string, photos: string[]) {
+export function editLutInStudio(lut: LutEntry, photos: string[]) {
   confirmDiscardLutProject(async () => {
+    const target: ExportTarget = { name: model.fileStem(lut.path), group: lut.group };
     try {
-      const projectPath = await api.siblingProject(cubePath);
+      const projectPath = await api.siblingProject(lut.path);
       if (projectPath) {
         const opened = await api.openProject(projectPath);
-        startProject(opened.project, opened.path, opened.unknown_keys);
+        startProject(opened.project, opened.path, opened.unknown_keys, target);
         rememberRecent(opened.path, true);
       } else {
-        const [project, imported] = await Promise.all([api.newProject(UNTITLED), api.readBaseCube(cubePath)]);
-        startProject(project, null, []);
+        const [project, imported] = await Promise.all([api.newProject(UNTITLED), api.readBaseCube(lut.path)]);
+        startProject(project, null, [], target);
         applyBase(imported);
       }
     } catch (err) {
-      toast.error(i18n.t('lutStudio.editFailed', { name: model.fileStem(cubePath), error: String(err) }));
+      toast.error(i18n.t('lutStudio.editFailed', { name: target.name, error: String(err) }));
       return;
     }
     await enterLutStudio(photos);

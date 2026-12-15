@@ -1128,7 +1128,10 @@ details are in `RELEASE_NOTES.MD`.
   after the LUT and are not shown; a note says so.
 - **Export LUT** writes the cube into a LUT group with the project beside
   it, so it appears in Looks → LUTs at once; an existing LUT is replaced
-  only after asking.
+  only after asking. It suggests the LUT the project was exported as (the
+  last export, or the LUT opened with Edit in LUT Studio), so a changed
+  version replaces it. Photos get the LUT in Looks → LUTs; LUT Studio
+  never changes a photo. Guide: `docs/LUT_STUDIO_GUIDE.md`.
 - Unsaved changes are asked about before closing the window, quitting
   (macOS Quit included), New and opening another project; switching
   modules keeps the project open.
@@ -1180,8 +1183,9 @@ details are in `RELEASE_NOTES.MD`.
   and XMP (up to 65³), so the look renders without the LUT file; a LUT
   that cannot be found is left out instead of darkening the photo.
   Looks → LUTs recognises the photo's LUT by its contents; one this
-  computer lacks shows at the top in italics with Intensity, its eye and
-  Save to my LUTs (a `.cube` into a chosen group). Such photos carry a
+  computer lacks, or an older version of a LUT file changed since,
+  shows at the top in italics with Intensity, its eye and Save to my
+  LUTs (a `.cube` into a chosen group). Such photos carry a
   LUT mark on their Library thumbnail, and the Info panel names the
   photo's LUT ("not in your LUTs" when missing).
 - Consolidated EXIF export controls with optional GPS removal.

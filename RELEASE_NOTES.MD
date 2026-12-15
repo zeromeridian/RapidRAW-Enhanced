@@ -5,6 +5,31 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 1.193.1-dev-lutstudio — 2026-12-15
+
+### LUT Studio
+
+- Export LUT now also suggests the name and group of a LUT opened with
+  Edit in LUT Studio when it had no project beside it, such as an
+  imported cube, so Replace updates it instead of saving an Untitled LUT
+  outside its group.
+
+## 1.193.0-dev-lutstudio — 2026-12-14
+
+### LUT Studio
+
+- Export LUT suggests the LUT the project was exported as: the last
+  export, or the LUT you opened with Edit in LUT Studio, with its group.
+  Exporting a changed version therefore offers to replace that LUT,
+  instead of saving a new one outside its group.
+
+### Looks
+
+- When a LUT file has changed since a photo took it (for example after
+  replacing it from LUT Studio), the photo keeps its old version, and
+  Looks → LUTs now shows it as such: at the top in italics, with Save to
+  my LUTs. One click on the LUT gives the photo the new version.
+
 ## 1.192.3-dev-lutstudio — 2026-12-14
 
 ### LUT Studio
