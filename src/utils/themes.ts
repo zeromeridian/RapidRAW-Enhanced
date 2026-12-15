@@ -12,7 +12,8 @@ export interface ThemeProps {
  * grid's and the filmstrip's cells, the cell behind a photo and the dimming of a rejected photo. A
  * theme may set its own ground and cell. Each theme sets its own active and selected cell shading
  * (`--app-cell-active`, `--app-cell-selected`), Lightroom Classic style: bright behind the active
- * photo, mid-grey behind the selected ones (Plan item 113), and the shading of an expanded stack's
+ * photo, mid-grey behind the selected ones (Plan item 113; the active cell brighter than LrC's 196,
+ * owner 2026-12-15, so the active photo stands out), and the shading of an expanded stack's
  * cells (`--app-cell-stack`), `STACK_CELL_STEP` levels from its cell towards its text, so a stack
  * reads as one unit equally clearly in every theme (Plan item 106).
  */
@@ -36,8 +37,8 @@ export const THEMES: Array<ThemeProps> = [
     splashImage: '/splash-dark.jpg',
     cssVariables: {
       ...CELL_COLORS,
-      // Lightroom Classic's measured active (196) and selected (120) cells.
-      '--app-cell-active': 'rgb(196, 196, 196)',
+      // Lightroom Classic's measured selected cell (120); the active cell is brighter than its 196.
+      '--app-cell-active': 'rgb(235, 235, 235)',
       '--app-cell-selected': 'rgb(120, 120, 120)',
       '--app-cell-stack': grey(28 + STACK_CELL_STEP), // from the cell, `--app-surface` 28
       '--app-bg-primary': 'rgb(24, 24, 24)',
@@ -67,7 +68,7 @@ export const THEMES: Array<ThemeProps> = [
       '--app-cell-ground': 'rgb(95, 95, 95)',
       '--app-cell': grey(103),
       '--app-cell-stack': grey(103 + STACK_CELL_STEP),
-      '--app-cell-active': 'rgb(196, 196, 196)',
+      '--app-cell-active': 'rgb(235, 235, 235)',
       // Above LrC's measured 120–135, so selected stays clearly apart from the stack shading.
       '--app-cell-selected': 'rgb(150, 150, 150)',
       '--app-bg-primary': 'rgb(22, 22, 22)',
@@ -93,7 +94,7 @@ export const THEMES: Array<ThemeProps> = [
     cssVariables: {
       ...CELL_COLORS,
       // Darker than the light panels, so the active cell stands out the way a bright one does on dark.
-      '--app-cell-active': 'rgb(150, 150, 150)',
+      '--app-cell-active': 'rgb(115, 115, 115)',
       '--app-cell-selected': 'rgb(190, 190, 190)',
       '--app-cell-stack': grey(241 - STACK_CELL_STEP), // from the cell, `--app-surface` 241
       '--app-bg-primary': 'rgb(245, 245, 245)',
@@ -117,7 +118,7 @@ export const THEMES: Array<ThemeProps> = [
     splashImage: '/splash-grey.jpg',
     cssVariables: {
       ...CELL_COLORS,
-      '--app-cell-active': 'rgb(215, 215, 215)',
+      '--app-cell-active': 'rgb(245, 245, 245)',
       '--app-cell-selected': 'rgb(160, 160, 160)',
       '--app-cell-stack': grey(108 + STACK_CELL_STEP), // from the cell, `--app-surface` 108
       '--app-bg-primary': 'rgb(112, 112, 112)',

@@ -31,7 +31,9 @@ export const isInExpandedStack = (info?: StackVisualInfo): info is StackVisualIn
  * Where a cell draws its state:
  * - `shaded`: Lightroom Classic's cell shading (Plan item 113) on a thumbnail's frame, the cell
  *   itself with padding around its content (grid, filmstrip); hover draws an outline in the frame,
- *   and an idle cell is `bg-cell`, or `bg-cell-stack` in an expanded stack.
+ *   and an idle cell is `bg-cell`, or `bg-cell-stack` in an expanded stack. The active cell also
+ *   draws a dark hairline around its content, between the bright frame and the photo (owner,
+ *   2026-12-15: the active photo must stand out), so the content goes last in the cell.
  *   Keep `RejectedDim` inside the content, so a rejected photo keeps its shaded frame.
  * - `inset`: an outline on an overlay inside a large preview (culling).
  * - `row`: an outline on an overlay inside a list row (the row tints its own background).
@@ -44,7 +46,7 @@ const STATE_CLASSES: Record<
   { active: string; selected: string; forcedHover: string; idle: string }
 > = {
   shaded: {
-    active: 'bg-cell-active',
+    active: 'bg-cell-active [&>:last-child]:ring-1 [&>:last-child]:ring-black/60',
     selected: 'bg-cell-selected',
     forcedHover: 'ring-2 ring-inset ring-hover-color',
     idle: 'hover:ring-2 hover:ring-inset hover:ring-hover-color',

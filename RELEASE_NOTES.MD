@@ -5,6 +5,22 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.0.4-fix-active-image — 2026-12-15
+
+- The active photo's frame in the filmstrip is twice as wide, so it
+  reads as a clear border around the photo.
+
+## 2.0.3-fix-active-image — 2026-12-15
+
+- In the filmstrip every photo but the active one is slightly dimmed, so
+  the active photo stands out even when it is very bright.
+
+## 2.0.2-fix-active-image — 2026-12-15
+
+- The active photo stands out more in the filmstrip and the Library grid:
+  its frame is brighter (darker in the Light theme), with a thin dark
+  edge around the photo.
+
 ## 2.0.1-fix-lint — 2026-12-15
 
 - Fixes the Linux and Windows builds, which failed the code check after

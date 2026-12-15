@@ -227,8 +227,10 @@ details are in `RELEASE_NOTES.MD`.
   blend keeps it visible on dark and bright photos) and bold in the
   filmstrip.
 - **Cell shading like Lightroom Classic's**: grid and filmstrip thumbnails
-  sit in a thin frame that turns bright behind the active photo and
-  mid-grey behind the selected ones (per theme); hover outlines the frame.
+  sit in a thin frame that turns bright behind the active photo, with a
+  dark edge around the photo so it stands out, and mid-grey behind the
+  selected ones (per theme); hover outlines the frame. The filmstrip also
+  dims every photo but the active one and widens the active one's frame.
 - Compact neutral file-type badges in Library grid and list metadata, using a
   shared `RAW` label for camera formats and normalized labels such as `JPG` and
   `TIF` for rendered files. Grid metadata also shows the image pixel

@@ -165,7 +165,9 @@ const FilmstripThumbnail = memo(
     return (
       <div
         className={clsx(
-          'h-full w-full rounded-md p-1 cursor-pointer shrink-0 group relative transition-all duration-150',
+          'h-full w-full rounded-md cursor-pointer shrink-0 group relative transition-all duration-150',
+          // The active photo's frame is twice as wide, so it reads as a clear border (owner, 2026-12-15).
+          isActive ? 'p-2' : 'p-1',
           thumbnailStateClass(
             { isActive, isSelected, isInStack: isInExpandedStack(stackBadge?.stackVisual) },
             'shaded',
@@ -225,6 +227,15 @@ const FilmstripThumbnail = memo(
               <ImageIcon size={24} className="text-text-secondary animate-pulse" />
             </div>
           )}
+
+          {/* Every photo but the active one is dimmed, so the active photo stands out however bright
+              it is (owner, 2026-12-15). Over the photo only: the number and badges stay readable. */}
+          <div
+            className={clsx(
+              'absolute inset-0 bg-black/30 pointer-events-none transition-opacity duration-150',
+              isActive ? 'opacity-0' : 'opacity-100',
+            )}
+          />
 
           {/* Lightroom Classic's filmstrip number: the photo's place in the list, bold in the corner. */}
           <span className="absolute top-0.5 left-1.5 z-10 text-sm font-bold leading-none tabular-nums text-white/70 [text-shadow:0_1px_3px_rgb(0_0_0/0.6)] select-none pointer-events-none">
