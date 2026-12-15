@@ -15,7 +15,8 @@ import ImageFlagBadge from '../ui/ImageFlagBadge';
 import {
   RejectedDim,
   StackBand,
-  StackMarks,
+  StackCornerMark,
+  StackOutline,
   ThumbnailBadges,
   isInExpandedStack,
   thumbnailStateClass,
@@ -182,13 +183,7 @@ const FilmstripThumbnail = memo(
         data-tooltip={truncatedTitle}
       >
         <div className="relative w-full h-full overflow-hidden">
-          <StackMarks
-            info={stackBadge?.stackVisual}
-            count={stackBadge?.count}
-            label={stackBadge?.label}
-            path={path}
-            compact
-          />
+          <StackOutline info={stackBadge?.stackVisual} />
           <ImageFlagBadge flag={imageFlag} className="absolute bottom-1 left-2 z-30 pointer-events-none" />
           {layers.length > 0 ? (
             <div className="absolute inset-0 w-full h-full">
@@ -237,10 +232,20 @@ const FilmstripThumbnail = memo(
             )}
           />
 
-          {/* Lightroom Classic's filmstrip number: the photo's place in the list, bold in the corner. */}
-          <span className="absolute top-0.5 left-1.5 z-10 text-sm font-bold leading-none tabular-nums text-white/70 [text-shadow:0_1px_3px_rgb(0_0_0/0.6)] select-none pointer-events-none">
-            {index + 1}
-          </span>
+          {/* The stack mark, then Lightroom Classic's filmstrip number (the photo's place in the list,
+              bold), side by side in the corner so the number is never covered (owner, 2026-12-15). */}
+          <div className="absolute top-0.5 left-0.5 z-20 flex items-center gap-1 pointer-events-none">
+            <StackCornerMark
+              info={stackBadge?.stackVisual}
+              count={stackBadge?.count}
+              label={stackBadge?.label}
+              path={path}
+              compact
+            />
+            <span className="first:pl-1 text-sm font-bold leading-none tabular-nums text-white/70 [text-shadow:0_1px_3px_rgb(0_0_0/0.6)] select-none">
+              {index + 1}
+            </span>
+          </div>
 
           <ThumbnailBadges
             tags={tags}

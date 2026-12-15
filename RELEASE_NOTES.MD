@@ -5,6 +5,11 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.0.5-fix-thumb-numbers — 2026-12-15
+
+- In the filmstrip a photo's number is no longer covered by its stack
+  mark: the number now sits right of the stack icon or count.
+
 ## 2.0.4-fix-active-image — 2026-12-15
 
 - The active photo's frame in the filmstrip is twice as wide, so it

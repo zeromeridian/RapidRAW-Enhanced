@@ -256,56 +256,66 @@ export const StackBand = ({ info, gap, path }: { info?: StackVisualInfo; gap: nu
   );
 };
 
-/**
- * The stack marks on a photo itself (Plan item 82): the top of the stack shows Lightroom Classic's
- * count square, which collapses or expands the stack, and in an expanded stack a thin accent
- * outline; the other photos a small stack icon. Place it in the `relative` image area.
- */
-export const StackMarks = ({
-  info,
-  count,
-  label,
-  path,
-  compact = false,
-}: {
+interface StackMarkProps {
   info?: StackVisualInfo;
   count?: number;
   label?: string;
   path: string;
   compact?: boolean;
-}) => {
+}
+
+/**
+ * The stack mark in a photo's corner (Plan item 82): the top of the stack shows Lightroom Classic's
+ * count square, which collapses or expands the stack; the other photos a small stack icon. It has
+ * no position of its own: `StackMarks` places it, or a corner row that shares it with more marks.
+ */
+export const StackCornerMark = ({ info, count, label, path, compact = false }: StackMarkProps) => {
   if (!info) return null;
-  const corner = compact ? 'top-0.5 left-0.5' : 'top-1.5 left-1.5';
   if (!info.isCover) {
     return (
-      <div
-        className={clsx('absolute z-20 rounded-sm bg-black/55 text-white p-0.5 pointer-events-none', corner)}
-        data-tooltip={label}
-      >
+      <div className="rounded-sm bg-black/55 text-white p-0.5 pointer-events-none" data-tooltip={label}>
         <Layers size={compact ? 9 : 11} />
       </div>
     );
   }
   return (
-    <>
-      {!info.collapsed && (
-        <div className="absolute inset-0 z-20 ring-1 ring-inset ring-accent/80 pointer-events-none" />
+    <button
+      type="button"
+      className={clsx(
+        'rounded-sm bg-white text-black font-semibold leading-none tabular-nums cursor-pointer pointer-events-auto shadow-[0_1px_3px_rgba(0,0,0,0.6)] hover:bg-white/80',
+        compact ? 'min-w-3.5 h-3.5 px-0.5 text-[9px]' : 'min-w-4 h-4 px-1 text-[10px]',
       )}
-      <button
-        type="button"
-        className={clsx(
-          'absolute z-20 rounded-sm bg-white text-black font-semibold leading-none tabular-nums cursor-pointer shadow-[0_1px_3px_rgba(0,0,0,0.6)] hover:bg-white/80',
-          compact ? 'min-w-3.5 h-3.5 px-0.5 text-[9px]' : 'min-w-4 h-4 px-1 text-[10px]',
-          corner,
-        )}
-        data-tooltip={label}
-        onClick={(event) => {
-          event.stopPropagation();
-          toggleStackOfPath(path);
-        }}
+      data-tooltip={label}
+      onClick={(event) => {
+        event.stopPropagation();
+        toggleStackOfPath(path);
+      }}
+    >
+      {count}
+    </button>
+  );
+};
+
+/** The thin accent outline on the top photo of an expanded stack. Place it in the `relative` image area. */
+export const StackOutline = ({ info }: { info?: StackVisualInfo }) =>
+  info?.isCover && !info.collapsed ? (
+    <div className="absolute inset-0 z-20 ring-1 ring-inset ring-accent/80 pointer-events-none" />
+  ) : null;
+
+/**
+ * The stack marks on a photo itself: `StackCornerMark` in the top left corner and `StackOutline`.
+ * Place it in the `relative` image area.
+ */
+export const StackMarks = (props: StackMarkProps) => {
+  if (!props.info) return null;
+  return (
+    <>
+      <StackOutline info={props.info} />
+      <div
+        className={clsx('absolute z-20 pointer-events-none', props.compact ? 'top-0.5 left-0.5' : 'top-1.5 left-1.5')}
       >
-        {count}
-      </button>
+        <StackCornerMark {...props} />
+      </div>
     </>
   );
 };
