@@ -9,9 +9,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Sent to the UI when macOS Quit waits for the user to decide about unsaved changes.
-pub const QUIT_REQUESTED_EVENT: &str = "lut-studio-quit-requested";
-
 /// Whether LUT Studio's project has unsaved changes, as the UI last reported.
 static HAS_UNSAVED: AtomicBool = AtomicBool::new(false);
 
@@ -23,13 +20,16 @@ pub fn lut_studio_set_unsaved(unsaved: bool) {
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::{HAS_UNSAVED, QUIT_REQUESTED_EVENT};
+    use super::HAS_UNSAVED;
     use crate::window_customizer::MAIN_WINDOW_LABEL;
     use objc::runtime::{BOOL, Class, NO, Object, Sel, YES, class_addMethod, object_getClass};
     use objc::{class, msg_send, sel, sel_impl};
     use std::sync::OnceLock;
     use std::sync::atomic::Ordering;
     use tauri::{AppHandle, Emitter, Manager};
+
+    /// Sent to the UI when macOS Quit waits for the user to decide about unsaved changes.
+    const QUIT_REQUESTED_EVENT: &str = "lut-studio-quit-requested";
 
     /// `NSApplicationTerminateReply`.
     const TERMINATE_CANCEL: usize = 0;
