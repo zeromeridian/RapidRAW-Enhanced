@@ -296,6 +296,19 @@ export default function InterfaceSettings({ query }: SettingsPageProps) {
                 />
               ),
             },
+            {
+              id: 'lights-out-file-name',
+              label: t('settings.general.lightsOutFileName'),
+              description: t('settings.general.lightsOutFileNameDesc'),
+              control: (
+                <SettingSwitch
+                  checked={appSettings?.lightsOutShowFileName ?? false}
+                  id="lights-out-file-name-toggle"
+                  label={t('settings.general.lightsOutShowFileName')}
+                  onChange={(checked) => updateSetting('lightsOutShowFileName', checked)}
+                />
+              ),
+            },
           ],
         },
       ]}

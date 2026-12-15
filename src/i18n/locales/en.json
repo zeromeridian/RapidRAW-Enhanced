@@ -3430,6 +3430,9 @@
       "lightsOutBorderNone": "None",
       "lightsOutBorderColor": "Lights Out border color",
       "lightsOutBorderColorDesc": "The color of the border around the photo in Lights Out.",
+      "lightsOutFileName": "Lights Out file name",
+      "lightsOutFileNameDesc": "Writes the photo's file name quietly under the photo in Develop in Lights Out, where there is room for it.",
+      "lightsOutShowFileName": "Show file name",
       "focusPointColor": "Focus point color",
       "focusPointColorDesc": "The color View → Show Focus Point draws the camera's focus point in.",
       "focusPointColors": {

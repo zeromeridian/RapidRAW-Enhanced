@@ -1116,6 +1116,9 @@ pub struct AppSettings {
     pub lights_out_border_width: Option<u8>,
     #[serde(default)]
     pub lights_out_border_color: Option<String>,
+    /// Whether full Lights Out writes the photo's file name under it in Develop; absent means off.
+    #[serde(default)]
+    pub lights_out_show_file_name: Option<bool>,
     /// The colour View → Show Focus Point draws the AF area in (`FocusPointColor` in the
     /// frontend); `None` is white.
     #[serde(default)]
@@ -1314,6 +1317,7 @@ impl Default for AppSettings {
             lights_out_screen_color: None,
             lights_out_border_width: None,
             lights_out_border_color: None,
+            lights_out_show_file_name: None,
             focus_point_color: None,
             external_editors: Vec::new(),
         }

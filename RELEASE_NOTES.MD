@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.1.0-dev-lo-filename — 2026-12-15
+
+- Lights Out can show the photo's file name, with its extension, quietly
+  under the photo in Develop. Turn it on in Settings → Interface →
+  Lights Out file name. Its tone follows the screen color, it fades with
+  the photo when you step to the next one, and it is left out when there
+  is no room under the photo.
+
 ## 2.0.5-fix-thumb-numbers — 2026-12-15
 
 - In the filmstrip a photo's number is no longer covered by its stack

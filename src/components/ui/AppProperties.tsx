@@ -592,6 +592,8 @@ export interface AppSettings {
   lightsOutScreenColor?: LightsOutScreenColor;
   lightsOutBorderWidth?: LightsOutBorderWidth;
   lightsOutBorderColor?: LightsOutScreenColor;
+  /** Whether full Lights Out writes the photo's file name under it in Develop; absent means off. */
+  lightsOutShowFileName?: boolean;
   focusPointColor?: FocusPointColor;
   externalEditors?: ExternalEditor[];
 }

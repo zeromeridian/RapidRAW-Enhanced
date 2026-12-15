@@ -39,7 +39,10 @@ details are in `RELEASE_NOTES.MD`.
   and an optional **Lights Out border** around the photo in Develop (1–128 px, same
   colors; Fit zoom leaves room for it). With a border set, the cycle in
   Develop gains a fourth step after Lights Out: the same screen without the
-  border, with the photo fitted to the full space.
+  border, with the photo fitted to the full space. An optional **Lights Out
+  file name** writes the photo's file name (with extension) in small, muted
+  text under the photo in Develop, in both full Lights Out steps; it is
+  left out where there is no room under the photo.
 - Develop keeps the current photo on screen while the next one renders and
   then switches with a short fade, so stepping never shows a blank stage or an
   unedited preview (GPU renderer).

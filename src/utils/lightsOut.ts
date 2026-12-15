@@ -31,6 +31,19 @@ export const LIGHTS_OUT_SCREEN_COLORS: Record<LightsOutScreenColor, string> = {
   [LightsOutScreenColor.White]: '#ffffff',
 };
 
+/** The file name under the photo in Lights Out: a quiet tone of the screen colour's opposite. */
+export const LIGHTS_OUT_FILE_NAME_COLORS: Record<LightsOutScreenColor, string> = {
+  [LightsOutScreenColor.Black]: 'rgb(255 255 255 / 0.45)',
+  [LightsOutScreenColor.DarkGray]: 'rgb(255 255 255 / 0.5)',
+  [LightsOutScreenColor.MediumGray]: 'rgb(0 0 0 / 0.55)',
+  [LightsOutScreenColor.LightGray]: 'rgb(0 0 0 / 0.5)',
+  [LightsOutScreenColor.White]: 'rgb(0 0 0 / 0.45)',
+};
+/** Space between the photo, or its border, and the file name, and between the file name and the window's bottom. */
+const FILE_NAME_GAP = 10;
+/** The file name's line height: Tailwind's `text-xs`, which it is drawn in. */
+const FILE_NAME_LINE_HEIGHT = 16;
+
 /** Full Lights Out, with its border or, in the frameless step, without it. */
 export const isFullLightsOut = (mode: LightsOutMode) => mode === 'out' || mode === 'frameless';
 
@@ -145,18 +158,40 @@ const expandHole = ({ left, top, right, bottom, radius }: Hole, by: number): Hol
  * Paths in viewport pixels. `veil` (even-odd) covers the whole viewport except the lit elements. `border`
  * (nonzero, every subpath wound the same way) is the union of the bordered lit elements grown by `borderWidth`,
  * empty when the width is 0; drawing it clipped to `veil` keeps it off every lit element. Both stay inside each
- * element's clip.
+ * element's clip. `photo` is the shown part of the bordered lit elements (the photo being edited, both photos in
+ * Side by Side), or null when none is shown.
  */
 export const buildLightsOutPaths = (borderWidth: number) => {
   const { innerWidth: width, innerHeight: height } = window;
   const veil = [`M0 0H${width}V${height}H0Z`];
   const border: string[] = [];
-  collectLitAreas().forEach(({ bounds, visible, hasBorder }) => {
+  let photo: Omit<Hole, 'radius'> | null = null;
+  for (const { bounds, visible, hasBorder } of collectLitAreas()) {
     const hole = clipHole(bounds, visible);
-    if (!hole) return;
+    if (!hole) continue;
     veil.push(roundedRectPath(hole));
-    const outer = hasBorder && borderWidth > 0 ? clipHole(expandHole(bounds, borderWidth), visible) : null;
+    if (!hasBorder) continue;
+    photo = photo
+      ? {
+          left: Math.min(photo.left, hole.left),
+          top: Math.min(photo.top, hole.top),
+          right: Math.max(photo.right, hole.right),
+          bottom: Math.max(photo.bottom, hole.bottom),
+        }
+      : hole;
+    const outer = borderWidth > 0 ? clipHole(expandHole(bounds, borderWidth), visible) : null;
     if (outer) border.push(roundedRectPath(outer));
-  });
-  return { veil: veil.join(''), border: border.join('') };
+  }
+  return { veil: veil.join(''), border: border.join(''), photo };
+};
+
+/**
+ * Where the file name goes, in viewport pixels: centred under the photo and its border, its top edge at `y`. Null
+ * when the window has no room for it there, so it never covers the photo.
+ */
+export const lightsOutFileNamePosition = (photo: Omit<Hole, 'radius'>, borderWidth: number) => {
+  const y = photo.bottom + borderWidth + FILE_NAME_GAP;
+  return y + FILE_NAME_LINE_HEIGHT + FILE_NAME_GAP <= window.innerHeight
+    ? { x: (photo.left + photo.right) / 2, y }
+    : null;
 };
