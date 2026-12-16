@@ -85,6 +85,7 @@ mod rename;
 mod render_source;
 mod settings_backup;
 mod sftp;
+mod sidecar_store;
 mod smart_albums;
 mod tagging;
 mod tagging_utils;
@@ -2664,6 +2665,7 @@ pub fn run() {
 
             let app_handle = app.handle().clone();
             keyword_index::follow_sidecar_writes(&app_handle);
+            sidecar_store::repair_shared_xmps_once(&app_handle);
             #[cfg(target_os = "macos")]
             lut_studio::quit::install(&app_handle);
 

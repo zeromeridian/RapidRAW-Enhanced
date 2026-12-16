@@ -5,6 +5,27 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.2.0-fix-sidecars — 2026-12-15
+
+- Edits, ratings, labels, flags and keywords no longer get lost when
+  several changes reach the same photo at once, e.g. Auto Sync or a
+  paste while you edit, rating during an edit, or AI keywords arriving
+  in the background.
+- A RAW and the JPEG of the same name no longer overwrite each other in
+  their shared XMP file: it now carries only the RAW's rating, label,
+  edit and stack, and the JPEG keeps its own in ThisIsRAW. Shared XMPs
+  written before are corrected once in the background at the first
+  launch with XMP sync on; one changed since in another program is
+  left as it is.
+- Read XMP from Folder no longer gives the JPEG of such a pair the RAW's
+  rating or edit.
+- Renaming only the JPEG of a pair leaves the XMP with the RAW; renaming
+  the RAW takes the XMP along.
+- Opening a folder no longer replaces ratings, labels or keywords with
+  older values from an XMP file. A photo seen for the first time still
+  takes its XMP, and Read XMP from Folder brings in changes made in
+  other programs.
+
 ## 2.1.1-dev-lo-filename — 2026-12-15
 
 - Stacks of a RAW and its JPEG keep the photo you put on top after the

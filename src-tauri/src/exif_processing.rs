@@ -40,6 +40,9 @@ pub fn truncate_large_exif(value: &str) -> String {
     value.to_string()
 }
 
+/// Reads a `.tirdata` sidecar (defaults when it has none) without writing it: oversized EXIF
+/// values are trimmed here, and the trim reaches the file with the photo's next change
+/// (`sidecar_store::update`).
 pub fn load_sidecar(sidecar_path: &Path) -> ImageMetadata {
     if !sidecar_path.exists() {
         return ImageMetadata::default();
@@ -50,13 +53,11 @@ pub fn load_sidecar(sidecar_path: &Path) -> ImageMetadata {
     };
 
     let mut meta = serde_json::from_str::<ImageMetadata>(&content).unwrap_or_default();
-    let mut healed = false;
 
     if let Some(ref mut exif_map) = meta.exif {
         for val in exif_map.values_mut() {
             if val.len() > 500 {
                 *val = truncate_large_exif(val);
-                healed = true;
             }
         }
     }
@@ -67,14 +68,6 @@ pub fn load_sidecar(sidecar_path: &Path) -> ImageMetadata {
         .is_some_and(|exif| !has_descriptive_exif(exif))
     {
         meta.exif = None;
-    }
-
-    if healed && let Ok(json) = serde_json::to_string_pretty(&meta) {
-        let _ = crate::file_management::write_metadata_file(sidecar_path, &json);
-        log::info!(
-            "Auto-healed bloated sidecar for: {}",
-            sidecar_path.display()
-        );
     }
 
     meta
@@ -1682,10 +1675,20 @@ fn load_primary_metadata(image_path: &Path) -> ImageMetadata {
     load_sidecar(&primary)
 }
 
-fn save_primary_metadata(image_path: &Path, metadata: &ImageMetadata) -> std::io::Result<()> {
-    let primary = get_primary_sidecar_path(image_path);
-    let json = serde_json::to_string_pretty(metadata).map_err(std::io::Error::other)?;
-    crate::file_management::write_metadata_file(&primary, &json).map_err(std::io::Error::other)
+/// Caches `exif` in the image's `.tirdata`; with `only_if_missing`, only when it holds none yet.
+fn cache_exif(
+    image_path: &Path,
+    exif: HashMap<String, String>,
+    only_if_missing: bool,
+) -> Result<(), String> {
+    crate::sidecar_store::update(&image_path.to_string_lossy(), None, |metadata| {
+        let cache = !only_if_missing || metadata.exif.is_none();
+        if cache {
+            metadata.exif = Some(exif);
+        }
+        Ok(cache)
+    })
+    .map(|_| ())
 }
 
 pub fn read_sidecar_exif(image_path: &Path) -> Option<HashMap<String, String>> {
@@ -1762,9 +1765,7 @@ pub fn read_exif_data(path: &str, file_bytes: &[u8]) -> HashMap<String, String> 
         && has_descriptive_exif(&exif_map)
         && may_cache_exif(source_path)
     {
-        let mut metadata = load_primary_metadata(source_path);
-        metadata.exif = Some(exif_map.clone());
-        let _ = save_primary_metadata(source_path, &metadata);
+        let _ = cache_exif(source_path, exif_map.clone(), false);
     }
     exif_map
 }
@@ -1792,12 +1793,7 @@ pub fn persist_exif_if_missing(source_path: &Path, source_path_str: &str, file_b
         return;
     }
 
-    let mut metadata = load_primary_metadata(source_path);
-
-    if metadata.exif.is_none() {
-        metadata.exif = Some(exif_map);
-        let _ = save_primary_metadata(source_path, &metadata);
-    }
+    let _ = cache_exif(source_path, exif_map, true);
 }
 
 /// Saves an image a conversion made from `source_path_str` (denoising, negative conversion,
@@ -1877,9 +1873,7 @@ pub fn write_exif_sidecar(source_path_str: &str, target_image_path: &Path) -> Re
         return Ok(());
     }
 
-    let mut metadata = load_primary_metadata(target_image_path);
-    metadata.exif = Some(exif_data);
-    save_primary_metadata(target_image_path, &metadata)
+    cache_exif(target_image_path, exif_data, false)
         .map_err(|e| format!("Failed to write sidecar: {}", e))
 }
 
@@ -2349,6 +2343,25 @@ mod tests {
         };
         fs::write(&sidecar, serde_json::to_string(&complete).unwrap()).unwrap();
         assert_eq!(load_sidecar(&sidecar).exif, complete.exif);
+    }
+
+    #[test]
+    fn reading_a_bloated_sidecar_trims_it_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let sidecar = folder.path().join("image.raf.tirdata");
+        let bloated = ImageMetadata {
+            exif: Some(HashMap::from([
+                ("Model".to_string(), "X-T3".to_string()),
+                ("MakerNote".to_string(), "x".repeat(2_000)),
+            ])),
+            ..ImageMetadata::default()
+        };
+        let written = serde_json::to_string(&bloated).unwrap();
+        fs::write(&sidecar, &written).unwrap();
+
+        let loaded = load_sidecar(&sidecar);
+        assert!(loaded.exif.unwrap()["MakerNote"].len() < 500);
+        assert_eq!(fs::read_to_string(&sidecar).unwrap(), written);
     }
 
     #[test]

@@ -365,8 +365,9 @@ details are in `RELEASE_NOTES.MD`.
 - Safe rename: all or nothing with rollback, a case-insensitive clash
   check across the whole batch (including leftover sidecars), case-only
   renames and name chains; `.tirdata`, virtual-copy sidecars and both XMP
-  naming styles move with the photo. A RAW+JPEG partner left behind keeps
-  the shared stem XMP and the renamed file gets a copy. Albums, keyword
+  naming styles move with the photo. The shared stem XMP of a RAW+JPEG
+  pair stays or moves with the RAW; for other photos sharing a name, a
+  partner left behind keeps it and the renamed file gets a copy. Albums, keyword
   index, thumbnails and external-edit sessions follow the new name.
 - Lightroom-style Rename dialog for one or many photos (F2, rebindable, or
   Library → Rename Photos…): grouped token
@@ -1221,6 +1222,15 @@ details are in `RELEASE_NOTES.MD`.
   Classic, the XMP belongs to the original photo only: virtual copies keep
   their rating, label, keywords, and flag in their own `.tirdata` and never
   read or write the XMP.
+- The `.tirdata` is the only source of truth; a sidecar XMP is read in
+  only when a photo is seen for the first time and through Read XMP from
+  Folder. Every change to a photo's `.tirdata` and XMP runs under a lock
+  per photo name, so changes arriving at once (editor, Auto Sync, paste,
+  ratings, keywords, AI keywords) never overwrite each other. A RAW owns
+  the XMP of its name (`IMG_1.xmp`): a JPEG or other photo beside a RAW
+  of the same name neither writes nor reads it and keeps its own values
+  in its `.tirdata`. Shared XMPs written before `2.2.0` are rewritten
+  once from the RAW, except one changed elsewhere since.
 - Recursive **Read XMP from Folder** action that treats XMP as authoritative
   for ratings, labels, keywords and flags of matching images, recognizes
   basename and full-filename sidecars and embedded XMP, shows a progress

@@ -2,8 +2,9 @@
 //!
 //! Tauri runs a command without `async` on the main thread, so the window cannot repaint or
 //! take input until it returns. Commands doing file or image work wrap their body in
-//! [`run_blocking`], or in [`run_in_file_order`] when they read or write sidecars. Repeated
-//! background renders go to a [`spawn_latest_job_worker`].
+//! [`run_blocking`], or in [`run_in_file_order`] when they must keep their order with the other
+//! file commands. Sidecar changes are safe either way: `sidecar_store` locks each photo name.
+//! Repeated background renders go to a [`spawn_latest_job_worker`].
 
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -22,7 +23,8 @@ where
 }
 
 /// Like [`run_blocking`], but one at a time in call order with the other file commands, as
-/// they ran on the main thread, so read-modify-write sidecar updates cannot interleave.
+/// they ran on the main thread: a rating set after a rename reaches the renamed photo, and a
+/// load after a save sees it. Sidecar writes do not rely on it (`sidecar_store`).
 pub async fn run_in_file_order<T, F>(app_handle: &AppHandle, work: F) -> Result<T, String>
 where
     T: Send + 'static,

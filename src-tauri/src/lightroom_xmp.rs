@@ -8,7 +8,7 @@ use quick_xml::events::Event;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::file_management::{parse_virtual_path, resolve_xmp_path, write_file_atomically};
+use crate::file_management::{parse_virtual_path, resolve_xmp_path};
 use crate::formats::is_raw_file;
 use crate::image_processing::{EV_SHIFT_SCALE, ImageMetadata};
 use crate::tone_mapping::TONE_MAPPER_NATURAL;
@@ -827,26 +827,34 @@ pub fn apply_approved_lightroom_xmp_edits(
             ));
         }
         let parsed = parse_xmp(&content)?;
-        let (mut metadata, sidecar_digest) = read_metadata_without_writing(&sidecar_path)?;
-        if sidecar_digest != approval.sidecar_digest {
-            return Err(format!(
-                "The ThisIsRAW sidecar for {} changed after preview. Review it again before applying.",
-                approval.path
-            ));
-        }
-        let translation = translate(&parsed, &metadata.adjustments, is_raw_file(&source_path));
-        if translation.changes.is_empty() {
+        // The check and the write under the photo's lock, so no change slips in between.
+        let changed = crate::sidecar_store::with_stem_locks(&[&source_path], || {
+            let (mut metadata, sidecar_digest) = read_metadata_without_writing(&sidecar_path)?;
+            if sidecar_digest != approval.sidecar_digest {
+                return Err(format!(
+                    "The ThisIsRAW sidecar for {} changed after preview. Review it again before applying.",
+                    approval.path
+                ));
+            }
+            let translation = translate(&parsed, &metadata.adjustments, is_raw_file(&source_path));
+            if translation.changes.is_empty() {
+                return Ok(false);
+            }
+            crate::edit_history::start_change(&mut metadata);
+            merge_patch(&mut metadata.adjustments, &translation.patch);
+            crate::edit_history::record_change(&mut metadata, &history_label);
+            crate::sidecar_store::update(&approval.path, None, |stored| {
+                *stored = metadata;
+                Ok(true)
+            })?;
+            Ok(true)
+        })?;
+        if changed {
+            applied += 1;
+            applied_paths.push(approval.path);
+        } else {
             skipped += 1;
-            continue;
         }
-        crate::edit_history::start_change(&mut metadata);
-        merge_patch(&mut metadata.adjustments, &translation.patch);
-        crate::edit_history::record_change(&mut metadata, &history_label);
-        let json = serde_json::to_vec_pretty(&metadata)
-            .map_err(|error| format!("Could not serialize sidecar: {error}"))?;
-        write_file_atomically(&sidecar_path, &json)?;
-        applied += 1;
-        applied_paths.push(approval.path);
     }
 
     Ok(LightroomApplyResult {

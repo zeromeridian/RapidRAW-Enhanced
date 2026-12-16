@@ -8,10 +8,12 @@
 //! move to temporary names first and then to their new names, so chains,
 //! swaps and case-only renames work, and any failure puts every file back.
 //!
-//! A stem XMP (`IMG_1.xmp`) is shared by every image with that stem, e.g. a
-//! RAW+JPEG pair. Only selected files are renamed (owner, 2026-11-16): one
-//! renamed away from a partner gets a copy of the shared XMP and the partner
-//! keeps the original; when every file sharing it is renamed, it moves.
+//! A stem XMP (`IMG_1.xmp`) is shared by every image with that stem. Only
+//! selected files are renamed (owner, 2026-11-16): one renamed away from a
+//! partner gets a copy of the shared XMP and the partner keeps the original;
+//! when every file sharing it is renamed, it moves. Where a RAW shares it, it
+//! belongs to the RAW alone (owner, 2026-12-15, Plan item 141): it stays or
+//! moves with the RAW, and a JPEG renamed away gets no copy.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -24,7 +26,7 @@ use crate::file_management::{
     original_file_name, parse_sidecar_filename, parse_virtual_path, remember_original_file_name,
     sync_album_path_changes,
 };
-use crate::formats::is_supported_image_file;
+use crate::formats::{is_raw_file, is_supported_image_file};
 use crate::naming::{NamingSource, Template, TemplateError, file_stem_from_rendered};
 
 /// Why a photo cannot take its new name.
@@ -320,7 +322,9 @@ fn plan_rename(paths: &[String], template: &str, texts: &[String]) -> Result<Ren
 }
 
 /// Moves or copies the stem XMP `shared` (`dir/stem.xmp`) for the images
-/// sharing it (`sharers`), renamed or not.
+/// sharing it (`sharers`), renamed or not. Where a RAW is among them, only
+/// RAWs own it (`sidecar_store::owns_stem_xmp`): a JPEG renamed alone leaves
+/// it behind, and a RAW renamed alone takes it along.
 fn plan_shared_xmp(
     shared: &Path,
     stem: &str,
@@ -329,11 +333,15 @@ fn plan_shared_xmp(
     moves: &mut Vec<FileOperation>,
     copies: &mut Vec<FileOperation>,
 ) {
-    // The original stays when a sharer keeps the stem; every new stem a
-    // sharer takes, with the photo that takes it there.
+    let has_raw = sharers.iter().any(is_raw_file);
+    let owners = sharers
+        .iter()
+        .filter(|sharer| !has_raw || is_raw_file(sharer));
+    // The original stays when an owner keeps the stem; every new stem an
+    // owner takes, with the photo that takes it there.
     let mut kept = false;
     let mut new_stems: Vec<(String, usize)> = Vec::new();
-    for sharer in sharers {
+    for sharer in owners {
         match renaming.get(sharer.as_path()) {
             Some(&(photo, target)) if file_stem(target) != stem => {
                 let new_stem = file_stem(target);
@@ -507,9 +515,19 @@ fn rename_files_blocking(
     // Remembering an original name may create a `.tirdata`, so plan again with it.
     let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
     preserve_original_names(&plan.renamed, settings.enable_xmp_sync.unwrap_or(false))?;
-    let plan = plan_rename(paths, template, texts)?;
-    check_clashes(&plan)?;
-    apply_plan(&plan)?;
+    // Planned again and carried out holding every old and new name, so no sidecar is written
+    // between the plan and the moves.
+    let names: Vec<&Path> = plan
+        .renamed
+        .iter()
+        .flat_map(|(from, to)| [from.as_path(), to.as_path()])
+        .collect();
+    let plan = crate::sidecar_store::with_stem_locks(&names, || {
+        let plan = plan_rename(paths, template, texts)?;
+        check_clashes(&plan)?;
+        apply_plan(&plan)?;
+        Ok::<_, String>(plan)
+    })?;
 
     let renames = path_map(&plan.renamed);
     sync_album_path_changes(app_handle, Some(&renames), None, None);
@@ -635,12 +653,24 @@ mod tests {
 
     #[test]
     fn a_partner_left_behind_keeps_the_shared_xmp_and_the_renamed_file_gets_a_copy() {
-        let folder = folder_with(&["IMG_1.CR3", "IMG_1.JPG", "IMG_1.xmp"]);
-        rename(&folder, &["IMG_1.JPG"], "beach");
+        let folder = folder_with(&["IMG_1.JPG", "IMG_1.TIF", "IMG_1.xmp"]);
+        rename(&folder, &["IMG_1.TIF"], "beach");
         assert_eq!(
             names(&folder),
-            ["IMG_1.CR3", "IMG_1.xmp", "beach.JPG", "beach.xmp"]
+            ["IMG_1.JPG", "IMG_1.xmp", "beach.TIF", "beach.xmp"]
         );
+        assert_eq!(content(&folder, "beach.xmp"), "IMG_1.xmp");
+    }
+
+    #[test]
+    fn the_xmp_of_a_raw_pair_stays_or_moves_with_the_raw() {
+        let folder = folder_with(&["IMG_1.CR3", "IMG_1.JPG", "IMG_1.xmp"]);
+        rename(&folder, &["IMG_1.JPG"], "beach");
+        assert_eq!(names(&folder), ["IMG_1.CR3", "IMG_1.xmp", "beach.JPG"]);
+
+        let folder = folder_with(&["IMG_1.CR3", "IMG_1.JPG", "IMG_1.xmp"]);
+        rename(&folder, &["IMG_1.CR3"], "beach");
+        assert_eq!(names(&folder), ["IMG_1.JPG", "beach.CR3", "beach.xmp"]);
         assert_eq!(content(&folder, "beach.xmp"), "IMG_1.xmp");
     }
 
@@ -650,12 +680,12 @@ mod tests {
         rename(&folder, &["IMG_1.CR3", "IMG_1.JPG"], "beach");
         assert_eq!(names(&folder), ["beach.CR3", "beach.JPG", "beach.xmp"]);
 
-        // With different new stems, the first takes the XMP, the other a copy.
+        // With different new stems, the RAW takes it.
         let folder = folder_with(&["IMG_1.CR3", "IMG_1.JPG", "IMG_1.xmp"]);
         rename(&folder, &["IMG_1.CR3", "IMG_1.JPG"], "beach_{seq}");
         assert_eq!(
             names(&folder),
-            ["beach_1.CR3", "beach_1.xmp", "beach_2.JPG", "beach_2.xmp"]
+            ["beach_1.CR3", "beach_1.xmp", "beach_2.JPG"]
         );
     }
 
@@ -730,11 +760,11 @@ mod tests {
         assert_eq!(content(&folder, "a.jpg.tirdata"), "a.jpg.tirdata");
 
         // A failing copy also undoes the moves.
-        let folder = folder_with(&["IMG_1.CR3", "IMG_1.JPG", "IMG_1.xmp"]);
-        let mut copying = plan(&folder, &["IMG_1.JPG"], "beach");
+        let folder = folder_with(&["IMG_1.JPG", "IMG_1.TIF", "IMG_1.xmp"]);
+        let mut copying = plan(&folder, &["IMG_1.TIF"], "beach");
         copying.copies[0].to = folder.path().join("missing").join("beach.xmp");
         assert!(apply_plan(&copying).is_err());
-        assert_eq!(names(&folder), ["IMG_1.CR3", "IMG_1.JPG", "IMG_1.xmp"]);
+        assert_eq!(names(&folder), ["IMG_1.JPG", "IMG_1.TIF", "IMG_1.xmp"]);
     }
 
     #[test]

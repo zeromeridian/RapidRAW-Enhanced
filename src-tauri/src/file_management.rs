@@ -173,12 +173,8 @@ fn resolve_image_metadata(
     settings: &AppSettings,
 ) -> ImageFileMetadata {
     let mut metadata = crate::exif_processing::load_sidecar(sidecar_path);
-
-    if read_xmp
-        && sync_metadata_from_xmp(image_path, &mut metadata, false)
-        && let Ok(json) = serde_json::to_string_pretty(&metadata)
-    {
-        let _ = write_metadata_file(sidecar_path, &json);
+    if read_xmp {
+        metadata = import_xmp_on_sight(image_path, sidecar_path, metadata);
     }
 
     let is_raw = crate::formats::is_raw_file(image_path);
@@ -620,7 +616,8 @@ pub fn unique_output_path_avoiding(
             !path.exists()
                 && !is_claimed(path)
                 && !sidecar_sources.contains(&name.to_lowercase())
-                && resolve_xmp_path(path).is_none()
+                && !xmp_sidecar_candidates(path)
+                    .is_some_and(|candidates| candidates.iter().flatten().any(|xmp| xmp.is_file()))
         })
         .map(|(path, _)| path)
         .expect("an unbounded counter always finds a free name")
@@ -645,7 +642,7 @@ mod output_naming_tests {
         extract_app_xmp_value, extract_xmp_array, extract_xmp_stack, find_all_associated_files,
         generate_filename_from_template, import_rapidraw_sidecars_blocking, is_sidecar_of,
         names_by_folder, parse_sidecar_filename, parse_virtual_path, photo_sidecars,
-        read_xmp_from_folder_blocking, sanitize_filename_suffix, save_metadata, set_app_xmp_value,
+        read_xmp_from_folder_blocking, sanitize_filename_suffix, set_app_xmp_value,
         sync_metadata_from_xmp, sync_metadata_to_xmp, update_exif_fields_for_path,
     };
     use crate::app_settings::AppSettings;
@@ -1622,11 +1619,22 @@ mod output_naming_tests {
 
     /// Owner report 2026-11-27 (item 92): Read XMP from Folder replaced an edit with the older
     /// one an XMP kept from before XMP sync was turned off, losing the LUT applied since.
+    /// Saves `metadata` as the photo's `.tirdata` through `sidecar_store`, as a command does, and
+    /// takes back the digests it recorded.
+    fn save(image: &std::path::Path, metadata: &mut ImageMetadata, xmp: Option<bool>) {
+        let saved = metadata.clone();
+        *metadata = crate::sidecar_store::update(&image.to_string_lossy(), xmp, |stored| {
+            *stored = saved;
+            Ok(true)
+        })
+        .unwrap()
+        .metadata;
+    }
+
     #[test]
     fn snapshots_travel_through_the_xmp_and_deleted_ones_stay_deleted() {
         let folder = tempfile::tempdir().unwrap();
         let image = folder.path().join("image.jpg");
-        let sidecar = folder.path().join("image.jpg.tirdata");
         fs::write(&image, []).unwrap();
 
         let mut here = ImageMetadata {
@@ -1640,7 +1648,7 @@ mod output_naming_tests {
             },
         )
         .unwrap();
-        save_metadata(&image, &sidecar, &mut here, Some(true)).unwrap();
+        save(&image, &mut here, Some(true));
         let xmp = fs::read_to_string(image.with_extension("xmp")).unwrap();
         assert_eq!(
             extract_app_xmp_value(&xmp, "SnapshotsVersion").as_deref(),
@@ -1664,7 +1672,7 @@ mod output_naming_tests {
             crate::edit_history::SnapshotChange::Delete { id },
         )
         .unwrap();
-        save_metadata(&image, &sidecar, &mut here, Some(true)).unwrap();
+        save(&image, &mut here, Some(true));
         let xmp = fs::read_to_string(image.with_extension("xmp")).unwrap();
         assert!(extract_app_xmp_value(&xmp, "Snapshots").is_none());
         assert!(here.xmp_snapshots_digest.is_none());
@@ -1688,14 +1696,14 @@ mod output_naming_tests {
             adjustments: serde_json::json!({ "exposure": 0.5, "transformConstrainCrop": true }),
             ..ImageMetadata::default()
         };
-        save_metadata(&image, &sidecar, &mut metadata, Some(true)).unwrap();
+        save(&image, &mut metadata, Some(true));
         assert!(metadata.xmp_adjustments_digest.is_some());
 
         // XMP sync off: a LUT is applied, the XMP keeps the old edit.
         metadata.adjustments["lutName"] = serde_json::json!("Film");
         metadata.adjustments["lutData"] = serde_json::json!("cube:AAAA");
         metadata.adjustments["transformConstrainCrop"] = serde_json::json!(false);
-        save_metadata(&image, &sidecar, &mut metadata, None).unwrap();
+        save(&image, &mut metadata, None);
 
         assert_eq!(
             read_folder(),
@@ -1710,7 +1718,7 @@ mod output_naming_tests {
         // An edit from before the digest existed is kept too, and its XMP then recorded.
         let mut legacy = after.clone();
         legacy.xmp_adjustments_digest = None;
-        save_metadata(&image, &sidecar, &mut legacy, None).unwrap();
+        save(&image, &mut legacy, None);
         assert_eq!(read_folder().kept_edits, 1);
         let after = crate::exif_processing::load_sidecar(&sidecar);
         assert_eq!(after.adjustments, metadata.adjustments);
@@ -1731,12 +1739,64 @@ mod output_naming_tests {
         elsewhere.adjustments = serde_json::json!({ "exposure": 2.0 });
         let mut here = after.clone();
         here.adjustments = elsewhere.adjustments.clone();
-        save_metadata(&image, &sidecar, &mut here, None).unwrap();
+        save(&image, &mut here, None);
         assert_eq!(read_folder().kept_edits, 1);
         assert_eq!(
             crate::exif_processing::load_sidecar(&sidecar).adjustments["exposure"],
             2.0
         );
+    }
+
+    /// Plan item 141: the `.tirdata` is the source of truth; a listing reads the XMP only on
+    /// first sight.
+    #[test]
+    fn a_listing_reads_the_xmp_only_on_first_sight() {
+        let folder = tempfile::tempdir().unwrap();
+        let image = folder.path().join("IMG_1.RAF");
+        let sidecar = folder.path().join("IMG_1.RAF.tirdata");
+        fs::write(&image, []).unwrap();
+        fs::write(
+            image.with_extension("xmp"),
+            "<rdf:Description><xmp:Rating>5</xmp:Rating></rdf:Description>",
+        )
+        .unwrap();
+
+        let first = super::import_xmp_on_sight(&image, &sidecar, ImageMetadata::default());
+        assert_eq!(first.rating, 5);
+        assert_eq!(crate::exif_processing::load_sidecar(&sidecar).rating, 5);
+
+        let mut here = first;
+        here.rating = 2;
+        save(&image, &mut here, None);
+        let written = fs::read_to_string(&sidecar).unwrap();
+        let listed = super::import_xmp_on_sight(
+            &image,
+            &sidecar,
+            crate::exif_processing::load_sidecar(&sidecar),
+        );
+        assert_eq!(listed.rating, 2);
+        assert_eq!(fs::read_to_string(&sidecar).unwrap(), written);
+    }
+
+    #[test]
+    fn read_xmp_from_folder_gives_a_pairs_xmp_to_the_raw_only() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["IMG_1.RAF", "IMG_1.JPG"] {
+            fs::write(folder.path().join(name), []).unwrap();
+        }
+        fs::write(
+            folder.path().join("IMG_1.xmp"),
+            "<rdf:Description><xmp:Rating>5</xmp:Rating></rdf:Description>",
+        )
+        .unwrap();
+
+        let summary =
+            read_xmp_from_folder_blocking(folder.path().to_string_lossy().into_owned(), |_, _| {})
+                .unwrap();
+        assert_eq!(summary.read, 1);
+        let raw = crate::exif_processing::load_sidecar(&folder.path().join("IMG_1.RAF.tirdata"));
+        assert_eq!(raw.rating, 5);
+        assert!(!folder.path().join("IMG_1.JPG.tirdata").exists());
     }
 
     #[test]
@@ -2277,7 +2337,7 @@ fn xmp_sync_setting(settings: &crate::app_settings::AppSettings) -> Option<bool>
         .then(|| settings.create_xmp_if_missing.unwrap_or(false))
 }
 
-/// `xmp_sync_setting` for `path`, for `save_metadata`: `None` for a virtual copy, whose XMP
+/// `xmp_sync_setting` for `path`, for `sidecar_store::update`: `None` for a virtual copy, whose XMP
 /// belongs to the physical image.
 pub(crate) fn xmp_sync_for_path(
     settings: &crate::app_settings::AppSettings,
@@ -2296,57 +2356,60 @@ pub(crate) fn update_exif_fields_for_path(
     xmp: Option<bool>,
 ) {
     let original_path = Path::new(path);
-    let primary_path = crate::exif_processing::get_primary_sidecar_path(original_path);
-    let mut metadata = crate::exif_processing::load_sidecar(&primary_path);
-
-    let mut exif_data = metadata.exif.take().unwrap_or_else(|| {
-        if let Some(existing) = crate::exif_processing::read_sidecar_exif(original_path) {
-            existing
-        } else if let Ok(mmap) = read_file_mapped(original_path) {
+    // Read before the lock: parsing the image's EXIF is file work.
+    let image_exif = || {
+        if let Ok(mmap) = read_file_mapped(original_path) {
             crate::exif_processing::read_exif_data_from_bytes(path, &mmap)
         } else if let Ok(bytes) = fs::read(original_path) {
             crate::exif_processing::read_exif_data_from_bytes(path, &bytes)
         } else {
             HashMap::new()
         }
-    });
+    };
+    let fallback_exif = crate::exif_processing::read_sidecar_exif(original_path)
+        .is_none()
+        .then(image_exif);
 
-    for (k, v) in updates {
-        let trimmed = v.trim();
-        if trimmed.is_empty() {
-            exif_data.remove(k);
-        } else {
-            exif_data.insert(k.clone(), trimmed.to_string());
-        }
-    }
-
-    metadata.exif = Some(exif_data);
     let (source_path, _) = parse_virtual_path(path);
     let xmp = xmp.filter(|_| !path.contains("?vc="));
-    let _ = save_metadata(&source_path, &primary_path, &mut metadata, xmp);
-    // A changed lens, focal length or aperture changes the version 2 profile.
-    crate::lens_correction::forget_lens_profiles(path);
-
-    if xmp.is_some() {
-        let cleared: Vec<(&str, XmpArray)> = XMP_EXIF_FIELDS
-            .iter()
-            .filter(|(key, _, _)| {
-                updates
-                    .get(*key)
-                    .is_some_and(|value| value.trim().is_empty())
-            })
-            .map(|&(_, property, array)| (property, array))
-            .collect();
-        if !cleared.is_empty()
+    let cleared: Vec<(&str, XmpArray)> = XMP_EXIF_FIELDS
+        .iter()
+        .filter(|(key, _, _)| {
+            updates
+                .get(*key)
+                .is_some_and(|value| value.trim().is_empty())
+        })
+        .map(|&(_, property, array)| (property, array))
+        .collect();
+    // The fields cleared from the XMP after the update wrote it, under the same lock.
+    crate::sidecar_store::with_stem_locks(&[&source_path], || {
+        let _ = crate::sidecar_store::update(path, xmp, |metadata| {
+            let mut exif_data = metadata.exif.take().or(fallback_exif).unwrap_or_default();
+            for (k, v) in updates {
+                let trimmed = v.trim();
+                if trimmed.is_empty() {
+                    exif_data.remove(k);
+                } else {
+                    exif_data.insert(k.clone(), trimmed.to_string());
+                }
+            }
+            metadata.exif = Some(exif_data);
+            Ok(true)
+        });
+        if xmp.is_some()
+            && !cleared.is_empty()
+            && crate::sidecar_store::owns_stem_xmp(&source_path)
             && let Some(xmp_path) = resolve_xmp_path(&source_path)
             && let Ok(mut content) = fs::read_to_string(&xmp_path)
         {
-            for (property, array) in cleared {
+            for &(property, array) in &cleared {
                 set_xmp_array(&mut content, property, None, array, &[]);
             }
             let _ = write_metadata_file(&xmp_path, &content);
         }
-    }
+    });
+    // A changed lens, focal length or aperture changes the version 2 profile.
+    crate::lens_correction::forget_lens_profiles(path);
 }
 
 fn match_disk_kind(disks: &Disks, canonical: &Path) -> Option<bool> {
@@ -5203,11 +5266,12 @@ fn duplicate_file_blocking(
     if source_sidecar_path.exists()
         && let Some(dest_str) = dest_path.to_str()
     {
-        let (_, dest_sidecar_path) = parse_virtual_path(dest_str);
-        let mut metadata = crate::exif_processing::load_sidecar(&source_sidecar_path);
-        crate::edit_history::start_fresh(&mut metadata, history_label);
-        let json = serde_json::to_string_pretty(&metadata).map_err(|e| e.to_string())?;
-        write_metadata_file(&dest_sidecar_path, &json)?;
+        let mut source = crate::exif_processing::load_sidecar(&source_sidecar_path);
+        crate::edit_history::start_fresh(&mut source, history_label);
+        crate::sidecar_store::update(dest_str, None, |metadata| {
+            *metadata = source;
+            Ok(true)
+        })?;
     }
 
     let dest_path_str = dest_path.to_string_lossy().into_owned();
@@ -5388,6 +5452,29 @@ pub fn move_files(
         .map(|p| parse_virtual_path(p).0)
         .collect();
 
+    // No sidecar of the moved names is written while they move.
+    let destinations: Vec<PathBuf> = unique_source_images
+        .iter()
+        .filter_map(|image| Some(dest_path.join(image.file_name()?)))
+        .collect();
+    let names: Vec<&Path> = unique_source_images
+        .iter()
+        .chain(&destinations)
+        .map(PathBuf::as_path)
+        .collect();
+    let renames = crate::sidecar_store::with_stem_locks(&names, || {
+        move_images_with_sidecars(&unique_source_images, dest_path)
+    })?;
+    sync_album_path_changes(&app_handle, Some(&renames), None, None);
+    Ok(())
+}
+
+/// Moves each image and every file that belongs to it into `dest_path`; returns each image's
+/// old and new path.
+fn move_images_with_sidecars(
+    unique_source_images: &HashSet<PathBuf>,
+    dest_path: &Path,
+) -> Result<HashMap<String, String>, String> {
     let mut operations_to_perform: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut renames = HashMap::new();
 
@@ -5399,7 +5486,7 @@ pub fn move_files(
             return Err("Cannot move files into the same folder they are already in.".to_string());
         }
 
-        for file_to_move in find_all_associated_files(&source_image_path)? {
+        for file_to_move in find_all_associated_files(source_image_path)? {
             if let Some(file_name) = file_to_move.file_name() {
                 let dest_file_path = dest_path.join(file_name);
                 ensure_transfer_destination_free(&dest_file_path, &operations_to_perform)?;
@@ -5449,9 +5536,7 @@ pub fn move_files(
         }
     }
 
-    sync_album_path_changes(&app_handle, Some(&renames), None, None);
-
-    Ok(())
+    Ok(renames)
 }
 
 /// Saves the editor's adjustments for `path` and records them as the history step
@@ -5484,25 +5569,20 @@ fn save_metadata_and_update_thumbnail_blocking(
     app_handle: AppHandle,
     state: tauri::State<AppState>,
 ) -> Result<(), String> {
-    let (source_path, sidecar_path) = parse_virtual_path(&path);
-
-    let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-
-    let mut final_adjustments = adjustments;
-    {
+    let (source_path, _) = parse_virtual_path(&path);
+    let xmp = load_settings(app_handle.clone())
+        .ok()
+        .and_then(|settings| xmp_sync_for_path(&settings, &path));
+    crate::sidecar_store::update(&path, xmp, |metadata| {
+        let mut final_adjustments = adjustments;
         resolve_lens_params_in_adjustments(
             &mut final_adjustments,
             &exif_processing::exif_for_lens_lookup(&metadata.exif, &source_path),
             crate::lens_correction::database(),
         );
-    }
-
-    crate::edit_history::record_editor_save(&mut metadata, final_adjustments, &history_step);
-
-    let xmp = load_settings(app_handle.clone())
-        .ok()
-        .and_then(|settings| xmp_sync_for_path(&settings, &path));
-    save_metadata(&source_path, &sidecar_path, &mut metadata, xmp)?;
+        crate::edit_history::record_editor_save(metadata, final_adjustments, &history_step);
+        Ok(true)
+    })?;
 
     let loaded_image_lock = state.original_image.lock().unwrap();
     let preloaded_image_option = if let Some(loaded_image) = loaded_image_lock.as_ref() {
@@ -5591,12 +5671,6 @@ fn save_metadata_and_update_thumbnail_blocking(
     Ok(())
 }
 
-/// Serializes the sidecar read-merge-write cycles of
-/// `apply_adjustments_to_paths` and `sync_image_stacks_to_xmp`, so
-/// overlapping pastes, Auto Sync updates, or stack changes cannot overwrite
-/// each other's sidecar changes.
-static ADJUSTMENT_MERGE_LOCK: Mutex<()> = Mutex::new(());
-
 /// Writes the values of `complete` that `changes` selects into `target`.
 /// `changes` is a subset of `complete`: where it and both other values are
 /// objects, only its keys are visited, so changing one nested control (one
@@ -5652,17 +5726,12 @@ pub async fn apply_adjustments_to_paths(
     tauri::async_runtime::spawn_blocking(move || {
         let lens_db = crate::lens_correction::database();
         let ai_models = crate::ai_commands::blocking_ai_models(&task_app_handle);
-        let _merge_guard = ADJUSTMENT_MERGE_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-        let write = |path: &String| {
-            let (source_path, sidecar_path) = parse_virtual_path(path);
-            let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-            crate::edit_history::start_change(&mut existing_metadata);
-
+        // Outside the photo's lock: fitting the white balance may decode it, and masks run AI.
+        let prepare = |path: &String, existing_metadata: &ImageMetadata| {
+            let (source_path, _) = parse_virtual_path(path);
             let is_raw = is_raw_file(&source_path);
-            let mut new_adjustments = existing_metadata.adjustments;
+            let mut new_adjustments = existing_metadata.adjustments.clone();
             // Persist the tone mapper and automatic lens profile an unedited
             // RAW shows in Develop before this change marks the image as edited.
             crate::tone_mapping::apply_default_tone_mapper(&mut new_adjustments, is_raw);
@@ -5713,20 +5782,24 @@ pub async fn apply_adjustments_to_paths(
                     &ai_models,
                 );
             }
-
-            existing_metadata.adjustments = new_adjustments;
-            if editor_path.as_ref() == Some(path) {
-                // The editor records this paste as its own step with its next save.
-                crate::edit_history::adopt_editor_write(&mut existing_metadata);
-            } else {
-                crate::edit_history::record_change(&mut existing_metadata, &history_label);
-            }
-
-            let _ = save_metadata(
-                &source_path,
-                &sidecar_path,
-                &mut existing_metadata,
+            new_adjustments
+        };
+        let write = |path: &String| {
+            let _ = crate::sidecar_store::update_prepared(
+                path,
                 xmp_sync_for_path(&write_settings, path),
+                |existing| Ok(Some(prepare(path, existing))),
+                |metadata, new_adjustments| {
+                    crate::edit_history::start_change(metadata);
+                    metadata.adjustments = new_adjustments;
+                    if editor_path.as_ref() == Some(path) {
+                        // The editor records this paste as its own step with its next save.
+                        crate::edit_history::adopt_editor_write(metadata);
+                    } else {
+                        crate::edit_history::record_change(metadata, &history_label);
+                    }
+                    Ok(true)
+                },
             );
         };
         // One photo at a time while masks are prepared: each decodes a full-size photo, and the
@@ -5863,59 +5936,66 @@ fn apply_preset_adjustments_to_path(
             source_path.display()
         ));
     }
-    let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-    crate::edit_history::start_change(&mut existing_metadata);
-    // A preset without a tone mapper keeps the one an unedited photo shows.
-    crate::tone_mapping::apply_default_tone_mapper(
-        &mut existing_metadata.adjustments,
-        is_raw_file(&source_path),
-    );
-    if existing_metadata.adjustments.is_null() {
-        existing_metadata.adjustments = serde_json::json!({});
-    }
-    let (adjustments, _) = crate::white_balance::fit_change_to_path(
-        adjustments,
-        None,
-        path,
-        &existing_metadata.adjustments,
-        settings,
-    );
-
-    let existing_map = existing_metadata
-        .adjustments
-        .as_object_mut()
-        .ok_or_else(|| format!("Invalid adjustments in {}", sidecar_path.display()))?;
-    let preset_map = adjustments
-        .as_object()
-        .ok_or_else(|| "Preset adjustments must be an object".to_string())?;
-    for (key, value) in preset_map {
-        existing_map.insert(key.clone(), value.clone());
-    }
-
-    resolve_lens_params_in_adjustments(
-        &mut existing_metadata.adjustments,
-        &exif_processing::exif_for_lens_lookup(&existing_metadata.exif, &source_path),
-        lens_db,
-    );
-    // The preset's masks are fitted to this photo and their AI parts made before its edit is
-    // written (Plan items 90 and 91).
-    if preset_map.contains_key("masks") {
-        crate::ai_commands::prepare_masks_for_photo(
-            &source_path.to_string_lossy(),
-            &mut existing_metadata.adjustments,
-            &Value::Null,
-            true,
-            settings,
-            ai_models,
+    // Outside the photo's lock: fitting the white balance may decode it, and masks run AI.
+    let prepare = |existing: &ImageMetadata| -> Result<Option<Value>, String> {
+        let mut new_adjustments = existing.adjustments.clone();
+        // A preset without a tone mapper keeps the one an unedited photo shows.
+        crate::tone_mapping::apply_default_tone_mapper(
+            &mut new_adjustments,
+            is_raw_file(&source_path),
         );
-    }
-    crate::edit_history::record_change(&mut existing_metadata, history_label);
-    save_metadata(
-        &source_path,
-        &sidecar_path,
-        &mut existing_metadata,
+        if new_adjustments.is_null() {
+            new_adjustments = serde_json::json!({});
+        }
+        let (adjustments, _) = crate::white_balance::fit_change_to_path(
+            adjustments,
+            None,
+            path,
+            &new_adjustments,
+            settings,
+        );
+
+        let existing_map = new_adjustments
+            .as_object_mut()
+            .ok_or_else(|| format!("Invalid adjustments in {}", sidecar_path.display()))?;
+        let preset_map = adjustments
+            .as_object()
+            .ok_or_else(|| "Preset adjustments must be an object".to_string())?;
+        for (key, value) in preset_map {
+            existing_map.insert(key.clone(), value.clone());
+        }
+
+        resolve_lens_params_in_adjustments(
+            &mut new_adjustments,
+            &exif_processing::exif_for_lens_lookup(&existing.exif, &source_path),
+            lens_db,
+        );
+        // The preset's masks are fitted to this photo and their AI parts made before its edit
+        // is written (Plan items 90 and 91).
+        if preset_map.contains_key("masks") {
+            crate::ai_commands::prepare_masks_for_photo(
+                &source_path.to_string_lossy(),
+                &mut new_adjustments,
+                &Value::Null,
+                true,
+                settings,
+                ai_models,
+            );
+        }
+        Ok(Some(new_adjustments))
+    };
+    crate::sidecar_store::update_prepared(
+        path,
         xmp_sync_for_path(settings, path),
+        prepare,
+        |metadata, new_adjustments| {
+            crate::edit_history::start_change(metadata);
+            metadata.adjustments = new_adjustments;
+            crate::edit_history::record_change(metadata, history_label);
+            Ok(true)
+        },
     )
+    .map(|_| ())
 }
 
 #[tauri::command]
@@ -6072,28 +6152,22 @@ pub async fn reset_adjustments_for_paths(
         let settings = load_settings(app_handle.clone()).unwrap_or_default();
 
         paths.par_iter().for_each(|path| {
-            let (source_path, sidecar_path) = parse_virtual_path(path);
-
-            let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-            crate::edit_history::start_change(&mut existing_metadata);
-
-            // Reset unlinks the lens profile; the explicit manual mode keeps
-            // `apply_default_lens_profile` from linking it again. The tone
-            // mapper goes back to the default for unedited images, and a
-            // lens chosen later uses version 2 like any new edit (D1).
-            existing_metadata.adjustments = serde_json::json!({
-                "lensCorrectionMode": "manual",
-                (LensCorrectionVersion::KEY): 2,
-                "toneMapper": crate::tone_mapping::default_tone_mapper(is_raw_file(&source_path)),
+            let (source_path, _) = parse_virtual_path(path);
+            let xmp = xmp_sync_for_path(&settings, path);
+            let _ = crate::sidecar_store::update(path, xmp, |metadata| {
+                crate::edit_history::start_change(metadata);
+                // Reset unlinks the lens profile; the explicit manual mode keeps
+                // `apply_default_lens_profile` from linking it again. The tone
+                // mapper goes back to the default for unedited images, and a
+                // lens chosen later uses version 2 like any new edit (D1).
+                metadata.adjustments = serde_json::json!({
+                    "lensCorrectionMode": "manual",
+                    (LensCorrectionVersion::KEY): 2,
+                    "toneMapper": crate::tone_mapping::default_tone_mapper(is_raw_file(&source_path)),
+                });
+                crate::edit_history::record_change(metadata, &history_label);
+                Ok(true)
             });
-            crate::edit_history::record_change(&mut existing_metadata, &history_label);
-
-            let _ = save_metadata(
-                &source_path,
-                &sidecar_path,
-                &mut existing_metadata,
-                xmp_sync_for_path(&settings, path),
-            );
         });
 
         refresh_edited_thumbnails(&app_handle, paths);
@@ -6204,24 +6278,23 @@ fn edit_sidecars_for_paths(
         let edited_paths: Vec<String> = paths
             .into_par_iter()
             .filter(|path| {
-                let (source_path, sidecar_path) = parse_virtual_path(path);
-                let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-                crate::edit_history::start_change(&mut existing_metadata);
-
-                if !edit(&mut existing_metadata) {
-                    return false;
-                }
-                crate::edit_history::record_change(&mut existing_metadata, &history_label);
-
-                if let Err(e) = save_metadata(
-                    &source_path,
-                    &sidecar_path,
-                    &mut existing_metadata,
+                let mut edited = false;
+                let result = crate::sidecar_store::update(
+                    path,
                     xmp_sync_for_path(&settings, path),
-                ) {
+                    |metadata| {
+                        crate::edit_history::start_change(metadata);
+                        edited = edit(metadata);
+                        if edited {
+                            crate::edit_history::record_change(metadata, &history_label);
+                        }
+                        Ok(edited)
+                    },
+                );
+                if let Err(e) = result {
                     log::error!("Failed to update the sidecar of {}: {}", path, e);
                 }
-                true
+                edited
             })
             .collect();
 
@@ -6382,7 +6455,7 @@ fn edit_decoded_paths(
             paths.par_iter().for_each(|path| {
                 // `Ok(None)`: unchanged, so its thumbnail stays.
                 let edited = (|| -> Result<Option<DynamicImage>, String> {
-                    let (source_path, sidecar_path) = parse_virtual_path(path);
+                    let (source_path, _) = parse_virtual_path(path);
                     let source_path_str = source_path.to_string_lossy().to_string();
 
                     let file_bytes = fs::read(&source_path).map_err(|e| e.to_string())?;
@@ -6395,26 +6468,28 @@ fn edit_decoded_paths(
                     )
                     .map_err(|e| e.to_string())?;
 
-                    let mut existing_metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-                    crate::edit_history::start_change(&mut existing_metadata);
                     let decoded = DecodedForEdit {
                         image: &image,
                         bytes: &file_bytes,
                         source_path: &source_path,
                         settings: &settings,
                     };
-                    if !edit(&decoded, &mut existing_metadata) {
-                        return Ok(None);
-                    }
-                    crate::edit_history::record_change(&mut existing_metadata, &history_label);
-
-                    let _ = save_metadata(
-                        &source_path,
-                        &sidecar_path,
-                        &mut existing_metadata,
+                    // The analysis runs outside the photo's lock, on a copy of its edit.
+                    let updated = crate::sidecar_store::update_prepared(
+                        path,
                         xmp_sync_for_path(&settings, path),
-                    );
-                    Ok(Some(image))
+                        |existing| {
+                            let mut edited = existing.clone();
+                            Ok(edit(&decoded, &mut edited).then_some(edited.adjustments))
+                        },
+                        |metadata, adjustments| {
+                            crate::edit_history::start_change(metadata);
+                            metadata.adjustments = adjustments;
+                            crate::edit_history::record_change(metadata, &history_label);
+                            Ok(true)
+                        },
+                    )?;
+                    Ok(updated.written.then_some(image))
                 })();
 
                 let loaded_image = match edited {
@@ -6476,31 +6551,18 @@ fn set_color_label_for_paths_blocking(
     let settings = load_settings(app_handle.clone()).unwrap_or_default();
 
     paths.par_iter().for_each(|path| {
-        let (source_path, sidecar_path) = parse_virtual_path(path);
-
-        let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-
-        let mut tags = metadata.tags.unwrap_or_default();
-        tags.retain(|tag| !tag.starts_with(COLOR_TAG_PREFIX));
-
-        if let Some(c) = &color
-            && !c.is_empty()
-        {
-            tags.push(format!("{}{}", COLOR_TAG_PREFIX, c));
-        }
-
-        if tags.is_empty() {
-            metadata.tags = None;
-        } else {
-            metadata.tags = Some(tags);
-        }
-
-        let _ = save_metadata(
-            &source_path,
-            &sidecar_path,
-            &mut metadata,
-            xmp_sync_for_path(&settings, path),
-        );
+        let _ =
+            crate::sidecar_store::update(path, xmp_sync_for_path(&settings, path), |metadata| {
+                let mut tags = metadata.tags.take().unwrap_or_default();
+                tags.retain(|tag| !tag.starts_with(COLOR_TAG_PREFIX));
+                if let Some(c) = &color
+                    && !c.is_empty()
+                {
+                    tags.push(format!("{}{}", COLOR_TAG_PREFIX, c));
+                }
+                metadata.tags = (!tags.is_empty()).then_some(tags);
+                Ok(true)
+            });
     });
 
     Ok(())
@@ -6527,18 +6589,11 @@ fn set_rating_for_paths_blocking(
     let settings = load_settings(app_handle.clone()).unwrap_or_default();
 
     paths.par_iter().for_each(|path| {
-        let (source_path, sidecar_path) = parse_virtual_path(path);
-
-        let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-
-        metadata.rating = rating;
-
-        let _ = save_metadata(
-            &source_path,
-            &sidecar_path,
-            &mut metadata,
-            xmp_sync_for_path(&settings, path),
-        );
+        let _ =
+            crate::sidecar_store::update(path, xmp_sync_for_path(&settings, path), |metadata| {
+                metadata.rating = rating;
+                Ok(true)
+            });
     });
 
     Ok(())
@@ -6568,13 +6623,8 @@ fn load_metadata_blocking(path: String, app_handle: AppHandle) -> Result<LoadedM
 
     let (source_path, sidecar_path) = parse_virtual_path(&path);
     let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-
-    if enable_xmp_sync
-        && !path.contains("?vc=")
-        && sync_metadata_from_xmp(&source_path, &mut metadata, false)
-        && let Ok(json) = serde_json::to_string_pretty(&metadata)
-    {
-        let _ = write_metadata_file(&sidecar_path, &json);
+    if enable_xmp_sync && !path.contains("?vc=") {
+        metadata = import_xmp_on_sight(&source_path, &sidecar_path, metadata);
     }
 
     let edit_history = crate::edit_history::summary(&mut metadata);
@@ -6635,12 +6685,11 @@ pub async fn clear_history(
     app_handle: AppHandle,
 ) -> Result<crate::edit_history::HistorySummary, String> {
     crate::blocking_command::run_in_file_order(&app_handle, move || {
-        let (_, sidecar_path) = parse_virtual_path(&path);
-        let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-        crate::edit_history::clear_history(&mut metadata, history_label);
-        let json = serde_json::to_string_pretty(&metadata).map_err(|e| e.to_string())?;
-        write_metadata_file(&sidecar_path, &json)?;
-        Ok(crate::edit_history::summary(&mut metadata))
+        let mut updated = crate::sidecar_store::update(&path, None, |metadata| {
+            crate::edit_history::clear_history(metadata, history_label);
+            Ok(true)
+        })?;
+        Ok(crate::edit_history::summary(&mut updated.metadata))
     })
     .await
 }
@@ -6657,16 +6706,12 @@ pub async fn change_snapshots(
     let order_handle = app_handle.clone();
     crate::blocking_command::run_in_file_order(&order_handle, move || {
         let settings = load_settings(app_handle).unwrap_or_default();
-        let (source_path, sidecar_path) = parse_virtual_path(&path);
-        let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-        crate::edit_history::change_snapshots(&mut metadata, change)?;
-        save_metadata(
-            &source_path,
-            &sidecar_path,
-            &mut metadata,
-            xmp_sync_for_path(&settings, &path),
-        )?;
-        Ok(crate::edit_history::summary(&mut metadata))
+        let mut updated =
+            crate::sidecar_store::update(&path, xmp_sync_for_path(&settings, &path), |metadata| {
+                crate::edit_history::change_snapshots(metadata, change)?;
+                Ok(true)
+            })?;
+        Ok(crate::edit_history::summary(&mut updated.metadata))
     })
     .await
 }
@@ -7348,6 +7393,16 @@ pub async fn delete_files_from_disk(
 }
 
 fn delete_files_from_disk_blocking(paths: &[String]) -> Result<(), String> {
+    // No sidecar of these names is written while they go.
+    let sources: Vec<PathBuf> = paths
+        .iter()
+        .map(|path| parse_virtual_path(path).0)
+        .collect();
+    let sources: Vec<&Path> = sources.iter().map(PathBuf::as_path).collect();
+    crate::sidecar_store::with_stem_locks(&sources, || delete_files_from_disk_locked(paths))
+}
+
+fn delete_files_from_disk_locked(paths: &[String]) -> Result<(), String> {
     let started = std::time::Instant::now();
     let mut files_to_trash = Vec::new();
     let mut deleted_photos = Vec::new();
@@ -7541,21 +7596,18 @@ fn create_virtual_copy_blocking(
         .map(sanitize_filename_suffix)
         .filter(|suffix| !suffix.is_empty());
     let mut new_virtual_path = format!("{}?vc={}", source_path.to_string_lossy(), new_copy_id);
-    let (_, new_sidecar_path) = parse_virtual_path(&new_virtual_path);
 
-    let mut metadata = if source_sidecar_path.exists() {
-        crate::exif_processing::load_sidecar(&source_sidecar_path)
-    } else {
-        ImageMetadata::default()
-    };
-    metadata.copy_name_suffix = configured_suffix.clone();
+    let mut source = crate::exif_processing::load_sidecar(&source_sidecar_path);
+    source.copy_name_suffix = configured_suffix.clone();
     if let Some(id) = snapshot_id {
-        metadata.adjustments = crate::edit_history::snapshot_state(&metadata, &id)
+        source.adjustments = crate::edit_history::snapshot_state(&source, &id)
             .ok_or_else(|| format!("The photo has no snapshot {id}"))?;
     }
-    crate::edit_history::start_fresh(&mut metadata, history_label);
-    let json_string = serde_json::to_string_pretty(&metadata).map_err(|e| e.to_string())?;
-    write_metadata_file(&new_sidecar_path, &json_string)?;
+    crate::edit_history::start_fresh(&mut source, history_label);
+    crate::sidecar_store::update(&new_virtual_path, None, |metadata| {
+        *metadata = source;
+        Ok(true)
+    })?;
 
     if let Some(suffix) = configured_suffix {
         new_virtual_path.push_str("&name=");
@@ -7616,18 +7668,14 @@ fn write_image_stacks_to_xmp(
     affected_paths: &[String],
     create_xmp_if_missing: bool,
 ) -> Result<(), String> {
-    let _merge_guard = ADJUSTMENT_MERGE_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-
     affected_paths.par_iter().try_for_each(|path| {
         if path.contains("?vc=") {
             return Ok(());
         }
 
-        let (source_path, sidecar_path) = parse_virtual_path(path);
-        let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-        metadata.xmp_stack = stacks.iter().find_map(|stack| {
+        // The XMP of a RAW+JPEG pair gets the RAW's place only (`sidecar_store::owns_stem_xmp`);
+        // each `.tirdata` keeps its own.
+        let xmp_stack = stacks.iter().find_map(|stack| {
             let physical_paths: Vec<&String> = stack
                 .paths
                 .iter()
@@ -7647,12 +7695,11 @@ fn write_image_stacks_to_xmp(
                 })
         });
 
-        save_metadata(
-            &source_path,
-            &sidecar_path,
-            &mut metadata,
-            Some(create_xmp_if_missing),
-        )
+        crate::sidecar_store::update(path, Some(create_xmp_if_missing), |metadata| {
+            metadata.xmp_stack = xmp_stack;
+            Ok(true)
+        })
+        .map(|_| ())
         .map_err(|error| format!("Failed to save stack metadata for {path}: {error}"))
     })
 }
@@ -7726,18 +7773,23 @@ pub(crate) fn remember_original_file_name(
     original: &str,
     enable_xmp_sync: bool,
 ) -> Result<(), String> {
-    let sidecar = exif_processing::get_primary_sidecar_path(image);
-    let mut metadata = exif_processing::load_sidecar(&sidecar);
-    if metadata.preserved_file_name.is_some() {
-        return Ok(());
-    }
-    metadata.preserved_file_name = Some(original.to_string());
-    let json = serde_json::to_string_pretty(&metadata).map_err(|error| error.to_string())?;
-    write_metadata_file(&sidecar, &json)?;
-    if enable_xmp_sync && let Some(xmp) = resolve_xmp_path(image) {
-        add_preserved_file_name_to_xmp_file(&xmp, original);
-    }
-    Ok(())
+    crate::sidecar_store::with_stem_locks(&[image], || {
+        let updated = crate::sidecar_store::update(&image.to_string_lossy(), None, |metadata| {
+            let record = metadata.preserved_file_name.is_none();
+            if record {
+                metadata.preserved_file_name = Some(original.to_string());
+            }
+            Ok(record)
+        })?;
+        if updated.written
+            && enable_xmp_sync
+            && crate::sidecar_store::owns_stem_xmp(image)
+            && let Some(xmp) = resolve_xmp_path(image)
+        {
+            add_preserved_file_name_to_xmp_file(&xmp, original);
+        }
+        Ok(())
+    })
 }
 
 /// Records `name` as the preserved file name in the XMP at `xmp_path`, unless it already has
@@ -8023,16 +8075,30 @@ fn set_app_xmp_value(content: &mut String, field: &str, value: Option<&str>) {
     }
 }
 
-pub fn resolve_xmp_path(image_path: &Path) -> Option<PathBuf> {
+/// The XMP sidecars an image may have, as they are looked for: the name's (`IMG_1.xmp`, which
+/// every photo named `IMG_1` shares), then the image's own (`IMG_1.JPG.xmp`).
+fn xmp_sidecar_candidates(image_path: &Path) -> Option<[[PathBuf; 2]; 2]> {
     let filename = image_path.file_name()?.to_string_lossy();
-    [
-        image_path.with_extension("xmp"),
-        image_path.with_extension("XMP"),
-        image_path.with_file_name(format!("{filename}.xmp")),
-        image_path.with_file_name(format!("{filename}.XMP")),
-    ]
-    .into_iter()
-    .find(|candidate| candidate.is_file())
+    Some([
+        [
+            image_path.with_extension("xmp"),
+            image_path.with_extension("XMP"),
+        ],
+        [
+            image_path.with_file_name(format!("{filename}.xmp")),
+            image_path.with_file_name(format!("{filename}.XMP")),
+        ],
+    ])
+}
+
+/// The image's XMP sidecar. A photo beside a RAW of the same name never gets the RAW's
+/// `IMG_1.xmp` (`sidecar_store::owns_stem_xmp`), only its own `IMG_1.JPG.xmp`.
+pub fn resolve_xmp_path(image_path: &Path) -> Option<PathBuf> {
+    let [stem, own] = xmp_sidecar_candidates(image_path)?;
+    let existing = |candidates: [PathBuf; 2]| candidates.into_iter().find(|path| path.is_file());
+    existing(stem)
+        .filter(|_| crate::sidecar_store::owns_stem_xmp(image_path))
+        .or_else(|| existing(own))
 }
 
 /// What Read XMP from Folder did: photos read, and how many kept their own edit because the
@@ -8106,20 +8172,67 @@ fn read_xmp_from_folder_blocking(
 
 /// Forced XMP read of one photo into its `.tirdata`; `None` when it has no XMP.
 fn read_xmp_into_sidecar(image_path: &Path) -> Result<Option<XmpEdit>, String> {
-    let (_, sidecar_path) = parse_virtual_path(&image_path.to_string_lossy());
-    let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-    let Some(content) = read_image_xmp(image_path, &mut metadata, true) else {
-        return Ok(None);
-    };
-    let applied = apply_xmp(&content, &mut metadata, true);
-    let json = serde_json::to_string_pretty(&metadata).map_err(|error| {
-        format!(
-            "Could not serialize XMP metadata for {}: {error}",
-            image_path.display()
-        )
+    let mut edit = None;
+    crate::sidecar_store::update(&image_path.to_string_lossy(), None, |metadata| {
+        let Some(content) = read_image_xmp(image_path, metadata, true) else {
+            return Ok(false);
+        };
+        edit = Some(apply_xmp(&content, metadata, true).edit);
+        Ok(true)
     })?;
-    write_metadata_file(&sidecar_path, &json)?;
-    Ok(Some(applied.edit))
+    Ok(edit)
+}
+
+/// Reads the photo's XMP into its `.tirdata` where a listing or opening the photo may: on first
+/// sight (no `.tirdata` yet), and its embedded XMP after the image file changed
+/// (`embedded_xmp_modified`). Otherwise the `.tirdata` is the source of truth (Plan item 141)
+/// and only Read XMP from Folder reads the XMP. Returns the photo's metadata, written when the
+/// import changed it. Virtual copies never read the XMP; callers skip them.
+fn import_xmp_on_sight(
+    image_path: &Path,
+    sidecar_path: &Path,
+    metadata: ImageMetadata,
+) -> ImageMetadata {
+    let due = !sidecar_path.exists()
+        || embedded_xmp_due(
+            image_path,
+            resolve_xmp_path(image_path).as_deref(),
+            &metadata,
+            false,
+        )
+        .is_some();
+    if !due {
+        return metadata;
+    }
+    match crate::sidecar_store::update(&image_path.to_string_lossy(), None, |fresh| {
+        Ok(read_xmp_on_sight(image_path, sidecar_path, fresh))
+    }) {
+        Ok(updated) => updated.metadata,
+        Err(error) => {
+            log::warn!(
+                "Could not import the XMP of {}: {error}",
+                image_path.display()
+            );
+            metadata
+        }
+    }
+}
+
+/// What `import_xmp_on_sight` reads, into `metadata` only (nothing is written); returns whether
+/// it changed.
+pub(crate) fn read_xmp_on_sight(
+    image_path: &Path,
+    sidecar_path: &Path,
+    metadata: &mut ImageMetadata,
+) -> bool {
+    if !sidecar_path.exists() {
+        return sync_metadata_from_xmp(image_path, metadata, false);
+    }
+    let stamp = metadata.embedded_xmp_modified;
+    let sidecar = resolve_xmp_path(image_path);
+    let changed = read_embedded_xmp_if_newer(image_path, sidecar.as_deref(), metadata, false)
+        .is_some_and(|content| apply_xmp(&content, metadata, false).changed);
+    changed || metadata.embedded_xmp_modified != stamp
 }
 
 /// Imports an image's XMP into its metadata. The XMP belongs to the physical
@@ -8142,30 +8255,39 @@ pub fn sync_metadata_from_xmp(
 /// (`embedded_xmp_modified`); otherwise keywords removed here would return on every load.
 fn read_image_xmp(source_path: &Path, metadata: &mut ImageMetadata, force: bool) -> Option<String> {
     let sidecar = resolve_xmp_path(source_path);
-    let read_sidecar = || {
-        sidecar
-            .as_ref()
-            .and_then(|path| fs::read_to_string(path).ok())
-    };
-    // Reading a cloud placeholder would download it.
+    read_embedded_xmp_if_newer(source_path, sidecar.as_deref(), metadata, force)
+        .or_else(|| fs::read_to_string(sidecar?).ok())
+}
+
+/// The image's embedded XMP when it is due (`embedded_xmp_due`); records when it was read.
+fn read_embedded_xmp_if_newer(
+    source_path: &Path,
+    sidecar: Option<&Path>,
+    metadata: &mut ImageMetadata,
+    force: bool,
+) -> Option<String> {
+    let modified = embedded_xmp_due(source_path, sidecar, metadata, force)?;
+    let content = crate::embedded_xmp::read_embedded_xmp(source_path)?;
+    metadata.embedded_xmp_modified = Some(modified);
+    Some(content)
+}
+
+/// The image's modification time when its embedded XMP is to be read: it can hold one, is no
+/// cloud placeholder (reading would download it), is newer than its XMP sidecar `sidecar`, and,
+/// unless `force`d, changed since its embedded XMP was last read.
+fn embedded_xmp_due(
+    source_path: &Path,
+    sidecar: Option<&Path>,
+    metadata: &ImageMetadata,
+    force: bool,
+) -> Option<u64> {
     if !crate::embedded_xmp::can_embed_xmp(source_path) || is_cloud_placeholder(source_path) {
-        return read_sidecar();
+        return None;
     }
     let modified = modified_nanos(source_path);
-    if sidecar
-        .as_ref()
-        .is_some_and(|path| modified_nanos(path) >= modified)
-        || (!force && metadata.embedded_xmp_modified == Some(modified))
-    {
-        return read_sidecar();
-    }
-    match crate::embedded_xmp::read_embedded_xmp(source_path) {
-        Some(content) => {
-            metadata.embedded_xmp_modified = Some(modified);
-            Some(content)
-        }
-        None => read_sidecar(),
-    }
+    let stale = sidecar.is_some_and(|path| modified_nanos(path) >= modified)
+        || (!force && metadata.embedded_xmp_modified == Some(modified));
+    (!stale).then_some(modified)
 }
 
 fn apply_xmp(content: &str, metadata: &mut ImageMetadata, force: bool) -> XmpApplied {
@@ -8450,7 +8572,8 @@ pub(crate) fn write_file_atomically(path: &Path, bytes: &[u8]) -> Result<(), Str
 
 /// Replaces a `.tirdata` sidecar or an XMP file atomically, so a crash or full disk
 /// mid-write cannot truncate it. Failures are logged; callers decide whether to report them.
-/// A written sidecar's photo is brought up to date in the library index.
+/// A written sidecar's photo is brought up to date in the library index. Write a photo's
+/// sidecar and XMP only under its lock (`sidecar_store`).
 pub(crate) fn write_metadata_file(path: &Path, contents: &str) -> Result<(), String> {
     write_file_atomically(path, contents.as_bytes()).inspect_err(|error| log::warn!("{error}"))?;
     crate::keyword_index::note_sidecar_written(path);
@@ -8461,27 +8584,6 @@ pub(crate) fn copy_file_atomically(source: &Path, destination: &Path) -> Result<
     replace_file_atomically(destination, |file| {
         std::io::copy(&mut fs::File::open(source)?, file).map(|_| ())
     })
-}
-
-/// Saves `metadata` as the `.tirdata` at `sidecar_path`. With `xmp`
-/// (`Some(create_if_missing)`) it first writes the XMP of `source_path` and records the digests
-/// of the edit and snapshots written there, so a later XMP read knows they are not newer
-/// (`xmp_adjustments_digest`, `xmp_snapshots_digest`). Virtual copies pass `None` (see
-/// `sync_metadata_to_xmp`).
-pub(crate) fn save_metadata(
-    source_path: &Path,
-    sidecar_path: &Path,
-    metadata: &mut ImageMetadata,
-    xmp: Option<bool>,
-) -> Result<(), String> {
-    if let Some(create_if_missing) = xmp
-        && let Some(digests) = sync_metadata_to_xmp(source_path, metadata, create_if_missing)
-    {
-        metadata.xmp_adjustments_digest = Some(digests.adjustments);
-        metadata.xmp_snapshots_digest = digests.snapshots;
-    }
-    let json = serde_json::to_string_pretty(metadata).map_err(|error| error.to_string())?;
-    write_metadata_file(sidecar_path, &json)
 }
 
 /// Digest of a ThisIsRAW value in an XMP (`rr:Adjustments`, `rr:Snapshots`), as written.
@@ -8497,9 +8599,9 @@ pub struct XmpDigests {
 }
 
 /// Writes an image's metadata to its XMP and returns the digests of the edit and snapshots
-/// written, or `None` when no XMP was written. Use `save_metadata`, which records them in the
-/// `.tirdata`. The XMP belongs to the physical image, so a virtual copy must never overwrite it;
-/// callers skip paths containing `?vc=`.
+/// written, or `None` when no XMP was written. Only through `sidecar_store::update`, which
+/// records them in the `.tirdata` and writes only the XMP the photo owns; a virtual copy never
+/// writes the physical image's XMP.
 pub fn sync_metadata_to_xmp(
     source_path: &Path,
     metadata: &ImageMetadata,

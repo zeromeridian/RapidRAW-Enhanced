@@ -16,7 +16,7 @@ use tokenizers::Tokenizer;
 use tokio::task::JoinHandle;
 use walkdir::WalkDir;
 
-use crate::file_management::{self, parse_virtual_path, xmp_sync_for_path};
+use crate::file_management::{self, xmp_sync_for_path};
 use crate::formats::is_supported_image_file;
 use crate::hierarchy::TAG_HIERARCHY;
 use crate::image_processing::{GpuContext, ImageMetadata};
@@ -631,7 +631,6 @@ pub async fn start_background_indexing(
                         return;
                     }
                     let path_str = path.to_string_lossy().to_string();
-                    let (_, sidecar_path) = parse_virtual_path(&path_str);
 
                     // AI tagging is background work. Yield while the Library
                     // has visible thumbnail work so navigation gets the next
@@ -647,7 +646,7 @@ pub async fn start_background_indexing(
                         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                     }
 
-                    let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+                    let metadata = crate::sidecar_store::read(&path_str);
 
                     let should_generate_tags = match &metadata.tags {
                         None => true,
@@ -669,26 +668,23 @@ pub async fn start_background_indexing(
                                     (*tags_inner).clone(),
                                     ai_tag_count,
                                 ) {
-                                    let mut existing_tags: HashSet<String> =
-                                        metadata.tags.unwrap_or_default().into_iter().collect();
-
-                                    for tag in ai_tags {
-                                        existing_tags.insert(tag);
-                                    }
-
-                                    let mut final_tags: Vec<String> =
-                                        existing_tags.into_iter().collect();
-                                    final_tags.sort_unstable();
-
-                                    metadata.tags = Some(final_tags);
-
-                                    if let Ok(json_string) = serde_json::to_string_pretty(&metadata)
-                                        && crate::file_management::write_metadata_file(
-                                            &sidecar_path,
-                                            &json_string,
-                                        )
-                                        .is_ok()
-                                    {
+                                    // Merged into the tags as they are now: the photo may have
+                                    // changed while the model ran.
+                                    let written =
+                                        crate::sidecar_store::update(&path_str, None, |metadata| {
+                                            let mut tags: HashSet<String> = metadata
+                                                .tags
+                                                .take()
+                                                .unwrap_or_default()
+                                                .into_iter()
+                                                .collect();
+                                            tags.extend(ai_tags);
+                                            let mut tags: Vec<String> = tags.into_iter().collect();
+                                            tags.sort_unstable();
+                                            metadata.tags = Some(tags);
+                                            Ok(true)
+                                        });
+                                    if written.is_ok() {
                                         changed_count_inner.fetch_add(1, Ordering::Relaxed);
                                     }
                                 }
@@ -748,22 +744,17 @@ fn modify_tags_for_path(
     modify_fn: impl Fn(&mut Vec<String>),
     xmp: Option<bool>,
 ) -> Result<ImageMetadata, String> {
-    let (source_path, sidecar_path) = parse_virtual_path(path_str);
-
-    let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-
-    let mut tags = metadata.tags.take().unwrap_or_default();
-    modify_fn(&mut tags);
-
-    tags.sort_unstable();
-    tags.dedup();
-
-    if !tags.is_empty() {
-        metadata.tags = Some(tags);
-    }
-
-    file_management::save_metadata(&source_path, &sidecar_path, &mut metadata, xmp)?;
-    Ok(metadata)
+    crate::sidecar_store::update(path_str, xmp, |metadata| {
+        let mut tags = metadata.tags.take().unwrap_or_default();
+        modify_fn(&mut tags);
+        tags.sort_unstable();
+        tags.dedup();
+        if !tags.is_empty() {
+            metadata.tags = Some(tags);
+        }
+        Ok(true)
+    })
+    .map(|updated| updated.metadata)
 }
 
 /// Changes the tags of every path, synchronizes physical images to XMP, and returns each
@@ -802,14 +793,17 @@ fn is_same_tag(left: &str, right: &str) -> bool {
 /// library already uses (`keyword_index::existing_keyword_spelling`), and an image that has
 /// the keyword in another case keeps its own.
 #[tauri::command]
-pub fn add_tag_for_paths(
+pub async fn add_tag_for_paths(
     paths: Vec<String>,
     tag: String,
     app_handle: AppHandle,
 ) -> Result<String, String> {
-    let tag = crate::keyword_index::existing_keyword_spelling(&app_handle, &tag);
-    modify_tags_for_paths(&paths, app_handle, |tags| add_tag(tags, &tag))?;
-    Ok(tag)
+    crate::blocking_command::run_blocking(move || {
+        let tag = crate::keyword_index::existing_keyword_spelling(&app_handle, &tag);
+        modify_tags_for_paths(&paths, app_handle, |tags| add_tag(tags, &tag))?;
+        Ok(tag)
+    })
+    .await
 }
 
 /// Adds `tag` to `tags` unless they already hold it (`is_same_tag`).
@@ -840,17 +834,20 @@ pub(crate) fn add_tags_to_paths(
 }
 
 #[tauri::command]
-pub fn remove_tag_for_paths(
+pub async fn remove_tag_for_paths(
     paths: Vec<String>,
     tag: String,
     app_handle: AppHandle,
 ) -> Result<(), String> {
-    modify_tags_for_paths(&paths, app_handle, |tags| tags.retain(|t| t != &tag))?;
-    Ok(())
+    crate::blocking_command::run_blocking(move || {
+        modify_tags_for_paths(&paths, app_handle, |tags| tags.retain(|t| t != &tag))?;
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn set_flag_for_paths(
+pub async fn set_flag_for_paths(
     paths: Vec<String>,
     flag: String,
     app_handle: AppHandle,
@@ -862,8 +859,11 @@ pub fn set_flag_for_paths(
         return Err(format!("Unsupported image flag: {flag}"));
     }
 
-    modify_tags_for_paths(&paths, app_handle, |tags| apply_flag_to_tags(tags, &flag))?;
-    Ok(())
+    crate::blocking_command::run_blocking(move || {
+        modify_tags_for_paths(&paths, app_handle, |tags| apply_flag_to_tags(tags, &flag))?;
+        Ok(())
+    })
+    .await
 }
 
 #[cfg(test)]

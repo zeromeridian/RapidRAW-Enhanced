@@ -21,7 +21,7 @@ use crate::AppSettings;
 use crate::embedded_xmp::can_embed_xmp;
 use crate::file_management::{
     is_cloud_placeholder, library_exif, modified_nanos, parse_sidecar_filename, parse_virtual_path,
-    resolve_xmp_path, sync_metadata_from_xmp,
+    read_xmp_on_sight, resolve_xmp_path,
 };
 use crate::formats::{is_raw_file, is_supported_image_file};
 use crate::image_processing::{is_image_edited, resolve_tonemapper_override};
@@ -150,7 +150,7 @@ fn read_entry(
 ) -> KeywordIndexEntry {
     let mut metadata = crate::exif_processing::load_sidecar(sidecar_path);
     if is_xmp_sync_enabled(settings) && !is_virtual_copy {
-        sync_metadata_from_xmp(source_path, &mut metadata, false);
+        read_xmp_on_sight(source_path, sidecar_path, &mut metadata);
     }
 
     let image_path = match metadata
@@ -362,7 +362,7 @@ fn request_scan(app_handle: &AppHandle, scopes: Vec<ScanScope>) {
 }
 
 /// The library roots, as the Library shows them (`rootFolders`, else the last root).
-fn library_roots(settings: &AppSettings) -> Vec<PathBuf> {
+pub(crate) fn library_roots(settings: &AppSettings) -> Vec<PathBuf> {
     if settings.root_folders.is_empty() {
         settings.last_root_path.iter().map(PathBuf::from).collect()
     } else {
