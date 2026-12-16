@@ -5,6 +5,25 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.3.3-dev-sync-tweak — 2026-12-16
+
+- Notes at the bottom right now have a subtle orange background with an
+  orange frame, spinner and bar, the same in every theme.
+
+## 2.3.2-dev-sync-tweak — 2026-12-16
+
+- Every note that pops up at the bottom right now stands out clearly
+  from the panels behind it, whatever it reports: a lighter background
+  with its frame, spinner and timer bar in the accent color, the same
+  for all of them.
+
+## 2.3.1-dev-sync-tweak — 2026-12-16
+
+- Finish in the background now counts and processes the photo open in
+  Develop too: with three photos selected, its progress reads "of 3".
+  The open photo comes first, and Cancel also stops its run.
+- Finish in the background's note has a clearer Cancel button.
+
 ## 2.3.0-dev-sync-tweak — 2026-12-16
 
 - New setting, Settings → AI → Finish in the background: when Auto Sync,

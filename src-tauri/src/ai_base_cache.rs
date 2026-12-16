@@ -14,7 +14,7 @@ use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Emitter;
 
 /// One cached result for one source file.
@@ -52,6 +52,9 @@ pub struct BaseCache {
     label: &'static str,
     state: Mutex<CacheState>,
 }
+
+/// How often a blocking caller looks whether a running task has ended.
+pub const PENDING_POLL: Duration = Duration::from_millis(250);
 
 /// A disk limit in bytes from the gigabytes Settings → Storage names.
 pub const fn gigabytes(gigabytes: u32) -> u64 {
@@ -472,18 +475,29 @@ impl BaseCache {
         });
     }
 
-    /// Runs `task` in the calling thread, as `spawn` runs its task, unless
-    /// `key` is already being generated. Returns whether it made the result.
-    /// For a thread that may block (`ai_background`), never an async one.
+    /// Makes `key`'s result from the base with `fingerprint` by running
+    /// `task` in the calling thread, as `spawn` runs its task, unless the
+    /// result exists. When another task makes it already (the editor's),
+    /// waits for that one instead. Returns whether the result exists
+    /// afterwards. For a thread that may block (`ai_background`), never an
+    /// async one.
     pub fn run_blocking(
         &self,
         app_handle: &tauri::AppHandle,
         path: &str,
         key: &str,
+        fingerprint: u64,
         task: impl FnOnce(&AtomicBool) -> Result<(), String>,
     ) -> bool {
+        let source = source_string(path);
+        if self.is_ready(key, &source, fingerprint) {
+            return true;
+        }
         let Some(cancelled) = self.begin(app_handle, path, key) else {
-            return false;
+            while self.is_pending(key) {
+                std::thread::sleep(PENDING_POLL);
+            }
+            return self.is_ready(key, &source, fingerprint);
         };
         let result = task(&cancelled);
         tauri::async_runtime::block_on(self.finish(

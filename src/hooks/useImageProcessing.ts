@@ -506,6 +506,8 @@ export function useImageProcessing(
                     paths: otherPaths,
                     adjustments: withMasks(sync.complete, withoutAiBitmaps),
                     changes: withMasks(sync.changes, withoutAiBitmaps),
+                    // Background AI results count and make the open photo's too (Plan item 142).
+                    syncSource: selectedImage.path,
                     // Each synced photo names the step as the open photo's history does.
                     historyLabel: describeHistoryChange(prev.adjustments, storedAdjustments),
                   }),

@@ -6,26 +6,35 @@
 //!
 //! One photo at a time: the models run one at a time anyway, and no photo
 //! starts while the photo open in Develop makes its own result, so that one
-//! comes first. Each photo's progress, result and thumbnail are announced as
-//! the editor's are (`BaseCache::run_blocking`); the job as a whole reports
+//! comes first. The open photo counts as one of the job's photos: the job
+//! makes its results from the editor's image, or waits for the editor's run.
+//! Each photo's progress, result and thumbnail are announced as the editor's
+//! are (`BaseCache::run_blocking`); the job as a whole reports
 //! `ai-background-progress` and, at its end, `ai-background-finished`.
 
-use crate::ai_base_cache::source_string;
+use crate::ai_base_cache::{PENDING_POLL, source_string};
 use crate::app_state::AppState;
 use crate::file_management::parse_virtual_path;
+use image::DynamicImage;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::VecDeque;
-use std::sync::{Mutex, MutexGuard};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager};
 
-/// How often a waiting job looks whether the open photo's AI work has ended.
-const EDITOR_WAIT: Duration = Duration::from_millis(250);
+/// A photo waiting for its results.
+#[derive(Debug, PartialEq)]
+struct Queued {
+    path: String,
+    /// The edit to make them for, when its sidecar may lag behind: the photo
+    /// Auto Sync syncs from, whose editor saves the change a moment later.
+    /// Otherwise the sidecar's.
+    edit: Option<Value>,
+}
 
 #[derive(Default)]
 struct Job {
-    queued: VecDeque<String>,
+    queued: VecDeque<Queued>,
     /// The photo being processed.
     current: Option<String>,
     done: usize,
@@ -36,10 +45,12 @@ struct Job {
 
 impl Job {
     /// Adds the photos not queued or running yet. Returns whether a worker must start.
-    fn add(&mut self, paths: Vec<String>) -> bool {
-        for path in paths {
-            if self.current.as_ref() != Some(&path) && !self.queued.contains(&path) {
-                self.queued.push_back(path);
+    fn add(&mut self, photos: Vec<Queued>) -> bool {
+        for photo in photos {
+            if self.current.as_ref() != Some(&photo.path)
+                && !self.queued.iter().any(|queued| queued.path == photo.path)
+            {
+                self.queued.push_back(photo);
                 self.total += 1;
             }
         }
@@ -96,8 +107,9 @@ pub fn turns_on_ai_result(before: &Value, after: &Value) -> bool {
 }
 
 /// Makes the AI results of `paths`, which a batch command turned on
-/// (`turns_on_ai_result`), when Settings → AI asks for it.
-pub fn queue(app_handle: &AppHandle, paths: Vec<String>) {
+/// (`turns_on_ai_result`), when Settings → AI asks for it. `sync_source` is
+/// the photo Auto Sync synced them from, with its edit; it comes first.
+pub fn queue(app_handle: &AppHandle, sync_source: Option<(String, Value)>, paths: Vec<String>) {
     let is_on = crate::app_settings::settings_snapshot(app_handle)
         .ok()
         .and_then(|settings| settings.finish_ai_in_background)
@@ -105,9 +117,17 @@ pub fn queue(app_handle: &AppHandle, paths: Vec<String>) {
     if !is_on || paths.is_empty() {
         return;
     }
+    let photos = sync_source
+        .map(|(path, edit)| Queued {
+            path,
+            edit: Some(edit),
+        })
+        .into_iter()
+        .chain(paths.into_iter().map(|path| Queued { path, edit: None }))
+        .collect();
     let (start, progress) = {
         let mut job = job();
-        (job.add(paths), job.progress())
+        (job.add(photos), job.progress())
     };
     let _ = app_handle.emit("ai-background-progress", progress);
     if start {
@@ -128,23 +148,23 @@ pub fn cancel_background_ai() {
 
 fn run(app_handle: &AppHandle) {
     loop {
-        let path = {
+        let photo = {
             let mut job = job();
-            let Some(path) = job.queued.pop_front() else {
+            let Some(photo) = job.queued.pop_front() else {
                 let progress = job.progress();
                 *job = Job::default();
                 drop(job);
                 let _ = app_handle.emit("ai-background-finished", progress);
                 return;
             };
-            job.current = Some(path.clone());
-            path
+            job.current = Some(photo.path.clone());
+            photo
         };
         wait_for_editor();
         if !job().cancelled
-            && let Err(error) = finish_photo(app_handle, &path)
+            && let Err(error) = finish_photo(app_handle, photo.path.as_str(), photo.edit)
         {
-            log::warn!("Background AI results failed for {}: {}", path, error);
+            log::warn!("Background AI results failed for {}: {}", photo.path, error);
         }
         let progress = {
             let mut job = job();
@@ -162,36 +182,30 @@ fn wait_for_editor() {
     while (crate::ai_denoise::is_generating() || crate::ai_upscale::is_generating())
         && !job().cancelled
     {
-        std::thread::sleep(EDITOR_WAIT);
+        std::thread::sleep(PENDING_POLL);
     }
 }
 
-/// Makes the results `path`'s edit asks for, unless Develop has it open
-/// (the editor makes them) or the edit no longer asks for any.
-fn finish_photo(app_handle: &AppHandle, path: &str) -> Result<(), String> {
-    let source = source_string(path);
-    let open_source = app_handle
-        .state::<AppState>()
-        .original_image
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .map(|image| source_string(&image.path));
-    if open_source.as_deref() == Some(source.as_str()) {
-        return Ok(());
-    }
-    let adjustments = crate::sidecar_store::read(path).adjustments;
+/// Makes the results the photo's `edit` (or else its sidecar's) asks for,
+/// unless it no longer asks for any.
+fn finish_photo(app_handle: &AppHandle, path: &str, edit: Option<Value>) -> Result<(), String> {
+    let adjustments = edit.unwrap_or_else(|| crate::sidecar_store::read(path).adjustments);
     let denoise = crate::ai_denoise::is_enabled(&adjustments);
     let upscale = crate::ai_upscale::is_enabled(&adjustments);
     if !denoise && !upscale {
         return Ok(());
     }
-    let settings = crate::app_settings::settings_snapshot(app_handle)?;
-    let (source_path, _) = parse_virtual_path(path);
-    let base = crate::export_processing::load_export_source(
-        source_path.to_string_lossy().as_ref(),
-        &settings,
-    )?;
+    let base = match editor_image(app_handle, path) {
+        Some(image) => image,
+        None => {
+            let settings = crate::app_settings::settings_snapshot(app_handle)?;
+            let (source_path, _) = parse_virtual_path(path);
+            Arc::new(crate::export_processing::load_export_source(
+                source_path.to_string_lossy().as_ref(),
+                &settings,
+            )?)
+        }
+    };
     if job().cancelled
         || (denoise && !crate::ai_denoise::generate_in_background(app_handle, &base, path))
     {
@@ -203,13 +217,33 @@ fn finish_photo(app_handle: &AppHandle, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The decoded image of `path` when Develop has it open, so its results match
+/// the editor's and it is not decoded twice.
+fn editor_image(app_handle: &AppHandle, path: &str) -> Option<Arc<DynamicImage>> {
+    let source = source_string(path);
+    app_handle
+        .state::<AppState>()
+        .original_image
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|image| source_string(&image.path) == source)
+        .map(|image| Arc::clone(&image.image))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Job, turns_on_ai_result};
+    use super::{Job, Queued, turns_on_ai_result};
     use serde_json::json;
 
-    fn paths(names: &[&str]) -> Vec<String> {
-        names.iter().map(|name| name.to_string()).collect()
+    fn photos(names: &[&str]) -> Vec<Queued> {
+        names
+            .iter()
+            .map(|name| Queued {
+                path: name.to_string(),
+                edit: None,
+            })
+            .collect()
     }
 
     #[test]
@@ -231,15 +265,15 @@ mod tests {
     #[test]
     fn a_photo_is_queued_once_and_one_worker_starts() {
         let mut job = Job::default();
-        assert!(job.add(paths(&["a", "b", "a"])));
+        assert!(job.add(photos(&["a", "b", "a"])));
         assert_eq!((job.queued.len(), job.total), (2, 2));
 
-        job.current = job.queued.pop_front();
+        job.current = job.queued.pop_front().map(|photo| photo.path);
         assert!(
-            !job.add(paths(&["a", "b", "c"])),
+            !job.add(photos(&["a", "b", "c"])),
             "the running worker takes them"
         );
-        assert_eq!(job.queued, paths(&["b", "c"]));
+        assert_eq!(job.queued, photos(&["b", "c"]));
         assert_eq!(job.total, 3);
         assert!(
             !Job::default().add(Vec::new()),
@@ -253,8 +287,8 @@ mod tests {
         assert_eq!(job.cancel(), None, "no job, nothing to cancel");
         assert!(!job.cancelled);
 
-        job.add(paths(&["a", "b", "c"]));
-        job.current = job.queued.pop_front();
+        job.add(photos(&["a", "b", "c"]));
+        job.current = job.queued.pop_front().map(|photo| photo.path);
         assert_eq!(job.cancel().as_deref(), Some("a"));
         assert!(job.cancelled && job.queued.is_empty());
     }

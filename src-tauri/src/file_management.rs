@@ -5707,13 +5707,15 @@ fn merge_adjustment_changes(target: &mut Value, changes: &Value, complete: &Valu
 /// written; thumbnails regenerate afterwards, skipping images that a newer
 /// update superseded. Photos whose AI Denoise or Super Resolution this turned
 /// on make their results in the background when the setting asks for it
-/// (`ai_background`).
+/// (`ai_background`), together with `sync_source`, the open photo Auto Sync
+/// syncs from.
 #[tauri::command]
 pub async fn apply_adjustments_to_paths(
     paths: Vec<String>,
     adjustments: Value,
     changes: Option<Value>,
     editor_path: Option<String>,
+    sync_source: Option<String>,
     history_label: String,
     app_handle: AppHandle,
 ) -> Result<(), String> {
@@ -5726,7 +5728,7 @@ pub async fn apply_adjustments_to_paths(
     let fits_shapes = changes.is_none();
     let prepares_masks = crate::ai_commands::masks_need_preparing(&adjustments, fits_shapes);
 
-    let ai_result_paths: Vec<String> = tauri::async_runtime::spawn_blocking(move || {
+    let (ai_result_paths, sync_source) = tauri::async_runtime::spawn_blocking(move || {
         let lens_db = crate::lens_correction::database();
         let ai_models = crate::ai_commands::blocking_ai_models(&task_app_handle);
 
@@ -5817,7 +5819,7 @@ pub async fn apply_adjustments_to_paths(
         };
         // One photo at a time while masks are prepared: each decodes a full-size photo, and the
         // AI models run one at a time anyway.
-        if prepares_masks {
+        let ai_result_paths: Vec<String> = if prepares_masks {
             write_paths
                 .iter()
                 .filter(|path| write(path))
@@ -5829,13 +5831,27 @@ pub async fn apply_adjustments_to_paths(
                 .filter(|path| write(path))
                 .cloned()
                 .collect()
-        }
+        };
+        // The change came from the sync source, so it makes the same results. Its editor saves
+        // the change a moment later: its edit is the stored one with the change.
+        let sync_source = sync_source
+            .filter(|_| !ai_result_paths.is_empty())
+            .map(|path| {
+                let mut edit = crate::sidecar_store::read(&path).adjustments;
+                merge_adjustment_changes(
+                    &mut edit,
+                    changes.as_ref().unwrap_or(&adjustments),
+                    &adjustments,
+                );
+                (path, edit)
+            });
+        (ai_result_paths, sync_source)
     })
     .await
     .map_err(|e| e.to_string())?;
 
     refresh_edited_thumbnails(&app_handle, paths);
-    crate::ai_background::queue(&app_handle, ai_result_paths);
+    crate::ai_background::queue(&app_handle, sync_source, ai_result_paths);
     Ok(())
 }
 
@@ -6144,7 +6160,7 @@ pub async fn apply_preset_batch(
 
         let cancelled = cancellation_token.load(Ordering::Relaxed);
         let failed = discovery_failed + process_failed;
-        crate::ai_background::queue(&task_app_handle, ai_result_paths);
+        crate::ai_background::queue(&task_app_handle, None, ai_result_paths);
         emit_preset_batch_progress(
             &task_app_handle,
             PresetBatchProgress {

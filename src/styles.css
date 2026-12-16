@@ -202,6 +202,10 @@
   --color-subband: var(--app-subband);
   --color-divider-dark: var(--app-divider-dark);
   --color-divider-light: var(--app-divider-light);
+  /* Every toast, in every theme (owner 2026-12-16: "subtle orange", "consistent"): its frame,
+     spinner and bar in the notice color, its ground that color mixed into the theme's cards. */
+  --color-notice: rgb(232, 140, 60);
+  --color-notice-ground: color-mix(in srgb, var(--color-notice) 18%, var(--app-card-active));
 
   --font-sans: var(--font-family);
 
@@ -699,6 +703,12 @@
   .library-view-options-content > .library-view-options-section:last-child {
     border-bottom-width: 0;
   }
+}
+
+/* Every toast's spinner in the notice color, as its frame and bar (`TOAST_CLASS`). */
+.Toastify__toast-container {
+  --toastify-spinner-color: var(--color-notice);
+  --toastify-spinner-color-empty-area: var(--color-border-color);
 }
 
 .cg-hue-gradient {

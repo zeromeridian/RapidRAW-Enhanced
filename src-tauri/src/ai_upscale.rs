@@ -558,11 +558,10 @@ pub fn ensure_generated(
     }
 }
 
-/// Generates the missing upscales of `path`, a photo not open in Develop, in
-/// the calling thread: announced, cancellable and refreshing the thumbnail as
-/// the editor's are (`ai_background`, Plan item 142). Runs after
-/// `ai_denoise::generate_in_background`; the denoised input is skipped when
-/// that made no result. Stops at the first upscale that was not made.
+/// Generates the missing upscales of `path` in the calling thread, as
+/// `ai_denoise::generate_in_background` does (waiting for the editor's when it
+/// makes one already). Runs after that; the denoised input is skipped when it
+/// made no result. Stops at the first upscale that is missing afterwards.
 pub fn generate_in_background(
     app_handle: &tauri::AppHandle,
     base: &DynamicImage,
@@ -572,14 +571,11 @@ pub fn generate_in_background(
     let source = source_string(path);
     let fingerprint = base_fingerprint(base);
     for &input in inputs(adjustments) {
-        let key = key(&source, input);
-        if CACHE.is_ready(&key, &source, fingerprint) {
-            continue;
-        }
         if input == Input::Denoised && !crate::ai_denoise::is_ready(path, base) {
             return;
         }
-        let made = CACHE.run_blocking(app_handle, path, &key, |cancelled| {
+        let key = key(&source, input);
+        let made = CACHE.run_blocking(app_handle, path, &key, fingerprint, |cancelled| {
             let session = tauri::async_runtime::block_on(load_session(app_handle))?;
             generate_entry(
                 base,

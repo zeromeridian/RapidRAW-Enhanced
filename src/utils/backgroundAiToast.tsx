@@ -16,7 +16,7 @@ const progressContent = ({ done, total }: BackgroundAiProgress) => (
   <div className="flex items-center justify-between gap-3">
     <span>{i18n.t('editor.ai.background.progress', { done, total })}</span>
     <button
-      className="shrink-0 rounded-md px-2 py-0.5 text-text-secondary hover:bg-surface hover:text-text-primary"
+      className="shrink-0 rounded-md border border-border-color px-3 py-1 text-text-primary transition-colors hover:bg-surface"
       onClick={() => void invoke(Invokes.CancelBackgroundAi)}
       type="button"
     >

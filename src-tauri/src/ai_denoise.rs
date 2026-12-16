@@ -272,10 +272,10 @@ pub fn ensure_ready_blocking(
     )
 }
 
-/// Generates the missing denoised base of `path`, a photo not open in Develop,
-/// in the calling thread: announced, cancellable and refreshing the thumbnail
-/// as the editor's are (`ai_background`, Plan item 142). Returns whether the
-/// result exists afterwards.
+/// Generates the missing denoised base of `path` in the calling thread:
+/// announced, cancellable and refreshing the thumbnail as the editor's are
+/// (`ai_background`, Plan item 142). When the editor makes it already, waits
+/// for that. Returns whether the result exists afterwards.
 pub fn generate_in_background(
     app_handle: &tauri::AppHandle,
     base: &DynamicImage,
@@ -283,10 +283,8 @@ pub fn generate_in_background(
 ) -> bool {
     let source = source_string(path);
     let key = key_for(&source);
-    if CACHE.is_ready(&key, &source, base_fingerprint(base)) {
-        return true;
-    }
-    CACHE.run_blocking(app_handle, path, &key, |cancelled| {
+    let fingerprint = base_fingerprint(base);
+    CACHE.run_blocking(app_handle, path, &key, fingerprint, |cancelled| {
         let session = tauri::async_runtime::block_on(load_session(app_handle))?;
         generate_entry(
             base,

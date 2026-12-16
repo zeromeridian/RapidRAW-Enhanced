@@ -79,6 +79,7 @@ import { findSmartAlbum } from './utils/smartAlbums';
 import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX, SMART_ALBUM_VIEW_PREFIX } from './utils/libraryViews';
 import { clampUiState, readUiState, rememberUiState } from './utils/uiState';
 import { restoreBrushSettings } from './utils/brushSettings';
+import { TOAST_CLASS, TOAST_PROGRESS_CLASS } from './utils/progressToast';
 
 import ImageProcessingManager from './components/managers/ImageProcessingManager';
 import ImageLoaderManager from './components/managers/ImageLoaderManager';
@@ -1084,12 +1085,8 @@ function App() {
           pauseOnHover
           theme={isLightTheme ? 'light' : 'dark'}
           transition={Slide}
-          toastClassName={() =>
-            clsx(
-              'relative flex min-h-16 p-4 rounded-lg justify-between overflow-hidden cursor-pointer mb-4',
-              'bg-surface! text-text-primary! border! border-border-color! shadow-2xl! max-w-[420px]!',
-            )
-          }
+          toastClassName={TOAST_CLASS}
+          progressClassName={TOAST_PROGRESS_CLASS}
         />
       </div>
     </>
