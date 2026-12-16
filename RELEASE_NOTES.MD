@@ -5,6 +5,12 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.2.1-fix-selected-images — 2026-12-16
+
+- Selected photos in the grid and the filmstrip now stand out clearly,
+  also inside an expanded stack: their shading sits midway between the
+  stack shading and the active photo's bright frame, in every theme.
+
 ## 2.2.0-fix-sidecars — 2026-12-15
 
 - Edits, ratings, labels, flags and keywords no longer get lost when

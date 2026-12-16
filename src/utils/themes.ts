@@ -15,7 +15,9 @@ export interface ThemeProps {
  * photo, mid-grey behind the selected ones (Plan item 113; the active cell brighter than LrC's 196,
  * owner 2026-12-15, so the active photo stands out), and the shading of an expanded stack's
  * cells (`--app-cell-stack`), `STACK_CELL_STEP` levels from its cell towards its text, so a stack
- * reads as one unit equally clearly in every theme (Plan item 106).
+ * reads as one unit equally clearly in every theme (Plan item 106). The selected cell is
+ * `selectedCell`, midway between the stack cell and the active cell (owner, 2026-12-16: LrC's
+ * selected grey was barely visible beside the stack shading).
  */
 const CELL_COLORS = {
   '--app-cell-ground': 'var(--app-bg-secondary)',
@@ -25,10 +27,16 @@ const CELL_COLORS = {
 
 /**
  * Grey levels between a theme's cell and its stack cell (owner, 2026-12-10: the same gap in every theme,
- * clearly visible). Each theme's selected cell stays at least this far from its stack cell.
+ * clearly visible).
  */
 const STACK_CELL_STEP = 24;
 const grey = (level: number) => `rgb(${level}, ${level}, ${level})`;
+
+/**
+ * The selected cell, midway between a theme's stack cell and its active cell, so a selected photo stands
+ * clearly apart from both, also inside an expanded stack.
+ */
+const selectedCell = (stackLevel: number, activeLevel: number) => grey(Math.round((stackLevel + activeLevel) / 2));
 
 export const THEMES: Array<ThemeProps> = [
   {
@@ -37,9 +45,9 @@ export const THEMES: Array<ThemeProps> = [
     splashImage: '/splash-dark.jpg',
     cssVariables: {
       ...CELL_COLORS,
-      // Lightroom Classic's measured selected cell (120); the active cell is brighter than its 196.
-      '--app-cell-active': 'rgb(235, 235, 235)',
-      '--app-cell-selected': 'rgb(120, 120, 120)',
+      // The active cell is brighter than Lightroom Classic's 196.
+      '--app-cell-active': grey(235),
+      '--app-cell-selected': selectedCell(28 + STACK_CELL_STEP, 235),
       '--app-cell-stack': grey(28 + STACK_CELL_STEP), // from the cell, `--app-surface` 28
       '--app-bg-primary': 'rgb(24, 24, 24)',
       '--app-bg-secondary': 'rgb(35, 35, 35)',
@@ -68,9 +76,8 @@ export const THEMES: Array<ThemeProps> = [
       '--app-cell-ground': 'rgb(95, 95, 95)',
       '--app-cell': grey(103),
       '--app-cell-stack': grey(103 + STACK_CELL_STEP),
-      '--app-cell-active': 'rgb(235, 235, 235)',
-      // Above LrC's measured 120–135, so selected stays clearly apart from the stack shading.
-      '--app-cell-selected': 'rgb(150, 150, 150)',
+      '--app-cell-active': grey(235),
+      '--app-cell-selected': selectedCell(103 + STACK_CELL_STEP, 235),
       '--app-bg-primary': 'rgb(22, 22, 22)',
       '--app-bg-secondary': 'rgb(44, 44, 44)',
       '--app-surface': 'rgb(70, 70, 70)',
@@ -94,8 +101,8 @@ export const THEMES: Array<ThemeProps> = [
     cssVariables: {
       ...CELL_COLORS,
       // Darker than the light panels, so the active cell stands out the way a bright one does on dark.
-      '--app-cell-active': 'rgb(115, 115, 115)',
-      '--app-cell-selected': 'rgb(190, 190, 190)',
+      '--app-cell-active': grey(115),
+      '--app-cell-selected': selectedCell(241 - STACK_CELL_STEP, 115),
       '--app-cell-stack': grey(241 - STACK_CELL_STEP), // from the cell, `--app-surface` 241
       '--app-bg-primary': 'rgb(245, 245, 245)',
       '--app-bg-secondary': 'rgb(255, 255, 255)',
@@ -118,8 +125,8 @@ export const THEMES: Array<ThemeProps> = [
     splashImage: '/splash-grey.jpg',
     cssVariables: {
       ...CELL_COLORS,
-      '--app-cell-active': 'rgb(245, 245, 245)',
-      '--app-cell-selected': 'rgb(160, 160, 160)',
+      '--app-cell-active': grey(245),
+      '--app-cell-selected': selectedCell(108 + STACK_CELL_STEP, 245),
       '--app-cell-stack': grey(108 + STACK_CELL_STEP), // from the cell, `--app-surface` 108
       '--app-bg-primary': 'rgb(112, 112, 112)',
       '--app-bg-secondary': 'rgb(118, 118, 118)',
