@@ -1719,6 +1719,48 @@ export type CropGeometry = Pick<Adjustments, (typeof CROP_GEOMETRY_KEYS)[number]
 /** The AI maps behind Lens Blur, Relight and Fog. */
 export type EffectMapKey = 'lensBlurDepthMap' | 'relightNormalMap' | 'fogDepthMap' | 'motionBlurDepthMap';
 
+/**
+ * Each effect map: the command that makes it for the photo open in Develop, the photo's switch
+ * that turns its effect on (off again when the map cannot be made), and whether an edit uses it.
+ * Motion Blur's depth map belongs to the photo, also when a mask's blur uses it.
+ */
+export const EFFECT_MAPS: Record<
+  EffectMapKey,
+  {
+    command: string;
+    enabledKey: 'lensBlurEnabled' | 'relightEnabled' | 'fogEnabled' | 'motionBlurDepthEnabled';
+    errorLabel: string;
+    isUsed(adjustments: Adjustments): boolean;
+  }
+> = {
+  lensBlurDepthMap: {
+    command: 'generate_full_image_depth_map',
+    enabledKey: 'lensBlurEnabled',
+    errorLabel: 'depth map',
+    isUsed: (adjustments) => !!adjustments.lensBlurEnabled,
+  },
+  relightNormalMap: {
+    command: 'generate_relight_normal_map',
+    enabledKey: 'relightEnabled',
+    errorLabel: 'normal map',
+    isUsed: (adjustments) => !!adjustments.relightEnabled,
+  },
+  fogDepthMap: {
+    command: 'generate_full_image_depth_map',
+    enabledKey: 'fogEnabled',
+    errorLabel: 'depth map',
+    isUsed: (adjustments) => !!adjustments.fogEnabled,
+  },
+  motionBlurDepthMap: {
+    command: 'generate_full_image_depth_map',
+    enabledKey: 'motionBlurDepthEnabled',
+    errorLabel: 'depth map',
+    isUsed: (adjustments) =>
+      !!adjustments.motionBlurDepthEnabled ||
+      (adjustments.masks ?? []).some((mask) => !!mask.adjustments?.motionBlurDepthEnabled),
+  },
+};
+
 export type MotionBlurType = 'linear' | 'zoom' | 'spin' | 'smooth';
 export type MotionBlurLayer = 'auto' | 'subject' | 'panning' | 'uniform';
 

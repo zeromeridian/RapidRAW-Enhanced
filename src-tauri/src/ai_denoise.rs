@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 const MODEL_TAG: &str = "nind-v3";
-const DISK_CACHE_LIMIT_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// The disk cache's size when Settings → Storage names none.
+pub const DEFAULT_CACHE_LIMIT_GB: u32 = 4;
 
 static CACHE: BaseCache = BaseCache::new(
     "ai_denoise",
@@ -19,7 +20,7 @@ static CACHE: BaseCache = BaseCache::new(
     b"RRDN0003",
     // Uncompressed f16 entries written before `1.71.0`.
     Some(b"RRDN0002"),
-    DISK_CACHE_LIMIT_BYTES,
+    crate::ai_base_cache::gigabytes(DEFAULT_CACHE_LIMIT_GB),
     2,
     "ai-denoise",
     "AI denoise",
@@ -27,6 +28,18 @@ static CACHE: BaseCache = BaseCache::new(
 
 pub fn initialize_cache_dir(cache_dir: &Path) {
     CACHE.initialize_dir(cache_dir);
+}
+
+/// Applies the disk cache size of Settings → Storage.
+pub fn set_cache_limit_gb(gigabytes: Option<u32>) {
+    CACHE.set_disk_limit(crate::ai_base_cache::gigabytes(
+        gigabytes.unwrap_or(DEFAULT_CACHE_LIMIT_GB),
+    ));
+}
+
+/// Whether a result is being generated for any photo.
+pub fn is_generating() -> bool {
+    CACHE.has_pending()
 }
 
 pub fn is_enabled(adjustments: &serde_json::Value) -> bool {
@@ -257,6 +270,33 @@ pub fn ensure_ready_blocking(
         &|_| {},
         &AtomicBool::new(false),
     )
+}
+
+/// Generates the missing denoised base of `path`, a photo not open in Develop,
+/// in the calling thread: announced, cancellable and refreshing the thumbnail
+/// as the editor's are (`ai_background`, Plan item 142). Returns whether the
+/// result exists afterwards.
+pub fn generate_in_background(
+    app_handle: &tauri::AppHandle,
+    base: &DynamicImage,
+    path: &str,
+) -> bool {
+    let source = source_string(path);
+    let key = key_for(&source);
+    if CACHE.is_ready(&key, &source, base_fingerprint(base)) {
+        return true;
+    }
+    CACHE.run_blocking(app_handle, path, &key, |cancelled| {
+        let session = tauri::async_runtime::block_on(load_session(app_handle))?;
+        generate_entry(
+            base,
+            key.clone(),
+            source,
+            &session,
+            &|progress| CACHE.emit_progress(app_handle, path, progress),
+            cancelled,
+        )
+    })
 }
 
 pub fn ensure_generated(

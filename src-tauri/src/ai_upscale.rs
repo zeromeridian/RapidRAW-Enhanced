@@ -19,7 +19,8 @@ use tauri::Manager;
 
 pub const FACTOR: u32 = 2;
 const MODEL_TAG: &str = "upscale-v3";
-const DISK_CACHE_LIMIT_BYTES: u64 = 20 * 1024 * 1024 * 1024;
+/// The disk cache's size when Settings → Storage names none.
+pub const DEFAULT_CACHE_LIMIT_GB: u32 = 20;
 const GAMMA: f32 = 2.2;
 const DETAIL_GAIN: f32 = 1.5;
 const DETAIL_NOISE_FLOOR: f32 = 2.0;
@@ -32,7 +33,7 @@ static CACHE: BaseCache = BaseCache::new(
     "rrup",
     b"RRUP0001",
     None,
-    DISK_CACHE_LIMIT_BYTES,
+    crate::ai_base_cache::gigabytes(DEFAULT_CACHE_LIMIT_GB),
     2,
     "ai-upscale",
     "AI super resolution",
@@ -42,6 +43,18 @@ type Session = Arc<Mutex<ort::session::Session>>;
 
 pub fn initialize_cache_dir(cache_dir: &Path) {
     CACHE.initialize_dir(cache_dir);
+}
+
+/// Applies the disk cache size of Settings → Storage.
+pub fn set_cache_limit_gb(gigabytes: Option<u32>) {
+    CACHE.set_disk_limit(crate::ai_base_cache::gigabytes(
+        gigabytes.unwrap_or(DEFAULT_CACHE_LIMIT_GB),
+    ));
+}
+
+/// Whether a result is being generated for any photo.
+pub fn is_generating() -> bool {
+    CACHE.has_pending()
 }
 
 pub fn cache_epoch() -> u64 {
@@ -542,6 +555,44 @@ pub fn ensure_generated(
             .map_err(|e| format!("AI super resolution task failed: {}", e))?
         });
         return;
+    }
+}
+
+/// Generates the missing upscales of `path`, a photo not open in Develop, in
+/// the calling thread: announced, cancellable and refreshing the thumbnail as
+/// the editor's are (`ai_background`, Plan item 142). Runs after
+/// `ai_denoise::generate_in_background`; the denoised input is skipped when
+/// that made no result. Stops at the first upscale that was not made.
+pub fn generate_in_background(
+    app_handle: &tauri::AppHandle,
+    base: &DynamicImage,
+    path: &str,
+    adjustments: &serde_json::Value,
+) {
+    let source = source_string(path);
+    let fingerprint = base_fingerprint(base);
+    for &input in inputs(adjustments) {
+        let key = key(&source, input);
+        if CACHE.is_ready(&key, &source, fingerprint) {
+            continue;
+        }
+        if input == Input::Denoised && !crate::ai_denoise::is_ready(path, base) {
+            return;
+        }
+        let made = CACHE.run_blocking(app_handle, path, &key, |cancelled| {
+            let session = tauri::async_runtime::block_on(load_session(app_handle))?;
+            generate_entry(
+                base,
+                path,
+                input,
+                &session,
+                &|progress| CACHE.emit_progress(app_handle, path, progress),
+                cancelled,
+            )
+        });
+        if !made {
+            return;
+        }
     }
 }
 

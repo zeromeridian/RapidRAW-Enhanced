@@ -1,7 +1,7 @@
 //! Memory and disk cache for AI results that replace the base image (AI
 //! Denoise, Super Resolution). Each user owns one `BaseCache` with its own
-//! folder, file magic and disk limit; pixels are stored losslessly as f16
-//! through `cache_codec`.
+//! folder, file magic and disk limit (a setting, Plan item 142); pixels are
+//! stored losslessly as f16 through `cache_codec`.
 
 use crate::cache_codec;
 use crate::file_management::parse_virtual_path;
@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::Emitter;
@@ -45,12 +45,17 @@ pub struct BaseCache {
     magic: &'static [u8; 8],
     /// Uncompressed f16 entries from older builds, still read.
     legacy_magic: Option<&'static [u8; 8]>,
-    disk_limit_bytes: u64,
+    disk_limit_bytes: AtomicU64,
     memory_capacity: usize,
     /// Prefix of the `-progress`, `-ready`, `-error` and `-cancelled` events.
     event_prefix: &'static str,
     label: &'static str,
     state: Mutex<CacheState>,
+}
+
+/// A disk limit in bytes from the gigabytes Settings → Storage names.
+pub const fn gigabytes(gigabytes: u32) -> u64 {
+    gigabytes as u64 * 1024 * 1024 * 1024
 }
 
 /// The file a virtual copy's path refers to; virtual copies share results.
@@ -118,7 +123,7 @@ impl BaseCache {
             extension,
             magic,
             legacy_magic,
-            disk_limit_bytes,
+            disk_limit_bytes: AtomicU64::new(disk_limit_bytes),
             memory_capacity,
             event_prefix,
             label,
@@ -275,10 +280,17 @@ impl BaseCache {
         fs::rename(&tmp_path, path).map_err(|e| e.to_string())
     }
 
-    fn evict_disk_cache(&self, keep: &Path) {
-        let Some(read_dir) = keep.parent().and_then(|dir| fs::read_dir(dir).ok()) else {
+    /// Deletes the least recently used entries until the cache fits its limit, never `keep`.
+    fn evict_disk_cache(&self, keep: Option<&Path>) {
+        let Some(read_dir) = self
+            .state()
+            .dir
+            .clone()
+            .and_then(|dir| fs::read_dir(dir).ok())
+        else {
             return;
         };
+        let limit = self.disk_limit_bytes.load(Ordering::Relaxed);
 
         let mut entries: Vec<(PathBuf, u64, SystemTime)> = read_dir
             .filter_map(|e| e.ok())
@@ -297,12 +309,19 @@ impl BaseCache {
         entries.sort_by_key(|(_, _, modified)| *modified);
 
         for (path, len, _) in entries {
-            if total <= self.disk_limit_bytes {
+            if total <= limit {
                 break;
             }
-            if path != keep && fs::remove_file(&path).is_ok() {
+            if keep != Some(path.as_path()) && fs::remove_file(&path).is_ok() {
                 total = total.saturating_sub(len);
             }
+        }
+    }
+
+    /// Sets the disk limit and trims the cache to it at once when it is lower.
+    pub fn set_disk_limit(&self, bytes: u64) {
+        if self.disk_limit_bytes.swap(bytes, Ordering::Relaxed) > bytes {
+            self.evict_disk_cache(None);
         }
     }
 
@@ -333,12 +352,17 @@ impl BaseCache {
         self.state().pending.contains_key(key)
     }
 
+    /// Whether any result is being generated.
+    pub fn has_pending(&self) -> bool {
+        !self.state().pending.is_empty()
+    }
+
     /// Stores a new result in memory and on disk.
     pub fn store(&self, entry: CachedBase) {
         let entry = Arc::new(entry);
         match self.entry_path(&entry.key) {
             Some(path) => match self.write_entry(&path, &entry) {
-                Ok(()) => self.evict_disk_cache(&path),
+                Ok(()) => self.evict_disk_cache(Some(&path)),
                 Err(e) => log::warn!("Failed to persist {} cache: {}", self.label, e),
             },
             None => log::warn!("{} cache directory is not initialized", self.label),
@@ -355,6 +379,75 @@ impl BaseCache {
         );
     }
 
+    /// Registers a task for `key` and announces it, unless one runs already.
+    /// Returns the flag `cancel` sets.
+    fn begin(
+        &self,
+        app_handle: &tauri::AppHandle,
+        path: &str,
+        key: &str,
+    ) -> Option<Arc<AtomicBool>> {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        {
+            let mut state = self.state();
+            if state.pending.contains_key(key) {
+                return None;
+            }
+            state.pending.insert(
+                key.to_string(),
+                PendingTask {
+                    source: source_string(path),
+                    cancelled: Arc::clone(&cancelled),
+                },
+            );
+        }
+        self.emit_progress(app_handle, path, 0.0);
+        Some(cancelled)
+    }
+
+    /// Ends the task `begin` registered: announces its result and refreshes
+    /// the thumbnail. Returns whether it made the result.
+    async fn finish(
+        &self,
+        app_handle: tauri::AppHandle,
+        path: String,
+        key: &str,
+        cancelled: &AtomicBool,
+        result: Result<(), String>,
+    ) -> bool {
+        self.state().pending.remove(key);
+        if cancelled.load(Ordering::SeqCst) {
+            log::info!("{} cancelled for {}", self.label, path);
+            let _ = app_handle.emit(&format!("{}-cancelled", self.event_prefix), &path);
+            return false;
+        }
+        match result {
+            Ok(()) => {
+                let _ = app_handle.emit(&format!("{}-ready", self.event_prefix), &path);
+                // The thumbnail cache is keyed on the adjustment bytes, which do
+                // not change when the result appears, so force a render.
+                if let Err(error) =
+                    crate::file_management::regenerate_thumbnails(vec![path], app_handle).await
+                {
+                    log::warn!(
+                        "Failed to refresh thumbnail after {}: {}",
+                        self.label,
+                        error
+                    );
+                }
+                true
+            }
+            Err(error) => {
+                log::error!("{} failed for {}: {}", self.label, path, error);
+                let _ = app_handle.emit(
+                    &format!("{}-error", self.event_prefix),
+                    serde_json::json!({ "path": path, "error": error }),
+                );
+                false
+            }
+        }
+    }
+
     /// Runs the task `make_task` builds in the background unless `key` is
     /// already being generated, then announces the result and refreshes the
     /// thumbnail. The task gets the flag `cancel` sets and stops when it is.
@@ -367,59 +460,39 @@ impl BaseCache {
     ) where
         F: std::future::Future<Output = Result<(), String>> + Send + 'static,
     {
-        let cancelled = Arc::new(AtomicBool::new(false));
-        {
-            let mut state = self.state();
-            if state.pending.contains_key(&key) {
-                return;
-            }
-            state.pending.insert(
-                key.clone(),
-                PendingTask {
-                    source: source_string(&path),
-                    cancelled: Arc::clone(&cancelled),
-                },
-            );
-        }
-        self.emit_progress(app_handle, &path, 0.0);
-
+        let Some(cancelled) = self.begin(app_handle, &path, &key) else {
+            return;
+        };
         let task = make_task(Arc::clone(&cancelled));
         let app_handle = app_handle.clone();
         tauri::async_runtime::spawn(async move {
             let result = task.await;
-            self.state().pending.remove(&key);
-            if cancelled.load(Ordering::SeqCst) {
-                log::info!("{} cancelled for {}", self.label, path);
-                let _ = app_handle.emit(&format!("{}-cancelled", self.event_prefix), &path);
-                return;
-            }
-            match result {
-                Ok(()) => {
-                    let _ = app_handle.emit(&format!("{}-ready", self.event_prefix), &path);
-                    // The thumbnail cache is keyed on the adjustment bytes, which do
-                    // not change when the result appears, so force a render.
-                    if let Err(error) = crate::file_management::regenerate_thumbnails(
-                        vec![path.clone()],
-                        app_handle,
-                    )
-                    .await
-                    {
-                        log::warn!(
-                            "Failed to refresh thumbnail after {}: {}",
-                            self.label,
-                            error
-                        );
-                    }
-                }
-                Err(error) => {
-                    log::error!("{} failed for {}: {}", self.label, path, error);
-                    let _ = app_handle.emit(
-                        &format!("{}-error", self.event_prefix),
-                        serde_json::json!({ "path": path, "error": error }),
-                    );
-                }
-            }
+            self.finish(app_handle, path, &key, &cancelled, result)
+                .await;
         });
+    }
+
+    /// Runs `task` in the calling thread, as `spawn` runs its task, unless
+    /// `key` is already being generated. Returns whether it made the result.
+    /// For a thread that may block (`ai_background`), never an async one.
+    pub fn run_blocking(
+        &self,
+        app_handle: &tauri::AppHandle,
+        path: &str,
+        key: &str,
+        task: impl FnOnce(&AtomicBool) -> Result<(), String>,
+    ) -> bool {
+        let Some(cancelled) = self.begin(app_handle, path, key) else {
+            return false;
+        };
+        let result = task(&cancelled);
+        tauri::async_runtime::block_on(self.finish(
+            app_handle.clone(),
+            path.to_string(),
+            key,
+            &cancelled,
+            result,
+        ))
     }
 
     /// Cancels every running task for `path`'s source file (virtual copies
@@ -479,6 +552,7 @@ mod tests {
     use std::fs;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, UNIX_EPOCH};
 
     const SOURCE: &str = "/photos/IMG_0001.CR3";
     const MAGIC: &[u8; 8] = b"TEST0002";
@@ -591,6 +665,39 @@ mod tests {
         let path = dir.path().join("entry.test");
         CACHE.write_entry(&path, &sample_entry()).expect("writes");
         assert!(OTHER.read_entry(&path, "key", SOURCE).is_none());
+    }
+
+    #[test]
+    fn lowering_the_limit_trims_the_oldest_entries_at_once() {
+        static SIZED: BaseCache =
+            BaseCache::new("sized", "sized", b"SIZE0001", None, u64::MAX, 2, "s", "S");
+        let dir = tempfile::tempdir().expect("temp dir");
+        SIZED.initialize_dir(dir.path());
+        let paths: Vec<_> = ["old", "middle", "new"]
+            .iter()
+            .enumerate()
+            .map(|(age, key)| {
+                let path = SIZED.entry_path(key).expect("cache folder");
+                SIZED.write_entry(&path, &sample_entry()).expect("writes");
+                fs::File::options()
+                    .write(true)
+                    .open(&path)
+                    .and_then(|file| {
+                        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_000 + age as u64))
+                    })
+                    .expect("dates the entry");
+                path
+            })
+            .collect();
+
+        SIZED.set_disk_limit(u64::MAX - 1);
+        assert!(
+            paths.iter().all(|path| path.exists()),
+            "a higher limit trims nothing"
+        );
+        SIZED.set_disk_limit(fs::metadata(&paths[2]).expect("entry").len());
+        assert!(!paths[0].exists() && !paths[1].exists());
+        assert!(paths[2].exists(), "the newest entry fits and stays");
     }
 
     #[test]

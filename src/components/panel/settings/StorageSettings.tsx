@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import type { ParseKeys } from 'i18next';
 import { Archive, ArchiveRestore, ExternalLink as ExternalLinkIcon, FolderOpen, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Button from '../../ui/Button';
+import Slider from '../../ui/Slider';
 import Text from '../../ui/Text';
 import { Invokes } from '../../ui/AppProperties';
 import { TextColors, TextVariants } from '../../../types/typography';
@@ -27,6 +28,63 @@ interface SidecarImportResult {
   skipped: number;
   invalid: number;
   failed: number;
+}
+
+type AiCacheLimitKey = 'aiDenoiseCacheGb' | 'aiUpscaleCacheGb';
+
+/** Each AI cache's size when none is set; mirrors `DEFAULT_CACHE_LIMIT_GB` in `ai_denoise.rs` and `ai_upscale.rs`. */
+const AI_CACHE_DEFAULT_GB: Record<AiCacheLimitKey, number> = { aiDenoiseCacheGb: 4, aiUpscaleCacheGb: 20 };
+const AI_CACHE_MIN_GB = 2;
+const AI_CACHE_MAX_GB = 100;
+const AI_CACHE_STEP_GB = 2;
+
+/**
+ * An AI cache's size limit. Each saved limit trims the cache at once, so a drag saves only where it
+ * ends: passing a low value on the way deletes nothing.
+ */
+function CacheLimitSlider({
+  defaultValue,
+  label,
+  onCommit,
+  value,
+}: {
+  defaultValue: number;
+  label: string;
+  onCommit(gigabytes: number): void;
+  value: number;
+}) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const isDragging = useRef(false);
+  const draftRef = useRef<number | null>(null);
+
+  const setDraftValue = (gigabytes: number | null) => {
+    draftRef.current = gigabytes;
+    setDraft(gigabytes);
+  };
+
+  return (
+    <Slider
+      label={label}
+      min={AI_CACHE_MIN_GB}
+      max={AI_CACHE_MAX_GB}
+      step={AI_CACHE_STEP_GB}
+      value={draft ?? value}
+      defaultValue={defaultValue}
+      fillOrigin="min"
+      onDragStateChange={(dragging) => {
+        isDragging.current = dragging;
+        if (!dragging && draftRef.current !== null) {
+          onCommit(draftRef.current);
+          setDraftValue(null);
+        }
+      }}
+      onChange={(e) => {
+        const gigabytes = parseInt(String(e.target.value));
+        if (isDragging.current) setDraftValue(gigabytes);
+        else onCommit(gigabytes);
+      }}
+    />
+  );
 }
 
 /** `models_location::ModelsLocation`. */
@@ -151,11 +209,12 @@ export default function StorageSettings({ query }: SettingsPageProps) {
         }),
     });
 
-  /** A row that clears one of the app's caches, showing its size. */
+  /** A row that clears one of the app's caches, showing its size, and sets its size limit (Plan item 142). */
   const cacheRow = (
     id: string,
     cache: ReturnType<typeof useClearableCache>,
     keys: { title: ParseKeys; description: ParseKeys; button: ParseKeys; message: ParseKeys },
+    limitKey: AiCacheLimitKey,
   ): SettingRowDef => ({
     id,
     label: t(keys.title),
@@ -176,7 +235,17 @@ export default function StorageSettings({ query }: SettingsPageProps) {
         text={t(keys.button)}
       />
     ),
-    details: cache.message && <StatusMessage message={cache.message} />,
+    details: (
+      <div className="space-y-2">
+        <CacheLimitSlider
+          defaultValue={AI_CACHE_DEFAULT_GB[limitKey]}
+          label={t('settings.data.aiCacheSize')}
+          onCommit={(gigabytes) => updateSetting(limitKey, gigabytes)}
+          value={appSettings?.[limitKey] ?? AI_CACHE_DEFAULT_GB[limitKey]}
+        />
+        {cache.message && <StatusMessage message={cache.message} />}
+      </div>
+    ),
   });
 
   return (
@@ -293,18 +362,28 @@ export default function StorageSettings({ query }: SettingsPageProps) {
               ),
               details: clearThumbnails.message && <StatusMessage message={clearThumbnails.message} />,
             },
-            cacheRow('clear-ai-denoise', aiDenoiseCache, {
-              title: 'settings.data.clearAiDenoise',
-              description: 'settings.data.clearAiDenoiseDesc',
-              button: 'settings.data.clearAiDenoiseButton',
-              message: 'settings.data.modals.aiDenoiseMessage',
-            }),
-            cacheRow('clear-ai-upscale', aiUpscaleCache, {
-              title: 'settings.data.clearAiUpscale',
-              description: 'settings.data.clearAiUpscaleDesc',
-              button: 'settings.data.clearAiUpscaleButton',
-              message: 'settings.data.modals.aiUpscaleMessage',
-            }),
+            cacheRow(
+              'clear-ai-denoise',
+              aiDenoiseCache,
+              {
+                title: 'settings.data.clearAiDenoise',
+                description: 'settings.data.clearAiDenoiseDesc',
+                button: 'settings.data.clearAiDenoiseButton',
+                message: 'settings.data.modals.aiDenoiseMessage',
+              },
+              'aiDenoiseCacheGb',
+            ),
+            cacheRow(
+              'clear-ai-upscale',
+              aiUpscaleCache,
+              {
+                title: 'settings.data.clearAiUpscale',
+                description: 'settings.data.clearAiUpscaleDesc',
+                button: 'settings.data.clearAiUpscaleButton',
+                message: 'settings.data.modals.aiUpscaleMessage',
+              },
+              'aiUpscaleCacheGb',
+            ),
             {
               id: 'logs',
               label: t('settings.data.logs'),

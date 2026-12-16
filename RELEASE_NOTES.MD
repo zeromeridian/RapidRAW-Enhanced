@@ -5,6 +5,21 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.3.0-dev-sync-tweak — 2026-12-16
+
+- New setting, Settings → AI → Finish in the background: when Auto Sync,
+  Paste, a preset or the photo menu turns on AI Denoise or Super
+  Resolution for photos that are not open, they are processed right
+  away, one at a time, with progress and a Cancel button, as in
+  Lightroom Classic. Their thumbnails update as each one finishes.
+  The setting is off by default; then each photo is processed when it
+  is opened, as before.
+- The sizes of the AI Denoise and Super Resolution caches can now be set
+  in Settings → Storage.
+- Opening a photo whose Lens Blur, Fog, Relight or Motion Blur depth was
+  turned on elsewhere, e.g. by Auto Sync or a paste, now makes its depth
+  map by itself, without clicking Generate.
+
 ## 2.2.1-fix-selected-images — 2026-12-16
 
 - Selected photos in the grid and the filmstrip now stand out clearly,

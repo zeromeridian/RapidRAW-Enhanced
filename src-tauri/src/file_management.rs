@@ -804,7 +804,7 @@ mod output_naming_tests {
             ..AppSettings::default()
         };
 
-        apply_preset_adjustments_to_path(
+        let turns_on_ai_result = apply_preset_adjustments_to_path(
             image.to_string_lossy().as_ref(),
             &serde_json::json!({ "exposure": 2.5, "saturation": 18.0 }),
             "Preset: Test",
@@ -813,6 +813,7 @@ mod output_naming_tests {
             &|_| Err("no AI models in tests".to_string()),
         )
         .unwrap();
+        assert!(!turns_on_ai_result, "the preset turns on no AI result");
 
         let merged = crate::exif_processing::load_sidecar(&folder.path().join("image.jpg.tirdata"));
         assert_eq!(merged.adjustments["exposure"], 2.5);
@@ -5704,7 +5705,9 @@ fn merge_adjustment_changes(target: &mut Value, changes: &Value, complete: &Valu
 /// `history_label`, except `editor_path`, whose editor records it with its
 /// next save. Resolves once every sidecar is
 /// written; thumbnails regenerate afterwards, skipping images that a newer
-/// update superseded.
+/// update superseded. Photos whose AI Denoise or Super Resolution this turned
+/// on make their results in the background when the setting asks for it
+/// (`ai_background`).
 #[tauri::command]
 pub async fn apply_adjustments_to_paths(
     paths: Vec<String>,
@@ -5723,7 +5726,7 @@ pub async fn apply_adjustments_to_paths(
     let fits_shapes = changes.is_none();
     let prepares_masks = crate::ai_commands::masks_need_preparing(&adjustments, fits_shapes);
 
-    tauri::async_runtime::spawn_blocking(move || {
+    let ai_result_paths: Vec<String> = tauri::async_runtime::spawn_blocking(move || {
         let lens_db = crate::lens_correction::database();
         let ai_models = crate::ai_commands::blocking_ai_models(&task_app_handle);
 
@@ -5784,12 +5787,21 @@ pub async fn apply_adjustments_to_paths(
             }
             new_adjustments
         };
-        let write = |path: &String| {
+        // Whether the write turned on an AI result the photo then makes (Plan item 142).
+        let write = |path: &String| -> bool {
+            let turns_on_ai_result = AtomicBool::new(false);
             let _ = crate::sidecar_store::update_prepared(
                 path,
                 xmp_sync_for_path(&write_settings, path),
                 |existing| Ok(Some(prepare(path, existing))),
                 |metadata, new_adjustments| {
+                    turns_on_ai_result.store(
+                        crate::ai_background::turns_on_ai_result(
+                            &metadata.adjustments,
+                            &new_adjustments,
+                        ),
+                        Ordering::Relaxed,
+                    );
                     crate::edit_history::start_change(metadata);
                     metadata.adjustments = new_adjustments;
                     if editor_path.as_ref() == Some(path) {
@@ -5801,19 +5813,29 @@ pub async fn apply_adjustments_to_paths(
                     Ok(true)
                 },
             );
+            turns_on_ai_result.into_inner()
         };
         // One photo at a time while masks are prepared: each decodes a full-size photo, and the
         // AI models run one at a time anyway.
         if prepares_masks {
-            write_paths.iter().for_each(write);
+            write_paths
+                .iter()
+                .filter(|path| write(path))
+                .cloned()
+                .collect()
         } else {
-            write_paths.par_iter().for_each(write);
+            write_paths
+                .par_iter()
+                .filter(|path| write(path))
+                .cloned()
+                .collect()
         }
     })
     .await
     .map_err(|e| e.to_string())?;
 
     refresh_edited_thumbnails(&app_handle, paths);
+    crate::ai_background::queue(&app_handle, ai_result_paths);
     Ok(())
 }
 
@@ -5921,6 +5943,8 @@ fn collect_preset_batch_folder_paths(
     (paths, failed)
 }
 
+/// Applies a preset to one photo. Returns whether it turned on an AI result
+/// (`ai_background::turns_on_ai_result`).
 fn apply_preset_adjustments_to_path(
     path: &str,
     adjustments: &Value,
@@ -5928,7 +5952,7 @@ fn apply_preset_adjustments_to_path(
     settings: &AppSettings,
     lens_db: Option<&crate::lens_correction::LensDatabase>,
     ai_models: &crate::ai_commands::AiModelLoader,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let (source_path, sidecar_path) = parse_virtual_path(path);
     if !source_path.is_file() || !is_supported_image_file(source_path.to_string_lossy().as_ref()) {
         return Err(format!(
@@ -5984,18 +6008,23 @@ fn apply_preset_adjustments_to_path(
         }
         Ok(Some(new_adjustments))
     };
+    let turns_on_ai_result = AtomicBool::new(false);
     crate::sidecar_store::update_prepared(
         path,
         xmp_sync_for_path(settings, path),
         prepare,
         |metadata, new_adjustments| {
+            turns_on_ai_result.store(
+                crate::ai_background::turns_on_ai_result(&metadata.adjustments, &new_adjustments),
+                Ordering::Relaxed,
+            );
             crate::edit_history::start_change(metadata);
             metadata.adjustments = new_adjustments;
             crate::edit_history::record_change(metadata, history_label);
             Ok(true)
         },
-    )
-    .map(|_| ())
+    )?;
+    Ok(turns_on_ai_result.into_inner())
 }
 
 #[tauri::command]
@@ -6047,6 +6076,7 @@ pub async fn apply_preset_batch(
             .transpose()?;
         let mut applied = 0;
         let mut process_failed = 0;
+        let mut ai_result_paths = Vec::new();
         let ai_models = crate::ai_commands::blocking_ai_models(&task_app_handle);
 
         for path in paths {
@@ -6061,8 +6091,11 @@ pub async fn apply_preset_batch(
                 lens_db,
                 &ai_models,
             ) {
-                Ok(()) => {
+                Ok(turns_on_ai_result) => {
                     applied += 1;
+                    if turns_on_ai_result {
+                        ai_result_paths.push(path.clone());
+                    }
                     let _ = task_app_handle.emit(
                         "preset-batch-image-applied",
                         serde_json::json!({ "path": path }),
@@ -6111,6 +6144,7 @@ pub async fn apply_preset_batch(
 
         let cancelled = cancellation_token.load(Ordering::Relaxed);
         let failed = discovery_failed + process_failed;
+        crate::ai_background::queue(&task_app_handle, ai_result_paths);
         emit_preset_batch_progress(
             &task_app_handle,
             PresetBatchProgress {

@@ -1,3 +1,4 @@
+import { useMissingEffectMaps } from '../../hooks/useEffectMaps';
 import { useImageProcessing } from '../../hooks/useImageProcessing';
 
 interface Props {
@@ -14,6 +15,7 @@ export default function ImageProcessingManager(props: Props) {
     latestRenderedJobIdRef: props.latestRenderedJobIdRef,
     currentResRef: props.currentResRef,
   });
+  useMissingEffectMaps(props.prevAdjustmentsRef);
 
   return null;
 }

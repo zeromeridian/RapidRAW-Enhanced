@@ -8,6 +8,7 @@ import {
   MaskContainer,
   AiPatch,
   CropGeometry,
+  EffectMapKey,
   getUpscaleFactor,
   normalizeLoadedAdjustments,
   pickCropGeometry,
@@ -179,6 +180,8 @@ export interface EditorState {
   isGeneratingAi: boolean;
   aiDenoiseProgress: Record<string, number>;
   aiUpscaleProgress: Record<string, number>;
+  /** The effect maps being made for the open photo (`useGenerateEffectMap`). */
+  generatingEffectMaps: Partial<Record<EffectMapKey, boolean>>;
   isAIConnectorConnected: boolean;
   hasRenderedFirstFrame: boolean;
   photoSwapPhase: PhotoSwapPhase;
@@ -281,6 +284,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isGeneratingAi: false,
   aiDenoiseProgress: {},
   aiUpscaleProgress: {},
+  generatingEffectMaps: {},
   isMaskControlHovered: false,
   hoveredMaskItemId: null,
   hasRenderedFirstFrame: false,

@@ -1035,7 +1035,8 @@ details are in `RELEASE_NOTES.MD`.
   ground fog, variation, glow, temperature, and tint.
 - Non-destructive **AI Denoise** in Detail, with Amount and Detail. Each
   image is denoised once in the background, and the result is cached on disk
-  losslessly compressed (4 GB limit, clearable in Settings). Exports always include it, and
+  losslessly compressed (4 GB by default; size and Clear in Settings →
+  Storage). Exports always include it, and
   thumbnails refresh when it finishes. Settings sync through XMP and
   copy/paste; the denoised result is regenerated per device.
 - **AI Super Resolution (2x)** in Detail, after AI Denoise (ported from
@@ -1045,7 +1046,8 @@ details are in `RELEASE_NOTES.MD`.
   and exports come out at twice the size (shrunk to the GPU's limit,
   16,384 px on Apple GPUs, when larger). With AI Denoise on, both versions
   are upscaled, so the Denoise sliders still work at 2×. Results are cached
-  losslessly on disk (20 GB limit, clearable in Settings); only the switch
+  losslessly on disk (20 GB by default; size and Clear in Settings →
+  Storage); only the switch
   and Detail travel in the edit (XMP, copy/paste, presets). Thumbnails and
   small previews stay at the original size. While it is on, Develop's
   toolbar shows the doubled size and a **2×** tag, and zoom percentages
@@ -1057,6 +1059,14 @@ details are in `RELEASE_NOTES.MD`.
 - While AI Denoise or Super Resolution runs, Detail shows a progress bar
   and **Cancel**; Cancel or switching the effect off stops the run before
   its next tile and leaves the effect off.
+- **Finish in the background** (Settings → AI, off by default): when Auto
+  Sync, Paste, a preset or the right-click menu turns on AI Denoise or
+  Super Resolution for photos that are not open, they are processed at
+  once, one at a time, like Lightroom Classic, with a progress toast and
+  **Cancel**; thumbnails update as each finishes. The open photo goes
+  first. Off: each photo is processed when opened or exported.
+- A photo opened with Lens Blur, Fog, Relight or Motion Blur depth on but
+  no depth map (e.g. after Auto Sync or a paste) makes the map by itself.
 - Full-size renders larger than the GPU's texture limit (for example big
   panoramas) are shrunk to fit instead of failing.
 - The geometry warp (perspective, Guided Perspective, distortion, lens

@@ -965,6 +965,17 @@ pub struct AppSettings {
     pub thumbnail_worker_threads: Option<u32>,
     #[serde(default)]
     pub image_cache_size: Option<u32>,
+    /// A batch command (Auto Sync, Paste, presets, the AI menu commands) that turns on AI Denoise
+    /// or Super Resolution for photos not open in Develop makes their results at once, in the
+    /// background (`ai_background`, Plan item 142); off (absent) makes each when it is opened.
+    #[serde(default)]
+    pub finish_ai_in_background: Option<bool>,
+    /// The AI Denoise disk cache's size in GB (absent: `ai_denoise::DEFAULT_CACHE_LIMIT_GB`).
+    #[serde(default)]
+    pub ai_denoise_cache_gb: Option<u32>,
+    /// The Super Resolution disk cache's size in GB (absent: `ai_upscale::DEFAULT_CACHE_LIMIT_GB`).
+    #[serde(default)]
+    pub ai_upscale_cache_gb: Option<u32>,
     #[serde(default)]
     pub tonemapper_override_enabled: Option<bool>,
     #[serde(default)]
@@ -1256,6 +1267,9 @@ impl Default for AppSettings {
             image_cache_size: Some(2),
             #[cfg(not(target_os = "android"))]
             image_cache_size: Some(5),
+            finish_ai_in_background: Some(false),
+            ai_denoise_cache_gb: None,
+            ai_upscale_cache_gb: None,
             tonemapper_override_enabled: Some(false),
             default_raw_tonemapper: Some(
                 crate::tone_mapping::default_tone_mapper(true).to_string(),
@@ -1476,6 +1490,12 @@ fn migrate_ui_state(settings: &mut AppSettings) -> bool {
     modified
 }
 
+/// Gives the AI Denoise and Super Resolution caches the sizes of Settings → Storage.
+pub fn apply_ai_cache_limits(settings: &AppSettings) {
+    crate::ai_denoise::set_cache_limit_gb(settings.ai_denoise_cache_gb);
+    crate::ai_upscale::set_cache_limit_gb(settings.ai_upscale_cache_gb);
+}
+
 #[tauri::command]
 pub fn save_settings(mut settings: AppSettings, app_handle: AppHandle) -> Result<(), String> {
     let previous_gpu_acceleration = settings_snapshot(&app_handle)
@@ -1498,6 +1518,7 @@ pub fn save_settings(mut settings: AppSettings, app_handle: AppHandle) -> Result
     if previous_gpu_acceleration != Some(settings.ai_gpu_acceleration) {
         crate::ai_processing::reset_ai_sessions(&state.ai_state);
     }
+    apply_ai_cache_limits(&settings);
     *state.settings.lock().unwrap() = Some(Arc::new(settings));
     Ok(())
 }

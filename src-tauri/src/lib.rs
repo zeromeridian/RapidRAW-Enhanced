@@ -6,6 +6,7 @@ use mimalloc::MiMalloc;
 static GLOBAL: MiMalloc = MiMalloc;
 
 mod adjustment_utils;
+mod ai_background;
 mod ai_base_cache;
 mod ai_commands;
 mod ai_connector;
@@ -2673,6 +2674,9 @@ pub fn run() {
                 crate::ai_denoise::initialize_cache_dir(&cache_dir);
                 crate::ai_upscale::initialize_cache_dir(&cache_dir);
             }
+            if let Ok(settings) = app_settings::settings_snapshot(&app_handle) {
+                app_settings::apply_ai_cache_limits(&settings);
+            }
 
             {
                 let disks_app_handle = app_handle.clone();
@@ -3103,6 +3107,7 @@ pub fn run() {
             ai_upscale::get_ai_upscale_cache_size,
             ai_upscale::clear_ai_upscale_cache,
             ai_upscale::cancel_ai_upscale,
+            ai_background::cancel_background_ai,
             inpainting::invoke_generative_replace_with_mask_def,
             inpainting::generate_manual_cleanup_patch,
             denoising::apply_denoising,

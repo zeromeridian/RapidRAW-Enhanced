@@ -317,6 +317,25 @@ export default function AiSettings({ query }: SettingsPageProps) {
             },
           ],
         },
+        {
+          id: 'ai-results',
+          title: t('settings.processing.ai.background.title'),
+          rows: [
+            {
+              id: 'finish-ai-in-background',
+              label: t('settings.processing.ai.background.finish'),
+              description: t('settings.processing.ai.background.finishDesc'),
+              control: (
+                <SettingSwitch
+                  checked={appSettings?.finishAiInBackground ?? false}
+                  id="finish-ai-in-background-toggle"
+                  label={t('settings.processing.ai.background.finishLabel')}
+                  onChange={(checked) => updateSetting('finishAiInBackground', checked)}
+                />
+              ),
+            },
+          ],
+        },
       ]}
     />
   );

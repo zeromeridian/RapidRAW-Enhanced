@@ -51,6 +51,7 @@ export enum Invokes {
   CalculateAutoStraighten = 'calculate_auto_straighten',
   CancelAiDenoise = 'cancel_ai_denoise',
   CancelAiUpscale = 'cancel_ai_upscale',
+  CancelBackgroundAi = 'cancel_background_ai',
   CancelExport = 'cancel_export',
   CancelImport = 'cancel_import',
   CancelPresetBatch = 'cancel_preset_batch',
@@ -503,6 +504,11 @@ export interface AppSettings {
   thumbnailResolution?: number;
   thumbnailWorkerThreads?: number;
   imageCacheSize?: number;
+  /** A batch command makes the AI Denoise / Super Resolution it turns on at once, in the background (Plan item 142). */
+  finishAiInBackground?: boolean;
+  /** The AI Denoise and Super Resolution disk caches' sizes in GB; absent: `AI_CACHE_DEFAULT_GB`. */
+  aiDenoiseCacheGb?: number;
+  aiUpscaleCacheGb?: number;
   processingBackend?: string;
   linuxGpuOptimization?: boolean;
   exportPresets?: ExportPreset[];

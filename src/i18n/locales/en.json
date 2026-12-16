@@ -647,6 +647,11 @@
       "createNewTooltip": "Create New {{name}} Edit",
       "upscaling": "Running AI Super Resolution...",
       "denoising": "Running AI Denoise...",
+      "background": {
+        "progress": "Finishing AI results: {{done}} of {{total}} photos",
+        "done": "AI results finished for {{count}} photos",
+        "cancelled": "AI results stopped after {{done}} of {{total}} photos"
+      },
       "dropzoneText": "Drop here to create a new edit",
       "editSettingsTitle": "Edit Settings",
       "editsTitle": "Edits",
@@ -3360,7 +3365,8 @@
       "clearAiUpscale": "Clear AI Super Resolution Cache",
       "clearAiUpscaleButton": "Clear",
       "clearAiUpscaleDesc": "Deletes the cached AI Super Resolution results ({{size}}). Images with AI Super Resolution enabled are upscaled again the next time they are opened.",
-      "clearAiDenoiseDesc": "Deletes the cached AI Denoise results ({{size}}). Images with AI Denoise enabled recalculate it the next time they are opened."
+      "clearAiDenoiseDesc": "Deletes the cached AI Denoise results ({{size}}). Images with AI Denoise enabled recalculate it the next time they are opened.",
+      "aiCacheSize": "Cache size (GB)"
     },
     "general": {
       "alwaysShowImageCounts": "Always Show Image Counts",
@@ -3663,7 +3669,13 @@
           "cloud": "Cloud",
           "cpu": "Built-in"
         },
-        "title": "Generative AI"
+        "title": "Generative AI",
+        "background": {
+          "title": "AI Denoise and Super Resolution",
+          "finish": "Finish in the background",
+          "finishDesc": "When Auto Sync, Paste, a preset or the photo menu turns on AI Denoise or Super Resolution for photos that are not open, process them right away, one at a time, instead of when each photo is opened.",
+          "finishLabel": "Finish AI results in the background"
+        }
       },
       "alwaysDecodeRaw": "Always Decode RAW",
       "alwaysDecodeRawDesc": "Force full RAW decoding for thumbnails instead of using embedded JPEG previews. Enable this if your thumbnails look different in color or contrast compared to the opened image.",

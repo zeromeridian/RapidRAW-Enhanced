@@ -1,7 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
-import { toast } from 'react-toastify';
 import { Circle, Hexagon, Octagon, Aperture, Plus, X, CopyPlus, Trash2 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import { motion } from 'framer-motion';
@@ -18,6 +16,7 @@ import {
   DEFAULT_MOTION_BLUR_DEPTH,
   DEFAULT_MOTION_BLUR_HIGHLIGHTS,
   DEFAULT_RELIGHT_INTENSITY,
+  EFFECT_MAPS,
   EffectMapKey,
   INITIAL_ADJUSTMENTS,
   MotionBlurLayer,
@@ -40,7 +39,7 @@ import AiEffectSection, { EffectMapStatus } from './AiEffectSection';
 import DepthScope from '../ui/depthScope/DepthScope';
 import { ScenePatch } from '../ui/depthScope/scene';
 import { useEditorStore } from '../../store/useEditorStore';
-import { useEditorActions } from '../../hooks/useEditorActions';
+import { useGenerateEffectMap } from '../../hooks/useEffectMaps';
 import { useContextMenu } from '../../context/ContextMenuContext';
 
 interface EffectsPanelProps {
@@ -165,19 +164,6 @@ const BokehShapeSwitch = ({ selectedShape, onShapeChange }: BokehShapeSwitchProp
 /** The maps of the AI effect sections (Motion Blur's depth map is shared with masks, below). */
 type SectionMapKey = Exclude<EffectMapKey, 'motionBlurDepthMap'>;
 
-const EFFECT_MAPS: Record<
-  SectionMapKey,
-  { command: string; enabledKey: 'lensBlurEnabled' | 'relightEnabled' | 'fogEnabled'; errorLabel: string }
-> = {
-  lensBlurDepthMap: {
-    command: 'generate_full_image_depth_map',
-    enabledKey: 'lensBlurEnabled',
-    errorLabel: 'depth map',
-  },
-  relightNormalMap: { command: 'generate_relight_normal_map', enabledKey: 'relightEnabled', errorLabel: 'normal map' },
-  fogDepthMap: { command: 'generate_full_image_depth_map', enabledKey: 'fogEnabled', errorLabel: 'depth map' },
-};
-
 export default function EffectsPanel({
   adjustments,
   setAdjustments,
@@ -186,13 +172,13 @@ export default function EffectsPanel({
   onDragStateChange,
 }: EffectsPanelProps) {
   const { t } = useTranslation();
-  const [generatingMaps, setGeneratingMaps] = useState<Partial<Record<EffectMapKey, boolean>>>({});
+  const generatingMaps = useEditorStore((state) => state.generatingEffectMaps);
+  const generateEffectMap = useGenerateEffectMap();
   const [hoveredLightId, setHoveredLightId] = useState<string | null>(null);
   const activeRelightLightId = useEditorStore((state) => state.activeRelightLightId);
   const setEditor = useEditorStore((state) => state.setEditor);
   // Motion Blur's depth map belongs to the photo, also when a mask's blur uses it.
   const motionBlurDepthMap = useEditorStore((state) => state.adjustments.motionBlurDepthMap);
-  const { setAdjustments: setImageAdjustments } = useEditorActions();
   const { showContextMenu } = useContextMenu();
   // A mask's glow and halation colours follow the photo's until one is moved; resetting it
   // follows the photo again. The photo's own sliders reset to the built-in colour.
@@ -212,19 +198,9 @@ export default function EffectsPanel({
       : { defaultValue: builtInValue };
 
   const handleGenerateEffectMap = async (mapKey: SectionMapKey) => {
-    const { command, enabledKey, errorLabel } = EFFECT_MAPS[mapKey];
-    setGeneratingMaps((prev) => ({ ...prev, [mapKey]: true }));
-    try {
-      const b64: string = await invoke(command);
-      setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, [mapKey]: b64 }));
-      const { relightEnabled, relightLights: lights } = useEditorStore.getState().adjustments;
-      if (mapKey === 'relightNormalMap' && relightEnabled) focusRelightLight(lights);
-    } catch (e) {
-      toast.error(`Failed to generate ${errorLabel}: ${e}`);
-      setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, [enabledKey]: false }));
-    } finally {
-      setGeneratingMaps((prev) => ({ ...prev, [mapKey]: false }));
-    }
+    if (!(await generateEffectMap(mapKey))) return;
+    const { relightEnabled, relightLights: lights } = useEditorStore.getState().adjustments;
+    if (mapKey === 'relightNormalMap' && relightEnabled) focusRelightLight(lights);
   };
 
   const handleAdjustmentChange = (key: string, value: any) => {
@@ -232,18 +208,7 @@ export default function EffectsPanel({
     setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, [key]: numericValue }));
   };
 
-  const handleGenerateMotionBlurDepthMap = async () => {
-    setGeneratingMaps((prev) => ({ ...prev, motionBlurDepthMap: true }));
-    try {
-      const b64: string = await invoke('generate_full_image_depth_map');
-      setImageAdjustments((prev: Adjustments) => ({ ...prev, motionBlurDepthMap: b64 }));
-    } catch (e) {
-      toast.error(`Failed to generate depth map: ${e}`);
-      setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, motionBlurDepthEnabled: false }));
-    } finally {
-      setGeneratingMaps((prev) => ({ ...prev, motionBlurDepthMap: false }));
-    }
-  };
+  const handleGenerateMotionBlurDepthMap = () => void generateEffectMap('motionBlurDepthMap');
 
   const handleMotionBlurDepthToggle = (enabled: boolean) => {
     handleAdjustmentChange(Effect.MotionBlurDepthEnabled, enabled);

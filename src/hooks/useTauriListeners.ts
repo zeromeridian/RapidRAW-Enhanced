@@ -13,6 +13,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { usePublishStore } from '../store/usePublishStore';
 import { toast } from 'react-toastify';
 import { autoStackCreatedImages } from '../utils/autoStacking';
+import { BackgroundAiProgress, finishBackgroundAiProgress, showBackgroundAiProgress } from '../utils/backgroundAiToast';
 import { mergeXmpImageStacks } from '../utils/imageStacks';
 import { globalImageCache } from '../utils/ImageLRUCache';
 import { isCollectionView, isPathWithin } from '../utils/libraryViews';
@@ -216,6 +217,12 @@ export function useTauriListeners({
     const listeners = [
       ...listenToAiBaseStage('ai-denoise', 'aiDenoiseProgress', 'aiDenoiseEnabled', 'AI denoise'),
       ...listenToAiBaseStage('ai-upscale', 'aiUpscaleProgress', 'aiUpscaleEnabled', 'AI super resolution'),
+      listen<BackgroundAiProgress>('ai-background-progress', (event) => {
+        if (isEffectActive) showBackgroundAiProgress(event.payload);
+      }),
+      listen<BackgroundAiProgress>('ai-background-finished', (event) => {
+        if (isEffectActive) finishBackgroundAiProgress(event.payload);
+      }),
       listen('preview-update-uncropped', (event: any) => {
         if (isEffectActive) useEditorStore.getState().setEditor({ uncroppedAdjustedPreviewUrl: event.payload });
       }),
