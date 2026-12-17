@@ -149,7 +149,11 @@ fn develop_internal(
     let decoder = rawler::get_decoder(&source)?;
 
     check_cancel()?;
-    let mut raw_image: RawImage = decoder.raw_image(&source, &RawDecodeParams::default(), false)?;
+    let mut raw_image: RawImage =
+        match crate::dng_float_jxl::raw_image(decoder.as_ref(), &source, file_bytes)? {
+            Some(raw_image) => raw_image,
+            None => decoder.raw_image(&source, &RawDecodeParams::default(), false)?,
+        };
     // Fast decodes (thumbnails, culling) skip it, unlike upstream: a stuck pixel vanishes when
     // the photo shrinks, and the pass would add about 30 ms to each (owner, 2026-12-11).
     if remove_hot_pixels && !fast_demosaic {
@@ -165,6 +169,10 @@ fn develop_internal(
         .unwrap_or(Orientation::Normal);
 
     let is_linear_format = is_linear_raw_format(&raw_image);
+    if is_linear_format {
+        check_cancel()?;
+        crate::dng_opcodes::apply_map_polynomials(&mut raw_image, decoder.as_ref())?;
+    }
 
     let (apply_ungamma, apply_calibration) = match linear_mode.as_str() {
         "gamma" => (true, true),
@@ -561,5 +569,30 @@ mod tests {
             read += 1;
         }
         assert!(read > 0, "no RAWs in images/");
+    }
+
+    /// The owner's Lightroom Classic panorama and HDR merges (`images/`, HANDOFF.md) develop
+    /// to plausible colour: the panorama rendered pink and the HDR did not decode (Plan
+    /// item 52). Prints each one's mean linear RGB.
+    #[test]
+    #[ignore = "needs the owner's merged DNGs in images/ (HANDOFF.md)"]
+    fn lightroom_merges_develop_without_a_colour_cast() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../images");
+        for name in ["250823-0176-R7-RAW-Pano.dng", "261010-8443-XM5-RAW-HDR.dng"] {
+            let bytes = std::fs::read(dir.join(name)).unwrap();
+            let developed =
+                develop_raw_image(&bytes, false, 2.5, "auto".to_string(), false, None).unwrap();
+            let pixels = developed.image.to_rgb32f();
+            let count = f64::from(pixels.width() * pixels.height());
+            let mean: [f64; 3] = std::array::from_fn(|c| {
+                pixels.pixels().map(|p| f64::from(p[c])).sum::<f64>() / count
+            });
+            println!("{name}: mean linear RGB {mean:?}");
+            let (red, blue) = (mean[0] / mean[1], mean[2] / mean[1]);
+            assert!(
+                (0.6..1.6).contains(&red) && (0.6..1.6).contains(&blue),
+                "{mean:?}"
+            );
+        }
     }
 }

@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.5.2-fix-pink-dng — 2026-12-17
+
+- Panoramas merged in Lightroom Classic no longer open pink and far too
+  bright: ThisIsRAW now applies the tone curve Lightroom stores in these
+  DNG files for each colour channel.
+- HDR photos merged in Lightroom Classic now open as real RAWs. Before,
+  they could not be decoded and ThisIsRAW showed their embedded JPEG
+  preview instead.
+
 ## 2.5.1-dev-size-filter — 2026-12-17
 
 - The folder path at the top of the Library is no longer cut short while

@@ -2661,11 +2661,18 @@ pub(crate) fn pipeline_rgb_to_xyz_matrix() -> Mat3 {
     primaries_to_xyz_matrix(&PRIMARIES_SRGB, WP_D65)
 }
 
+fn xyz_to_rec2020_matrix() -> Mat3 {
+    primaries_to_xyz_matrix(&PRIMARIES_REC2020, WP_D65).inverse()
+}
+
+/// Linear pipeline RGB (sRGB primaries, D65) to linear Rec. 2020 (D65).
+pub(crate) fn pipeline_rgb_to_rec2020_matrix() -> Mat3 {
+    xyz_to_rec2020_matrix() * pipeline_rgb_to_xyz_matrix()
+}
+
 fn calculate_agx_matrices_glam() -> (Mat3, Mat3) {
-    let pipe_work_profile_to_xyz = pipeline_rgb_to_xyz_matrix();
-    let base_profile_to_xyz = primaries_to_xyz_matrix(&PRIMARIES_REC2020, WP_D65);
-    let xyz_to_base_profile = base_profile_to_xyz.inverse();
-    let pipe_to_base = xyz_to_base_profile * pipe_work_profile_to_xyz;
+    let xyz_to_base_profile = xyz_to_rec2020_matrix();
+    let pipe_to_base = pipeline_rgb_to_rec2020_matrix();
 
     let inset = [0.294_624_5, 0.25861925, 0.14641371];
     let rotation = [0.03540329, -0.02108586, -0.06305724];

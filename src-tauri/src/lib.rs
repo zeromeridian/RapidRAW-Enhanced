@@ -29,6 +29,8 @@ mod culling;
 mod custom_profile;
 mod demosaic;
 mod denoising;
+mod dng_float_jxl;
+mod dng_opcodes;
 mod edit_history;
 mod editor_round_trip;
 mod effect_maps;
