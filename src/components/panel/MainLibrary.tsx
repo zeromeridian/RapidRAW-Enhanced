@@ -647,7 +647,8 @@ export default function MainLibrary(props: MainLibraryProps) {
             <div className="flex h-5 min-w-0 items-center gap-2 overflow-hidden">
               {/* A keyword view shows its keywords as chips in the search field instead. */}
               {props.currentFolderPath && !isKeywordView ? (
-                <Text className={activeFilterLabels.length > 0 ? 'max-w-[40%] shrink truncate' : 'max-w-full truncate'}>
+                // The path takes the room it needs; the filter chips get what is left.
+                <Text className="min-w-0 truncate" data-tooltip={props.currentFolderPath}>
                   {props.currentFolderPath}
                 </Text>
               ) : (
@@ -678,7 +679,7 @@ export default function MainLibrary(props: MainLibraryProps) {
               {activeFilterLabels.length > 0 && (
                 <>
                   <div
-                    className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap"
+                    className="flex min-w-24 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap"
                     data-tooltip={activeFilterLabels.map((filter) => filter.label).join(' · ')}
                   >
                     <span className="shrink-0 text-[10px] uppercase tracking-wide text-text-secondary/70">

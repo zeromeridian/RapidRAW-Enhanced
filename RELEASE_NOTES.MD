@@ -5,6 +5,13 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.5.1-dev-size-filter — 2026-12-17
+
+- The folder path at the top of the Library is no longer cut short while
+  filters are active: it shows in full when there is room, and the
+  filter chips take the space left. Hover over a path that still does
+  not fit to read it whole.
+
 ## 2.5.0-dev-size-filter — 2026-12-17
 
 - The Library's metadata filter bar has two new columns, Megapixels and
