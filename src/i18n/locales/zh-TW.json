@@ -1203,7 +1203,6 @@
       "fileType": {
         "heif": "HEIF/HEIC 檔案",
         "jpeg": "JPEG 檔案",
-        "raw": "RAW 檔案",
         "tiff": "TIFF 檔案"
       },
       "noMatch": "未找到匹配過濾條件的影像。",

@@ -9,8 +9,6 @@ import {
   FilterCriteria,
   IMAGE_FILE_TYPE_LABELS,
   IMAGE_FILE_TYPES,
-  ImageFile,
-  ImageFileType,
   RATING_COMPARISON_SYMBOLS,
   RATING_COMPARISONS,
   RatingComparison,
@@ -34,16 +32,11 @@ const ALL_COLOR_OPTIONS = [...COLOR_LABELS, { name: 'none', color: '#9ca3af' }];
  */
 const isStarFilled = (star: number, rating: number) => star <= rating;
 
-type SelectByCriteria = Partial<FilterCriteria> & {
-  rawKind?: 'dng' | 'otherRaw';
-};
-
-const isDngImage = (image: ImageFile) => image.is_raw && image.path.split('?')[0].toLocaleLowerCase().endsWith('.dng');
+type SelectByCriteria = Partial<FilterCriteria>;
 
 /** A test of photos against a Select By choice, made once for many photos. */
-const createSelectByMatcher = (criteria: SelectByCriteria, imageRatings: Record<string, number>) => {
-  const { rawKind, ...libraryCriteria } = criteria;
-  const matchesSharedCriteria = createLibraryFilter(
+const createSelectByMatcher = (criteria: SelectByCriteria, imageRatings: Record<string, number>) =>
+  createLibraryFilter(
     {
       colors: [],
       flags: [],
@@ -51,17 +44,10 @@ const createSelectByMatcher = (criteria: SelectByCriteria, imageRatings: Record<
       ratingComparison: 'atLeast',
       fileTypes: [],
       editedStatus: EditedStatus.All,
-      ...libraryCriteria,
+      ...criteria,
     },
     { imageRatings },
   );
-  return (image: ImageFile) => {
-    if (!matchesSharedCriteria(image)) return false;
-    if (!rawKind) return true;
-    const isDng = isDngImage(image);
-    return rawKind === 'dng' ? isDng : image.is_raw && !isDng;
-  };
-};
 
 // The toggle button (`w-8`) plus the open row's `ml-1` and `pr-2`, and a separator with its `gap-2`.
 const TOGGLE_WIDTH = 32;
@@ -447,26 +433,13 @@ export function SelectByControl({ forceExpanded = false, onExpandedWidthChange }
   const selectByFileTypes = useMemo<
     Array<{ criteria: SelectByCriteria; id: string; label: string; shortLabel: string }>
   >(
-    () => [
-      {
-        criteria: { rawKind: 'dng', fileTypes: [ImageFileType.Raw] },
-        id: 'dng',
-        label: t('ui.bottomBar.selectBy.dngOnly'),
-        shortLabel: 'DNG',
-      },
-      {
-        criteria: { rawKind: 'otherRaw', fileTypes: [ImageFileType.Raw] },
-        id: 'other-raw',
-        label: t('ui.bottomBar.selectBy.otherRawOnly'),
-        shortLabel: IMAGE_FILE_TYPE_LABELS[ImageFileType.Raw],
-      },
-      ...IMAGE_FILE_TYPES.filter((fileType) => fileType !== ImageFileType.Raw).map((fileType) => ({
+    () =>
+      IMAGE_FILE_TYPES.map((fileType) => ({
         criteria: { fileTypes: [fileType] },
         id: fileType,
         label: t(`library.filters.fileType.${fileType}`),
         shortLabel: IMAGE_FILE_TYPE_LABELS[fileType],
       })),
-    ],
     [t],
   );
 

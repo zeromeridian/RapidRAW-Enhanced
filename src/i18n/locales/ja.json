@@ -1203,7 +1203,6 @@
       "fileType": {
         "heif": "HEIF/HEICファイル",
         "jpeg": "JPEGファイル",
-        "raw": "RAWファイル",
         "tiff": "TIFFファイル"
       },
       "noMatch": "フィルターに一致する画像が見つかりません。",

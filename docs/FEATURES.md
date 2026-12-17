@@ -69,7 +69,7 @@ details are in `RELEASE_NOTES.MD`.
   the window is wide enough and collapse to click-to-open icons only when it
   is too narrow; only on Android, which has no top bar, they remain in the
   bottom toolbar. Select by replaces the current selection
-  using any rating, DNG/other-RAW/JPEG/HEIF/TIFF file type, edit-status, color-label, or flag criterion
+  using any rating, RAW/DNG/JPEG/HEIF/TIFF file type, edit-status, color-label, or flag criterion
   without changing active filters. It follows the Quick Filter inline design,
   exposes match counts in tooltips, and provides an in-place clear-selection
   action. The chosen criterion remains visibly active and acts as a toggle;
@@ -219,8 +219,10 @@ details are in `RELEASE_NOTES.MD`.
   preset in one click; rename, delete, export and import as JSON. The
   Library filter is checked through the same rules smart albums use.
 - Unified **Quick Filter** controls for unrated and rating thresholds,
-  file types (RAW, JPEG, HEIF incl. `.hif` and TIFF buttons that combine; none on shows
-  every type, including PNG, WebP and other formats without a button), edited/original status, stacks only
+  file types (RAW, DNG, JPEG, HEIF incl. `.hif` and TIFF buttons that combine; none on shows
+  every type, including PNG, WebP and other formats without a button; RAW and DNG are apart as in
+  Lightroom Classic, in every filter: Quick Filter, Select by, the metadata bar's File Type column,
+  smart album rules and filter presets, so RAW means camera RAWs only), edited/original status, stacks only
   (photos in a stack; a collapsed stack shows its top photo; smart albums' "In a Stack" rule), color labels, and flags, with an
   in-place clear-all action and a persistent active-filter indicator. Rating
   filters and rating-based selection provide explicit **up to (≤)** and **and

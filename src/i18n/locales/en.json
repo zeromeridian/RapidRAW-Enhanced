@@ -1670,9 +1670,10 @@
         "uneditedOnly": "Unedited Only"
       },
       "fileType": {
+        "dng": "DNG files",
         "heif": "HEIF/HEIC files",
         "jpeg": "JPEG files",
-        "raw": "RAW files",
+        "raw": "RAW files (not DNG)",
         "tiff": "TIFF files"
       },
       "noMatch": "No images found that match your filter.",
@@ -3839,8 +3840,6 @@
       "selectBy": {
         "clear": "Clear selection",
         "description": "Replace the selection without changing filters",
-        "dngOnly": "DNG only",
-        "otherRawOnly": "Other RAW only",
         "title": "Select by"
       },
       "tooltips": {

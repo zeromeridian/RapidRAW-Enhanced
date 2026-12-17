@@ -1232,7 +1232,6 @@
       "fileType": {
         "heif": "Fichiers HEIF/HEIC",
         "jpeg": "Fichiers JPEG",
-        "raw": "Fichiers RAW",
         "tiff": "Fichiers TIFF"
       },
       "noMatch": "Aucune image ne correspond à votre filtre.",

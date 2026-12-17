@@ -1259,7 +1259,6 @@
       "fileType": {
         "heif": "Файлы HEIF/HEIC",
         "jpeg": "Файлы JPEG",
-        "raw": "Файлы RAW",
         "tiff": "Файлы TIFF"
       },
       "noMatch": "Нет изображений, соответствующих фильтру.",

@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.6.0-fix-pink-dng — 2026-12-17
+
+- DNG is now a file type of its own in every Library filter, as in
+  Lightroom Classic: the Quick Filter has a DNG button beside RAW, and
+  Select by, the metadata bar's File Type column, smart album rules and
+  filter presets all tell DNG and RAW apart. RAW now means camera RAW
+  files only, so existing RAW filters, presets and smart albums no
+  longer include DNG files; add DNG to them where you want both.
+
 ## 2.5.2-fix-pink-dng — 2026-12-17
 
 - Panoramas merged in Lightroom Classic no longer open pink and far too

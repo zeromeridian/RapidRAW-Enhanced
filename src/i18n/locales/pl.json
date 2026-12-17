@@ -1259,7 +1259,6 @@
       "fileType": {
         "heif": "Pliki HEIF/HEIC",
         "jpeg": "Pliki JPEG",
-        "raw": "Pliki RAW",
         "tiff": "Pliki TIFF"
       },
       "noMatch": "Nie znaleziono obrazów pasujących do twojego filtra.",

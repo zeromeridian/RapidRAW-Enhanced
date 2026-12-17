@@ -335,8 +335,10 @@ export type LooksKind = 'presets' | 'profiles' | 'luts';
  * The file types the Library's Quick Filter and Select By tell apart. Other
  * formats (PNG, WebP, …) have none and show only while no type is chosen.
  */
+/** A photo's file type in the Library's filters; RAW and DNG are apart, as in Lightroom Classic. */
 export enum ImageFileType {
   Raw = 'raw',
+  Dng = 'dng',
   Jpeg = 'jpeg',
   Heif = 'heif',
   Tiff = 'tiff',
@@ -344,6 +346,7 @@ export enum ImageFileType {
 
 export const IMAGE_FILE_TYPES: ImageFileType[] = [
   ImageFileType.Raw,
+  ImageFileType.Dng,
   ImageFileType.Jpeg,
   ImageFileType.Heif,
   ImageFileType.Tiff,
@@ -352,6 +355,7 @@ export const IMAGE_FILE_TYPES: ImageFileType[] = [
 /** Short button labels, untranslated like the other filter pills (EDIT, ORIG). */
 export const IMAGE_FILE_TYPE_LABELS: Record<ImageFileType, string> = {
   [ImageFileType.Raw]: 'RAW',
+  [ImageFileType.Dng]: 'DNG',
   [ImageFileType.Jpeg]: 'JPEG',
   [ImageFileType.Heif]: 'HEIF',
   [ImageFileType.Tiff]: 'TIFF',

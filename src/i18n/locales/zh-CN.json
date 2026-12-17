@@ -1203,7 +1203,6 @@
       "fileType": {
         "heif": "HEIF/HEIC 文件",
         "jpeg": "JPEG 文件",
-        "raw": "RAW 文件",
         "tiff": "TIFF 文件"
       },
       "noMatch": "未找到匹配过滤条件的图像。",
