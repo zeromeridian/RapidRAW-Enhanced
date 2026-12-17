@@ -5,6 +5,11 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.6.1-fix-pink-dng — 2026-12-17
+
+- The small file type badge on Library thumbnails and in the list shows
+  DNG for DNG files instead of RAW.
+
 ## 2.6.0-fix-pink-dng — 2026-12-17
 
 - DNG is now a file type of its own in every Library filter, as in

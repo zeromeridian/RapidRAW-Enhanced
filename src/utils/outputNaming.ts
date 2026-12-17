@@ -1,4 +1,5 @@
 import { AppSettings } from '../components/ui/AppProperties';
+import { getFileExtension } from './imageGrouping';
 
 const INVALID_FILENAME_CHARACTERS = /[<>:"/\\|?*&%#\u0000-\u001f]/g;
 
@@ -15,11 +16,10 @@ export const getEnabledExportSuffix = (settings: AppSettings | null | undefined)
   return sanitizeFilenameSuffix(settings.exportFileSuffix) || null;
 };
 
+/** The Library cell's file type badge; a DNG shows DNG, as the filters tell it apart from RAW. */
 export const getFileTypeBadgeLabel = (path: string, isRaw: boolean): string => {
-  if (isRaw) return 'RAW';
-
-  const physicalPath = path.split('?')[0];
-  const extension = physicalPath.split('.').pop()?.toLowerCase() || '';
+  const extension = getFileExtension(path);
+  if (isRaw) return extension === 'dng' ? 'DNG' : 'RAW';
   if (extension === 'jpeg' || extension === 'jpg') return 'JPG';
   if (extension === 'tiff' || extension === 'tif') return 'TIF';
   return extension.toUpperCase() || 'FILE';

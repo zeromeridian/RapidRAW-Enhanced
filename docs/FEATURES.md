@@ -242,7 +242,8 @@ details are in `RELEASE_NOTES.MD`.
   selected ones (per theme); hover outlines the frame. The filmstrip also
   dims every photo but the active one and widens the active one's frame.
 - Compact neutral file-type badges in Library grid and list metadata, using a
-  shared `RAW` label for camera formats and normalized labels such as `JPG` and
+  shared `RAW` label for camera formats, `DNG` for DNG files (as the filters
+  tell them apart) and normalized labels such as `JPG` and
   `TIF` for rendered files. Grid metadata also shows the image pixel
   resolution and megapixel count from EXIF, with a metadata-only RAW-decoder
   fallback for camera formats that omit EXIF pixel-dimension tags.
