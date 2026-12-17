@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { Theme } from './AppProperties';
 import Text from './Text';
 import { ActiveChannel } from '../../utils/adjustments';
 import { TextColors, TextVariants, TextWeights } from '../../types/typography';
@@ -10,6 +11,29 @@ export const CURVE_CHANNEL_COLORS: Record<ActiveChannel, string> = {
   [ActiveChannel.Green]: '#6BCB77',
   [ActiveChannel.Blue]: '#4D96FF',
 };
+
+/**
+ * The colour a colour channel's curve adds above the diagonal, and its
+ * complement below, tinted behind the graph as in Lightroom Classic.
+ */
+const CURVE_CHANNEL_TINTS: Partial<Record<ActiveChannel, { raise: string; lower: string }>> = {
+  [ActiveChannel.Red]: { raise: '#FF4D4D', lower: '#2EC4C4' },
+  [ActiveChannel.Green]: { raise: '#4CC45A', lower: '#D04CD0' },
+  [ActiveChannel.Blue]: { raise: '#4D7DFF', lower: '#E0C23A' },
+};
+
+export interface CurveTint {
+  raise: string;
+  lower: string;
+  /** The tint's strength in the graph's corners, fading to none at the diagonal. */
+  opacity: number;
+}
+
+/** A colour channel's background tint in the theme (none for RGB). */
+export function curveTint(channel: ActiveChannel, theme: string | undefined): CurveTint | undefined {
+  const tint = CURVE_CHANNEL_TINTS[channel];
+  return tint && { ...tint, opacity: theme === Theme.Light || theme === Theme.Arctic ? 0.35 : 0.3 };
+}
 
 const CHANNELS = [ActiveChannel.Luma, ActiveChannel.Red, ActiveChannel.Green, ActiveChannel.Blue] as const;
 

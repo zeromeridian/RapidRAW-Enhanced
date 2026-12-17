@@ -5,6 +5,36 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.4.2-dev-ui-tweaks — 2026-12-17
+
+- LUT Studio: the R, G and B curves are tinted behind the graph like
+  Develop's curves: the channel's colour above the diagonal and its
+  opposite below, so you see at a glance which way a point pushes.
+
+## 2.4.1-dev-ui-tweaks — 2026-12-17
+
+- LUT Studio: right-clicking a curve opens its reset menu without
+  adding a point. Only the main mouse button adds or drags points.
+
+## 2.4.0-dev-ui-tweaks — 2026-12-17
+
+- The Library's Quick Filter can show only photos in a stack: the new
+  stack button beside EDIT and ORIG. Filter presets keep it, and smart
+  albums have a matching "In a Stack" rule.
+- The Import window has a clearer layout that matches the rest of the
+  app: a title bar, the photos on the Library's grid background, the
+  settings in headed sections beside them (Import Preset, Destination
+  with Copy or Move, File Naming, Metadata), and the example file name
+  with Start Import in a bar at the bottom. Copy and Move are easier to
+  tell apart.
+- LUT Studio: each section has a reset button while it is changed.
+  Right-click a curve to reset it, or all four curves.
+- LUT Studio: the curve's end points show an up-and-down cursor, since
+  they move only up and down.
+- LUT Studio: the Color Bands and Calibration sliders show their colors,
+  as in Develop. Calibration picks its primary with Develop's red, green
+  and blue swatches.
+
 ## 2.3.3-dev-sync-tweak — 2026-12-16
 
 - Notes at the bottom right now have a subtle orange background with an

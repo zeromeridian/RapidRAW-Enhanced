@@ -308,6 +308,10 @@ export default function MainLibrary(props: MainLibraryProps) {
       }
     }
 
+    if (filterCriteria.stacked) {
+      filters.push({ key: 'stacked', label: t('library.filters.stackedOnly') });
+    }
+
     for (const color of filterCriteria.colors || []) {
       const value =
         color === 'none'

@@ -1686,7 +1686,8 @@
         "threeAndUp": "3 & up",
         "twoAndUp": "2 & up",
         "unrated": "Unrated Only"
-      }
+      },
+      "stackedOnly": "Stacks Only"
     },
     "folders": {
       "addFolder": "Add folder",
@@ -2017,7 +2018,7 @@
       "saturation": "Only this layer's color-strength change is used; hue and lightness stay as they were, and grays stay gray."
     },
     "curve": {
-      "help": "Click to add a point, drag to move it, double-click a point to remove it"
+      "help": "Click to add a point, drag to move it (the end points move up and down), double-click a point to remove it, right-click to reset"
     },
     "decompose": {
       "again": "Try Again",
@@ -3056,7 +3057,8 @@
         "album": "Album",
         "edited": "Has Edits",
         "fileName": "File Name",
-        "folder": "Folder"
+        "folder": "Folder",
+        "stacked": "In a Stack"
       },
       "folderPlaceholder": "Part of the folder path",
       "listPlaceholder": "One or more, separated by commas",

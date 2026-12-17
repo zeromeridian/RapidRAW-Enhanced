@@ -216,7 +216,8 @@ details are in `RELEASE_NOTES.MD`.
   Library filter is checked through the same rules smart albums use.
 - Unified **Quick Filter** controls for unrated and rating thresholds,
   file types (RAW, JPEG, HEIF incl. `.hif` and TIFF buttons that combine; none on shows
-  every type, including PNG, WebP and other formats without a button), edited/original status, color labels, and flags, with an
+  every type, including PNG, WebP and other formats without a button), edited/original status, stacks only
+  (photos in a stack; a collapsed stack shows its top photo; smart albums' "In a Stack" rule), color labels, and flags, with an
   in-place clear-all action and a persistent active-filter indicator. Rating
   filters and rating-based selection provide explicit **up to (≤)** and **and
   up (≥)** comparisons, with star highlights matching the selected range. The
@@ -402,7 +403,11 @@ details are in `RELEASE_NOTES.MD`.
   RAW+JPEG partners) or is skipped; failures no longer stop the import;
   a header progress bar with Cancel; a summary of what was imported,
   numbered, skipped or failed. The dialog reopens with its last choices
-  (always on Copy).
+  (always on Copy). Its layout follows the Export panel: a title bar,
+  the source bar over the photos on the Library grid's ground, headed
+  sections beside them (Import Preset, Destination with Copy or Move
+  and subfolders, File Naming with taken names, Metadata), and the
+  example path with Start Import in a bottom bar.
 - Caps Lock auto-advance after applying ratings, color labels, or flags.
 - Main Settings access from both Library and Develop. The Settings window
   has ten pages listed down the left (Interface, Library, Editor, Tagging,

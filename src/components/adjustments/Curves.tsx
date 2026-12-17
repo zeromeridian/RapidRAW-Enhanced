@@ -14,7 +14,7 @@ import {
 } from '../../utils/adjustments';
 import { Theme, OPTION_SEPARATOR } from '../ui/AppProperties';
 import { useContextMenu } from '../../context/ContextMenuContext';
-import CurveChannelPicker, { CURVE_CHANNEL_COLORS } from '../ui/CurveChannelPicker';
+import CurveChannelPicker, { CURVE_CHANNEL_COLORS, curveTint } from '../ui/CurveChannelPicker';
 import Text from '../ui/Text';
 import Slider from '../ui/Slider';
 import Dropdown from '../ui/Dropdown';
@@ -176,16 +176,6 @@ function isDefaultParametricCurve(settings: ParametricCurveSettings | undefined)
     settings.split3 === DEFAULT_PARAMETRIC_CURVE_SETTINGS.split3
   );
 }
-
-/**
- * The colour a colour channel's curve adds above the diagonal, and its
- * complement below, tinted behind the graph as in Lightroom Classic.
- */
-const CHANNEL_TINTS: Partial<Record<ActiveChannel, { raise: string; lower: string }>> = {
-  [ActiveChannel.Red]: { raise: '#FF4D4D', lower: '#2EC4C4' },
-  [ActiveChannel.Green]: { raise: '#4CC45A', lower: '#D04CD0' },
-  [ActiveChannel.Blue]: { raise: '#4D7DFF', lower: '#E0C23A' },
-};
 
 function getSplitterGradient(channel: ActiveChannel) {
   switch (channel) {
@@ -502,7 +492,6 @@ export default function CurveGraph({
 
   const isLightTheme = theme === Theme.Light || theme === Theme.Arctic;
   const histogramOpacity = isLightTheme ? 0.6 : 0.15;
-  const curveTintOpacity = isLightTheme ? 0.35 : 0.3;
 
   const channelConfig: ChannelConfig = useMemo(
     () => ({
@@ -519,7 +508,7 @@ export default function CurveGraph({
     : (localPoints ?? adjustments?.curves?.[activeChannel]);
 
   const { color, data: histogramData } = channelConfig[activeChannel];
-  const channelTint = CHANNEL_TINTS[activeChannel];
+  const channelTint = curveTint(activeChannel, theme);
   const tintId = `curve-tint-${useId()}`;
   const isChannelAdjusted = (channel: ActiveChannel) => {
     if (isParametricMode) return !isDefaultParametricCurve(parametricCurves[channel]);
@@ -937,10 +926,10 @@ export default function CurveGraph({
               <>
                 <defs>
                   <linearGradient id={tintId} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="255" y2="255">
-                    <stop offset="0" stopColor={channelTint.raise} stopOpacity={curveTintOpacity} />
+                    <stop offset="0" stopColor={channelTint.raise} stopOpacity={channelTint.opacity} />
                     <stop offset="0.5" stopColor={channelTint.raise} stopOpacity="0" />
                     <stop offset="0.5" stopColor={channelTint.lower} stopOpacity="0" />
-                    <stop offset="1" stopColor={channelTint.lower} stopOpacity={curveTintOpacity} />
+                    <stop offset="1" stopColor={channelTint.lower} stopOpacity={channelTint.opacity} />
                   </linearGradient>
                 </defs>
                 <rect fill={`url(#${tintId})`} height="255" width="255" />

@@ -678,6 +678,8 @@ export interface FilterCriteria {
   /** The file types shown; empty shows every type. */
   fileTypes: ImageFileType[];
   editedStatus?: EditedStatus;
+  /** Only photos in a stack (a collapsed stack shows as its top photo); absent or false filters nothing. */
+  stacked?: boolean;
   /** The metadata filter bar's picks per column; absent or empty filters nothing. */
   metadata?: MetadataPicks;
 }

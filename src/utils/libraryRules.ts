@@ -13,12 +13,13 @@ import { getDisplayFilename } from './outputNaming';
 
 export const LIBRARY_RULES_VERSION = 1;
 
-/** The rule fields: the metadata bar's fields and five more. Keyword is user keywords only, as in the bar. */
+/** The rule fields: the metadata bar's fields and six more. Keyword is user keywords only, as in the bar. */
 export const RuleField = {
   ...MetadataField,
   AiTag: 'aiTag',
   FileName: 'fileName',
   Edited: 'edited',
+  Stacked: 'stacked',
   Album: 'album',
   Folder: 'folder',
 } as const;
@@ -58,8 +59,8 @@ export type DateUnit = (typeof DATE_UNITS)[number];
 
 /**
  * A rule row. Every value is a string: ratings and EXIF numbers as in `getMetadataValues` (shutter speed in
- * seconds), dates as `YYYY-MM-DD`, Edited as `true` or `false`, albums by id, folders as paths; the empty string is
- * the unknown value (a photo without a label, say).
+ * seconds), dates as `YYYY-MM-DD`, Edited and Stacked as `true` or `false`, albums by id, folders as paths; the empty
+ * string is the unknown value (a photo without a label, say).
  */
 export interface LibraryRule {
   field: RuleField;
@@ -96,6 +97,7 @@ export const RULE_FIELD_OPERATORS: Record<RuleField, RuleOperator[]> = {
   [RuleField.FileName]: [Contains, StartsWith, EndsWith, Is],
   [RuleField.FileType]: [Is, IsNot],
   [RuleField.Edited]: [Is],
+  [RuleField.Stacked]: [Is],
   [RuleField.Album]: [Is, IsNot],
   [RuleField.Folder]: [Contains, DoesNotContain, Is],
   [RuleField.Date]: [Is, Before, After, InRange, InLast, IsEmpty],
@@ -112,6 +114,8 @@ export interface RuleContext {
   imageRatings: Record<string, number>;
   /** The photos of each plain album, by album id; In album rules match nothing without it. */
   albumPaths?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The photos in a stack (`stackedPathsOf`); without it Stacked rules see every photo as unstacked. */
+  stackedPaths?: ReadonlySet<string>;
   /** The day "in the last" counts back from; today when absent. */
   today?: Date;
 }
@@ -235,6 +239,8 @@ export function matchesRule(image: ImageFile, rule: LibraryRule, context: RuleCo
       return matchesFileName(image, operator, values);
     case RuleField.Edited:
       return values.includes(String(Boolean(image.is_edited)));
+    case RuleField.Stacked:
+      return values.includes(String(Boolean(context.stackedPaths?.has(image.path))));
     case RuleField.Folder:
       return matchesFolder(image, operator, values);
     case RuleField.Album: {
@@ -265,6 +271,7 @@ export function filterCriteriaToRules(criteria: FilterCriteria): LibraryRuleSet 
   if (criteria.fileTypes?.length) add(RuleField.FileType, Is, criteria.fileTypes);
   if (criteria.editedStatus === EditedStatus.EditedOnly) add(RuleField.Edited, Is, ['true']);
   if (criteria.editedStatus === EditedStatus.UneditedOnly) add(RuleField.Edited, Is, ['false']);
+  if (criteria.stacked) add(RuleField.Stacked, Is, ['true']);
   // The Quick Filter names "no label" `none`; rules use the unknown value.
   if (criteria.colors?.length) {
     add(

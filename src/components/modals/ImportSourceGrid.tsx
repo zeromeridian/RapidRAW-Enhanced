@@ -71,7 +71,7 @@ function ImportTile({
   return (
     <button
       className={clsx(
-        'relative aspect-square rounded-md overflow-hidden bg-bg-primary transition-opacity',
+        'relative aspect-square rounded-md overflow-hidden bg-cell transition-opacity',
         isChecked ? 'ring-2 ring-accent' : 'opacity-50 hover:opacity-80',
       )}
       data-tooltip={fileName(candidate.path)}

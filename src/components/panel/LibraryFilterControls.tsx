@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, Filter, ListChecks, Star, X } from 'lucide-react';
+import { Check, Filter, Layers, ListChecks, Star, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from 'react-i18next';
@@ -53,7 +53,7 @@ const createSelectByMatcher = (criteria: SelectByCriteria, imageRatings: Record<
       editedStatus: EditedStatus.All,
       ...libraryCriteria,
     },
-    imageRatings,
+    { imageRatings },
   );
   return (image: ImageFile) => {
     if (!matchesSharedCriteria(image)) return false;
@@ -138,6 +138,7 @@ export function QuickFilterControl({ forceExpanded = false, onExpandedWidthChang
     filterCriteria.rating !== 0 ||
     (filterCriteria.fileTypes || []).length > 0 ||
     filterCriteria.editedStatus !== EditedStatus.All ||
+    !!filterCriteria.stacked ||
     (filterCriteria.colors || []).length > 0 ||
     (filterCriteria.flags || []).length > 0 ||
     hasMetadataPicks(getActiveFilterCriteria(filterCriteria, isMetadataFilterBarOpen).metadata);
@@ -148,6 +149,7 @@ export function QuickFilterControl({ forceExpanded = false, onExpandedWidthChang
       ratingComparison: 'atLeast',
       fileTypes: [],
       editedStatus: EditedStatus.All,
+      stacked: false,
       colors: [],
       flags: [],
       metadata: {},
@@ -335,6 +337,20 @@ export function QuickFilterControl({ forceExpanded = false, onExpandedWidthChang
                 {label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setFilterCriteria((prev) => ({ ...prev, stacked: !prev.stacked }))}
+              className={clsx(
+                'flex h-6 w-6 items-center justify-center rounded-sm transition-colors',
+                filterCriteria.stacked
+                  ? 'bg-card-active text-accent'
+                  : 'text-text-secondary hover:bg-card-active hover:text-text-primary',
+              )}
+              aria-pressed={!!filterCriteria.stacked}
+              data-tooltip={t('library.filters.stackedOnly')}
+            >
+              <Layers size={15} />
+            </button>
           </div>
 
           <div className="h-4 w-px bg-border-color"></div>

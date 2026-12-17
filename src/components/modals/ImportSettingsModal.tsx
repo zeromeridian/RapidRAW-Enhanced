@@ -2,9 +2,11 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
-import { Files, FolderOpen, HardDrive } from 'lucide-react';
+import { Files, FolderOpen, HardDrive, ImageOff, X } from 'lucide-react';
 import clsx from 'clsx';
 import Dropdown from '../ui/Dropdown';
+import PanelHeader from '../ui/PanelHeader';
+import PanelSection from '../ui/PanelSection';
 import SegmentedSwitch from '../ui/SegmentedSwitch';
 import Switch from '../ui/Switch';
 import FilenameTemplateEditor from '../ui/FilenameTemplateEditor';
@@ -64,11 +66,15 @@ const fileName = (path: string) =>
     .split(/[\\/]/)
     .pop() ?? path;
 
-const sourceButtonClass = (isActive: boolean) =>
+/** A button on the dialog's panel ground, as Export's (`bg-surface`); the chosen card is lit. */
+const panelButtonClass = (isActive = false) =>
   clsx(
     'flex items-center gap-2 px-3 py-1.5 rounded-md text-sm transition-colors shrink-0',
-    isActive ? 'bg-accent text-button-text' : 'bg-bg-primary hover:bg-card-active text-text-primary',
+    isActive ? 'bg-accent text-button-text' : 'bg-surface hover:bg-card-active text-text-primary',
   );
+
+const FIELD_CLASS =
+  'w-full bg-bg-primary border border-surface rounded-md p-2 text-sm text-text-primary focus:ring-accent focus:border-accent';
 
 interface ImportSettingsModalProps {
   /** Folders or files to start from (a card that was just connected); empty: pick one in the dialog. */
@@ -349,6 +355,7 @@ export default function ImportSettingsModal({
   const exampleDestination = [destination, exampleFolder, `${preview?.stem ?? ''}${exampleExtension}`]
     .filter(Boolean)
     .join(separator);
+  const example = preview?.stem && destination ? `${t('modals.importSettings.example')}: ${exampleDestination}` : '';
   const sourceLabel = !source
     ? ''
     : activeVolume
@@ -367,27 +374,39 @@ export default function ImportSettingsModal({
       ref={dialogRef}
       role="dialog"
     >
+      {/* The Export panel's look on a larger scale: a panel with a title bar, the photos on the Library grid's
+          ground, the settings in headed sections beside them, and the actions in a bar at the bottom. */}
       <div
-        className={`bg-surface rounded-lg shadow-xl p-6 w-[96vw] max-w-[2200px] h-[92vh] flex flex-col transform transition-all duration-300 ease-out ${
+        className={`bg-bg-secondary rounded-lg shadow-xl border border-border-color/25 overflow-hidden w-[96vw] max-w-[2200px] h-[92vh] flex flex-col transform transition-all duration-300 ease-out ${
           show ? 'scale-100 opacity-100 translate-y-0' : 'scale-95 opacity-0 -translate-y-4'
         }`}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
-        <Text variant={TextVariants.title} className="mb-4">
-          {t('modals.importSettings.title')}
-        </Text>
+        <PanelHeader
+          title={t('modals.importSettings.title')}
+          actions={
+            <button
+              className="p-1 rounded-md text-text-secondary hover:bg-surface hover:text-text-primary"
+              data-tooltip={t('modals.importSettings.cancel')}
+              onClick={onClose}
+              type="button"
+            >
+              <X size={18} />
+            </button>
+          }
+        />
 
-        <div className="flex-1 min-h-0 flex gap-6 text-sm">
-          <div className="flex-1 min-w-0 flex flex-col gap-3">
-            <div>
-              <Text variant={TextVariants.heading} className="block mb-2">
-                {t('modals.importSettings.source')}
-              </Text>
-              <div className="flex flex-wrap gap-2">
+        <div className="flex-1 min-h-0 flex text-sm">
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="shrink-0 flex flex-col gap-2 px-4 py-3 border-b border-surface">
+              <div className="flex flex-wrap items-center gap-2">
+                <Text variant={TextVariants.heading} className="mr-2">
+                  {t('modals.importSettings.source')}
+                </Text>
                 {volumes.map((volume) => (
                   <button
-                    className={sourceButtonClass(activeVolume?.path === volume.path)}
+                    className={panelButtonClass(activeVolume?.path === volume.path)}
                     data-tooltip={volume.path}
                     key={volume.path}
                     onClick={() => setSource({ paths: [volume.path], isFiles: false })}
@@ -397,71 +416,75 @@ export default function ImportSettingsModal({
                     {volume.name}
                   </button>
                 ))}
-                <button className={sourceButtonClass(false)} onClick={handleChooseSourceFolder} type="button">
+                <button className={panelButtonClass()} onClick={handleChooseSourceFolder} type="button">
                   <FolderOpen size={16} />
                   {t('modals.importSettings.sourceFolder')}
                 </button>
-                <button className={sourceButtonClass(false)} onClick={handleChooseSourceFiles} type="button">
+                <button className={panelButtonClass()} onClick={handleChooseSourceFiles} type="button">
                   <Files size={16} />
                   {t('modals.importSettings.sourceFiles')}
                 </button>
-              </div>
-            </div>
-
-            {source && (
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                <Text as="div" className="min-w-0 flex-1 truncate font-mono" data-tooltip={source.paths.join('\n')}>
-                  {sourceLabel}
-                </Text>
-                {!source.isFiles && (
-                  <Switch
-                    checked={includeSubfolders}
-                    label={t('modals.importSettings.includeSubfolders')}
-                    onChange={setIncludeSubfolders}
-                  />
+                {source && !source.isFiles && (
+                  <div className="ml-auto">
+                    <Switch
+                      checked={includeSubfolders}
+                      label={t('modals.importSettings.includeSubfolders')}
+                      onChange={setIncludeSubfolders}
+                    />
+                  </div>
                 )}
               </div>
-            )}
 
-            {candidates.length > 0 && !isScanning && (
-              <div className="flex items-center justify-between gap-3">
-                <Text variant={TextVariants.small}>
-                  {t('modals.importSettings.selectedCount', { selected: fileCount, total: candidates.length })}
-                </Text>
-                <div className="flex gap-2">
-                  <button
-                    className={sourceButtonClass(false)}
-                    onClick={() => setChecked(new Set(candidates.map((candidate) => candidate.path)))}
-                    type="button"
+              {source && (
+                <div className="flex items-center gap-3 min-h-8">
+                  <Text
+                    as="div"
+                    variant={TextVariants.small}
+                    className="min-w-0 flex-1 truncate font-mono"
+                    data-tooltip={source.paths.join('\n')}
                   >
-                    {t('modals.importSettings.checkAll')}
-                  </button>
-                  <button className={sourceButtonClass(false)} onClick={() => setChecked(new Set())} type="button">
-                    {t('modals.importSettings.uncheckAll')}
-                  </button>
+                    {sourceLabel}
+                  </Text>
+                  {candidates.length > 0 && !isScanning && (
+                    <>
+                      <Text variant={TextVariants.small} className="shrink-0">
+                        {t('modals.importSettings.selectedCount', { selected: fileCount, total: candidates.length })}
+                      </Text>
+                      <button
+                        className={panelButtonClass()}
+                        onClick={() => setChecked(new Set(candidates.map((candidate) => candidate.path)))}
+                        type="button"
+                      >
+                        {t('modals.importSettings.checkAll')}
+                      </button>
+                      <button className={panelButtonClass()} onClick={() => setChecked(new Set())} type="button">
+                        {t('modals.importSettings.uncheckAll')}
+                      </button>
+                    </>
+                  )}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
-            <ImportSourceGrid
-              candidates={candidates}
-              checked={checked}
-              isScanning={isScanning}
-              onCheckedChange={setChecked}
-            />
-            {!isScanning && candidates.length === 0 && (
-              <div className="flex-1 flex items-center justify-center text-center">
-                <Text>{t(source ? 'modals.importSettings.noPhotos' : 'modals.importSettings.noSource')}</Text>
-              </div>
-            )}
+            <div className="flex-1 min-h-0 flex flex-col bg-cell-ground px-3 py-2">
+              <ImportSourceGrid
+                candidates={candidates}
+                checked={checked}
+                isScanning={isScanning}
+                onCheckedChange={setChecked}
+              />
+              {!isScanning && candidates.length === 0 && (
+                <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center text-text-secondary">
+                  {source ? <ImageOff size={40} strokeWidth={1.25} /> : <FolderOpen size={40} strokeWidth={1.25} />}
+                  <Text>{t(source ? 'modals.importSettings.noPhotos' : 'modals.importSettings.noSource')}</Text>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="w-[26rem] shrink-0 overflow-y-auto space-y-6 pr-1">
+          <div className="w-[26rem] shrink-0 overflow-y-auto p-4 border-l border-surface">
             <div className="section-stack">
-              <div className="space-y-2">
-                <Text variant={TextVariants.heading} className="block">
-                  {t('modals.importSettings.presets.heading')}
-                </Text>
+              <PanelSection title={t('modals.importSettings.presets.heading')}>
                 <NamedPresetBar
                   create={(name) => createImportPreset(name, presetFields)}
                   exportCommand={Invokes.ExportImportPresets}
@@ -496,9 +519,9 @@ export default function ImportSettingsModal({
                   onChange={setClearsEmpty}
                   tooltip={t('modals.importSettings.presets.clearsEmptyTooltip')}
                 />
-              </div>
+              </PanelSection>
 
-              <div>
+              <PanelSection title={t('modals.importSettings.destination')}>
                 <SegmentedSwitch<ImportMode>
                   onChange={setMode}
                   options={[
@@ -508,38 +531,21 @@ export default function ImportSettingsModal({
                   value={mode}
                 />
                 {mode === ImportMode.Move && (
-                  <Text variant={TextVariants.small} className="mt-1">
-                    {t('modals.importSettings.deleteWarning')}
-                  </Text>
+                  <Text variant={TextVariants.small}>{t('modals.importSettings.deleteWarning')}</Text>
                 )}
-              </div>
-
-              <div>
-                <Text variant={TextVariants.heading} className="block mb-2">
-                  {t('modals.importSettings.destination')}
-                </Text>
                 <div className="flex items-center gap-2">
                   <Text as="div" className="flex-1 min-w-0 break-all font-mono bg-bg-primary rounded-md px-3 py-2">
                     {destination || t('modals.importSettings.noDestination')}
                   </Text>
-                  <button
-                    className="flex items-center gap-2 px-3 py-2 rounded-md bg-bg-primary hover:bg-card-active text-text-primary transition-colors shrink-0"
-                    onClick={handleChooseDestination}
-                    type="button"
-                  >
+                  <button className={panelButtonClass()} onClick={handleChooseDestination} type="button">
                     <FolderOpen size={16} />
                     {t('modals.importSettings.chooseDestination')}
                   </button>
                 </div>
                 {isOutsideLibrary && (
-                  <Text variant={TextVariants.small} className="mt-1">
-                    {t('modals.importSettings.destinationOutsideLibrary')}
-                  </Text>
+                  <Text variant={TextVariants.small}>{t('modals.importSettings.destinationOutsideLibrary')}</Text>
                 )}
-              </div>
-
-              <div>
-                <Text variant={TextVariants.heading} className="block mb-2">
+                <Text variant={TextVariants.label} className="block pt-1">
                   {t('modals.importSettings.subfolders')}
                 </Text>
                 <Dropdown
@@ -552,39 +558,32 @@ export default function ImportSettingsModal({
                   value={folderChoice}
                 />
                 {folderChoice === CUSTOM_FORMAT && (
-                  <div className="mt-2">
+                  <>
                     <input
-                      className="w-full bg-bg-primary border border-surface rounded-md p-2 text-sm text-text-primary focus:ring-accent focus:border-accent font-mono"
+                      className={clsx(FIELD_CLASS, 'font-mono')}
                       onChange={(e) => setCustomFormat(e.target.value)}
                       placeholder={t('modals.importSettings.dateFormatPlaceholder')}
                       type="text"
                       value={customFormat}
                     />
-                    <Text variant={TextVariants.small} className="mt-1">
-                      {t('modals.importSettings.customFormatHelp')}
-                    </Text>
-                  </div>
+                    <Text variant={TextVariants.small}>{t('modals.importSettings.customFormatHelp')}</Text>
+                  </>
                 )}
-              </div>
+              </PanelSection>
 
-              <div>
+              <PanelSection title={t('modals.importSettings.fileNaming')}>
                 <FilenameTemplateEditor
                   customTexts={shownTexts}
                   errors={preview?.errors}
-                  label={t('modals.importSettings.fileNaming')}
+                  label={t('modals.renameFile.fileNamingTemplate')}
                   onCustomTextsChange={setCustomTexts}
                   onTemplateChange={setFilenameTemplate}
                   template={filenameTemplate}
                 />
                 {fileCount > 1 && !isUniqueFilenameTemplate(template) && (
-                  <Text variant={TextVariants.small} className="mt-2">
-                    {t('modals.importSettings.notUniqueWarning')}
-                  </Text>
+                  <Text variant={TextVariants.small}>{t('modals.importSettings.notUniqueWarning')}</Text>
                 )}
-              </div>
-
-              <div>
-                <Text variant={TextVariants.heading} className="block mb-2">
+                <Text variant={TextVariants.label} className="block pt-1">
                   {t('modals.importSettings.nameClash')}
                 </Text>
                 <Dropdown
@@ -595,12 +594,9 @@ export default function ImportSettingsModal({
                   ]}
                   value={nameClash}
                 />
-              </div>
+              </PanelSection>
 
-              <div className="space-y-3">
-                <Text variant={TextVariants.heading} className="block">
-                  {t('modals.importSettings.metadata')}
-                </Text>
+              <PanelSection title={t('modals.importSettings.metadata')}>
                 <div>
                   <Text variant={TextVariants.label} className="block mb-1">
                     {t('modals.importSettings.keywords')}
@@ -616,7 +612,7 @@ export default function ImportSettingsModal({
                       {field.label}
                     </Text>
                     <input
-                      className="w-full bg-bg-primary border border-surface rounded-md p-2 text-sm text-text-primary focus:ring-accent focus:border-accent"
+                      className={FIELD_CLASS}
                       onChange={(e) => field.onChange(e.target.value)}
                       type="text"
                       value={field.value}
@@ -624,21 +620,24 @@ export default function ImportSettingsModal({
                   </label>
                 ))}
                 <Text variant={TextVariants.small}>{t('modals.importSettings.metadataHelp')}</Text>
-              </div>
+              </PanelSection>
             </div>
-
-            {preview?.stem && destination && (
-              <Text variant={TextVariants.small} className="font-mono break-all">
-                {`${t('modals.importSettings.example')}: ${exampleDestination}`}
-              </Text>
-            )}
           </div>
         </div>
 
-        <div className="flex justify-end gap-3 mt-6">
+        <div className="shrink-0 flex items-center gap-3 px-4 py-3 border-t border-surface">
+          <Text
+            as="div"
+            variant={TextVariants.small}
+            className="flex-1 min-w-0 truncate font-mono"
+            data-tooltip={example || undefined}
+          >
+            {example}
+          </Text>
           <button
-            className="px-4 py-2 rounded-md text-text-secondary hover:bg-surface transition-colors"
+            className="px-4 py-2 rounded-md text-text-secondary hover:bg-surface hover:text-text-primary transition-colors"
             onClick={onClose}
+            type="button"
           >
             {t('modals.importSettings.cancel')}
           </button>
@@ -646,6 +645,7 @@ export default function ImportSettingsModal({
             className="px-4 py-2 rounded-md bg-accent shadow-shiny text-button-text font-semibold hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             disabled={!canImport}
             onClick={handleSave}
+            type="button"
           >
             {t('modals.importSettings.startImport')}
           </button>

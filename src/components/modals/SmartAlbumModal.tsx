@@ -11,6 +11,7 @@ import Text from '../ui/Text';
 import { TextColors, TextVariants } from '../../types/typography';
 import { AlbumItem, IMAGE_FILE_TYPES, Invokes } from '../ui/AppProperties';
 import { useLibraryStore } from '../../store/useLibraryStore';
+import { useSettingsStore } from '../../store/useSettingsStore';
 import type { SmartAlbumEditorState } from '../../store/useUIStore';
 import { useMetadataFilterLabels } from '../panel/library/MetadataFilterBar';
 import { COLOR_LABELS } from '../../utils/adjustments';
@@ -80,6 +81,7 @@ function defaultValues(field: RuleField, operator: RuleOperator): string[] {
     case RuleField.FileType:
       return [IMAGE_FILE_TYPES[0]];
     case RuleField.Edited:
+    case RuleField.Stacked:
       return ['true'];
     default:
       return [''];
@@ -198,7 +200,11 @@ export default function SmartAlbumModal({ editor, onClose }: SmartAlbumModalProp
   }, [isOpen, storeIndex]);
 
   const rules = useMemo(() => cleanRules(draft), [draft]);
-  const context = useMemo(() => (index ? libraryIndexContext(index.photos, albumTree) : null), [albumTree, index]);
+  const imageStacks = useSettingsStore((state) => state.appSettings?.imageStacks);
+  const context = useMemo(
+    () => (index ? libraryIndexContext(index.photos, albumTree, imageStacks) : null),
+    [albumTree, imageStacks, index],
+  );
   const matchCount = useMemo(
     () => (index && context ? matchRules(rules, index.photos, context).length : null),
     [context, index, rules],
@@ -519,7 +525,7 @@ function RuleValues({
     );
   }
 
-  if (field === RuleField.Edited) {
+  if (field === RuleField.Edited || field === RuleField.Stacked) {
     return (
       <Dropdown
         className="w-32"

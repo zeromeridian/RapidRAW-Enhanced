@@ -61,6 +61,7 @@ import {
 import { useOsPlatform } from '../../../hooks/useOsPlatform';
 import Text from '../../ui/Text';
 import PanelHeader from '../../ui/PanelHeader';
+import Section from '../../ui/PanelSection';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { getEnabledExportSuffix } from '../../../utils/outputNaming';
@@ -138,22 +139,6 @@ function ValidatedNumberInput({ ariaLabel, disabled, field, max }: ValidatedNumb
       type="number"
       value={field.text}
     />
-  );
-}
-
-interface SectionProps {
-  children: any;
-  title: string;
-}
-
-function Section({ title, children }: SectionProps) {
-  return (
-    <div>
-      <Text variant={TextVariants.heading} className="mb-2 compact:text-sm">
-        {title}
-      </Text>
-      <div className="space-y-2">{children}</div>
-    </div>
   );
 }
 

@@ -160,7 +160,10 @@ if the teal also darkened the shadows: now only their colour changes.
 
 The Grade is the main layer: everything a colour grade usually needs.
 Every slider starts at 0 (the curve as a straight line). Double-click a
-slider to reset it; a drag is one undo step.
+slider, or click its name, to reset it; a drag is one undo step. While
+a section is changed, a reset arrow shows beside its title: it puts the
+whole section back to the start, as one undo step (for Tone that is
+Contrast and all four curves).
 
 | Section | Control | Range | What it does |
 |---|---|---|---|
@@ -168,10 +171,10 @@ slider to reset it; a drag is one undo step.
 | | Shadows / Midtones / Highlights lightness | −100 to +100 | Brighten or darken that zone. |
 | | Balance | −100 to +100 | Moves the borders between the three zones. |
 | **Tone** | Contrast | −100 to +100 | An S-curve around middle grey. |
-| | Curve (RGB, R, G, B) | points 0–255 | Click to add a point, drag to move it, double-click to remove it. The curve never overshoots between points. A dot marks each changed channel. |
-| **Color Bands** | eight bands: Red, Orange, Yellow, Green, Aqua, Blue, Purple, Magenta | Hue, Saturation, Lightness −100 to +100 | Change the colours of one band. Neighbouring bands share the hues between them, so there are no seams. A dot marks a changed band. Lightness leaves greys alone. |
+| | Curve (RGB, R, G, B) | points 0–255 | Click to add a point, drag to move it, double-click to remove it. The two end points stay at the left and right edges and move only up and down (their cursor shows it): a LUT is used on many photos, so it should not cut off their shadows or highlights. To cut them on purpose, add a point near the end and pull it down or up. Right-click the curve to reset the shown channel, or all four once another one is changed; a right-click never adds or moves a point. On R, G and B the graph is tinted as in Develop: the channel's colour above the diagonal, its opposite (cyan, magenta, yellow) below. The curve never overshoots between points. A dot marks each changed channel. |
+| **Color Bands** | eight bands: Red, Orange, Yellow, Green, Aqua, Blue, Purple, Magenta | Hue, Saturation, Lightness −100 to +100 | Change the colours of one band. Neighbouring bands share the hues between them, so there are no seams. A dot marks a changed band. Lightness leaves greys alone. The sliders show the band's colours, as Develop's Color Mixer does: Hue from the colour it turns towards on the left to the one on the right. |
 | **Saturation** | Saturation | −100 to +100 | All colours stronger or weaker. |
-| **Calibration** (folded) | Red, Green, Blue primary: Hue, Saturation | −100 to +100 | Turns and strengthens the primaries, as in a camera calibration; white stays white. Marked "edited" when changed. |
+| **Calibration** (folded) | Red, Green, Blue swatch, then Hue and Saturation of the chosen primary | −100 to +100 | Turns and strengthens the primaries, as in a camera calibration; white stays white. Pick the primary with its swatch, as in Develop's Color Calibration; the sliders show its colours (Hue + turns red towards green, green towards blue, blue towards red). Marked "edited" when changed. |
 
 The controls apply in this order: Calibration, Contrast, Curve, Color
 Bands, Saturation, Color Wheels.
@@ -185,7 +188,9 @@ sliders do.
 
 The sliders of ThisIsRAW's LUT recipe template, with the same ranges and
 maths as its `tir_cube_from_recipe.py` script, so a recipe you know gives
-the same look here.
+the same look here. As in the Grade, a reset arrow beside a changed
+section's title puts that section back to its defaults, and the curve
+resets from its right-click menu.
 
 | Section | Control | Range (default) |
 |---|---|---|

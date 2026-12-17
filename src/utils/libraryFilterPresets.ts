@@ -38,6 +38,7 @@ export const NO_LIBRARY_FILTER: FilterCriteria = {
   ratingComparison: 'atLeast',
   fileTypes: [],
   editedStatus: EditedStatus.All,
+  stacked: false,
   metadata: {},
 };
 
@@ -80,6 +81,7 @@ export const cleanFilterCriteria = (value: unknown): FilterCriteria => {
     ratingComparison: comparison ?? ('atLeast' as RatingComparison),
     fileTypes: pickFrom<ImageFileType>(criteria.fileTypes, IMAGE_FILE_TYPES),
     editedStatus,
+    stacked: criteria.stacked === true,
     metadata: cleanPicks(criteria.metadata),
   };
 };

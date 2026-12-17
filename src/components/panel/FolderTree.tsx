@@ -902,8 +902,8 @@ export default function FolderTree({
 
   const shownAlbumTree = useMemo(() => mergeSmartAlbums(albumTree, smartAlbums), [albumTree, smartAlbums]);
   const smartAlbumCounts = useMemo(
-    () => (libraryIndex ? countSmartAlbums(smartAlbums, libraryIndex, albumTree) : null),
-    [albumTree, libraryIndex, smartAlbums],
+    () => (libraryIndex ? countSmartAlbums(smartAlbums, libraryIndex, albumTree, appSettings?.imageStacks) : null),
+    [albumTree, appSettings?.imageStacks, libraryIndex, smartAlbums],
   );
 
   const filteredAlbumTree = useMemo(() => {

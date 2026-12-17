@@ -278,25 +278,44 @@ Run the platform-specific cases (marked **macOS**, **Windows**,
 - **Expected:** Contrast makes an S around middle grey. Points add,
   move and remove as described; the curve never overshoots. The R, G, B
   buttons use Develop's round buttons and colours; a dot marks each
-  changed channel; the selected RGB button is clearly shown.
+  changed channel; the selected RGB button is clearly shown. Over an
+  end point the cursor is an up-and-down arrow, and the end point moves
+  only up and down.
 
 ### 5.3 Colour bands
 - [ ] **Steps:** Select Green; set Hue −30, Saturation +40, Lightness −20.
-  Look at the test chart's hue sweep and grey ramp.
+  Look at the test chart's hue sweep and grey ramp. Select Red, then
+  Blue.
 - **Expected:** Only greens change, with no seam into yellow or aqua on
   the sweep. Greys stay grey (Lightness leaves them alone). A dot marks
-  the changed band.
+  the changed band. The three sliders show the selected band's colours,
+  as Develop's Color Mixer does, and change with the band.
 
 ### 5.4 Saturation and Calibration
-- [ ] **Steps:** Saturation −50. Unfold Calibration, move the Red
-  primary's Hue and Saturation.
-- **Expected:** All colours weaker. Calibration turns reds; white on the
-  test chart stays white; the section shows "edited".
+- [ ] **Steps:** Saturation −50. Unfold Calibration, pick the red
+  swatch, move Hue and Saturation; pick green and blue.
+- **Expected:** All colours weaker. The red, green and blue swatches
+  look like Develop's Color Calibration; the sliders show the picked
+  primary's colours (Hue + towards green for red, blue for green, red
+  for blue). Calibration turns reds; white on the test chart stays
+  white; the section shows "edited".
 
 ### 5.5 Reset and undo
 - [ ] **Steps:** Double-click several sliders. Drag one slider and let
-  go, then Cmd/Ctrl+Z.
-- **Expected:** Double-click resets to 0. One undo per drag.
+  go, then Cmd/Ctrl+Z. Change Contrast and two curves, then click the
+  reset arrow beside Tone, then Cmd/Ctrl+Z. Right-click the curve
+  (one curve changed, then two). Click the reset arrow beside
+  Calibration while it is folded.
+- **Expected:** Double-click resets to 0. One undo per drag. The reset
+  arrow shows only while its section is changed; it resets Contrast and
+  all four curves at once, and one undo brings them back. The curve's
+  right-click menu offers "Reset … Point Curve" (dimmed while that
+  curve is straight) and "Reset All Point Curves" only once another
+  curve is changed; right-clicking adds or moves no point. R, G and B
+  show Develop's tint behind the graph (red above / cyan below, green /
+  magenta, blue / yellow), split exactly on the diagonal; RGB has none. Calibration's
+  arrow resets it without unfolding it.
+  The ThisIsRAW recipe's sections have the same arrows.
 
 ## 6. ThisIsRAW recipe
 

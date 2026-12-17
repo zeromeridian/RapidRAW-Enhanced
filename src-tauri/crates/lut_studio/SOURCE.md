@@ -66,6 +66,12 @@ change below.
    and results (they never stop). New test `a_stopped_match_gives_up` in
    `lib.rs`.
 
+6. **Only the main button edits a curve** (`ui/src/controls.tsx` →
+   `src/components/lutStudio/controls.tsx`, owner report 2026-12-17):
+   the curve's `onPointerDown` added a point, and a point's started a
+   drag, for any mouse button, so a right- or middle-click added a
+   point. Both now return unless `event.button === 0`.
+
 ## App files taken from Huebend
 
 From the same commit, outside `crates/`. The copied file is listed first,
@@ -156,6 +162,11 @@ then its ThisIsRAW path:
     `SegmentedSwitch`.
   - `ui/src/panels.tsx` → `src/components/lutStudio/LayerPanels.tsx`
     (Grade and TIR recipe), on ThisIsRAW's sliders, with i18next strings.
+    Added in ThisIsRAW (owner, 2026-12-17): a reset button per changed
+    section and the curve's right-click reset; the Color Bands and
+    Calibration sliders on Develop's coloured tracks, Calibration's
+    primary picked with Develop's swatches; the curve's end points show
+    an up-and-down cursor (they stay at 0 and 255, Huebend's rule kept).
   - `ui/src/range.tsx` and the range part of `ui/src/words.ts` →
     `src/components/lutStudio/ToneRange.tsx`, with i18next strings.
   - From `ui/src/App.tsx`: the layer list (drag to reorder, row actions),
@@ -181,3 +192,7 @@ then its ThisIsRAW path:
   each golden export's first line (`# Huebend project: <name> <hash>`)
   differs from Huebend's. Everything after that line was compared and is
   byte-identical for all nine golden projects.
+- `CurveEditor`'s `tint` (`src/components/lutStudio/controls.tsx`,
+  2026-12-17, `2.4.2`): Develop's red/cyan, green/magenta, blue/yellow
+  background on the R, G and B curves, from ThisIsRAW's shared
+  `curveTint` (`CurveChannelPicker.tsx`). A ThisIsRAW look, not core.

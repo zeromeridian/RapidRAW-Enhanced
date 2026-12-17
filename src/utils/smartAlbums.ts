@@ -1,8 +1,17 @@
 import { invoke } from '@tauri-apps/api/core';
-import { Album, AlbumGroup, AlbumItem, ImageFile, Invokes, SmartAlbum } from '../components/ui/AppProperties';
+import {
+  Album,
+  AlbumGroup,
+  AlbumItem,
+  ImageFile,
+  ImageStack,
+  Invokes,
+  SmartAlbum,
+} from '../components/ui/AppProperties';
 import { useLibraryStore } from '../store/useLibraryStore';
+import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
-import { ratingsOf } from './libraryFilters';
+import { libraryFilterContext, ratingsOf } from './libraryFilters';
 import {
   LIBRARY_RULES_VERSION,
   LibraryRuleSet,
@@ -145,8 +154,12 @@ const albumPathsById = (albumTree: AlbumItem[]) => {
 };
 
 /** What rules read for the photos of the library index. */
-export const libraryIndexContext = (photos: ImageFile[], albumTree: AlbumItem[]): RuleContext => ({
-  imageRatings: ratingsOf(photos),
+export const libraryIndexContext = (
+  photos: ImageFile[],
+  albumTree: AlbumItem[],
+  stacks: ImageStack[] | undefined,
+): RuleContext => ({
+  ...libraryFilterContext(photos, ratingsOf(photos), stacks),
   albumPaths: albumPathsById(albumTree),
 });
 
@@ -158,13 +171,19 @@ export const matchRules = (rules: LibraryRuleSet, photos: ImageFile[], context: 
 export const getSmartAlbumPaths = (smartAlbum: SmartAlbum): string[] | null => {
   const { libraryIndex, albumTree } = useLibraryStore.getState();
   if (!libraryIndex) return null;
-  const context = libraryIndexContext(libraryIndex.photos, albumTree);
+  const stacks = useSettingsStore.getState().appSettings?.imageStacks;
+  const context = libraryIndexContext(libraryIndex.photos, albumTree, stacks);
   return matchRules(smartAlbum.rules, libraryIndex.photos, context).map((photo) => photo.path);
 };
 
 /** How many photos each smart album has, by id. */
-export function countSmartAlbums(smartAlbums: SmartAlbum[], index: LibraryIndex, albumTree: AlbumItem[]) {
-  const context = libraryIndexContext(index.photos, albumTree);
+export function countSmartAlbums(
+  smartAlbums: SmartAlbum[],
+  index: LibraryIndex,
+  albumTree: AlbumItem[],
+  stacks: ImageStack[] | undefined,
+) {
+  const context = libraryIndexContext(index.photos, albumTree, stacks);
   return new Map(
     smartAlbums.map((smartAlbum) => [smartAlbum.id, matchRules(smartAlbum.rules, index.photos, context).length]),
   );

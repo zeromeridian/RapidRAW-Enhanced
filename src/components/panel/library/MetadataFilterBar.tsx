@@ -11,7 +11,7 @@ import { useLibraryStore } from '../../../store/useLibraryStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 import { createSearchMatcher } from '../../../hooks/useSortedLibrary';
-import { createLibraryFilter } from '../../../utils/libraryFilters';
+import { createLibraryFilter, libraryFilterContext } from '../../../utils/libraryFilters';
 import { formatShutter } from '../../../utils/exifValues';
 import { formatKeyword } from '../../../utils/keywords';
 import {
@@ -271,9 +271,12 @@ export default function MetadataFilterBar() {
   const shownByOtherFilters = useMemo(() => {
     const otherFilters = { ...filterCriteria, metadata: undefined };
     const search = createSearchMatcher(searchCriteria, imageRatings);
-    const matchesFilter = createLibraryFilter(otherFilters, imageRatings);
+    const matchesFilter = createLibraryFilter(
+      otherFilters,
+      libraryFilterContext(imageList, imageRatings, appSettings?.imageStacks),
+    );
     return imageList.filter((image) => matchesFilter(image) && search.matches(image));
-  }, [filterCriteria, imageList, imageRatings, searchCriteria]);
+  }, [appSettings?.imageStacks, filterCriteria, imageList, imageRatings, searchCriteria]);
 
   const rowsByField = useMemo(() => {
     const result = new Map<MetadataField, ValueRow[]>();

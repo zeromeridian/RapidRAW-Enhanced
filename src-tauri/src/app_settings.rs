@@ -33,6 +33,9 @@ pub struct FilterCriteria {
     pub file_types: Option<Vec<String>>,
     #[serde(default)]
     pub edited_status: Option<String>,
+    /// Only photos in a stack. Written only when on; absent before 2.4.0.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stacked: bool,
     #[serde(default)]
     pub colors: Vec<String>,
     #[serde(default)]
@@ -51,6 +54,7 @@ impl Default for FilterCriteria {
             raw_status: default_raw_status(),
             file_types: None,
             edited_status: Some("all".to_string()),
+            stacked: false,
             colors: Vec::new(),
             flags: Vec::new(),
             metadata: None,
@@ -1832,6 +1836,21 @@ mod tests {
 
         let restored = serde_json::to_value(&settings).expect("settings should serialize");
         assert_eq!(restored["filterCriteria"], filter);
+    }
+
+    #[test]
+    fn stacked_filter_round_trips_and_is_left_out_when_off() {
+        let on: AppSettings = serde_json::from_value(json!({
+            "filterCriteria": { "rating": 0, "stacked": true }
+        }))
+        .expect("settings with the stacked filter should deserialize");
+        let restored = serde_json::to_value(&on).expect("settings should serialize");
+        assert_eq!(restored["filterCriteria"]["stacked"], true);
+
+        let off: AppSettings = serde_json::from_value(json!({ "filterCriteria": { "rating": 0 } }))
+            .expect("settings without the stacked filter should deserialize");
+        let restored = serde_json::to_value(&off).expect("settings should serialize");
+        assert!(restored["filterCriteria"].get("stacked").is_none());
     }
 
     #[test]

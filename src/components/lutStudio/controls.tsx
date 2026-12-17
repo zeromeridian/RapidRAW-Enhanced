@@ -3,8 +3,9 @@
 // `ColorWheel` draws HSV hues, which would put the puck on another colour than the tint), and the curve is
 // sampled from the core's monotone cubic. Sliders are TIR's own (`ui/Slider`).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { CurveTint } from '../ui/CurveChannelPicker';
 import Text from '../ui/Text';
 import { curveSamples, wheelRing } from '../../utils/lutStudio/api';
 import { TextColors, TextVariants } from '../../types/typography';
@@ -110,6 +111,8 @@ interface CurveEditorProps {
   points: CurvePoint[];
   /** Any CSS colour, a theme variable too (`var(--color-accent)` for RGB, as Develop's curve). */
   colour: string;
+  /** A colour channel's background tint, as Develop's curve (`curveTint`). */
+  tint?: CurveTint;
   onChange(points: CurvePoint[]): void;
 }
 
@@ -118,8 +121,9 @@ interface CurveEditorProps {
  * points move only up and down, middle points stay 1 from their neighbours), double-click a middle point to
  * remove it.
  */
-export function CurveEditor({ points, colour, onChange }: CurveEditorProps) {
+export function CurveEditor({ points, colour, tint, onChange }: CurveEditorProps) {
   const { t } = useTranslation();
+  const tintId = `lut-curve-tint-${useId()}`;
   const svg = useRef<SVGSVGElement>(null);
   const [dragged, setDragged] = useState<number | null>(null);
   const [samples, setSamples] = useState<number[] | null>(null);
@@ -174,6 +178,8 @@ export function CurveEditor({ points, colour, onChange }: CurveEditorProps) {
       data-tooltip={t('lutStudio.curve.help')}
       className="w-full h-auto bg-bg-primary rounded-md touch-none cursor-crosshair"
       onPointerDown={(event) => {
+        // Only the main button edits; a right-click is left to the curve's reset menu.
+        if (event.button !== 0) return;
         if (event.target !== svg.current && (event.target as Element).tagName !== 'path') return;
         const point = fromEvent(event);
         if (sorted.some(([x]) => Math.abs(x - point[0]) < 3)) return;
@@ -187,6 +193,20 @@ export function CurveEditor({ points, colour, onChange }: CurveEditorProps) {
       }}
       onPointerUp={() => setDragged(null)}
     >
+      {tint && (
+        <>
+          {/* Bounding-box units put the gradient's middle on the diagonal of the wide graph too. */}
+          <defs>
+            <linearGradient id={tintId} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor={tint.raise} stopOpacity={tint.opacity} />
+              <stop offset="0.5" stopColor={tint.raise} stopOpacity="0" />
+              <stop offset="0.5" stopColor={tint.lower} stopOpacity="0" />
+              <stop offset="1" stopColor={tint.lower} stopOpacity={tint.opacity} />
+            </linearGradient>
+          </defs>
+          <rect fill={`url(#${tintId})`} width={CURVE_WIDTH} height={CURVE_HEIGHT} pointerEvents="none" />
+        </>
+      )}
       <path d={grid} className="stroke-surface" strokeWidth="1" fill="none" />
       <path d={`M0 ${CURVE_HEIGHT}L${CURVE_WIDTH} 0`} className="stroke-surface" strokeWidth="1" fill="none" />
       <path d={line} fill="none" style={{ stroke: colour }} strokeWidth="1.6" pointerEvents="none" />
@@ -199,10 +219,12 @@ export function CurveEditor({ points, colour, onChange }: CurveEditorProps) {
             cy={cy}
             r={5}
             style={{ fill: colour }}
-            className="cursor-grab stroke-bg-primary"
+            // The end points stay at 0 and 255 (the core's rule): their cursor says they move only up and down.
+            className={`${i === 0 || i === sorted.length - 1 ? 'cursor-ns-resize' : 'cursor-grab'} stroke-bg-primary`}
             strokeWidth="1.5"
             onPointerDown={(event) => {
               event.stopPropagation();
+              if (event.button !== 0) return;
               setDragged(i);
               svg.current!.setPointerCapture(event.pointerId);
             }}

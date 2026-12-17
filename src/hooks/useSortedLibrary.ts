@@ -6,7 +6,7 @@ import { SortDirection, ImageFile, GroupingMode } from '../components/ui/AppProp
 import { buildImageGroups, GroupBadgeInfo, GroupId } from '../utils/imageGrouping';
 import { applyImageStacks, getCaptureTime } from '../utils/imageStacks';
 import { getImageFlag } from '../utils/imageFlags';
-import { createLibraryFilter, getActiveFilterCriteria } from '../utils/libraryFilters';
+import { createLibraryFilter, getActiveFilterCriteria, libraryFilterContext } from '../utils/libraryFilters';
 import { hasKeywordOrChild } from '../utils/keywords';
 import { getIso, parseAperture, parseFocalLength, parseShutter } from '../utils/exifValues';
 import { getOpenAlbumPublishStatus, PublishSectionGroup, splitByPublishSection } from '../utils/albums';
@@ -157,7 +157,9 @@ export function computeGroupedLibrary(
 
   const { isActive: isSearchActive, matches: matchesSearch } = createSearchMatcher(searchCriteria, imageRatings);
 
-  let processedList = imageList.filter(createLibraryFilter(filterCriteria, imageRatings));
+  let processedList = imageList.filter(
+    createLibraryFilter(filterCriteria, libraryFilterContext(imageList, imageRatings, appSettings?.imageStacks)),
+  );
   let searchMatchingGroupIds: Set<string> | null = null;
 
   if (isGroupingActive) {
@@ -255,11 +257,12 @@ export function computeFilteredLibrary(
     'imageList' | 'imageRatings' | 'filterCriteria' | 'searchCriteria'
   >,
   isMetadataFilterBarOpen = isMetadataFilterBarShown(),
+  imageStacks = useSettingsStore.getState().appSettings?.imageStacks,
 ): ImageFile[] {
   const { imageList, imageRatings, searchCriteria } = libraryState;
   const filterCriteria = getActiveFilterCriteria(libraryState.filterCriteria, isMetadataFilterBarOpen);
   const { matches } = createSearchMatcher(searchCriteria, imageRatings);
-  const matchesFilter = createLibraryFilter(filterCriteria, imageRatings);
+  const matchesFilter = createLibraryFilter(filterCriteria, libraryFilterContext(imageList, imageRatings, imageStacks));
   return imageList.filter((image) => matchesFilter(image) && matches(image));
 }
 

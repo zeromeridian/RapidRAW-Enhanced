@@ -516,6 +516,10 @@ export function normalizeImageStacks(stacks: ImageStack[] | undefined, available
     .filter((stack) => stack.paths.length >= 2 && stack.coverPath);
 }
 
+/** The paths of `images` in a stack: one of at least two of them, as `applyImageStacks` shows stacks. */
+export const stackedPathsOf = (stacks: ImageStack[] | undefined, images: ImageFile[]): Set<string> =>
+  new Set(normalizeImageStacks(stacks, new Set(images.map((image) => image.path))).flatMap((stack) => stack.paths));
+
 export function applyImageStacks(
   sortedImages: ImageFile[],
   allImages: ImageFile[],
