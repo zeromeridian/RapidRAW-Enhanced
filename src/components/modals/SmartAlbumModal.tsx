@@ -33,7 +33,14 @@ import {
   isRuleGroup,
   toDay,
 } from '../../utils/libraryRules';
-import { MetadataField, UNKNOWN_VALUE, listMetadataValues } from '../../utils/metadataFilter';
+import {
+  MetadataField,
+  UNKNOWN_VALUE,
+  isRangedField,
+  listMetadataValues,
+  listRanges,
+  rangeOf,
+} from '../../utils/metadataFilter';
 import {
   LibraryIndex,
   findSmartAlbum,
@@ -47,9 +54,20 @@ import {
 const { Is, IsNot, AtLeast, AtMost, InRange, Contains, IsEmpty, Before, After, InLast } = RuleOperator;
 
 const RULE_FIELDS = Object.keys(RULE_FIELD_OPERATORS) as RuleField[];
-const NUMBER_FIELDS: RuleField[] = [RuleField.FocalLength, RuleField.Iso, RuleField.Shutter, RuleField.Aperture];
+const NUMBER_FIELDS: RuleField[] = [
+  RuleField.FocalLength,
+  RuleField.Iso,
+  RuleField.Shutter,
+  RuleField.Aperture,
+  RuleField.Megapixels,
+  RuleField.Dimensions,
+];
 /** Fields whose values are picked from a short list rather than typed. */
 const CHOICE_FIELDS: RuleField[] = [RuleField.Rating, RuleField.Flag, RuleField.Label, RuleField.FileType];
+
+/** Rows that pick ranges as the metadata bar does (Is on Megapixels or Dimensions) rather than typing a value. */
+const isRangeRow = (field: RuleField, operator: RuleOperator) =>
+  operator === Is && isMetadataField(field) && isRangedField(field);
 /** Fields whose typed rows hold one text, not a list (a comma may be part of a file or folder name). */
 const SINGLE_TEXT_FIELDS: RuleField[] = [RuleField.FileName, RuleField.Folder];
 const DEFAULT_IN_LAST = ['30', 'days'];
@@ -71,6 +89,7 @@ function defaultValues(field: RuleField, operator: RuleOperator): string[] {
   if (operator === InLast) return DEFAULT_IN_LAST;
   if (field === RuleField.Date) return operator === InRange ? [today(), today()] : [today()];
   if (operator === InRange) return ['', ''];
+  if (isRangeRow(field, operator)) return [listRanges(field as MetadataField)[0]];
   switch (field) {
     case RuleField.Rating:
       return ['1'];
@@ -98,6 +117,13 @@ function valuesForOperator(rule: LibraryRule, operator: RuleOperator): string[] 
   const [first = '', second] = rule.values;
   if (operator === InRange) return [first, second ?? first];
   if (operator === AtLeast || operator === AtMost || operator === Before || operator === After) return [first];
+  if (isRangeRow(rule.field, operator)) {
+    // A typed number becomes the range it falls in; none typed yet picks the first range.
+    const ranges = [
+      ...new Set(rule.values.filter(Boolean).map((value) => rangeOf(rule.field as MetadataField, value))),
+    ];
+    return ranges.length > 0 ? ranges : defaultValues(rule.field, operator);
+  }
   return rule.operator === InRange ? [first] : rule.values;
 }
 
@@ -485,7 +511,7 @@ function RuleValues({
 
   if (operator === IsEmpty) return null;
 
-  if (CHOICE_FIELDS.includes(field)) {
+  if (CHOICE_FIELDS.includes(field) || isRangeRow(field, operator)) {
     const metadataField = field as MetadataField;
     const options =
       field === RuleField.Rating
@@ -496,7 +522,9 @@ function RuleValues({
           ? IMAGE_FLAG_FILTER_OPTIONS
           : field === RuleField.Label
             ? [...COLOR_LABELS.map((color) => color.name), UNKNOWN_VALUE]
-            : IMAGE_FILE_TYPES;
+            : field === RuleField.FileType
+              ? IMAGE_FILE_TYPES
+              : listRanges(metadataField);
     // Is and Is not take one or more values; at least / at most one.
     const isMulti = operator === Is || operator === IsNot;
     const toggle = (option: string) => {

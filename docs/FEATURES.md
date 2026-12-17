@@ -198,8 +198,12 @@ details are in `RELEASE_NOTES.MD`.
   toggled from the Library header or `\`, columns above the grid list
   the values found with counts; Date as Year › Month › Day, Camera, Lens,
   Focal Length by default, each column switchable to ISO, Shutter Speed,
-  Aperture, Keyword, Label, Flag, Rating or File Type, up to eight
-  columns. Click, Cmd/Ctrl-click and Shift-click pick values; values in
+  Aperture, Megapixels, Dimensions, Keyword, Label, Flag, Rating or File
+  Type, up to eight columns. Megapixels (10 MP steps, 100+ MP) and
+  Dimensions (the long edge, 1000 px steps, 10000+ px) list ranges of the
+  original pixel size; smart albums pick the same ranges with Is and
+  compare exact values with at least, at most and in range.
+  Click, Cmd/Ctrl-click and Shift-click pick values; values in
   a column add up, columns narrow each other; counts follow the other
   filters and the search. Picks join the active filters and Clear All
   and filter only while the bar is shown: hiding it shows every photo

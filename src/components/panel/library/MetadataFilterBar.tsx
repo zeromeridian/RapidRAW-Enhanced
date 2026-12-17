@@ -25,6 +25,7 @@ import {
   countPendingMetadata,
   isSameMetadataValue,
   listMetadataValues,
+  rangeUpperEnd,
   shownMetadataColumns,
 } from '../../../utils/metadataFilter';
 
@@ -79,6 +80,12 @@ export function useMetadataFilterLabels() {
           return `${formatShutter(Number(value))} s`;
         case MetadataField.Aperture:
           return `f/${value}`;
+        case MetadataField.Megapixels:
+        case MetadataField.Dimensions: {
+          const upper = rangeUpperEnd(field, value);
+          const unit = field === MetadataField.Megapixels ? 'MP' : 'px';
+          return upper === null ? `${value}+ ${unit}` : `${value}–${upper} ${unit}`;
+        }
         case MetadataField.Keyword:
           return formatKeyword(value);
         case MetadataField.Label:

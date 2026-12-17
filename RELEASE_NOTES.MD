@@ -5,6 +5,19 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.5.0-dev-size-filter — 2026-12-17
+
+- The Library's metadata filter bar has two new columns, Megapixels and
+  Dimensions, to find photos by their size. Megapixels lists ranges in
+  10 MP steps (0–10, 10–20 … 100+ MP); Dimensions lists the long edge in
+  1000 px steps (0–1000 … 10000+ px), so a portrait and a landscape
+  photo of the same size share a row. Both use the photo's original size,
+  before any crop. Pick a range or Shift-click several, as in the other
+  columns.
+- Smart albums have matching Megapixels and Dimensions rules: "is" picks
+  the same ranges; "at least", "at most" and "in range" take exact
+  values, e.g. Megapixels at least 24.
+
 ## 2.4.2-dev-ui-tweaks — 2026-12-17
 
 - LUT Studio: the R, G and B curves are tinted behind the graph like

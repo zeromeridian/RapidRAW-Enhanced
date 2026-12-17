@@ -1,5 +1,6 @@
 import type { ImageFile } from '../components/ui/AppProperties';
 import { exifText, formatCameraName, getIso, parseAperture, parseFocalLength, parseShutter } from './exifValues';
+import { getImageDimensions } from './imageDimensions';
 import { getImageFileType } from './imageFileTypes';
 import { getImageFlag } from './imageFlags';
 import { userKeywords } from './keywordSuggestions';
@@ -13,6 +14,9 @@ export enum MetadataField {
   Iso = 'iso',
   Shutter = 'shutter',
   Aperture = 'aperture',
+  Megapixels = 'megapixels',
+  /** The long edge in pixels, so a photo and its portrait twin share a value. */
+  Dimensions = 'dimensions',
   Keyword = 'keyword',
   Label = 'label',
   Flag = 'flag',
@@ -48,6 +52,8 @@ const EXIF_FIELDS = new Set<MetadataField>([
   MetadataField.Iso,
   MetadataField.Shutter,
   MetadataField.Aperture,
+  MetadataField.Megapixels,
+  MetadataField.Dimensions,
 ]);
 
 export const isExifField = (field: MetadataField) => EXIF_FIELDS.has(field);
@@ -58,8 +64,49 @@ const NUMERIC_FIELDS = new Set([
   MetadataField.Iso,
   MetadataField.Shutter,
   MetadataField.Aperture,
+  MetadataField.Megapixels,
+  MetadataField.Dimensions,
   MetadataField.Rating,
 ]);
+
+/** Even steps a ranged field's values are grouped in, from 0 up to `top`, which also holds every larger value. */
+interface ValueRanges {
+  step: number;
+  top: number;
+}
+
+/**
+ * Fields the bar shows as ranges rather than single values: a photo's value stays exact (rules compare it), its
+ * range is the step it falls in, named by the step's lower end (`20` is 20–30 MP).
+ */
+const RANGED_FIELDS: Partial<Record<MetadataField, ValueRanges>> = {
+  [MetadataField.Megapixels]: { step: 10, top: 100 },
+  [MetadataField.Dimensions]: { step: 1000, top: 10000 },
+};
+
+export const isRangedField = (field: MetadataField) => field in RANGED_FIELDS;
+
+/** The range a value of a ranged field falls in (its lower end); other fields' values are their own. */
+export function rangeOf(field: MetadataField, value: string): string {
+  const ranges = RANGED_FIELDS[field];
+  const number = parseFloat(value);
+  if (!ranges || value === UNKNOWN_VALUE || !Number.isFinite(number)) return value;
+  return String(Math.min(Math.floor(number / ranges.step) * ranges.step, ranges.top));
+}
+
+/** Every range of a ranged field, lowest first. */
+export function listRanges(field: MetadataField): string[] {
+  const ranges = RANGED_FIELDS[field];
+  if (!ranges) return [];
+  return Array.from({ length: ranges.top / ranges.step + 1 }, (_, index) => String(index * ranges.step));
+}
+
+/** The upper end of a range (the next range's lower end), or `null` for the open top range. */
+export function rangeUpperEnd(field: MetadataField, range: string): number | null {
+  const ranges = RANGED_FIELDS[field];
+  const lower = parseFloat(range);
+  return ranges && lower < ranges.top ? lower + ranges.step : null;
+}
 
 const positive = (value: number) => (value > 0 ? String(value) : UNKNOWN_VALUE);
 
@@ -87,6 +134,14 @@ export function getMetadataValues(
       return [positive(parseShutter(exif?.ExposureTime))];
     case MetadataField.Aperture:
       return [positive(Math.round(parseAperture(exif?.FNumber) * 10) / 10)];
+    case MetadataField.Megapixels: {
+      const size = getImageDimensions(exif);
+      return [size ? positive(Math.round((size.width * size.height) / 100_000) / 10) : UNKNOWN_VALUE];
+    }
+    case MetadataField.Dimensions: {
+      const size = getImageDimensions(exif);
+      return [size ? String(Math.max(size.width, size.height)) : UNKNOWN_VALUE];
+    }
     case MetadataField.Keyword: {
       const keywords = userKeywords(image);
       return keywords.length > 0 ? keywords : [UNKNOWN_VALUE];
@@ -109,11 +164,11 @@ export function getMetadataValues(
  */
 const LOOSE_TEXT_FIELDS = new Set([MetadataField.Camera, MetadataField.Lens, MetadataField.Keyword]);
 
-/** The form two values of a field are compared in. */
+/** The form two values of a field are compared in; a ranged field's values compare by their range. */
 const valueKey = (field: MetadataField, value: string) =>
-  LOOSE_TEXT_FIELDS.has(field) ? value.toLowerCase().replace(/\s+/g, ' ').trim() : value;
+  LOOSE_TEXT_FIELDS.has(field) ? value.toLowerCase().replace(/\s+/g, ' ').trim() : rangeOf(field, value);
 
-/** Whether two values of a field are the same value (a pick and a listed value, say). */
+/** Whether two values of a field are the same value (a pick and a listed value, say; a ranged field: one range). */
 export const isSameMetadataValue = (field: MetadataField, left: string, right: string) =>
   valueKey(field, left) === valueKey(field, right);
 
@@ -136,8 +191,8 @@ export interface MetadataValueCount {
 /**
  * The values of one column with how many `images` have each, in display order: dates newest
  * first, numbers ascending, text alphabetically; the unknown value last. Camera, lens and keyword
- * values differing only in case or spacing are one row, shown in their most common spelling. Photos still being scanned are left
- * out of EXIF columns.
+ * values differing only in case or spacing are one row, shown in their most common spelling. Ranged fields list their
+ * ranges. Photos still being scanned are left out of EXIF columns.
  */
 export function listMetadataValues(
   images: ImageFile[],
@@ -149,7 +204,9 @@ export function listMetadataValues(
   const spellings = new Map<string, Map<string, number>>();
   for (const image of images) {
     if (image.metadataPending && EXIF_FIELDS.has(field)) continue;
-    const photoValues = new Map(getMetadataValues(image, field, imageRatings).map((v) => [valueKey(field, v), v]));
+    const photoValues = new Map(
+      getMetadataValues(image, field, imageRatings).map((v) => [valueKey(field, v), rangeOf(field, v)]),
+    );
     for (const [key, value] of photoValues) {
       counts.set(key, (counts.get(key) ?? 0) + 1);
       const forKey = spellings.get(key) ?? new Map<string, number>();

@@ -1800,6 +1800,7 @@
         "aperture": "Aperture",
         "camera": "Camera",
         "date": "Date",
+        "dimensions": "Dimensions",
         "fileType": "File Type",
         "flag": "Flag",
         "focalLength": "Focal Length",
@@ -1807,6 +1808,7 @@
         "keyword": "Keyword",
         "label": "Label",
         "lens": "Lens",
+        "megapixels": "Megapixels",
         "rating": "Rating",
         "shutter": "Shutter Speed"
       },

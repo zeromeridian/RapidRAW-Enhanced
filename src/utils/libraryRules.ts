@@ -59,7 +59,7 @@ export type DateUnit = (typeof DATE_UNITS)[number];
 
 /**
  * A rule row. Every value is a string: ratings and EXIF numbers as in `getMetadataValues` (shutter speed in
- * seconds), dates as `YYYY-MM-DD`, Edited and Stacked as `true` or `false`, albums by id, folders as paths; the empty
+ * seconds; Is on Megapixels or Dimensions names a range by its lower end), dates as `YYYY-MM-DD`, Edited and Stacked as `true` or `false`, albums by id, folders as paths; the empty
  * string is the unknown value (a photo without a label, say).
  */
 export interface LibraryRule {
@@ -107,6 +107,9 @@ export const RULE_FIELD_OPERATORS: Record<RuleField, RuleOperator[]> = {
   [RuleField.Iso]: NUMBER_OPERATORS,
   [RuleField.Shutter]: NUMBER_OPERATORS,
   [RuleField.Aperture]: NUMBER_OPERATORS,
+  // Is picks ranges, as the metadata bar does; the other operators compare the exact value.
+  [RuleField.Megapixels]: NUMBER_OPERATORS,
+  [RuleField.Dimensions]: NUMBER_OPERATORS,
 };
 
 /** What rules read besides the photo itself. */
