@@ -409,6 +409,7 @@ function AlbumTreeNode({
             'ring-1 ring-inset ring-accent bg-accent/10': isDropTarget,
           },
         )}
+        data-nav-id={item.id}
         onClick={handleClick}
         onContextMenu={(e) => onContextMenu(e, item)}
         onDragEnter={(event) => {
@@ -655,6 +656,7 @@ function TreeNode({
             onDropFiles(payload.paths, node.path);
           }
         }}
+        data-nav-id={node.path}
         onClick={handleNameClick}
         onContextMenu={(e: any) => onContextMenu(e, node.path, isPinned)}
       >
@@ -865,6 +867,58 @@ export default function FolderTree({
 
   const trimmedQuery = searchQuery.trim();
   const isSearching = trimmedQuery.length > 1;
+
+  // The tree scrolls to the folder or album shown (Back, Forward, Go to Folder, a cleared search),
+  // as upstream `eb68590b`, `5179ff29`; once at launch without animation.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const hasRevealedRef = useRef(false);
+  const currentNavId = openAlbumId ?? selectedPath;
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container || !currentNavId || isSearching) return;
+    const selector = `[data-nav-id="${CSS.escape(currentNavId)}"]`;
+
+    const reveal = () => {
+      const view = container.getBoundingClientRect();
+      const rects = [...container.querySelectorAll(selector)].map((row) => row.getBoundingClientRect());
+      if (rects.length === 0) return false;
+      if (rects.some((rect) => rect.top >= view.top && rect.bottom <= view.bottom)) {
+        hasRevealedRef.current = true;
+        return true;
+      }
+
+      const rect = rects[0];
+      const top = container.scrollTop + rect.top - view.top;
+      if (top + rect.height > container.scrollHeight) return false;
+
+      const isPartlyVisible = rect.bottom > view.top && rect.top < view.bottom;
+      const target = !isPartlyVisible
+        ? top - (container.clientHeight - rect.height) / 2
+        : rect.top < view.top
+          ? top
+          : top + rect.height - container.clientHeight;
+      container.scrollTo({ top: target, behavior: hasRevealedRef.current ? 'smooth' : 'instant' });
+      hasRevealedRef.current = true;
+      return true;
+    };
+
+    if (reveal()) return;
+
+    // The row may appear only once its parents have expanded: try again as the tree grows, until
+    // the user scrolls the tree.
+    const observer = new ResizeObserver(() => {
+      if (reveal()) stop();
+    });
+    const stop = () => {
+      observer.disconnect();
+      container.removeEventListener('wheel', stop);
+      container.removeEventListener('pointerdown', stop);
+    };
+    [...container.children].forEach((child) => observer.observe(child));
+    container.addEventListener('wheel', stop, { passive: true });
+    container.addEventListener('pointerdown', stop);
+    return stop;
+  }, [currentNavId, isSearching]);
 
   const filteredTrees = useMemo(() => {
     let base = hideEmptyFolders
@@ -1084,7 +1138,7 @@ export default function FolderTree({
           </div>
 
           <LayoutGroup id="folder-tree">
-            <div className="flex-1 overflow-y-auto" onContextMenu={handleEmptyAreaContextMenu}>
+            <div ref={scrollRef} className="flex-1 overflow-y-auto" onContextMenu={handleEmptyAreaContextMenu}>
               {hasVisiblePinnedTrees && (
                 <>
                   <div>

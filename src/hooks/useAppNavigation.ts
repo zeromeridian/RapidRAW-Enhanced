@@ -180,11 +180,20 @@ export interface AppNavigationProps {
   };
 }
 
+/** The scroll a view opens at, taken once: the one Back or Forward restores, else the top. */
+function takeOpeningScrollTop(restoredScrollTopRef: React.RefObject<number>) {
+  const scrollTop = restoredScrollTopRef.current;
+  restoredScrollTopRef.current = 0;
+  return scrollTop;
+}
+
 export function useAppNavigation({ refs }: AppNavigationProps) {
   const folderLoadGenerationRef = useRef(0);
   const folderListingCacheRef = useRef<FolderListingCache>(new Map());
   const committedListingRef = useRef<CommittedListing | null>(null);
   const smartAlbumRefreshRef = useRef(0);
+  // The grid scroll the view Back or Forward is opening had when it was left.
+  const restoredScrollTopRef = useRef(0);
   const {
     transformWrapperRef,
     preloadedDataRef,
@@ -207,9 +216,12 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
   }, []);
 
   const handleGoHome = useCallback(() => {
+    // A folder or collection still loading must not take over once Home is shown.
+    ++folderLoadGenerationRef.current;
     rememberCommittedListing();
     committedListingRef.current = null;
     useLibraryStore.getState().setLibrary({
+      isViewLoading: false,
       rootPaths: [],
       currentFolderPath: null,
       pendingFolderPath: null,
@@ -224,6 +236,12 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     useUIStore.getState().setUI({ isLibraryExportPanelVisible: false });
   }, [rememberCommittedListing]);
 
+  // Every way out of Develop resets its view, so the next photo opens fitted.
+  const resetEditorView = useCallback(() => {
+    transformWrapperRef.current?.resetTransform(0);
+    useEditorStore.getState().setEditor({ zoom: 1, showOriginal: false, previewOverride: null });
+  }, [transformWrapperRef]);
+
   const handleBackToLibrary = useCallback(() => {
     const { selectedImage, resetHistory, setEditor } = useEditorStore.getState();
     const { setLibrary } = useLibraryStore.getState();
@@ -232,10 +250,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     if (selectedImage?.path && cachedEditStateRef.current) {
       globalImageCache.set(selectedImage.path, cachedEditStateRef.current);
     }
-    if (transformWrapperRef.current) {
-      transformWrapperRef.current.resetTransform(0);
-    }
-    setEditor({ zoom: 1 });
+    resetEditorView();
 
     debouncedSave.flush();
     debouncedSetHistory.cancel();
@@ -281,7 +296,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       if (state.interactivePatch?.url) URL.revokeObjectURL(state.interactivePatch.url);
       return { interactivePatch: null };
     });
-  }, [refs]);
+  }, [refs, resetEditorView]);
 
   const handleImageSelect = useCallback(
     async (path: string) => {
@@ -460,6 +475,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       if (!skipHistory && path) {
         useLibraryStore.getState().pushNavHistory({ type: 'folder', path });
       }
+      const openingScrollTop = takeOpeningScrollTop(restoredScrollTopRef);
       const folderLoadGeneration = ++folderLoadGenerationRef.current;
       const isCurrentLoad = () => folderLoadGenerationRef.current === folderLoadGeneration;
       const { appSettings, handleSettingsChange } = useSettingsStore.getState();
@@ -543,7 +559,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
             ...(destinationCommitted
               ? {}
               : {
-                  libraryScrollTop: 0,
+                  libraryScrollTop: openingScrollTop,
                   ...(preserveEditor ? {} : { multiSelectedPaths: [], libraryActivePath: null }),
                 }),
           });
@@ -597,6 +613,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
         }
 
         if (!preserveEditor && selectedImage) {
+          resetEditorView();
           debouncedSave.flush();
           debouncedSetHistory.cancel();
           setEditor({ selectedImage: null, finalPreviewUrl: null, uncroppedAdjustedPreviewUrl: null, histogram: null });
@@ -673,7 +690,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
         }
       }
     },
-    [refs, rememberCommittedListing],
+    [refs, rememberCommittedListing, resetEditorView],
   );
 
   // Lists images from anywhere in the library, for album, smart album and keyword views.
@@ -685,6 +702,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       preserveEditor: boolean,
       keepSearch = false,
     ) => {
+      const openingScrollTop = takeOpeningScrollTop(restoredScrollTopRef);
       const folderLoadGeneration = ++folderLoadGenerationRef.current;
       const { setLibrary } = useLibraryStore.getState();
       const { setUI } = useUIStore.getState();
@@ -713,7 +731,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
           currentFolderPath: viewPath,
           pendingFolderPath: null,
           ...collection,
-          libraryScrollTop: 0,
+          libraryScrollTop: openingScrollTop,
           ...(preserveEditor ? {} : { multiSelectedPaths: [], libraryActivePath: null }),
         });
         if (!preserveEditor && !keepSearch) {
@@ -842,7 +860,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
 
   const handleNavStep = useCallback(
     (step: 1 | -1) => {
-      const { navHistory, navIndex, albumTree, smartAlbums, setLibrary } = useLibraryStore.getState();
+      const { navHistory, navIndex, albumTree, smartAlbums, moveNavHistory } = useLibraryStore.getState();
       let targetIndex = navIndex + step;
       // Deleted albums and smart albums are passed over.
       const isDeleted = (item: NavHistoryItem | undefined) =>
@@ -854,7 +872,8 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       const target = navHistory[targetIndex];
       if (!target) return;
 
-      setLibrary({ navIndex: targetIndex });
+      moveNavHistory(targetIndex);
+      restoredScrollTopRef.current = target.scrollTop ?? 0;
       if (target.type === 'folder') {
         handleSelectSubfolder(target.path, false, undefined, true, false, true);
       } else if (target.type === 'keyword') {

@@ -4,8 +4,8 @@ use image_hasher::{HashAlg, HasherConfig};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter};
 
 use crate::image_loader;
@@ -186,8 +186,39 @@ fn analyze_image(
     })
 }
 
+/// Memory one photo's analysis may take at its peak (the file read whole plus a fast decode).
+const RAM_PER_ANALYSIS_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Analysis threads: one per core, but only as many as the memory holds, so culling a large
+/// selection of big RAWs cannot fill it (upstream `6be43a5f`).
+fn analysis_pool() -> Option<&'static rayon::ThreadPool> {
+    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let mut system = sysinfo::System::new();
+        system.refresh_memory();
+        let ram_limit = (system.total_memory() / RAM_PER_ANALYSIS_BYTES).max(1) as usize;
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(rayon::current_num_threads().min(ram_limit))
+            .thread_name(|index| format!("culling-{index}"))
+            .build()
+            .ok()
+    })
+    .as_ref()
+}
+
+// Runs off the async runtime: the analysis decodes every photo and takes a while.
 #[tauri::command]
 pub async fn cull_images(
+    paths: Vec<String>,
+    settings: CullingSettings,
+    app_handle: AppHandle,
+) -> Result<CullingSuggestions, String> {
+    tauri::async_runtime::spawn_blocking(move || cull_images_blocking(paths, settings, app_handle))
+        .await
+        .map_err(|error| format!("Culling task failed: {error}"))?
+}
+
+fn cull_images_blocking(
     paths: Vec<String>,
     settings: CullingSettings,
     app_handle: AppHandle,
@@ -207,22 +238,28 @@ pub async fn cull_images(
         .hash_size(16, 16)
         .to_hasher();
 
-    let analysis_results: Vec<Result<ImageAnalysisData, (String, String)>> = paths
-        .par_iter()
-        .map(|path| {
-            let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
-            let _ = app_handle.emit(
-                "culling-progress",
-                CullingProgress {
-                    current: completed,
-                    total: total_count,
-                    stage: "Analyzing images...".to_string(),
-                },
-            );
+    let analyze_all = || -> Vec<Result<ImageAnalysisData, (String, String)>> {
+        paths
+            .par_iter()
+            .map(|path| {
+                let completed = completed_count.fetch_add(1, Ordering::Relaxed) + 1;
+                let _ = app_handle.emit(
+                    "culling-progress",
+                    CullingProgress {
+                        current: completed,
+                        total: total_count,
+                        stage: "Analyzing images...".to_string(),
+                    },
+                );
 
-            analyze_image(path, &hasher, &app_settings).map_err(|e| (path.to_string(), e))
-        })
-        .collect();
+                analyze_image(path, &hasher, &app_settings).map_err(|e| (path.to_string(), e))
+            })
+            .collect()
+    };
+    let analysis_results = match analysis_pool() {
+        Some(pool) => pool.install(analyze_all),
+        None => analyze_all(),
+    };
 
     let mut successful_analyses = Vec::new();
     let mut failed_paths = Vec::new();

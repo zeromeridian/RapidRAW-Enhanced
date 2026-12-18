@@ -25,8 +25,10 @@ pub struct CachedBase {
     pub image: Arc<Rgb32FImage>,
 }
 
-/// A result being generated: its source file and the flag that cancels it.
+/// A result being generated: the photo it was started for, its source file and the flag that
+/// cancels it.
 struct PendingTask {
+    path: String,
     source: String,
     cancelled: Arc<AtomicBool>,
 }
@@ -399,6 +401,7 @@ impl BaseCache {
             state.pending.insert(
                 key.to_string(),
                 PendingTask {
+                    path: path.to_string(),
                     source: source_string(path),
                     cancelled: Arc::clone(&cancelled),
                 },
@@ -520,6 +523,19 @@ impl BaseCache {
             found = true;
         }
         found
+    }
+
+    /// Cancels the tasks started for `path` itself, not those a virtual copy or the original
+    /// sharing its file started: they may still want the result.
+    pub fn cancel_started_for(&self, path: &str) {
+        for task in self
+            .state()
+            .pending
+            .values()
+            .filter(|task| task.path == path)
+        {
+            task.cancelled.store(true, Ordering::SeqCst);
+        }
     }
 
     fn cache_files(&self) -> Vec<(PathBuf, u64)> {
@@ -718,25 +734,45 @@ mod tests {
     fn cancel_stops_only_the_tasks_of_that_source() {
         static TASKS: BaseCache =
             BaseCache::new("tasks", "tasks", b"TASK0001", None, u64::MAX, 2, "t", "T");
-        let add_task = |key: &str, source: &str| {
-            let cancelled = Arc::new(AtomicBool::new(false));
-            TASKS.state().pending.insert(
-                key.to_string(),
-                PendingTask {
-                    source: source.to_string(),
-                    cancelled: Arc::clone(&cancelled),
-                },
-            );
-            cancelled
-        };
-        let original = add_task("original", SOURCE);
-        let denoised = add_task("denoised", SOURCE);
-        let other = add_task("other", "/photos/IMG_0002.CR3");
+        let original = add_task(&TASKS, "original", SOURCE, SOURCE);
+        let denoised = add_task(&TASKS, "denoised", SOURCE, SOURCE);
+        let other = add_task(
+            &TASKS,
+            "other",
+            "/photos/IMG_0002.CR3",
+            "/photos/IMG_0002.CR3",
+        );
 
         assert!(TASKS.cancel(SOURCE));
         assert!(original.load(Ordering::SeqCst));
         assert!(denoised.load(Ordering::SeqCst));
         assert!(!other.load(Ordering::SeqCst));
         assert!(!TASKS.cancel("/photos/IMG_0003.CR3"));
+    }
+
+    fn add_task(cache: &BaseCache, key: &str, path: &str, source: &str) -> Arc<AtomicBool> {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        cache.state().pending.insert(
+            key.to_string(),
+            PendingTask {
+                path: path.to_string(),
+                source: source.to_string(),
+                cancelled: Arc::clone(&cancelled),
+            },
+        );
+        cancelled
+    }
+
+    #[test]
+    fn cancel_started_for_spares_a_virtual_copy_sharing_the_file() {
+        static TASKS: BaseCache =
+            BaseCache::new("copies", "copies", b"TASK0001", None, u64::MAX, 2, "c", "C");
+        let copy_path = format!("{SOURCE}?vc=ab12");
+        let original = add_task(&TASKS, "original", SOURCE, SOURCE);
+        let copy = add_task(&TASKS, "copy", &copy_path, SOURCE);
+
+        TASKS.cancel_started_for(&copy_path);
+        assert!(copy.load(Ordering::SeqCst));
+        assert!(!original.load(Ordering::SeqCst));
     }
 }

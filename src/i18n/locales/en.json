@@ -1184,6 +1184,7 @@
       "addTag": "Add Keyword",
       "aiSuggestions": "AI Suggestions",
       "aiSuggestionsFailed": "Could not suggest keywords: {{error}}",
+      "aiKeywordTooltip": "AI keyword",
       "aiTags": "AI Tags",
       "aiTagsCount": "AI Tags ({{count}})",
       "cancelKeywordJob": "Cancel",
@@ -1732,7 +1733,9 @@
         "navBack": "Go Back",
         "navForward": "Go Forward",
         "newAlbum": "New album or group"
-      }
+      },
+      "unreadable_one": "1 subfolder could not be read and is not shown: {{folders}}",
+      "unreadable_other": "{{count}} subfolders could not be read and are not shown: {{folders}}"
     },
     "grid": {
       "columns": {

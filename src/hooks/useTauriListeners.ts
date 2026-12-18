@@ -287,6 +287,15 @@ export function useTauriListeners({
       listen('ai-model-download-finish', () => {
         if (isEffectActive) useProcessStore.getState().setProcess({ aiModelDownloadStatus: null });
       }),
+      listen<{ path: string; folders: string[] }>('listing-unreadable-folders', (event) => {
+        if (!isEffectActive) return;
+        const { path, folders } = event.payload;
+        const shown = folders.slice(0, 3).join(', ') + (folders.length > 3 ? ', …' : '');
+        // One toast per folder: a refresh of the same listing does not stack another.
+        toast.warning(i18n.t('library.folders.unreadable', { count: folders.length, folders: shown }), {
+          toastId: `unreadable-${path}`,
+        });
+      }),
       listen('indexing-started', (event: any) => {
         if (isEffectActive)
           useProcessStore.getState().setProcess({

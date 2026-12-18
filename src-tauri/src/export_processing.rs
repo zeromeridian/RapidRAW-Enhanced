@@ -1952,6 +1952,39 @@ impl ExportDestination<'_> {
     }
 }
 
+/// Extensions an export can be written as, each naming its format.
+const EXPORT_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "png", "tif", "tiff", "webp", "jxl", "avif", "cube",
+];
+
+/// The format a written file takes: its own extension, so a single file named `x.png` is a PNG
+/// whatever the panel shows, else the panel's format.
+fn export_format_of(output_path: &Path, panel_format: &str) -> String {
+    output_path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_lowercase)
+        .filter(|extension| EXPORT_EXTENSIONS.contains(&extension.as_str()))
+        .unwrap_or_else(|| panel_format.to_lowercase())
+}
+
+/// The single file the user chose, with the panel's extension added when its name has none
+/// that can be exported (upstream `2a8ef790`).
+fn single_export_file(chosen: &Path, panel_format: Option<&str>) -> PathBuf {
+    let has_export_extension = chosen
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| EXPORT_EXTENSIONS.contains(&extension.to_lowercase().as_str()));
+    match panel_format {
+        Some(format) if !has_export_extension => {
+            let mut name = chosen.file_name().unwrap_or_default().to_os_string();
+            name.push(format!(".{}", format.to_lowercase()));
+            chosen.with_file_name(name)
+        }
+        _ => chosen.to_path_buf(),
+    }
+}
+
 /// Virtual copies are numbered per source in export order (`_VC01`, `_VC02`),
 /// so a copy never takes its original's name; their ids are hex, not numbers.
 fn virtual_copy_numbers(paths: &[String]) -> Vec<Option<usize>> {
@@ -1976,7 +2009,7 @@ pub(crate) fn planned_output_paths(
     let total_paths = paths.len();
     let output = destination.output_folder_or_file;
     if destination.is_single_file(total_paths) {
-        return vec![output.to_path_buf()];
+        return vec![single_export_file(output, destination.output_format)];
     }
     let settings = destination.export_settings;
     let suffix = settings
@@ -2375,7 +2408,7 @@ pub(crate) async fn export_images_impl(
                     })?;
                 }
 
-                let extension = output_format.to_lowercase();
+                let extension = export_format_of(&output_path, &output_format);
 
                 let result: Result<(), String> = (|| {
                     if extension == "cube" {
@@ -2425,11 +2458,6 @@ pub(crate) async fn export_images_impl(
                         obj.insert("masks".to_string(), serde_json::json!([]));
                     }
 
-                    let actual_output_format = output_path
-                        .extension()
-                        .and_then(|extension| extension.to_str())
-                        .unwrap_or(output_format.as_str());
-
                     let final_image = process_image_for_export(
                         &source_path_str,
                         &base_image,
@@ -2441,7 +2469,7 @@ pub(crate) async fn export_images_impl(
                         is_raw,
                         mask_photo.clone(),
                         &app_handle_clone,
-                        actual_output_format,
+                        &extension,
                     )?;
                     ensure_export_not_cancelled(&cancellation_token_clone)?;
                     save_image_with_metadata(
@@ -3136,6 +3164,30 @@ mod tests {
             "filenameTemplate": null,
             "watermark": null
         })
+    }
+
+    #[test]
+    fn a_single_export_file_takes_its_format_from_its_extension() {
+        let chosen = |name: &str| single_export_file(Path::new(name), Some("JPEG"));
+        assert_eq!(chosen("/out/photo"), PathBuf::from("/out/photo.jpeg"));
+        assert_eq!(chosen("/out/v1.2"), PathBuf::from("/out/v1.2.jpeg"));
+        assert_eq!(chosen("/out/photo.PNG"), PathBuf::from("/out/photo.PNG"));
+        assert_eq!(chosen("/out/look.cube"), PathBuf::from("/out/look.cube"));
+        assert_eq!(
+            single_export_file(Path::new("/out/photo"), None),
+            PathBuf::from("/out/photo")
+        );
+
+        assert_eq!(export_format_of(Path::new("/out/photo.PNG"), "jpeg"), "png");
+        assert_eq!(
+            export_format_of(Path::new("/out/look.cube"), "jpeg"),
+            "cube"
+        );
+        assert_eq!(export_format_of(Path::new("/out/x.jpg"), "cube"), "jpg");
+        assert_eq!(
+            export_format_of(Path::new("/out/v1.2.jpeg"), "tiff"),
+            "jpeg"
+        );
     }
 
     #[test]

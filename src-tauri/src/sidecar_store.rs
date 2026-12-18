@@ -22,6 +22,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use tauri::{AppHandle, Manager};
 use walkdir::WalkDir;
 
+use crate::ai_background::AiCheckboxes;
 use crate::exif_processing::{get_primary_sidecar_path, load_sidecar};
 use crate::file_management::{
     is_cloud_placeholder, modified_nanos, parse_virtual_path, sync_metadata_from_xmp,
@@ -138,9 +139,11 @@ pub(crate) fn update(
         let imported = xmp.is_some()
             && !sidecar_path.exists()
             && sync_metadata_from_xmp(&source_path, &mut metadata, false);
+        let ai_before = AiCheckboxes::of(&metadata.adjustments);
         let written = change(&mut metadata)? || imported;
         if written {
             write(&source_path, &sidecar_path, &mut metadata, xmp)?;
+            crate::ai_background::cancel_unticked(path, ai_before, &metadata.adjustments);
         }
         Ok(Updated { metadata, written })
     })

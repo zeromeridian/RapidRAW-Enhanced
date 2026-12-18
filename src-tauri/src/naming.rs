@@ -21,7 +21,7 @@ use serde::Serialize;
 use crate::exif_processing;
 use crate::file_management::parse_virtual_path;
 use crate::image_processing::ImageMetadata;
-use crate::tagging::COLOR_TAG_PREFIX;
+use crate::tagging::{COLOR_TAG_PREFIX, xmp_label_text};
 
 /// Longest file stem a template produces, in bytes. File systems allow 255
 /// bytes per name; the rest is left for the extension, export suffixes,
@@ -638,7 +638,7 @@ impl NamingSource {
                 .iter()
                 .flatten()
                 .find_map(|tag| tag.strip_prefix(COLOR_TAG_PREFIX))
-                .map(capitalize),
+                .map(|label| xmp_label_text(label).to_string()),
             Token::Text(slot) => self.texts.get(slot).cloned(),
         }
     }
@@ -721,13 +721,6 @@ fn slug(value: &str) -> String {
         }
     }
     result.trim_end_matches('-').to_string()
-}
-
-fn capitalize(value: &str) -> String {
-    let mut characters = value.chars();
-    characters.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(characters).collect()
-    })
 }
 
 /// The number at the start of an EXIF value such as `50 mm` or `2.8`.

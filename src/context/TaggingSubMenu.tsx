@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Invokes } from '../components/ui/AppProperties';
 import { useAiKeywordSuggestions } from '../hooks/useAiKeywordSuggestions';
 import Text from '../components/ui/Text';
+import KeywordChipLabel from '../components/ui/KeywordChipLabel';
 import { TextVariants } from '../types/typography';
 import {
   USER_TAG_PREFIX,
@@ -116,7 +117,9 @@ export default function TaggingSubMenu({
                   data-tooltip={t('menus.tagging.removeTooltip', { tag: formatKeyword(tagItem.tag) })}
                   className="flex items-center gap-1 max-w-full bg-bg-primary text-text-primary text-xs font-medium px-2 py-1 rounded-sm group cursor-pointer"
                 >
-                  <span className="min-w-0 break-all">{formatKeyword(tagItem.tag)}</span>
+                  <span className="min-w-0 break-all">
+                    <KeywordChipLabel tag={tagItem.tag} isAi={!tagItem.isUser} />
+                  </span>
                   <span className="shrink-0 rounded-full group-hover:bg-black/20 p-0.5 transition-colors">
                     <X size={12} />
                   </span>

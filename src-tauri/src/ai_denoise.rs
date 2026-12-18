@@ -42,8 +42,11 @@ pub fn is_generating() -> bool {
     CACHE.has_pending()
 }
 
+/// The edit's AI Denoise checkbox.
+pub const ENABLED_KEY: &str = "aiDenoiseEnabled";
+
 pub fn is_enabled(adjustments: &serde_json::Value) -> bool {
-    crate::adjustment_utils::is_tool_enabled(adjustments, "aiDenoise", "aiDenoiseEnabled")
+    crate::adjustment_utils::is_tool_enabled(adjustments, "aiDenoise", ENABLED_KEY)
 }
 
 pub fn cache_epoch() -> u64 {
@@ -336,6 +339,11 @@ pub fn ensure_generated(
 #[tauri::command]
 pub fn cancel_ai_denoise(path: String) -> bool {
     CACHE.cancel(&path)
+}
+
+/// Stops the AI Denoise started for `path` itself (`BaseCache::cancel_started_for`).
+pub fn cancel_started_for(path: &str) {
+    CACHE.cancel_started_for(path);
 }
 
 #[tauri::command]

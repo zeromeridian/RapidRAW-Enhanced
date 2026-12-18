@@ -61,8 +61,11 @@ pub fn cache_epoch() -> u64 {
     CACHE.epoch()
 }
 
+/// The edit's Super Resolution checkbox.
+pub const ENABLED_KEY: &str = "aiUpscaleEnabled";
+
 pub fn is_enabled(adjustments: &serde_json::Value) -> bool {
-    crate::adjustment_utils::is_tool_enabled(adjustments, "superResolution", "aiUpscaleEnabled")
+    crate::adjustment_utils::is_tool_enabled(adjustments, "superResolution", ENABLED_KEY)
 }
 
 /// How much larger than the decoded photo an edit's prepared base is.
@@ -625,6 +628,11 @@ pub fn ensure_ready_blocking(
 #[tauri::command]
 pub fn cancel_ai_upscale(path: String) -> bool {
     CACHE.cancel(&path)
+}
+
+/// Stops the super resolution started for `path` itself (`BaseCache::cancel_started_for`).
+pub fn cancel_started_for(path: &str) {
+    CACHE.cancel_started_for(path);
 }
 
 #[tauri::command]

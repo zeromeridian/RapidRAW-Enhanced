@@ -8,6 +8,7 @@ import { Invokes, SelectedImage } from '../../ui/AppProperties';
 import { COLOR_LABELS, Color } from '../../../utils/adjustments';
 import Text from '../../ui/Text';
 import PanelHeader from '../../ui/PanelHeader';
+import KeywordChipLabel from '../../ui/KeywordChipLabel';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
 import { IconAperture, IconShutter, IconIso, IconFocalLength, IconLens, IconCamera } from '../editor/ExifIcons';
 import { useEditorStore } from '../../../store/useEditorStore';
@@ -768,7 +769,7 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
                                       color={TextColors.primary}
                                       weight={TextWeights.medium}
                                     >
-                                      {formatKeyword(tagItem.tag)}
+                                      <KeywordChipLabel tag={tagItem.tag} isAi={!tagItem.isUser} />
                                     </Text>
                                     <X size={10} className="opacity-50 group-hover:opacity-100" />
                                   </motion.div>

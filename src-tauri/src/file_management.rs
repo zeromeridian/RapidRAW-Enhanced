@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::hash::{Hash, Hasher};
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -2649,7 +2649,13 @@ fn list_images_in_dir_sync(path: String, app_handle: AppHandle) -> Result<Vec<Im
     let mut images = Vec::new();
     let mut sidecars_by_filename: HashMap<String, Vec<Option<String>>> = HashMap::new();
 
-    for entry in entries.filter_map(Result::ok) {
+    for entry in entries {
+        // A failed read must not leave a short listing that looks complete.
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.to_string()),
+        };
         let entry_path = entry.path();
         let file_name = entry
             .file_name()
@@ -2713,11 +2719,31 @@ fn list_images_recursive_sync(
 
     let mut sidecars_by_path: HashMap<PathBuf, Vec<Option<String>>> = HashMap::new();
     let mut folders = Vec::new();
+    let mut unreadable = Vec::new();
 
-    for entry in WalkDir::new(root_path).into_iter().filter_map(Result::ok) {
+    let walk = WalkDir::new(root_path).into_iter().filter_entry(|entry| {
+        entry.depth() == 0 || !entry.file_type().is_dir() || !is_skipped_dir(entry.path())
+    });
+    for entry in walk {
         if !is_library_scan_current(&state, generation) {
             return Err(LIBRARY_SCAN_SUPERSEDED.to_string());
         }
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                // The folder itself must be readable; a subfolder that is not is skipped and
+                // named to the user (owner 2026-12-17), one that vanished during the scan is not.
+                if error.depth() == 0 {
+                    return Err(error.to_string());
+                }
+                if error.io_error().map(std::io::Error::kind) != Some(std::io::ErrorKind::NotFound)
+                    && let Some(path) = error.path()
+                {
+                    unreadable.push(path.to_string_lossy().into_owned());
+                }
+                continue;
+            }
+        };
         let entry_path = entry.path();
         if entry.file_type().is_dir() {
             folders.push(entry_path.to_path_buf());
@@ -2758,6 +2784,12 @@ fn list_images_recursive_sync(
         .collect();
     let listed = finish_listing(&path, true, tasks, generation, &settings, &app_handle);
     if listed.is_ok() {
+        if !unreadable.is_empty() {
+            let _ = app_handle.emit(
+                "listing-unreadable-folders",
+                serde_json::json!({ "path": path, "folders": unreadable }),
+            );
+        }
         remember_recursive_listing_counts(&path, folder_counts, &app_handle);
         crate::keyword_index::refresh_opened_folder(&app_handle, &path, true);
     }
@@ -3172,16 +3204,32 @@ pub struct FolderNode {
     pub created: u64,
 }
 
+/// The first line of a `CACHEDIR.TAG` file (<https://bford.info/cachedir/>).
+const CACHEDIR_TAG_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
+
+/// Folders the Library never shows or lists: hidden ones, and caches marked with a
+/// `CACHEDIR.TAG` file, such as build output folders.
+fn is_skipped_dir(path: &Path) -> bool {
+    if path
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+    {
+        return true;
+    }
+    let mut signature = [0u8; CACHEDIR_TAG_SIGNATURE.len()];
+    fs::File::open(path.join("CACHEDIR.TAG"))
+        .and_then(|mut tag| tag.read_exact(&mut signature))
+        .is_ok_and(|()| signature == CACHEDIR_TAG_SIGNATURE)
+}
+
 fn has_subdirs(path: &Path) -> bool {
     if let Ok(entries) = std::fs::read_dir(path) {
         for entry in entries.filter_map(Result::ok) {
             if let Ok(file_type) = entry.file_type()
                 && file_type.is_dir()
+                && !is_skipped_dir(&entry.path())
             {
-                let name = entry.file_name();
-                if !name.to_string_lossy().starts_with('.') {
-                    return true;
-                }
+                return true;
             }
         }
     }
@@ -3227,7 +3275,9 @@ impl FolderPhotoCounts {
         let mut count = 0;
         for entry in entries.filter_map(Result::ok) {
             match entry.file_type() {
-                Ok(file_type) if file_type.is_dir() => count += self.count(&entry.path()),
+                Ok(file_type) if file_type.is_dir() && !is_skipped_dir(&entry.path()) => {
+                    count += self.count(&entry.path())
+                }
                 Ok(file_type) if file_type.is_file() && is_supported_image_file(entry.path()) => {
                     count += 1
                 }
@@ -3417,7 +3467,12 @@ fn scan_dir_lazy(
         let file_name = entry.file_name();
         let name_str = file_name.to_string_lossy();
 
-        if name_str.starts_with('.') {
+        let is_skipped = if file_type.is_dir() {
+            is_skipped_dir(&current_path)
+        } else {
+            name_str.starts_with('.')
+        };
+        if is_skipped {
             continue;
         }
 
@@ -3595,6 +3650,26 @@ mod folder_photo_count_tests {
         let counts = FolderPhotoCounts::new(HashMap::from([(catalog_path_key(&a.join("b")), 7)]));
         assert_eq!(counts.count(&a), 8);
         assert_eq!(counts.counted.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn hidden_and_tagged_cache_folders_are_not_counted() {
+        let root = tempfile::tempdir().unwrap();
+        let a = root.path().join("a");
+        touch(&a.join("x.jpg"));
+        touch(&a.join(".hidden").join("y.jpg"));
+        touch(&a.join("cache").join("z.jpg"));
+        let mut tag = CACHEDIR_TAG_SIGNATURE.to_vec();
+        tag.extend_from_slice(b"\n# made by a test\n");
+        fs::write(a.join("cache").join("CACHEDIR.TAG"), tag).unwrap();
+        touch(&a.join("untagged").join("w.jpg"));
+        fs::write(a.join("untagged").join("CACHEDIR.TAG"), b"not a tag").unwrap();
+
+        assert!(is_skipped_dir(&a.join(".hidden")));
+        assert!(is_skipped_dir(&a.join("cache")));
+        assert!(!is_skipped_dir(&a.join("untagged")));
+        let counts = FolderPhotoCounts::new(HashMap::new());
+        assert_eq!(counts.count(&a), 2);
     }
 
     #[test]
@@ -8495,7 +8570,7 @@ fn apply_xmp(content: &str, metadata: &mut ImageMetadata, force: bool) -> XmpApp
     merge_xmp_keyword_tags(&mut current_tags, &xmp_subject, &xmp_tags);
 
     if let Some(label) = xmp_label {
-        let label_tag = format!("{}{}", COLOR_TAG_PREFIX, label.to_lowercase());
+        let label_tag = crate::tagging::color_tag_from_xmp_label(&label);
         if !current_tags.contains(&label_tag) {
             current_tags.retain(|t| !t.starts_with(COLOR_TAG_PREFIX));
             current_tags.push(label_tag);
@@ -8837,12 +8912,7 @@ pub fn sync_metadata_to_xmp(
 
         for t in current_tags {
             if let Some(color) = t.strip_prefix(COLOR_TAG_PREFIX) {
-                let mut c = color.chars();
-                let cap_color = match c.next() {
-                    None => String::new(),
-                    Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                };
-                label = Some(cap_color);
+                label = Some(crate::tagging::xmp_label_text(color).to_string());
             } else if let Some(value) = t.strip_prefix(FLAG_TAG_PREFIX) {
                 flag = Some(value.to_string());
             } else {

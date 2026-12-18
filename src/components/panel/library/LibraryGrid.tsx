@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { List, useListCallbackRef } from 'react-window';
 import { ChevronUp, ChevronDown } from 'lucide-react';
-import debounce from 'lodash.debounce';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { Row } from './LibraryItems';
@@ -192,12 +191,13 @@ export default function LibraryGrid(props: any) {
     groupBadgeInfo,
     publishSections,
   } = props;
-  const { listColumnWidths, setLibrary, sortCriteria, setSortCriteria } = useLibraryStore(
+  const { listColumnWidths, setLibrary, sortCriteria, setSortCriteria, isViewLoading } = useLibraryStore(
     useShallow((state) => ({
       listColumnWidths: state.listColumnWidths,
       setLibrary: state.setLibrary,
       sortCriteria: state.sortCriteria,
       setSortCriteria: state.setSortCriteria,
+      isViewLoading: state.isViewLoading,
     })),
   );
 
@@ -276,15 +276,16 @@ export default function LibraryGrid(props: any) {
     };
   }, [thumbnailSize, onThumbnailSizeChange]);
 
-  const handleScroll = useMemo(
-    () =>
-      debounce((top: number) => {
-        setLibrary({ libraryScrollTop: top });
-      }, 200),
+  // A scroll position to restore (Back, Forward) that the rows listed so far are too short for.
+  const pendingScrollTopRef = useRef<number | null>(null);
+
+  // Not debounced: leaving the view must find its latest scroll for Back and Forward.
+  const handleScroll = useCallback(
+    (top: number) => {
+      if (pendingScrollTopRef.current === null) setLibrary({ libraryScrollTop: top });
+    },
     [setLibrary],
   );
-
-  useEffect(() => () => handleScroll.cancel(), [handleScroll]);
 
   const queueThumbnailRequest = useCallback(
     (path: string) => {
@@ -406,12 +407,35 @@ export default function LibraryGrid(props: any) {
     if (!listHandle?.element || !gridData) return;
 
     const savedTop = useLibraryStore.getState().libraryScrollTop;
+    pendingScrollTopRef.current = savedTop > 0 ? savedTop : null;
+    if (savedTop === 0) return;
+    // The user's own scrolling wins over a restore still waiting for rows.
     const element = listHandle.element as HTMLElement;
-
-    if (savedTop > 0) {
-      element.scrollTop = savedTop;
-    }
+    const cancel = () => {
+      pendingScrollTopRef.current = null;
+    };
+    element.addEventListener('wheel', cancel, { passive: true });
+    element.addEventListener('pointerdown', cancel);
+    element.addEventListener('keydown', cancel);
+    return () => {
+      element.removeEventListener('wheel', cancel);
+      element.removeEventListener('pointerdown', cancel);
+      element.removeEventListener('keydown', cancel);
+    };
   }, [listHandle, currentFolderPath]);
+
+  // Applies a waiting restore as rows arrive: the first rows of a view may come from its catalog
+  // snapshot, shorter than the full listing. Once the listing is complete it goes as far as it can.
+  useEffect(() => {
+    const target = pendingScrollTopRef.current;
+    if (target === null || !listHandle?.element) return;
+    const element = listHandle.element as HTMLElement;
+    element.scrollTop = target;
+    if (element.scrollHeight - element.clientHeight >= target || !isViewLoading) {
+      pendingScrollTopRef.current = null;
+      setLibrary({ libraryScrollTop: element.scrollTop });
+    }
+  }, [listHandle, currentFolderPath, gridData, isViewLoading, setLibrary]);
 
   const prevActivePath = useRef<string | null>(null);
 

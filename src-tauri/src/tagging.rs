@@ -31,6 +31,65 @@ pub const KEYWORD_PATH_SEPARATOR: char = '|';
 /// A library path with its stored tags.
 pub type PathTags = (String, Option<Vec<String>>);
 
+/// The colour label slots with the names other applications write for them in `xmp:Label`
+/// (from upstream `281499a1`, without Lightroom's Review Status names, which belong to label
+/// sets, Plan item 155). Names are lowercase and separated by `|`.
+const COLOR_LABEL_NAMES: &[(&str, &str, &str)] = &[
+    (
+        "red",
+        "Red",
+        "red|rot|rouge|rojo|rosso|rood|vermelho|röd|rød|punainen|\
+         czerwony|červená|kırmızı|красный|レッド|赤|红色|紅色|빨간색|빨강",
+    ),
+    (
+        "yellow",
+        "Yellow",
+        "yellow|gelb|jaune|amarillo|giallo|geel|amarelo|gul|\
+         keltainen|żółty|žlutá|sarı|желтый|жёлтый|イエロー|黄|黄色|黃色|노란색|노랑",
+    ),
+    (
+        "green",
+        "Green",
+        "green|grün|vert|verde|groen|grön|grøn|grønn|vihreä|zielony|\
+         zelená|yeşil|зеленый|зелёный|グリーン|緑|绿色|綠色|녹색|초록",
+    ),
+    (
+        "blue",
+        "Blue",
+        "blue|blau|bleu|azul|blu|blauw|blå|sininen|niebieski|modrá|\
+         mavi|синий|ブルー|青|蓝色|藍色|파란색|파랑",
+    ),
+    (
+        "purple",
+        "Purple",
+        "purple|lila|violett|violet|morado|púrpura|viola|paars|roxo|\
+         purpur|purpura|violetti|fioletowy|purpurowy|fialová|mor|фиолетовый|\
+         пурпурный|パープル|紫|紫色|자주색|보라색|보라",
+    ),
+];
+
+/// The slot and English name of a colour label text in any language, case ignored.
+fn known_color_label(text: &str) -> Option<(&'static str, &'static str)> {
+    let text = text.trim().to_lowercase();
+    COLOR_LABEL_NAMES
+        .iter()
+        .find(|(_, _, names)| names.split('|').any(|name| name == text))
+        .map(|&(slot, name, _)| (slot, name))
+}
+
+/// The stored `color:` tag for an `xmp:Label` text: a known colour name in any language becomes
+/// its slot; any other text is kept exactly as written (owner 2026-12-17, `LABELS_PLAN.md` 7).
+pub fn color_tag_from_xmp_label(label: &str) -> String {
+    let stored = known_color_label(label).map_or(label.trim(), |(slot, _)| slot);
+    format!("{COLOR_TAG_PREFIX}{stored}")
+}
+
+/// The `xmp:Label` text for a stored label: a colour's English name (also for a localized name
+/// stored by earlier versions), any other text unchanged.
+pub fn xmp_label_text(stored: &str) -> &str {
+    known_color_label(stored).map_or(stored, |(_, name)| name)
+}
+
 fn apply_flag_to_tags(tags: &mut Vec<String>, flag: &str) {
     tags.retain(|tag| !tag.starts_with(FLAG_TAG_PREFIX));
     if flag != "unflagged" {
@@ -987,6 +1046,23 @@ mod keyword_tests {
             select_ai_keyword_suggestions(&scored, &user_keywords, 3),
             strings(&["places|germany|Berlin", "sky", "animals|dog"])
         );
+    }
+
+    #[test]
+    fn colour_labels_in_any_language_map_to_their_slot_and_other_text_is_kept() {
+        assert_eq!(color_tag_from_xmp_label("Red"), "color:red");
+        assert_eq!(color_tag_from_xmp_label("red"), "color:red");
+        assert_eq!(color_tag_from_xmp_label("Rot"), "color:red");
+        assert_eq!(color_tag_from_xmp_label(" Lila "), "color:purple");
+        assert_eq!(color_tag_from_xmp_label("赤"), "color:red");
+        assert_eq!(color_tag_from_xmp_label("To Print"), "color:To Print");
+        assert_eq!(color_tag_from_xmp_label("To Do"), "color:To Do");
+
+        assert_eq!(xmp_label_text("red"), "Red");
+        assert_eq!(xmp_label_text("purple"), "Purple");
+        assert_eq!(xmp_label_text("rot"), "Red");
+        assert_eq!(xmp_label_text("To Print"), "To Print");
+        assert_eq!(xmp_label_text("to print"), "to print");
     }
 
     #[test]

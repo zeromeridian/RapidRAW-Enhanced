@@ -35,7 +35,8 @@ import { UI_STATE_RANGES, clampUiState, currentUiState, rememberUiState } from '
 import { COLOR_LABELS, Color } from '../../../utils/adjustments';
 import { getImageFlag, isImageFlagTag } from '../../../utils/imageFlags';
 import { RejectedDim, thumbnailStateClass } from '../../ui/ThumbnailCell';
-import { USER_TAG_PREFIX, formatKeyword, isSameKeyword, parseKeywordPath } from '../../../utils/keywords';
+import { USER_TAG_PREFIX, isSameKeyword, parseKeywordPath } from '../../../utils/keywords';
+import KeywordChipLabel from '../../ui/KeywordChipLabel';
 import { IconAperture, IconFocalLength, IconIso, IconShutter } from '../editor/ExifIcons';
 import { getDisplayFilename } from '../../../utils/outputNaming';
 import { getShotDetails, hasShotDetails } from '../../../utils/exifValues';
@@ -49,6 +50,35 @@ const CULLING_PREVIEW_RADIUS = 8;
 const DEFAULT_CULLING_SLOTS = 6;
 /** Photos per row for each number of compared photos (the index), so the rows come out even. */
 const ROW_LENGTHS = [1, 1, 2, 2, 2, 3, 3, 4, 4, 3, 4, 4, 4];
+
+/**
+ * Full-size previews rendered at once. Each decodes the whole photo (over a gigabyte for a large
+ * RAW), so up to 12 slots at once could fill the memory (upstream `6be43a5f`).
+ */
+const MAX_PREVIEW_REQUESTS = 2;
+const previewQueue: Array<() => Promise<void>> = [];
+let previewRequests = 0;
+
+const runPreviewQueue = () => {
+  while (previewRequests < MAX_PREVIEW_REQUESTS && previewQueue.length > 0) {
+    const request = previewQueue.shift()!;
+    previewRequests++;
+    void request().finally(() => {
+      previewRequests--;
+      runPreviewQueue();
+    });
+  }
+};
+
+/** Queues a preview request; the returned function drops it again if it has not started. */
+const queuePreview = (request: () => Promise<void>) => {
+  previewQueue.push(request);
+  runPreviewQueue();
+  return () => {
+    const index = previewQueue.indexOf(request);
+    if (index !== -1) previewQueue.splice(index, 1);
+  };
+};
 
 /**
  * Which selected photos fill the comparison slots after the selection changed. A frame that stays
@@ -315,13 +345,15 @@ function CullingPreview({
       }
     };
 
+    let dequeue: (() => void) | undefined;
     const delayTimeout = setTimeout(() => {
-      fetchPreviewWithAdjustments();
+      dequeue = queuePreview(fetchPreviewWithAdjustments);
     }, 200);
 
     return () => {
       active = false;
       clearTimeout(delayTimeout);
+      dequeue?.();
     };
   }, [image.path, safeThumbKey, setPreview]);
 
@@ -777,7 +809,7 @@ function CullingPreview({
                       onClick={() => handleRemoveTag(tagItem)}
                     >
                       <Text as="span" variant={TextVariants.small} className="text-white/90 text-xs">
-                        {formatKeyword(tagItem.tag)}
+                        <KeywordChipLabel tag={tagItem.tag} isAi={!tagItem.isUser} />
                       </Text>
                       <X size={10} className="text-white/50 group-hover:text-white" />
                     </motion.div>

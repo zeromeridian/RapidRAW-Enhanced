@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use half::f16;
@@ -2614,8 +2614,55 @@ pub fn fit_to_gpu<'a>(
     (Cow::Owned(fitted), scale)
 }
 
+/// Renders on `lane`, failing cleanly when the GPU reports an error (out of memory, a rejected
+/// stage) instead of the device's handler aborting the render with the lane locked, which left
+/// every later render broken until a restart (upstream `7ad22121`). The lane's processor and
+/// cached sources may be half-written then, so the next render builds them afresh.
 #[allow(clippy::too_many_arguments)]
 fn process_and_get_dynamic_image_inner(
+    context: &GpuContext,
+    lane: &GpuLane,
+    source: &RenderSource,
+    request: RenderRequest,
+    caller_id: &str,
+    output_precision: RenderOutputPrecision,
+    display_layer: Option<DisplayLayer>,
+    analytics_config: Option<crate::AnalyticsConfig>,
+) -> Result<DynamicImage, String> {
+    let (rendered, gpu_error) = crate::demosaic::capture_gpu_error(&context.device, || {
+        render_on_lane(
+            context,
+            lane,
+            source,
+            request,
+            caller_id,
+            output_precision,
+            display_layer,
+            analytics_config,
+        )
+    });
+    let Some(error) = gpu_error else {
+        return rendered;
+    };
+    log::error!("GPU render failed for {caller_id}: {error}");
+    *lock_or_reset(&lane.processor) = None;
+    lock_or_reset(&lane.sources).clear();
+    Err(format!("The GPU could not render the image: {error}"))
+}
+
+/// Locks a lane's GPU state; a render that panicked while holding it leaves the state unknown,
+/// so it starts afresh instead of every later render failing on the poisoned lock.
+fn lock_or_reset<T: Default>(state: &Mutex<T>) -> MutexGuard<'_, T> {
+    state.lock().unwrap_or_else(|poisoned| {
+        state.clear_poison();
+        let mut guard = poisoned.into_inner();
+        *guard = T::default();
+        guard
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_on_lane(
     context: &GpuContext,
     lane: &GpuLane,
     source: &RenderSource,
@@ -2641,7 +2688,7 @@ fn process_and_get_dynamic_image_inner(
         ));
     }
 
-    let mut processor_lock = lane.processor.lock().unwrap();
+    let mut processor_lock = lock_or_reset(&lane.processor);
     let mut needs_new_processor = false;
     let new_width = (width + 255) & !255;
     let new_height = (height + 255) & !255;
@@ -2681,7 +2728,7 @@ fn process_and_get_dynamic_image_inner(
     let processor_state = processor_lock.as_ref().unwrap();
     let processor = &processor_state.processor;
 
-    let mut sources = lane.sources.lock().unwrap();
+    let mut sources = lock_or_reset(&lane.sources);
     let source_key = source.key();
     match sources.iter().position(|cache| {
         cache.source_key == source_key && cache.width == width && cache.height == height
@@ -3016,8 +3063,27 @@ fn process_and_get_dynamic_image_inner(
 mod tests {
     use super::{
         SampleProbe, flare_generation_amount, high_precision_shader_source, image_shader_source,
+        lock_or_reset,
     };
     use crate::image_processing::AllAdjustments;
+    use std::sync::Mutex;
+
+    #[test]
+    fn a_lane_state_poisoned_by_a_panic_starts_afresh() {
+        let state = Mutex::new(vec![1, 2, 3]);
+        let _ = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _guard = state.lock().unwrap();
+                    panic!("a render panicked");
+                })
+                .join()
+        });
+        assert!(state.is_poisoned());
+        assert!(lock_or_reset(&state).is_empty());
+        assert!(!state.is_poisoned());
+        assert_eq!(*lock_or_reset(&state), Vec::<i32>::new());
+    }
 
     #[test]
     fn sample_probes_match_the_shader_constants() {

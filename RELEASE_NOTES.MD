@@ -5,6 +5,42 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.6.3-fix-upstream-batch-2 — 2026-12-18
+
+- Keywords added by AI tagging now look different from your own
+  keywords everywhere they are listed: they show a small sparkle, are
+  slightly dimmed and say "AI keyword" when you hover over them.
+- Colour labels written by Lightroom Classic in another language (for
+  example "Rot" or "Lila") now show as their colour and match the colour
+  filters. Label text that is not a colour, such as "To Print", is kept
+  exactly as written instead of being changed to "To print".
+- Back and Forward in the Library return to where you had scrolled the
+  grid, and the folder tree scrolls to the folder or album shown, also
+  after clearing the folder search.
+- Leaving Develop by opening another folder now resets the zoom, so the
+  next photo opens fitted. A fitted photo stays centred when the window
+  changes size.
+- Unticking AI Denoise or Super Resolution now stops its running job at
+  once, also when Paste, a preset or Auto Sync turns it off. Hiding the
+  section with its eye does not stop it.
+- Culling many large photos no longer fills the memory: at most two full
+  previews are made at a time, and the analysis uses fewer threads on
+  computers with less memory.
+- With subfolders shown, a subfolder that cannot be read is left out
+  with a warning naming it. A folder that cannot be read all the way
+  now shows an error instead of an incomplete list of photos.
+- Folders marked as caches (with a `CACHEDIR.TAG` file, such as build
+  output) are skipped in the folder tree, counts and listings.
+- Going Home while a folder is still loading no longer opens that folder
+  afterwards.
+- Exporting one photo to a name without a file extension adds the
+  extension of the chosen format instead of failing; a name ending in
+  another format's extension (such as `.png` or `.cube`) is saved in that
+  format.
+- A GPU error during a render no longer leaves the preview broken until
+  ThisIsRAW is restarted: that render fails with a message and the next
+  one works again.
+
 ## 2.6.2-fix-data-loss — 2026-12-17
 
 - Deleting photos or a folder never deletes them for good without

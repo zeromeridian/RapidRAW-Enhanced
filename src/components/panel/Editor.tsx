@@ -1309,6 +1309,12 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
           imageRenderSize.containerHeight / 2 - (imageRenderSize.offsetY + imgY * imageRenderSize.height) * scaleNew;
         const bounded = clampToBounds(posNewX, posNewY, scaleNew);
         applyTransform(bounded.x, bounded.y, bounded.scale);
+      } else if (containerResized) {
+        // A fitted photo stays centred in the resized stage.
+        const bounded = clampToBounds(posOldX, posOldY, scaleOld);
+        if (bounded.x !== posOldX || bounded.y !== posOldY || bounded.scale !== scaleOld) {
+          applyTransform(bounded.x, bounded.y, bounded.scale);
+        }
       }
     }
 

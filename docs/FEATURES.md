@@ -257,9 +257,14 @@ details are in `RELEASE_NOTES.MD`.
   opens the photo in Develop. A cleared shortcut stays off; each row in
   Settings → Shortcuts can clear its key or restore its default, and Esc
   cancels recording.
-- Library back/forward history across folders and albums, grid-row Up/Down
-  navigation, Copy Image Path (Command/Ctrl+L), and copying adjustments with
-  several images selected.
+- Library back/forward history across folders and albums, which returns to
+  where the grid was scrolled; the folder tree scrolls to the folder or album
+  shown, also after its search is cleared. Grid-row Up/Down navigation, Copy
+  Image Path (Command/Ctrl+L), and copying adjustments with several images
+  selected.
+- Folder scans skip hidden folders and cache folders marked with a
+  `CACHEDIR.TAG` file (such as build output). With subfolders shown, a
+  subfolder that cannot be read is left out with a warning naming it.
 - Rating filters and Select by offer ≤, =, and ≥ comparisons; the Quick
   Filter's open state and every filter choice persist between launches, and
   filters apply before RAW+JPEG grouping.
@@ -779,6 +784,9 @@ details are in `RELEASE_NOTES.MD`.
   **Others** submenu.
 - A dedicated **Tagging** module adds and removes tags across the current image
   or multi-image selection, with common and mixed tags clearly distinguished.
+  Wherever keywords are listed (Tagging and Metadata panels, the tagging
+  context menu, Culling), keywords AI tagging added show a sparkle, are
+  dimmed and are named "AI keyword" on hover.
 - Hierarchical keywords, as in Lightroom Classic: type `places > germany >
   berlin` to file a keyword under its parents. Searching any level finds the
   photo. Keywords keep the case they are typed in; a keyword that already
@@ -1238,6 +1246,9 @@ details are in `RELEASE_NOTES.MD`.
   Keywords are written and read in Lightroom Classic's format, including the
   keyword hierarchy; keywords from other applications become user keywords,
   and AI keywords stay distinguishable between ThisIsRAW installations.
+  Colour label names in other languages (Rot, Lila, 赤 …) are read as their
+  colour and written back in English; any other label text is kept exactly
+  as written.
   XMP that Lightroom Classic embeds in JPEG, TIFF, DNG, and PNG files is read
   too (never written): when a folder opens it is imported again only after
   the file changes, and it wins over an older sidecar. As in Lightroom

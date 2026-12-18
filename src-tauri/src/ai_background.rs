@@ -106,6 +106,38 @@ pub fn turns_on_ai_result(before: &Value, after: &Value) -> bool {
         || (crate::ai_upscale::is_enabled(after) && !crate::ai_upscale::is_enabled(before))
 }
 
+/// An edit's AI Denoise and Super Resolution checkboxes. The section eye is left out: hiding the
+/// section for a moment keeps the result coming.
+#[derive(Clone, Copy)]
+pub struct AiCheckboxes {
+    denoise: bool,
+    upscale: bool,
+}
+
+impl AiCheckboxes {
+    pub fn of(adjustments: &Value) -> Self {
+        let ticked = |key: &str| adjustments[key].as_bool().unwrap_or(false);
+        Self {
+            denoise: ticked(crate::ai_denoise::ENABLED_KEY),
+            upscale: ticked(crate::ai_upscale::ENABLED_KEY),
+        }
+    }
+}
+
+/// Stops a running AI Denoise or Super Resolution of `path` whose checkbox an edit just unticked
+/// (in the editor, by Paste, a preset or Auto Sync), each effect on its own, so no time is spent
+/// on a result nobody asked for (upstream `0f324d74`, owner 2026-12-17). A queued photo needs
+/// nothing: it reads its edit when its turn comes.
+pub fn cancel_unticked(path: &str, before: AiCheckboxes, after: &Value) {
+    let after = AiCheckboxes::of(after);
+    if before.denoise && !after.denoise {
+        crate::ai_denoise::cancel_started_for(path);
+    }
+    if before.upscale && !after.upscale {
+        crate::ai_upscale::cancel_started_for(path);
+    }
+}
+
 /// Makes the AI results of `paths`, which a batch command turned on
 /// (`turns_on_ai_result`), when Settings → AI asks for it. `sync_source` is
 /// the photo Auto Sync synced them from, with its edit; it comes first.

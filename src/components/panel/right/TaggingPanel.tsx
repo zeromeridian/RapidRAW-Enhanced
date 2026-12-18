@@ -11,6 +11,7 @@ import KeywordSuggestionsSection from './KeywordSuggestionsSection';
 import TaggingSection from './TaggingSection';
 import Text from '../../ui/Text';
 import PanelHeader from '../../ui/PanelHeader';
+import KeywordChipLabel from '../../ui/KeywordChipLabel';
 import { useLibraryActions } from '../../../hooks/useLibraryActions';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { useLibraryStore } from '../../../store/useLibraryStore';
@@ -97,7 +98,7 @@ export default function TaggingPanel({ onClose }: TaggingPanelProps) {
               type="button"
             >
               <Text as="span" variant={TextVariants.small} weight={TextWeights.medium}>
-                {tag.label}
+                {isAiTag(tag.storedTag) ? <KeywordChipLabel tag={tag.storedTag} isAi /> : tag.label}
               </Text>
             </button>
             <button
