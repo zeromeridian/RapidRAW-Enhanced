@@ -3,16 +3,19 @@
 //! ImageCaptureCore's browser and cameras belong to the main thread: their delegate calls
 //! arrive there, and the objects are kept there (`CAMERAS`). The commands run on worker threads
 //! and hand each step to the main thread (`on_main`), waiting for its answer; requests that
-//! answer later through a completion block (opening a session, a thumbnail) answer through a
-//! channel. macOS asks the user for no permission: ImageCaptureCore's authorization exists only
+//! answer later through a completion block (opening a session, a thumbnail, part of a file)
+//! answer through a channel. A photo is imported by reading it in parts, so the app writes the
+//! file itself and nothing on the camera is changed. macOS asks the user for no permission: ImageCaptureCore's authorization exists only
 //! on iOS.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::Write;
 use std::path::Path;
 use std::sync::{Mutex, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use block2::RcBlock;
 use chrono::{DateTime, Local, NaiveDateTime};
@@ -44,8 +47,10 @@ const FIRST_ENUMERATION_TIMEOUT: Duration = Duration::from_secs(3);
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(180);
 /// How long a camera may take for one thumbnail.
 const THUMBNAIL_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long a camera may take to send a whole photo (a HEIF file of a few MB).
+/// How long a camera may take to send a whole HEIF photo (a few MB), or one part of a download.
 const FILE_READ_TIMEOUT: Duration = Duration::from_secs(60);
+/// How much of a photo one read asks the camera for while the photo is downloaded.
+const DOWNLOAD_CHUNK_BYTES: i64 = 16 * 1024 * 1024;
 /// HEIF previews are decoded at full size, so one at a time.
 static HEIF_DECODE: Mutex<()> = Mutex::new(());
 /// How often a worker looks again while it waits for the browser or a camera.
@@ -504,16 +509,17 @@ fn request_preview(
     let (preview_received, preview) = data_answer();
     // SAFETY: a file of a connected camera, on the main thread; the block owns what it uses.
     unsafe { file.requestThumbnailDataWithOptions_completion(Some(&options), &preview_received) };
-    let start = read_file(&file, READ_LIMIT as i64);
+    let start = read_file(&file, 0, READ_LIMIT as i64);
     Ok((preview, start))
 }
 
-/// Asks the camera for the first `length` bytes of `file`, or all of it if it is shorter.
-fn read_file(file: &ICCameraFile, length: i64) -> DataAnswer {
+/// Asks the camera for `length` bytes of `file` from `offset`, or up to its end if it is shorter.
+fn read_file(file: &ICCameraFile, offset: i64, length: i64) -> DataAnswer {
     let (received, data) = data_answer();
     // SAFETY: a file of a connected camera, on the main thread; the block owns what it uses.
     unsafe {
-        file.requestReadDataAtOffset_length_completion(0, length.min(file.fileSize()), &received);
+        let length = length.min(file.fileSize() - offset);
+        file.requestReadDataAtOffset_length_completion(offset, length, &received);
     }
     data
 }
@@ -523,7 +529,70 @@ fn request_file(cameras: &Cameras, id: &str) -> Result<DataAnswer, String> {
     let file = listed_file(cameras, id)?;
     // SAFETY: a property of a file of a connected camera, read on the main thread.
     let size = unsafe { file.fileSize() };
-    Ok(read_file(&file, size))
+    Ok(read_file(&file, 0, size))
+}
+
+/// The moment `date` names, if it is after 1970.
+fn system_time(date: &NSDate) -> Option<SystemTime> {
+    UNIX_EPOCH.checked_add(Duration::try_from_secs_f64(date.timeIntervalSince1970()).ok()?)
+}
+
+/// The size and file date of photo `id`. Its camera must still be connected, so an unplugged
+/// camera fails each photo at once instead of after a timeout.
+fn file_facts(cameras: &Cameras, id: &str) -> Result<(i64, Option<SystemTime>), String> {
+    cameras.camera(camera_of(id).ok_or_else(|| format!("Not a camera: {id}"))?)?;
+    let file = listed_file(cameras, id)?;
+    // SAFETY: properties of a file of a connected camera, read on the main thread.
+    let (size, date) = unsafe {
+        (
+            file.fileSize(),
+            file.fileModificationDate()
+                .or_else(|| file.modificationDate()),
+        )
+    };
+    Ok((size, date.as_deref().and_then(system_time)))
+}
+
+pub(super) fn download(id: &str, to: &Path, app_handle: &AppHandle) -> Result<(), String> {
+    let started = Instant::now();
+    let photo = id.to_string();
+    let (size, modified) = on_main(app_handle, move |mtm| {
+        with_cameras(mtm, |cameras| file_facts(cameras, &photo))
+    })??;
+    let mut file = File::create(to).map_err(|error| error.to_string())?;
+    let mut offset = 0;
+    while offset < size {
+        let photo = id.to_string();
+        let part = on_main(app_handle, move |mtm| {
+            with_cameras(mtm, |cameras| {
+                listed_file(cameras, &photo)
+                    .map(|file| read_file(&file, offset, DOWNLOAD_CHUNK_BYTES))
+            })
+        })??;
+        let bytes = part
+            .recv_timeout(FILE_READ_TIMEOUT)
+            .map_err(|_| "The camera did not send the photo in time.".to_string())??;
+        if bytes.is_empty() {
+            return Err("The camera stopped sending the photo.".to_string());
+        }
+        file.write_all(&bytes).map_err(|error| error.to_string())?;
+        offset += bytes.len() as i64;
+    }
+    // After the last write, which would set the date to now. A card's photos keep theirs too.
+    if let Some(modified) = modified
+        && let Err(error) = file.set_modified(modified)
+    {
+        log::warn!(
+            "[import] Could not set the file date of {}: {error}",
+            to.display()
+        );
+    }
+    log::info!(
+        "[import] Camera download of {id}: {} KB in {} ms",
+        size / 1024,
+        started.elapsed().as_millis()
+    );
+    Ok(())
 }
 
 pub(super) fn thumbnail(

@@ -37,13 +37,13 @@ use crate::app_state::{cancel_task, start_cancellable_task};
 use crate::camera_import;
 use crate::exif_processing;
 use crate::file_management::{
-    encode_thumbnail, generate_filename_from_template, generate_thumbnail_data,
-    get_cached_thumbnail_image, original_file_name, parse_virtual_path,
-    remember_original_file_name, sanitize_filename_suffix, update_exif_fields_for_path,
-    without_file_mapping, xmp_sync_mode,
+    encode_thumbnail, generate_thumbnail_data, get_cached_thumbnail_image, original_file_name,
+    parse_virtual_path, remember_original_file_name, sanitize_filename_suffix,
+    update_exif_fields_for_path, without_file_mapping, xmp_sync_mode,
 };
 use crate::formats::is_supported_image_file;
 use crate::gpu_processing::get_or_init_gpu_context;
+use crate::naming::{NamingSource, Template, file_stem_from_template};
 use crate::rename::existing_xmp;
 use crate::tagging::add_tags_to_paths;
 
@@ -637,6 +637,8 @@ enum ImportSourceKind {
         path: PathBuf,
         sidecar: PathBuf,
     },
+    /// A photo on a camera connected over PTP, named by its `camera://` id (`camera_import`).
+    Camera,
     #[cfg(target_os = "android")]
     Bytes(Vec<u8>),
 }
@@ -653,9 +655,15 @@ fn read_source(source: &str) -> Result<ImportSource, String> {
             kind: ImportSourceKind::Bytes(bytes),
         });
     }
-    // Phase 1 of Plan item 138 lists and previews a camera's photos; phase 2 imports them.
+    // The capture time the dialog showed, so the date folder and name match its examples.
     if camera_import::is_camera_id(source) {
-        return Err("Importing from a camera connected over USB is not available yet.".to_string());
+        let date = camera_import::capture_time(source)
+            .ok_or_else(|| "The photo is no longer on the camera's list.".to_string())?;
+        return Ok(ImportSource {
+            name: source.to_string(),
+            date,
+            kind: ImportSourceKind::Camera,
+        });
     }
     let (path, sidecar) = parse_virtual_path(source);
     if !path.exists() {
@@ -771,16 +779,86 @@ pub(crate) fn remove_xmp_sidecars(
     Ok(())
 }
 
+/// The start of the hidden name a photo from a camera downloads under (`CameraDownload`).
+const CAMERA_DOWNLOAD_PREFIX: &str = ".thisisraw-import-";
+
+/// A photo from a camera, downloaded under a hidden name in its destination folder that keeps
+/// the photo's name and extension (so its EXIF can be read). Removed when dropped unless
+/// `finish` gave it its name, so a failed, cancelled or skipped download leaves nothing behind.
+struct CameraDownload {
+    path: Option<PathBuf>,
+}
+
+impl CameraDownload {
+    fn start(source: &str, folder: &Path, app_handle: &AppHandle) -> Result<Self, String> {
+        let name = Path::new(source).file_name().unwrap_or_default();
+        let path = folder.join(format!(
+            "{CAMERA_DOWNLOAD_PREFIX}{}",
+            name.to_string_lossy()
+        ));
+        let download = Self {
+            path: Some(path.clone()),
+        };
+        fs::create_dir_all(folder)
+            .map_err(|error| format!("Failed to create destination folder: {error}"))?;
+        camera_import::download(source, &path, app_handle)?;
+        Ok(download)
+    }
+
+    fn path(&self) -> &Path {
+        self.path.as_deref().unwrap_or(Path::new(""))
+    }
+
+    /// Gives the downloaded photo its name in the destination.
+    fn finish(mut self, target: &Path) -> Result<(), String> {
+        let path = self.path.take().unwrap_or_default();
+        fs::rename(&path, target).map_err(|error| {
+            let _ = fs::remove_file(&path);
+            error.to_string()
+        })
+    }
+}
+
+impl Drop for CameraDownload {
+    fn drop(&mut self) {
+        if let Some(path) = self.path.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 /// One import's fixed inputs and the names it has handed out.
 struct ImportRun<'a> {
     destination: &'a Path,
     settings: &'a ImportSettings,
     total: usize,
     enable_xmp_sync: bool,
+    /// The filename template reads the photo's file (`Template::reads_photo_file`), so a photo
+    /// from a camera is downloaded before it is named.
+    name_reads_file: bool,
     planner: ImportNamePlanner,
+    app_handle: &'a AppHandle,
 }
 
 impl ImportRun<'_> {
+    /// A copy imported under a new name remembers the camera's (owner 2026-11-16).
+    fn remember_original_name(
+        &self,
+        target: &Path,
+        source: &Path,
+        original: impl FnOnce() -> String,
+    ) {
+        if target.file_stem() == source.file_stem() {
+            return;
+        }
+        if let Err(error) = remember_original_file_name(target, &original(), self.enable_xmp_sync) {
+            log::warn!(
+                "Could not record the original name of {}: {error}",
+                target.display()
+            );
+        }
+    }
+
     /// Imports photo number `index`; `Ok(None)` when its name is taken and it
     /// is skipped. A Move whose source stays behind adds a `SourceKept` issue.
     fn import_one(
@@ -792,16 +870,26 @@ impl ImportRun<'_> {
         let settings = self.settings;
         let ImportSource { name, date, kind } = read_source(source)?;
         let folder = destination_folder(self.destination, settings, date);
-        let stem = generate_filename_from_template(
-            &settings.filename_template,
-            &name,
-            index + 1,
-            self.total,
-            Some(date),
-            &settings.filename_texts,
-        );
+        // Otherwise a photo from a camera is downloaded only once its name is free.
+        let downloaded = match kind {
+            ImportSourceKind::Camera if self.name_reads_file => {
+                Some(CameraDownload::start(source, &folder, self.app_handle)?)
+            }
+            _ => None,
+        };
+        let mut naming = NamingSource::new(&name, index + 1, self.total)
+            .with_texts(&settings.filename_texts)
+            .with_capture_date(date);
+        if let Some(download) = &downloaded {
+            naming = naming.reading_file(download.path());
+        }
+        let stem = file_stem_from_template(&settings.filename_template, &naming);
         let (shot, extension) = match &kind {
             ImportSourceKind::File { path, .. } => (partner_key(path), extension_of(path)),
+            ImportSourceKind::Camera => {
+                let path = Path::new(source);
+                (partner_key(path), extension_of(path))
+            }
             #[cfg(target_os = "android")]
             ImportSourceKind::Bytes(_) => (source.to_string(), extension_of(Path::new(&name))),
         };
@@ -822,20 +910,8 @@ impl ImportRun<'_> {
                     fs::copy(&sidecar, &target_sidecar).map_err(|error| error.to_string())?;
                 }
                 copy_xmp_sidecars(&path, &target)?;
-                // A copy imported under a new name remembers the camera's (owner 2026-11-16);
-                // after the XMP copy, which would otherwise replace what this writes into it.
-                if target.file_stem() != path.file_stem()
-                    && let Err(error) = remember_original_file_name(
-                        &target,
-                        &original_file_name(&path),
-                        self.enable_xmp_sync,
-                    )
-                {
-                    log::warn!(
-                        "Could not record the original name of {}: {error}",
-                        target.display()
-                    );
-                }
+                // After the XMP copy, which would otherwise replace what this writes into it.
+                self.remember_original_name(&target, &path, || original_file_name(&path));
                 if settings.delete_after_import {
                     let removed = trash_or_delete_file(&path)
                         .and_then(|()| {
@@ -854,6 +930,22 @@ impl ImportRun<'_> {
                         });
                     }
                 }
+            }
+            // Always a Copy: nothing on a camera is changed (Plan item 138, decision 2).
+            ImportSourceKind::Camera => {
+                let download = match downloaded {
+                    Some(download) => download,
+                    None => CameraDownload::start(source, &folder, self.app_handle)?,
+                };
+                download.finish(&target)?;
+                let camera_path = Path::new(source);
+                self.remember_original_name(&target, camera_path, || {
+                    camera_path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned()
+                });
             }
             #[cfg(target_os = "android")]
             ImportSourceKind::Bytes(bytes) => {
@@ -906,12 +998,16 @@ pub async fn import_files(
             settings: &settings,
             total,
             enable_xmp_sync,
+            name_reads_file: Template::parse(&settings.filename_template)
+                .template
+                .reads_photo_file(),
             planner: ImportNamePlanner::new(
                 settings.name_clash,
                 source_paths
                     .iter()
                     .map(|source| parse_virtual_path(source).0),
             ),
+            app_handle: &app_handle,
         };
         let mut report = ImportReport {
             destination: destination_folder.clone(),

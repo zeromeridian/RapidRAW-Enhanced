@@ -3432,7 +3432,7 @@
       "fileSuffixPlaceholder": "e.g. _web",
       "folderImageCounts": "Folder Image Counts",
       "importOnCardConnect": "Open Import for new cards",
-      "importOnCardConnectDesc": "Connecting a memory card, or a camera that shows up as a drive, opens the Import dialog.",
+      "importOnCardConnectDesc": "Connecting a memory card or a camera opens the Import dialog.",
       "folderImageCountsDesc": "Show the number of images inside folders when hovering over the folder tree.",
       "hideEmptyFolders": "Hide Empty Folders",
       "hideEmptyFoldersDesc": "Hide folders that contain no supported images anywhere below them.",

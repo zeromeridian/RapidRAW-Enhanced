@@ -5,6 +5,21 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.8.0-dev-camera-import — 2026-12-18
+
+- Photos on a camera connected over USB (macOS) can now be imported,
+  with the same naming, date folders, name clash choice, keywords,
+  author and copyright as photos from a memory card. Photos are always
+  copied and nothing on the camera is changed.
+- Each photo is copied under a hidden name and gets its final name only
+  once it is complete, so an unplugged camera or a cancelled import
+  leaves no partial photos behind. Imported photos keep the camera's
+  file date.
+- When the file name uses details from the photo (such as camera, lens
+  or ISO), they are filled in as for a photo from a memory card.
+- The "Open Import for new cards" setting now says that connecting a
+  camera opens Import too.
+
 ## 2.7.3-dev-camera-import — 2026-12-18
 
 - Portrait RAW photos on a camera connected over USB are now shown

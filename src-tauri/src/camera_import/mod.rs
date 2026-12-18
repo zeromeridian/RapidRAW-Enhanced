@@ -12,6 +12,7 @@
 mod macos;
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
 use chrono::NaiveDateTime;
@@ -131,6 +132,20 @@ pub fn thumbnail(id: &str, max_size: u32, app_handle: &AppHandle) -> Result<Dyna
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (id, max_size, app_handle);
+        Err(UNSUPPORTED.to_string())
+    }
+}
+
+/// Copies the photo `id` from the camera into the new file `to`, which takes the photo's file
+/// date; nothing on the camera is changed. A failed copy can leave part of the photo in `to`.
+pub fn download(id: &str, to: &Path, app_handle: &AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::download(id, to, app_handle)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (id, to, app_handle);
         Err(UNSUPPORTED.to_string())
     }
 }

@@ -146,6 +146,21 @@ impl Token {
     fn takes_date_format(self) -> bool {
         matches!(self, Self::Capture | Self::FileDate | Self::Today)
     }
+
+    /// Whether the value comes from the photo's file itself (its EXIF or file date), not from
+    /// its name, capture time or library data (`NamingSource::value`).
+    fn reads_photo_file(self) -> bool {
+        matches!(
+            self,
+            Self::FileDate
+                | Self::Camera
+                | Self::Lens
+                | Self::Iso
+                | Self::Focal
+                | Self::Aperture
+                | Self::Shutter
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -371,6 +386,14 @@ impl Template {
             missing,
         }
     }
+
+    /// Whether a name from this template needs the photo's file, not only its name and capture
+    /// time: an import from a camera then downloads the photo before naming it.
+    pub fn reads_photo_file(&self) -> bool {
+        self.parts
+            .iter()
+            .any(|part| matches!(part, Part::Field(field) if field.token.reads_photo_file()))
+    }
 }
 
 fn parse_field(body: &str, offset: usize) -> Result<Field, TemplateError> {
@@ -496,6 +519,9 @@ fn format_date(date: &NaiveDateTime, format: &str) -> String {
 /// metadata are read only when a token needs them, and nothing is written.
 pub struct NamingSource {
     image_path: PathBuf,
+    /// The file the capture time, EXIF and file date are read from; `image_path` unless
+    /// `reading_file`.
+    photo_file: PathBuf,
     sidecar_path: PathBuf,
     sequence: usize,
     total: usize,
@@ -512,6 +538,7 @@ impl NamingSource {
     pub fn new(path: &str, sequence: usize, total: usize) -> Self {
         let (image_path, sidecar_path) = parse_virtual_path(path);
         Self {
+            photo_file: image_path.clone(),
             image_path,
             sidecar_path,
             sequence,
@@ -527,6 +554,13 @@ impl NamingSource {
     /// Use this capture date instead of reading it from the file.
     pub fn with_capture_date(self, date: NaiveDateTime) -> Self {
         let _ = self.capture.set(date);
+        self
+    }
+
+    /// Read the capture time, EXIF and file date from `file` instead: a photo still on a camera,
+    /// already downloaded under a temporary name, keeps the name it has on the camera.
+    pub fn reading_file(mut self, file: &Path) -> Self {
+        self.photo_file = file.to_path_buf();
         self
     }
 
@@ -561,12 +595,12 @@ impl NamingSource {
 
     fn capture(&self) -> &NaiveDateTime {
         self.capture
-            .get_or_init(|| exif_processing::get_creation_date_from_path(&self.image_path))
+            .get_or_init(|| exif_processing::get_creation_date_from_path(&self.photo_file))
     }
 
     fn exif(&self, keys: &[&str]) -> Option<&str> {
         let exif = self.exif.get_or_init(|| {
-            exif_processing::read_exif_without_caching(&self.image_path).unwrap_or_default()
+            exif_processing::read_exif_without_caching(&self.photo_file).unwrap_or_default()
         });
         keys.iter()
             .filter_map(|key| exif.get(*key))
@@ -611,7 +645,7 @@ impl NamingSource {
                 };
                 let date = match field.token {
                     Token::Capture => *self.capture(),
-                    Token::FileDate => exif_processing::file_date(&self.image_path)?,
+                    Token::FileDate => exif_processing::file_date(&self.photo_file)?,
                     _ => Local::now().naive_local(),
                 };
                 Some(format_date(&date, format))
@@ -801,6 +835,20 @@ mod tests {
         assert_eq!(stem("{capture:YYYY-MM-DD_hhmm}"), "2026-05-03_0030");
         assert_eq!(stem("{date:DD MMM YY}"), "03 May 26");
         assert_eq!(stem("{date:MMMM}"), "May");
+    }
+
+    #[test]
+    fn only_exif_and_file_date_tokens_read_the_photo_file() {
+        let reads = |template: &str| Template::parse(template).template.reads_photo_file();
+        assert!(!reads(
+            "{original_filename}_{seq:4}_{date:YYYY-MM-DD}_{text}"
+        ));
+        assert!(!reads("{filename}_{rating}_{label}_{today}"));
+        for token in [
+            "camera", "lens", "iso", "focal", "aperture", "shutter", "filedate",
+        ] {
+            assert!(reads(&format!("{{date}}_{{{token}}}")), "{token}");
+        }
     }
 
     #[test]
