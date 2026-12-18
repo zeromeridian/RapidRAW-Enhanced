@@ -18,9 +18,15 @@ import { computeSortedLibrary } from './useSortedLibrary';
 import { mergeXmpImageStacks } from '../utils/imageStacks';
 import { createProvisionalFolderTrees, mergeRefreshedFolderTrees } from '../utils/folderTreeCache';
 import { displayTag } from '../utils/keywords';
-import { findAlbum } from '../utils/albums';
+import { findAlbum, refreshPreviousImport } from '../utils/albums';
 import { ratingsOf } from '../utils/libraryFilters';
-import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX, SMART_ALBUM_VIEW_PREFIX, isPathWithin } from '../utils/libraryViews';
+import {
+  ALBUM_VIEW_PREFIX,
+  KEYWORD_VIEW_PREFIX,
+  PREVIOUS_IMPORT_VIEW,
+  SMART_ALBUM_VIEW_PREFIX,
+  isPathWithin,
+} from '../utils/libraryViews';
 import { findSmartAlbum, getSmartAlbumPaths, refreshSmartAlbums } from '../utils/smartAlbums';
 
 interface CatalogFolderSnapshot {
@@ -191,7 +197,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
   const folderLoadGenerationRef = useRef(0);
   const folderListingCacheRef = useRef<FolderListingCache>(new Map());
   const committedListingRef = useRef<CommittedListing | null>(null);
-  const smartAlbumRefreshRef = useRef(0);
+  const collectionRefreshRef = useRef(0);
   // The grid scroll the view Back or Forward is opening had when it was left.
   const restoredScrollTopRef = useRef(0);
   const {
@@ -789,9 +795,44 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
   );
 
   /**
-   * Keeps an open smart album current as the library index, its rules or the albums change: photos that joined or
-   * left it are listed or dropped in place, keeping the scroll position and the rest of the selection.
+   * Lists `paths` in place in the open collection view `viewPath`, keeping the scroll position and the rest of the
+   * selection: photos that joined are read and listed, photos that left are dropped. `rereadShown` reads the photos
+   * already listed again too; otherwise they stay as listed.
    */
+  const relistCollectionView = useCallback(async (viewPath: string, paths: string[], rereadShown: boolean) => {
+    const { setLibrary } = useLibraryStore.getState();
+    const shownPaths = new Set(useLibraryStore.getState().imageList.map((image) => image.path));
+    const folderLoadGeneration = folderLoadGenerationRef.current;
+    // Only the newest refresh applies: an earlier, slower read must not replace a later one.
+    const refresh = ++collectionRefreshRef.current;
+    const files = await invoke<ImageFile[]>(Invokes.GetAlbumImages, {
+      paths: rereadShown ? paths : paths.filter((path) => !shownPaths.has(path)),
+    });
+    if (folderLoadGenerationRef.current !== folderLoadGeneration || collectionRefreshRef.current !== refresh) return;
+    mergeImportedXmpStacks(files);
+    const kept = new Set(paths);
+    const { imageList } = useLibraryStore.getState();
+    const listedPaths = new Set(imageList.map((image) => image.path));
+    // Photos still listed keep the EXIF already read; only joining photos are read.
+    const listed = rereadShown
+      ? mergeKnownImageState(files, imageList)
+      : [...imageList.filter((image) => kept.has(image.path)), ...files.filter((file) => !listedPaths.has(file.path))];
+    setLibrary((state) => ({
+      imageList: listed,
+      imageRatings: ratingsOf(listed),
+      currentFolderPath: viewPath,
+      multiSelectedPaths: state.multiSelectedPaths.filter((path) => kept.has(path)),
+      libraryActivePath: state.libraryActivePath && kept.has(state.libraryActivePath) ? state.libraryActivePath : null,
+    }));
+    void readMissingExifInBackground(
+      pathsWithoutExif(rereadShown ? listed : files),
+      () =>
+        folderLoadGenerationRef.current === folderLoadGeneration &&
+        useLibraryStore.getState().currentFolderPath === viewPath,
+    );
+  }, []);
+
+  /** Keeps an open smart album current as the library index, its rules or the albums change. */
   const refreshSmartAlbumView = useCallback(async () => {
     const { activeSmartAlbumId, smartAlbums, imageList, currentFolderPath, setLibrary } = useLibraryStore.getState();
     const smartAlbum = activeSmartAlbumId ? findSmartAlbum(smartAlbums, activeSmartAlbumId) : null;
@@ -804,29 +845,32 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       if (currentFolderPath !== viewPath) setLibrary({ currentFolderPath: viewPath });
       return;
     }
-    const folderLoadGeneration = folderLoadGenerationRef.current;
-    // Only the newest refresh applies: an earlier, slower read must not replace a later one.
-    const refresh = ++smartAlbumRefreshRef.current;
-    const files = await invoke<ImageFile[]>(Invokes.GetAlbumImages, { paths });
-    if (folderLoadGenerationRef.current !== folderLoadGeneration || smartAlbumRefreshRef.current !== refresh) return;
-    mergeImportedXmpStacks(files);
-    // Photos still in the album keep the EXIF already read; only joining photos are read.
-    const listed = mergeKnownImageState(files, useLibraryStore.getState().imageList);
-    const kept = new Set(paths);
-    setLibrary((state) => ({
-      imageList: listed,
-      imageRatings: ratingsOf(listed),
-      currentFolderPath: viewPath,
-      multiSelectedPaths: state.multiSelectedPaths.filter((path) => kept.has(path)),
-      libraryActivePath: state.libraryActivePath && kept.has(state.libraryActivePath) ? state.libraryActivePath : null,
-    }));
-    void readMissingExifInBackground(
-      pathsWithoutExif(listed),
-      () =>
-        folderLoadGenerationRef.current === folderLoadGeneration &&
-        useLibraryStore.getState().currentFolderPath === viewPath,
-    );
-  }, []);
+    await relistCollectionView(viewPath, paths, true);
+  }, [relistCollectionView]);
+
+  /** Shows the photos of the last import (Plan item 138), read again from the backend. */
+  const handleSelectPreviousImport = useCallback(
+    async (preserveEditor = false, skipHistory = false) => {
+      if (!skipHistory) {
+        useLibraryStore.getState().pushNavHistory({ type: 'previousImport', path: PREVIOUS_IMPORT_VIEW });
+      }
+      await loadImageCollection(PREVIOUS_IMPORT_VIEW, refreshPreviousImport, NO_COLLECTION, preserveEditor);
+    },
+    [loadImageCollection],
+  );
+
+  /**
+   * Keeps an open Previous Import current: while an import runs only its new photos are read; once it ends
+   * (`rereadShown`) all are, with the keywords and creator the import gave them.
+   */
+  const refreshPreviousImportView = useCallback(
+    async (rereadShown: boolean) => {
+      const { currentFolderPath, previousImportPaths } = useLibraryStore.getState();
+      if (currentFolderPath !== PREVIOUS_IMPORT_VIEW) return;
+      await relistCollectionView(PREVIOUS_IMPORT_VIEW, previousImportPaths ?? [], rereadShown);
+    },
+    [relistCollectionView],
+  );
 
   /**
    * Shows every library image carrying the stored tags: all of them with the search's AND, any with OR. A
@@ -880,11 +924,13 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
         handleSelectKeyword(target.keywords!, false, true);
       } else if (target.type === 'smartAlbum') {
         handleSelectSmartAlbum(target.path, false, true);
+      } else if (target.type === 'previousImport') {
+        handleSelectPreviousImport(false, true);
       } else {
         handleSelectAlbum(target.path, target.albumName!, target.images!, false, true);
       }
     },
-    [handleSelectSubfolder, handleSelectAlbum, handleSelectSmartAlbum, handleSelectKeyword],
+    [handleSelectSubfolder, handleSelectAlbum, handleSelectSmartAlbum, handleSelectKeyword, handleSelectPreviousImport],
   );
 
   /** Leaves an album or keyword view for the folder shown before it, or the first library folder. */
@@ -1118,6 +1164,8 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
         } else {
           await handleSelectSubfolder(rootFolders[0], false, undefined, false);
         }
+      } else if (pathToSelect === PREVIOUS_IMPORT_VIEW) {
+        await handleSelectPreviousImport();
       } else if (pathToSelect && pathToSelect.startsWith(KEYWORD_VIEW_PREFIX)) {
         // Settings saved before several keywords hold one `activeKeyword`.
         const keywords: string[] = folderState?.activeKeywords?.length
@@ -1153,6 +1201,8 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     handleSelectAlbum,
     handleSelectSmartAlbum,
     refreshSmartAlbumView,
+    handleSelectPreviousImport,
+    refreshPreviousImportView,
     handleSelectKeyword,
     handleLeaveCollectionView,
     handleOpenFolder,

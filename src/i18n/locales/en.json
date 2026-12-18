@@ -1596,6 +1596,8 @@
       "alreadyInAlbum": "Already in {{album}}",
       "published": "Published album",
       "noTargetAlbum": "No target album. Right-click an album and choose Set as Target Album.",
+      "previousImport": "Previous Import",
+      "previousImportTooltip": "The photos of the last import. Each import replaces them.",
       "removedFromAlbum_one": "{{count}} photo removed from {{album}}",
       "removedFromAlbum_other": "{{count}} photos removed from {{album}}",
       "targetAlbum": "Target album"

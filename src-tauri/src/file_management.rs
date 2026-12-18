@@ -2864,10 +2864,11 @@ pub fn sort_album_tree(items: &mut [AlbumItem]) {
 /// Serializes every read-modify-write of the album file, so concurrent
 /// updates (adding photos, renames, deletions, the panel saving its tree)
 /// cannot interleave and lose one another. Only the commands below take it;
-/// they share the unlocked `read_albums` and `write_albums`.
+/// they share the unlocked `read_albums` and `write_albums`. Previous Import
+/// (`previous_import`) takes it too, as it follows the same path changes.
 static ALBUMS_LOCK: Mutex<()> = Mutex::new(());
 
-fn lock_albums() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn lock_albums() -> std::sync::MutexGuard<'static, ()> {
     ALBUMS_LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -2984,48 +2985,7 @@ pub(crate) fn sync_album_path_changes(
             for node in nodes.iter_mut() {
                 match node {
                     AlbumItem::Album { images, .. } => {
-                        let mut new_images = Vec::new();
-
-                        for img in images.drain(..) {
-                            let current_img = match moved_album_path(&img, renames, folder_rename) {
-                                Some(moved) => {
-                                    *changed = true;
-                                    moved
-                                }
-                                None => img,
-                            };
-
-                            let mut is_deleted = false;
-                            if let Some(d) = deletions {
-                                if d.contains(&current_img) {
-                                    is_deleted = true;
-                                } else {
-                                    let img_path = Path::new(&current_img);
-                                    for del_path_str in d {
-                                        let del_path = Path::new(del_path_str);
-                                        if img_path.starts_with(del_path) {
-                                            is_deleted = true;
-                                            break;
-                                        }
-
-                                        if let Some((base_path, _)) =
-                                            current_img.rsplit_once("?vc=")
-                                            && base_path == del_path_str
-                                        {
-                                            is_deleted = true;
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-
-                            if !is_deleted {
-                                new_images.push(current_img);
-                            } else {
-                                *changed = true;
-                            }
-                        }
-                        *images = new_images;
+                        *changed |= follow_path_changes(images, renames, deletions, folder_rename);
                     }
                     AlbumItem::Group { children, .. } => {
                         process_nodes(children, renames, deletions, folder_rename, changed);
@@ -3040,6 +3000,9 @@ pub(crate) fn sync_album_path_changes(
             let _ = write_albums(&albums_path, tree);
         }
     }
+    crate::previous_import::follow_path_changes(app_handle, |images| {
+        follow_path_changes(images, renames, deletions, folder_rename)
+    });
     drop(guard);
     // The publish records follow the same moves, after the album file is free.
     if renames.is_some() || folder_rename.is_some() {
@@ -3047,6 +3010,49 @@ pub(crate) fn sync_album_path_changes(
             moved_album_path(path, renames, folder_rename)
         });
     }
+}
+
+/// Moves an album's photos along with renames and drops the deleted ones (a
+/// deleted folder takes its photos, a deleted original its virtual copies);
+/// true when anything changed.
+fn follow_path_changes(
+    images: &mut Vec<String>,
+    renames: Option<&HashMap<String, String>>,
+    deletions: Option<&HashSet<String>>,
+    folder_rename: Option<(&str, &str)>,
+) -> bool {
+    let mut changed = false;
+    let is_deleted = |path: &str| {
+        deletions.is_some_and(|deleted| {
+            deleted.contains(path)
+                || deleted.iter().any(|deleted_path| {
+                    Path::new(path).starts_with(deleted_path)
+                        || path
+                            .rsplit_once("?vc=")
+                            .is_some_and(|(base_path, _)| base_path == deleted_path)
+                })
+        })
+    };
+    let followed = images
+        .drain(..)
+        .filter_map(|image| {
+            let current = match moved_album_path(&image, renames, folder_rename) {
+                Some(moved) => {
+                    changed = true;
+                    moved
+                }
+                None => image,
+            };
+            if is_deleted(&current) {
+                changed = true;
+                None
+            } else {
+                Some(current)
+            }
+        })
+        .collect();
+    *images = followed;
+    changed
 }
 
 /// Where an album photo is after a folder rename and file renames (a virtual
@@ -3112,6 +3118,32 @@ mod moved_album_path_tests {
             moved_album_path("/other/a.arw", Some(&renames), folder),
             None
         );
+    }
+
+    #[test]
+    fn album_photos_follow_renames_and_leave_with_their_deleted_file_or_folder() {
+        let renames = HashMap::from([(joined("/a", "1.arw"), joined("/a", "one.arw"))]);
+        let deletions = HashSet::from([joined("/a", "2.arw"), "/gone".to_owned()]);
+        let mut images = vec![
+            joined("/a", "1.arw"),
+            joined("/a", "2.arw"),
+            format!("{}?vc=7f", joined("/a", "2.arw")),
+            joined("/gone", "3.arw"),
+            joined("/a", "4.arw"),
+        ];
+        assert!(follow_path_changes(
+            &mut images,
+            Some(&renames),
+            Some(&deletions),
+            None
+        ));
+        assert_eq!(images, [joined("/a", "one.arw"), joined("/a", "4.arw")]);
+        assert!(!follow_path_changes(
+            &mut images,
+            Some(&renames),
+            Some(&deletions),
+            None
+        ));
     }
 }
 

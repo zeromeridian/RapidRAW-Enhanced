@@ -5,7 +5,8 @@
 //! that is already taken gets a number or is skipped (the import's choice);
 //! a file that fails is reported and the others still import. The import can
 //! be cancelled between files (a photo downloading from a camera also between
-//! its parts) and ends with a report of what happened.
+//! its parts) and ends with a report of what happened. Each imported photo
+//! joins Previous Import (`previous_import`), which every import starts anew.
 //!
 //! Sources are folders, single files, memory cards and cameras mounted as
 //! drives (a `DCIM` folder), and cameras connected over PTP (`camera_import`,
@@ -998,6 +999,10 @@ pub async fn import_files(
     )?;
     let task_slot = state.import_task_token.clone();
     let total = source_paths.len();
+    // Before `import-start`, on which the Library opens Previous Import.
+    if let Err(error) = crate::previous_import::start(&app_handle) {
+        log::warn!("Could not empty Previous Import: {error}");
+    }
     let _ = app_handle.emit("import-start", serde_json::json!({ "total": total }));
     let enable_xmp_sync = load_settings(app_handle.clone())
         .map(|settings| settings.enable_xmp_sync.unwrap_or(false))
@@ -1049,6 +1054,14 @@ pub async fn import_files(
                 Ok(Some(imported)) => {
                     if let Some(folder) = Path::new(&imported.destination).parent() {
                         folders.insert(folder.to_string_lossy().into_owned());
+                    }
+                    if let Err(error) =
+                        crate::previous_import::add(&app_handle, &imported.destination)
+                    {
+                        log::warn!(
+                            "Could not add {} to Previous Import: {error}",
+                            imported.destination
+                        );
                     }
                     report.imported.push(imported);
                 }

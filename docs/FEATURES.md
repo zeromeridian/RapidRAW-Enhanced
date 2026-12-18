@@ -414,8 +414,12 @@ details are in `RELEASE_NOTES.MD`.
   name, capture time and size as a Library photo, as in Lightroom
   Classic; remembered and kept in Import Presets); the
   source's photos in a preview grid by
-  capture day with per-photo and per-day ticks, Check All / Uncheck
-  All, imported in capture order; a remembered
+  capture day with per-photo and per-day ticks (Shift-click ticks or
+  unticks a range, `2.10.0`), Check All / Uncheck All, imported in
+  capture order; Previous Import at the top of the Albums list with the
+  photos of the last import, which the Library opens by itself as an
+  import starts and fills as photos arrive (`2.10.0`; kept across
+  restarts, following renames, moves and deletions); a remembered
   destination (one outside the Library is added to it); date subfolders
   from a list or a custom `YYYY`/`MM`/`MMMM`/`DD` pattern with an
   example path; Copy or Move; a taken name gets a number (shared by

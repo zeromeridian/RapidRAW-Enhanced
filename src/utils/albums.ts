@@ -26,6 +26,13 @@ export const refreshAlbumTree = async (): Promise<AlbumItem[]> => {
   return albumTree;
 };
 
+/** Reads the photos of the last import (Plan item 138) into the store; resolves to them, none before the first. */
+export const refreshPreviousImport = async (): Promise<string[]> => {
+  const previousImportPaths = await invoke<string[] | null>(Invokes.GetPreviousImport);
+  useLibraryStore.getState().setLibrary({ previousImportPaths });
+  return previousImportPaths ?? [];
+};
+
 /** Adds `paths` to an album; resolves to how many were not in it yet. */
 export const addPhotosToAlbum = async (albumId: string, paths: string[]): Promise<number> => {
   const album = findAlbum(useLibraryStore.getState().albumTree, albumId);

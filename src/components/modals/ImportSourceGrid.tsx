@@ -51,7 +51,7 @@ function ImportTile({
   candidate: ImportCandidate;
   isChecked: boolean;
   isDuplicate: boolean;
-  onToggle(): void;
+  onToggle(isRange: boolean): void;
 }) {
   const { t } = useTranslation();
   const tileRef = useRef<HTMLButtonElement>(null);
@@ -95,7 +95,9 @@ function ImportTile({
           : fileName(candidate.path)
       }
       disabled={isDuplicate}
-      onClick={onToggle}
+      onClick={(event) => onToggle(event.shiftKey)}
+      // Shift-click would otherwise select the dialog's text.
+      onMouseDown={(event) => event.shiftKey && event.preventDefault()}
       ref={tileRef}
       type="button"
     >
@@ -148,6 +150,9 @@ export default function ImportSourceGrid({
 
   const dayFormat = useMemo(() => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'full' }), [i18n.language]);
 
+  // The tile clicked last, where a Shift-click range starts.
+  const anchorPathRef = useRef<string | null>(null);
+
   const setPaths = (paths: Array<string>, isOn: boolean) => {
     const next = new Set(checked);
     for (const path of paths) {
@@ -155,6 +160,27 @@ export default function ImportSourceGrid({
       else next.delete(path);
     }
     onCheckedChange(next);
+  };
+
+  /**
+   * Ticks or unticks a photo; with Shift, every photo from the tile clicked last to this one (across
+   * days, suspected duplicates left out) takes this photo's new state.
+   */
+  const togglePhoto = (path: string, isRange: boolean) => {
+    const isOn = !checked.has(path);
+    const order = days.flatMap(({ photos }) => photos.map((photo) => photo.path));
+    const anchor = isRange && anchorPathRef.current ? order.indexOf(anchorPathRef.current) : -1;
+    const clicked = order.indexOf(path);
+    anchorPathRef.current = path;
+    if (anchor < 0) {
+      setPaths([path], isOn);
+      return;
+    }
+    const range = order.slice(Math.min(anchor, clicked), Math.max(anchor, clicked) + 1);
+    setPaths(
+      range.filter((rangePath) => !duplicates.has(rangePath)),
+      isOn,
+    );
   };
 
   if (isScanning) {
@@ -206,7 +232,7 @@ export default function ImportSourceGrid({
                   isChecked={checked.has(photo.path)}
                   isDuplicate={duplicates.has(photo.path)}
                   key={photo.path}
-                  onToggle={() => setPaths([photo.path], !checked.has(photo.path))}
+                  onToggle={(isRange) => togglePhoto(photo.path, isRange)}
                 />
               ))}
             </div>

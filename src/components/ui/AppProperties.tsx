@@ -265,6 +265,7 @@ export enum Invokes {
   GetLibraryIndexPhotos = 'get_library_index_photos',
   AddToAlbum = 'add_to_album',
   GetAlbumImages = 'get_album_images',
+  GetPreviousImport = 'get_previous_import',
 }
 
 export enum ExifOverlay {

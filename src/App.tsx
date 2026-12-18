@@ -74,9 +74,14 @@ import {
   Orientation,
   ThumbnailAspectRatio,
 } from './components/ui/AppProperties';
-import { findAlbum, getAlbumToExport } from './utils/albums';
+import { findAlbum, getAlbumToExport, refreshPreviousImport } from './utils/albums';
 import { findSmartAlbum } from './utils/smartAlbums';
-import { ALBUM_VIEW_PREFIX, KEYWORD_VIEW_PREFIX, SMART_ALBUM_VIEW_PREFIX } from './utils/libraryViews';
+import {
+  ALBUM_VIEW_PREFIX,
+  KEYWORD_VIEW_PREFIX,
+  PREVIOUS_IMPORT_VIEW,
+  SMART_ALBUM_VIEW_PREFIX,
+} from './utils/libraryViews';
 import { clampUiState, readUiState, rememberUiState } from './utils/uiState';
 import { restoreBrushSettings } from './utils/brushSettings';
 import { TOAST_CLASS, TOAST_PROGRESS_CLASS } from './utils/progressToast';
@@ -368,6 +373,8 @@ function App() {
     handleSelectAlbum,
     handleSelectSmartAlbum,
     refreshSmartAlbumView,
+    handleSelectPreviousImport,
+    refreshPreviousImportView,
     handleSelectKeyword,
     handleLeaveCollectionView,
     handleOpenFolder,
@@ -442,6 +449,12 @@ function App() {
       : getLibraryPanel({ isLibraryExportPanelVisible, uiVisibility }, isLibraryGridShown);
 
   const handleLibraryRefresh = useCallback(async () => {
+    // Deleting, renaming or moving photos changes Previous Import's photos too.
+    if (currentFolderPath === PREVIOUS_IMPORT_VIEW) {
+      await handleSelectPreviousImport(true, true);
+      return;
+    }
+    void refreshPreviousImport();
     if (currentFolderPath) {
       if (currentFolderPath.startsWith(KEYWORD_VIEW_PREFIX)) {
         const { activeKeywords } = useLibraryStore.getState();
@@ -469,7 +482,14 @@ function App() {
         await handleSelectSubfolder(currentFolderPath, false, undefined, false, true);
       }
     }
-  }, [currentFolderPath, handleSelectSubfolder, handleSelectAlbum, handleSelectSmartAlbum, handleSelectKeyword]);
+  }, [
+    currentFolderPath,
+    handleSelectSubfolder,
+    handleSelectAlbum,
+    handleSelectSmartAlbum,
+    handleSelectKeyword,
+    handleSelectPreviousImport,
+  ]);
 
   const {
     executeDelete,
@@ -571,6 +591,8 @@ function App() {
   useTauriListeners({
     refreshAllFolderTrees,
     handleSelectSubfolder,
+    handleSelectPreviousImport,
+    refreshPreviousImportView,
     refreshImageList: handleLibraryRefresh,
     markGenerated,
   });
@@ -847,6 +869,7 @@ function App() {
           onAlbumContextMenu={handleAlbumTreeContextMenu}
           onSelectAlbum={handleSelectAlbum}
           onSelectSmartAlbum={(smartAlbumId) => void handleSelectSmartAlbum(smartAlbumId)}
+          onSelectPreviousImport={() => void handleSelectPreviousImport()}
           onFolderSelect={(path) => handleSelectSubfolder(path, false)}
           onToggleFolder={handleToggleFolder}
           onOpenFolder={handleOpenFolder}

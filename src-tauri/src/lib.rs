@@ -78,6 +78,7 @@ mod photo_import;
 mod preset_converter;
 mod preset_file;
 mod preview_jpeg;
+mod previous_import;
 mod raw_processing;
 #[cfg(test)]
 mod reference_benchmark;
@@ -3232,6 +3233,7 @@ pub fn run() {
             photo_import::export_import_presets,
             photo_import::import_import_presets,
             import_duplicates::find_suspected_duplicates,
+            previous_import::get_previous_import,
             file_management::create_virtual_copy,
             file_management::get_albums,
             file_management::save_albums,

@@ -5,6 +5,19 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.10.0-dev-camera-import — 2026-12-18
+
+- Previous Import, as in Lightroom Classic: the photos of your last
+  import are listed at the top of the Albums list (from the first
+  import with this version on). When an import
+  starts, the Library switches to it and shows each photo as it
+  arrives; an open photo in Develop stays open. Each import replaces
+  the list, a cancelled import keeps the photos it imported, and the
+  list stays after a restart and follows renamed, moved and deleted
+  photos.
+- In the Import dialog, Shift-click ticks or unticks every photo from
+  the one clicked before to the one clicked now, also across days.
+
 ## 2.9.0-dev-camera-import — 2026-12-18
 
 - Import can leave out photos you already have: turn on "Don't import

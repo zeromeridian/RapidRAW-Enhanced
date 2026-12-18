@@ -25,6 +25,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  History as PreviousImportIcon,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
@@ -40,7 +41,8 @@ import { useSettingsStore } from '../../store/useSettingsStore';
 import { AlbumItem, Invokes, FolderTreeSort, SortDirection } from '../ui/AppProperties';
 import PublishDestinationIcon from '../ui/PublishDestinationIcon';
 import { toast } from 'react-toastify';
-import { addPhotosToAlbum, forgetMissingAlbums, toastAddedToAlbum } from '../../utils/albums';
+import { addPhotosToAlbum, forgetMissingAlbums, refreshPreviousImport, toastAddedToAlbum } from '../../utils/albums';
+import { PREVIOUS_IMPORT_VIEW } from '../../utils/libraryViews';
 import { AlbumTreeItem, countSmartAlbums, mergeSmartAlbums } from '../../utils/smartAlbums';
 import {
   isLibraryFilesDrag,
@@ -69,6 +71,7 @@ interface FolderTreeProps {
   onFolderSelect(folder: string): void;
   onSelectAlbum(albumId: string, albumName: string, images: string[]): void;
   onSelectSmartAlbum(smartAlbumId: string): void;
+  onSelectPreviousImport(): void;
   onToggleFolder(folder: string): void;
   onOpenFolder(): void;
   onNavBack(): void;
@@ -545,6 +548,57 @@ function AlbumTreeNode({
   );
 }
 
+/**
+ * The photos of the last import (Plan item 138), above the albums. It takes no drops, and right-clicking it shows
+ * the Albums section's menu.
+ */
+function PreviousImportNode({
+  imageCount,
+  isSelected,
+  onSelect,
+  showImageCounts,
+}: {
+  imageCount: number;
+  isSelected: boolean;
+  onSelect(): void;
+  showImageCounts: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Text as="div" color={TextColors.primary} weight={TextWeights.medium}>
+      <div
+        className={clsx(
+          'flex items-center gap-2 p-1.5 compact:py-0.5 compact:text-xs rounded-md transition-colors cursor-pointer',
+          isSelected ? 'bg-surface' : 'hover:bg-card-active',
+        )}
+        data-nav-id={PREVIOUS_IMPORT_VIEW}
+        data-tooltip={t('library.albums.previousImportTooltip')}
+        onClick={onSelect}
+      >
+        <div className="w-5 h-5 flex items-center justify-center p-0.5 text-text-secondary shrink-0">
+          <PreviousImportIcon size={16} />
+        </div>
+        <span className="truncate flex-1 select-none">
+          <span className="truncate">{t('library.albums.previousImport')}</span>
+          {imageCount > 0 && (
+            <Text
+              as="span"
+              variant={TextVariants.small}
+              color={TextColors.secondary}
+              className={clsx(
+                'inline-block ml-1 transition-all ease-in-out duration-300',
+                showImageCounts ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-2',
+              )}
+            >
+              ({imageCount})
+            </Text>
+          )}
+        </span>
+      </div>
+    </Text>
+  );
+}
+
 function TreeNode({
   expandedFolders,
   isExpanded,
@@ -770,6 +824,7 @@ export default function FolderTree({
   onFolderSelect,
   onSelectAlbum,
   onSelectSmartAlbum,
+  onSelectPreviousImport,
   onToggleFolder,
   onOpenFolder,
   onNavBack,
@@ -797,6 +852,7 @@ export default function FolderTree({
     smartAlbums,
     libraryIndex,
     openAlbumId,
+    previousImportPaths,
     expandedAlbumGroups,
     selectedFolderPaths,
     navHistory,
@@ -814,6 +870,7 @@ export default function FolderTree({
       libraryIndex: state.libraryIndex,
       // Album and smart album ids are unique across both.
       openAlbumId: state.activeAlbumId ?? state.activeSmartAlbumId,
+      previousImportPaths: state.previousImportPaths,
       expandedAlbumGroups: state.expandedAlbumGroups,
       selectedFolderPaths: state.selectedFolderPaths,
       navHistory: state.navHistory,
@@ -839,6 +896,7 @@ export default function FolderTree({
       useLibraryStore.getState().setLibrary({ albumTree });
       forgetMissingAlbums(albumTree);
     });
+    void refreshPreviousImport();
   }, []);
 
   const toggleSection = (section: string) => {
@@ -1020,7 +1078,9 @@ export default function FolderTree({
 
   const hasVisiblePinnedTrees = filteredPinnedTrees && filteredPinnedTrees.length > 0;
   const hasVisibleAlbums = filteredAlbumTree && filteredAlbumTree.length > 0;
-  const showAlbumsSection = hasVisibleAlbums || (!isSearching && shownAlbumTree.length === 0);
+  // Previous Import heads the albums once there was an import (Plan item 138); a search shows only matches.
+  const showPreviousImport = previousImportPaths !== null && !isSearching;
+  const showAlbumsSection = hasVisibleAlbums || showPreviousImport || (!isSearching && shownAlbumTree.length === 0);
 
   return (
     <div
@@ -1230,6 +1290,14 @@ export default function FolderTree({
                         }}
                       >
                         <div className="pt-1 pb-2">
+                          {showPreviousImport && (
+                            <PreviousImportNode
+                              imageCount={previousImportPaths.length}
+                              isSelected={selectedPath === PREVIOUS_IMPORT_VIEW}
+                              onSelect={onSelectPreviousImport}
+                              showImageCounts={areImageCountsShown}
+                            />
+                          )}
                           <AnimatePresence>
                             {filteredAlbumTree.map((item) => (
                               <motion.div

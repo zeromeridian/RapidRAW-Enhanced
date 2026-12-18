@@ -14,7 +14,7 @@ import { ColumnWidths } from '../components/panel/MainLibrary';
 
 export interface NavHistoryItem {
   /** A smart album's `path` is its id. */
-  type: 'folder' | 'album' | 'smartAlbum' | 'keyword';
+  type: 'folder' | 'album' | 'smartAlbum' | 'keyword' | 'previousImport';
   path: string;
   albumName?: string;
   images?: string[];
@@ -49,6 +49,8 @@ interface LibraryState {
   libraryIndex: LibraryIndex | null;
   /** The last album whose Publish state was read (`useAlbumPublishStatus`); read it through `getOpenAlbumPublishStatus`. */
   albumPublishStatus: AlbumPublishStatus | null;
+  /** The photos of the last import, in import order (Plan item 138); null before the first import. */
+  previousImportPaths: string[] | null;
 
   // Keyword view: the stored tags whose images are listed (all or any, by the search's AND/OR); empty outside it
   activeKeywords: string[];
@@ -110,6 +112,7 @@ export const useLibraryStore = create<LibraryState>((set) => ({
   activeSmartAlbumId: null,
   libraryIndex: null,
   albumPublishStatus: null,
+  previousImportPaths: null,
 
   activeKeywords: [],
 

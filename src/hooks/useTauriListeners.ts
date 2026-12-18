@@ -12,6 +12,7 @@ import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePublishStore } from '../store/usePublishStore';
 import { toast } from 'react-toastify';
+import { refreshPreviousImport } from '../utils/albums';
 import { autoStackCreatedImages } from '../utils/autoStacking';
 import { BackgroundAiProgress, finishBackgroundAiProgress, showBackgroundAiProgress } from '../utils/backgroundAiToast';
 import { mergeXmpImageStacks } from '../utils/imageStacks';
@@ -35,6 +36,8 @@ interface KeywordJobFinished {
 interface TauriListenerProps {
   refreshAllFolderTrees: () => void;
   handleSelectSubfolder: (path: string, isNewRoot?: boolean, preloadedImages?: any[], expandParents?: boolean) => void;
+  handleSelectPreviousImport: (preserveEditor?: boolean) => Promise<void>;
+  refreshPreviousImportView: (rereadShown: boolean) => Promise<void>;
   refreshImageList: () => void;
   markGenerated: (path: string) => void;
 }
@@ -70,13 +73,29 @@ const isShownInLibrary = (path: string) => {
 export function useTauriListeners({
   refreshAllFolderTrees,
   handleSelectSubfolder,
+  handleSelectPreviousImport,
+  refreshPreviousImportView,
   refreshImageList,
   markGenerated,
 }: TauriListenerProps) {
-  const refs = useRef({ refreshAllFolderTrees, handleSelectSubfolder, refreshImageList, markGenerated });
+  const refs = useRef({
+    refreshAllFolderTrees,
+    handleSelectSubfolder,
+    handleSelectPreviousImport,
+    refreshPreviousImportView,
+    refreshImageList,
+    markGenerated,
+  });
 
   useEffect(() => {
-    refs.current = { refreshAllFolderTrees, handleSelectSubfolder, refreshImageList, markGenerated };
+    refs.current = {
+      refreshAllFolderTrees,
+      handleSelectSubfolder,
+      handleSelectPreviousImport,
+      refreshPreviousImportView,
+      refreshImageList,
+      markGenerated,
+    };
   });
 
   const thumbnailBuffer = useRef<Record<string, string>>({});
@@ -163,6 +182,16 @@ export function useTauriListeners({
       // Coalesce their events so React does not repeatedly scan a very large
       // image list once per animation frame while the user is interacting.
       flushHandle.current = window.setTimeout(flushThumbnailBatch, EVENT_BATCH_INTERVAL_MS);
+    };
+
+    // Photos an import adds to Previous Import are listed in batches, not one read each.
+    let previousImportRefresh: number | null = null;
+    const schedulePreviousImportRefresh = () => {
+      if (previousImportRefresh !== null) return;
+      previousImportRefresh = window.setTimeout(() => {
+        previousImportRefresh = null;
+        if (isEffectActive) void refs.current.refreshPreviousImportView(false);
+      }, EVENT_BATCH_INTERVAL_MS);
     };
 
     /** The progress, ready, error and cancelled events of an AI result that replaces the base image. */
@@ -424,13 +453,29 @@ export function useTauriListeners({
         if (isEffectActive) useProcessStore.getState().setExportState({ status: Status.Cancelled, isUploading: false });
       }),
       listen('import-start', (event: any) => {
-        if (isEffectActive)
-          useProcessStore.getState().setImportState({
-            errorMessage: '',
-            path: '',
-            progress: { current: 0, total: event.payload.total },
-            status: Status.Importing,
-          });
+        if (!isEffectActive) return;
+        useProcessStore.getState().setImportState({
+          errorMessage: '',
+          path: '',
+          progress: { current: 0, total: event.payload.total },
+          status: Status.Importing,
+        });
+        // The Library shows Previous Import as it fills (Lightroom Classic); an open editor stays open.
+        const isLibraryGridShown =
+          useUIStore.getState().activeView === 'library' && !useEditorStore.getState().selectedImage;
+        void refs.current
+          .handleSelectPreviousImport(!isLibraryGridShown)
+          // Photos added while it opened.
+          .then(() => refs.current.refreshPreviousImportView(false));
+      }),
+      listen<string>('previous-import-added', (event) => {
+        if (!isEffectActive) return;
+        useLibraryStore.getState().setLibrary((state) => ({
+          previousImportPaths: state.previousImportPaths?.includes(event.payload)
+            ? state.previousImportPaths
+            : [...(state.previousImportPaths ?? []), event.payload],
+        }));
+        schedulePreviousImportRefresh();
       }),
       listen('import-progress', (event: any) => {
         if (isEffectActive)
@@ -458,6 +503,8 @@ export function useTauriListeners({
           if (currentPath && !isCollectionView(currentPath)) {
             refs.current.handleSelectSubfolder(currentPath, false);
           }
+          // Read again with the keywords and creator the import gave its photos at the end.
+          void refreshPreviousImport().then(() => refs.current.refreshPreviousImportView(true));
         }
       }),
       listen('import-error', (event: any) => {
@@ -659,6 +706,7 @@ export function useTauriListeners({
         window.clearTimeout(flushHandle.current);
         flushHandle.current = null;
       }
+      if (previousImportRefresh !== null) window.clearTimeout(previousImportRefresh);
       thumbnailBuffer.current = {};
       ratingBuffer.current = {};
       listeners.forEach((p) => p.then((unlisten) => unlisten()));
