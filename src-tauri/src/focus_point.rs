@@ -15,8 +15,8 @@ use serde::Serialize;
 
 use crate::file_management::parse_virtual_path;
 
-/// Enough for every maker note read here: they sit in the first ~50 KB of the file.
-const READ_LIMIT: u64 = 256 * 1024;
+/// Enough for the EXIF and every maker note read here: they sit in the first ~50 KB of the file.
+pub const READ_LIMIT: u64 = 256 * 1024;
 /// Session results by file, cleared when the map grows past this.
 const CACHE_LIMIT: usize = 1024;
 /// The most values one tag is read with (Canon's AF arrays stay far below).
@@ -189,23 +189,57 @@ fn orient_area(area: FocusArea, orientation: Orientation) -> FocusArea {
     }
 }
 
-/// The focus record of a file's first bytes: a RAF, a JPEG, a CR3 or a TIFF-based RAW.
-fn read_record(data: &[u8]) -> Option<FocusRecord> {
+/// Where a file's first bytes keep their EXIF.
+enum ExifStart<'a> {
+    /// A TIFF structure (IFD0 and its EXIF IFD).
+    Tiff(&'a [u8]),
+    /// A CR3's metadata box, holding CMT1 (IFD0) to CMT4.
+    Cr3(&'a [u8]),
+}
+
+/// The EXIF in a file's first bytes: a RAF, a JPEG, a CR3 or a TIFF-based RAW.
+fn exif_start(data: &[u8]) -> Option<ExifStart<'_>> {
     if data.starts_with(b"FUJIFILMCCD-RAW ") {
         // The embedded JPEG (offset and length at 84 and 88) holds the EXIF.
         let start = be_u32(data, 84)? as usize;
         let end = start
             .checked_add(be_u32(data, 88)? as usize)?
             .min(data.len());
-        return read_jpeg(data.get(start..end)?);
+        return jpeg_exif(data.get(start..end)?).map(ExifStart::Tiff);
     }
     if data.starts_with(&[0xff, 0xd8]) {
-        return read_jpeg(data);
+        return jpeg_exif(data).map(ExifStart::Tiff);
     }
     if data.get(4..8) == Some(b"ftyp") {
-        return read_cr3(data);
+        let moov = find_box(data, b"moov")?;
+        let metadata = boxes(moov)
+            .find(|(kind, body)| kind == b"uuid" && body.starts_with(&CANON_CR3_UUID))?
+            .1
+            .get(16..)?;
+        return Some(ExifStart::Cr3(metadata));
     }
-    read_tiff(data)
+    Some(ExifStart::Tiff(data))
+}
+
+/// The focus record of a file's first bytes.
+fn read_record(data: &[u8]) -> Option<FocusRecord> {
+    match exif_start(data)? {
+        ExifStart::Tiff(tiff) => read_tiff(tiff),
+        ExifStart::Cr3(metadata) => read_cr3(metadata),
+    }
+}
+
+/// The EXIF orientation of a file's first `READ_LIMIT` bytes (a RAF, a JPEG, a CR3 or a
+/// TIFF-based RAW); 1 (upright) when the EXIF has none. Also turns the previews of photos on a
+/// camera upright (`camera_import`, macOS only so far).
+#[cfg(any(target_os = "macos", test))]
+pub fn read_orientation(data: &[u8]) -> Option<u16> {
+    let ifd0 = match exif_start(data)? {
+        ExifStart::Tiff(tiff) => tiff,
+        ExifStart::Cr3(metadata) => find_box(metadata, b"CMT1")?,
+    };
+    let (tiff, ifd0) = Tiff::from_header(ifd0)?;
+    Some(tiff.orientation(ifd0))
 }
 
 fn be_u32(data: &[u8], at: usize) -> Option<u32> {
@@ -214,15 +248,15 @@ fn be_u32(data: &[u8], at: usize) -> Option<u32> {
     ))
 }
 
-/// The EXIF of a JPEG's APP1 segment.
-fn read_jpeg(data: &[u8]) -> Option<FocusRecord> {
+/// The TIFF structure in a JPEG's EXIF (APP1) segment.
+fn jpeg_exif(data: &[u8]) -> Option<&[u8]> {
     let mut at = 2;
     while data.get(at) == Some(&0xff) {
         let marker = *data.get(at + 1)?;
         let length = u16::from_be_bytes(data.get(at + 2..at + 4)?.try_into().ok()?) as usize;
         let segment = data.get(at + 4..at + 2 + length)?;
         if marker == 0xe1 && segment.starts_with(b"Exif\0\0") {
-            return read_tiff(&segment[6..]);
+            return Some(&segment[6..]);
         }
         if marker == 0xda {
             break;
@@ -365,13 +399,9 @@ fn read_canon(note: Tiff, ifd: usize, is_y_down: bool) -> Option<Recorded> {
     (!areas.is_empty()).then_some(Recorded::Areas(areas))
 }
 
-/// A CR3: the orientation and model from CMT1 (IFD0) and the Canon maker note in CMT3.
-fn read_cr3(data: &[u8]) -> Option<FocusRecord> {
-    let moov = find_box(data, b"moov")?;
-    let metadata = boxes(moov)
-        .find(|(kind, body)| kind == b"uuid" && body.starts_with(&CANON_CR3_UUID))?
-        .1
-        .get(16..)?;
+/// A CR3's metadata box: the orientation and model from CMT1 (IFD0) and the Canon maker note
+/// in CMT3.
+fn read_cr3(metadata: &[u8]) -> Option<FocusRecord> {
     let (ifd0_tiff, ifd0) = Tiff::from_header(find_box(metadata, b"CMT1")?)?;
     let (note, note_ifd) = Tiff::from_header(find_box(metadata, b"CMT3")?)?;
     let model = ifd0_tiff.text_tag(ifd0, TAG_MODEL).unwrap_or_default();
@@ -768,6 +798,14 @@ mod tests {
         let areas = areas_of(&raf([1500, 1000], 8), 4000, 6000);
         assert_eq!(areas.len(), 1);
         assert_area(areas[0], (0.25, 0.75, 0.0, 0.0));
+    }
+
+    #[test]
+    fn orientation_is_read_from_raf_and_tiff() {
+        assert_eq!(read_orientation(&raf([1500, 1000], 6)), Some(6));
+        let orf = tiff_with_note(true, "OM Digital Solutions", 8, &om_system_note(&[0; 10]));
+        assert_eq!(read_orientation(&orf), Some(8));
+        assert_eq!(read_orientation(b"not a photo"), None);
     }
 
     /// AFInfo2 with three points, the second in focus: centred coordinates, Y up.

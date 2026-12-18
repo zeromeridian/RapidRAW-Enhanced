@@ -23,6 +23,7 @@ mod blend_pad;
 mod blocking_command;
 mod cache_codec;
 mod cache_utils;
+mod camera_import;
 mod capture_sharpening;
 mod colour_profile;
 mod culling;

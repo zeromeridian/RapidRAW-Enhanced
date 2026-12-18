@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
-import { Files, FolderOpen, HardDrive, ImageOff, X } from 'lucide-react';
+import { Camera, Files, FolderOpen, HardDrive, ImageOff, X } from 'lucide-react';
 import clsx from 'clsx';
 import Dropdown from '../ui/Dropdown';
 import PanelHeader from '../ui/PanelHeader';
@@ -147,6 +147,9 @@ export default function ImportSettingsModal({
     source && !source.isFiles && source.paths.length === 1
       ? volumes.find((volume) => volume.path === source.paths[0])
       : undefined;
+  // Nothing on a camera connected over PTP is changed: it always imports as a Copy.
+  const isCameraSource = !!activeVolume?.isCamera;
+  const importMode = isCameraSource ? ImportMode.Copy : mode;
 
   useEffect(() => {
     if (isOpen) {
@@ -281,7 +284,7 @@ export default function ImportSettingsModal({
         filenameTexts: filenameTexts ?? [],
         organizeByDate,
         dateFolderFormat,
-        deleteAfterImport: mode === ImportMode.Move,
+        deleteAfterImport: importMode === ImportMode.Move,
         nameClash,
         monthNames: months,
         keywords,
@@ -305,7 +308,7 @@ export default function ImportSettingsModal({
     organizeByDate,
     dateFolderFormat,
     destination,
-    mode,
+    importMode,
     nameClash,
     includeSubfolders,
     months,
@@ -407,12 +410,12 @@ export default function ImportSettingsModal({
                 {volumes.map((volume) => (
                   <button
                     className={panelButtonClass(activeVolume?.path === volume.path)}
-                    data-tooltip={volume.path}
+                    data-tooltip={volume.isCamera ? t('modals.importSettings.cameraSource') : volume.path}
                     key={volume.path}
                     onClick={() => setSource({ paths: [volume.path], isFiles: false })}
                     type="button"
                   >
-                    <HardDrive size={16} />
+                    {volume.isCamera ? <Camera size={16} /> : <HardDrive size={16} />}
                     {volume.name}
                   </button>
                 ))}
@@ -424,7 +427,8 @@ export default function ImportSettingsModal({
                   <Files size={16} />
                   {t('modals.importSettings.sourceFiles')}
                 </button>
-                {source && !source.isFiles && (
+                {/* A camera always lists the photos of all its folders. */}
+                {source && !source.isFiles && !isCameraSource && (
                   <div className="ml-auto">
                     <Switch
                       checked={includeSubfolders}
@@ -441,7 +445,7 @@ export default function ImportSettingsModal({
                     as="div"
                     variant={TextVariants.small}
                     className="min-w-0 flex-1 truncate font-mono"
-                    data-tooltip={source.paths.join('\n')}
+                    data-tooltip={isCameraSource ? t('modals.importSettings.cameraSource') : source.paths.join('\n')}
                   >
                     {sourceLabel}
                   </Text>
@@ -526,12 +530,19 @@ export default function ImportSettingsModal({
                   onChange={setMode}
                   options={[
                     { value: ImportMode.Copy, label: t('modals.importSettings.modeCopy') },
-                    { value: ImportMode.Move, label: t('modals.importSettings.modeMove') },
+                    {
+                      value: ImportMode.Move,
+                      label: t('modals.importSettings.modeMove'),
+                      disabled: isCameraSource,
+                    },
                   ]}
-                  value={mode}
+                  value={importMode}
                 />
-                {mode === ImportMode.Move && (
+                {importMode === ImportMode.Move && (
                   <Text variant={TextVariants.small}>{t('modals.importSettings.deleteWarning')}</Text>
+                )}
+                {isCameraSource && (
+                  <Text variant={TextVariants.small}>{t('modals.importSettings.cameraCopyOnly')}</Text>
                 )}
                 <div className="flex items-center gap-2">
                   <Text as="div" className="flex-1 min-w-0 break-all font-mono bg-bg-primary rounded-md px-3 py-2">

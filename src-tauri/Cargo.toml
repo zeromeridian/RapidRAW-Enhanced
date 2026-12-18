@@ -151,6 +151,11 @@ objc = "0.2"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGImage", "CGDataProvider"] }
 objc2-image-io = { version = "0.3.2", default-features = false, features = ["std", "CGImageSource", "objc2-core-graphics"] }
+# Import from cameras connected over PTP (src/camera_import/macos.rs), as Image Capture does.
+objc2 = "0.6.4"
+block2 = "0.6.2"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSObject", "NSString", "NSValue"] }
+objc2-image-capture-core = { version = "0.3.2", default-features = false, features = ["std", "block2", "libc", "objc2-core-graphics", "ICCameraDevice", "ICCameraFile", "ICCameraFolder", "ICCameraItem", "ICDevice", "ICDeviceBrowser"] }
 
 # The HEIF tests encode real HEIC files with ImageIO.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

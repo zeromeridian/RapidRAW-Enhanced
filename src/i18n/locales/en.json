@@ -2847,6 +2847,8 @@
       "title": "Merge to HDR"
     },
     "importSettings": {
+      "cameraCopyOnly": "Photos on a camera are always copied; nothing on the camera is changed.",
+      "cameraSource": "Camera connected over USB",
       "cancel": "Cancel",
       "chooseDestination": "Choose…",
       "customFormat": "Custom…",

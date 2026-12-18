@@ -6,8 +6,9 @@
 //! a file that fails is reported and the others still import. The import can
 //! be cancelled between files and ends with a report of what happened.
 //!
-//! Sources are folders, single files, or memory cards and cameras mounted as
-//! drives (a `DCIM` folder); the dialog lists their photos by capture time
+//! Sources are folders, single files, memory cards and cameras mounted as
+//! drives (a `DCIM` folder), and cameras connected over PTP (`camera_import`,
+//! named by `camera://` ids); the dialog lists their photos by capture time
 //! (`scan_import_source`) with small previews (`generate_import_thumbnail`).
 //! Everything read from a source goes through `without_file_mapping`: a card
 //! or camera unplugged mid-read must fail the read, not end the app.
@@ -33,6 +34,7 @@ use crate::android_integration::{
 };
 use crate::app_settings::load_settings;
 use crate::app_state::{cancel_task, start_cancellable_task};
+use crate::camera_import;
 use crate::exif_processing;
 use crate::file_management::{
     encode_thumbnail, generate_filename_from_template, generate_thumbnail_data,
@@ -63,19 +65,31 @@ const IMPORT_THUMBNAIL_SIZE: u32 = 400;
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportCandidate {
+    /// Its path, or its `camera://` id on a camera connected over PTP.
     pub path: String,
     /// The capture time as the camera recorded it (`YYYY-MM-DDTHH:MM:SS`; else the file's time).
     pub capture_time: String,
 }
 
-/// A memory card or camera mounted as a drive.
+impl ImportCandidate {
+    pub fn new(path: String, capture_time: NaiveDateTime) -> Self {
+        Self {
+            path,
+            capture_time: capture_time.format("%Y-%m-%dT%H:%M:%S").to_string(),
+        }
+    }
+}
+
+/// A memory card or camera mounted as a drive, or a camera connected over PTP.
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportVolume {
-    /// The drive's name, e.g. `EOS_DIGITAL`.
+    /// The drive's name, e.g. `EOS_DIGITAL`, or the camera's, e.g. `X-M5`.
     pub name: String,
-    /// Its `DCIM` folder.
+    /// Its `DCIM` folder, or the camera's `camera://` id.
     pub path: String,
+    /// A camera connected over PTP: nothing on it is changed, so it imports as a Copy.
+    pub is_camera: bool,
 }
 
 fn is_hidden(name: &std::ffi::OsStr) -> bool {
@@ -118,10 +132,11 @@ fn find_import_files(
 }
 
 /// Lists the photos in `paths` (folders, with subfolders when `recursive`,
-/// or files) in capture order, then by path. A newer scan stops this one,
-/// which then returns what it found so far (the dialog ignores it). Capture
-/// times are read on a pool of the scan's own, so thumbnail or metadata
-/// work on the shared rayon pool cannot hold it up.
+/// or files; a camera's `camera://` id lists all its photos) in capture
+/// order, then by path. A newer scan stops this one, which then returns what
+/// it found so far (the dialog ignores it). Capture times are read on a pool
+/// of the scan's own, so thumbnail or metadata work on the shared rayon pool
+/// cannot hold it up.
 #[tauri::command]
 pub async fn scan_import_source(
     paths: Vec<String>,
@@ -137,27 +152,36 @@ pub async fn scan_import_source(
         let state = app_handle.state::<AppState>();
         let is_current = || state.import_scan_generation.load(Ordering::SeqCst) == scan;
         let started = Instant::now();
-        let sources: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+        let (cameras, sources): (Vec<&String>, Vec<&String>) = paths
+            .iter()
+            .partition(|path| camera_import::is_camera_id(path));
+        let mut candidates = Vec::new();
+        for camera in cameras {
+            candidates.extend(camera_import::list_photos(
+                camera,
+                &is_current,
+                &app_handle,
+            )?);
+        }
+        let sources: Vec<PathBuf> = sources.into_iter().map(PathBuf::from).collect();
         let files = find_import_files(&sources, recursive, is_current);
         let listed_ms = started.elapsed().as_millis();
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(IMPORT_SCAN_THREADS)
             .build()
             .map_err(|error| error.to_string())?;
-        let mut candidates: Vec<ImportCandidate> = pool.install(|| {
+        candidates.extend(pool.install(|| {
             files
                 .par_iter()
                 .filter(|_| is_current())
-                .map(|path| ImportCandidate {
-                    path: path.to_string_lossy().into_owned(),
-                    capture_time: without_file_mapping(|| {
-                        exif_processing::get_creation_date_from_path(path)
-                    })
-                    .format("%Y-%m-%dT%H:%M:%S")
-                    .to_string(),
+                .map(|path| {
+                    ImportCandidate::new(
+                        path.to_string_lossy().into_owned(),
+                        without_file_mapping(|| exif_processing::get_creation_date_from_path(path)),
+                    )
                 })
-                .collect()
-        });
+                .collect::<Vec<_>>()
+        }));
         candidates.sort_by(|a, b| {
             a.capture_time
                 .cmp(&b.capture_time)
@@ -176,15 +200,15 @@ pub async fn scan_import_source(
     .map_err(|error| error.to_string())?
 }
 
-/// The mounted drives with a `DCIM` folder: memory cards, and cameras that
-/// connect as a drive (USB mass storage). Cameras that connect only over
-/// PTP/MTP are not drives and are not listed (`IMPORT_PLAN.md` decision 14).
+/// The mounted drives with a `DCIM` folder (memory cards, and cameras that
+/// connect as a drive), then the cameras connected over PTP
+/// (`camera_import`).
 #[tauri::command]
-pub async fn list_import_volumes() -> Result<Vec<ImportVolume>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+pub async fn list_import_volumes(app_handle: AppHandle) -> Result<Vec<ImportVolume>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
         let disks = Disks::new_with_refreshed_list();
         let mut seen = HashSet::new();
-        disks
+        let mut volumes: Vec<ImportVolume> = disks
             .list()
             .iter()
             .filter_map(|disk| {
@@ -206,9 +230,12 @@ pub async fn list_import_volumes() -> Result<Vec<ImportVolume>, String> {
                 Some(ImportVolume {
                     name,
                     path: dcim.to_string_lossy().into_owned(),
+                    is_camera: false,
                 })
             })
-            .collect()
+            .collect();
+        volumes.extend(camera_import::list_cameras(&app_handle));
+        volumes
     })
     .await
     .map_err(|error| error.to_string())
@@ -217,12 +244,19 @@ pub async fn list_import_volumes() -> Result<Vec<ImportVolume>, String> {
 /// A small JPEG of the photo at `path` for the Import dialog's grid: its
 /// Library thumbnail when one is cached (a photo already in the Library),
 /// else made like one (the embedded preview of an unedited RAW), not cached.
+/// A photo on a camera connected over PTP shows the preview the camera sends.
 #[tauri::command]
 pub async fn generate_import_thumbnail(
     path: String,
     app_handle: AppHandle,
 ) -> Result<Response, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        if camera_import::is_camera_id(&path) {
+            let image = camera_import::thumbnail(&path, IMPORT_THUMBNAIL_SIZE, &app_handle)?;
+            return encode_thumbnail(&image, IMPORT_THUMBNAIL_SIZE)
+                .map(Response::new)
+                .map_err(|error| error.to_string());
+        }
         if let Some(cached) = get_cached_thumbnail_image(&path, &app_handle) {
             return encode_thumbnail(&cached, IMPORT_THUMBNAIL_SIZE)
                 .map(Response::new)
@@ -619,6 +653,10 @@ fn read_source(source: &str) -> Result<ImportSource, String> {
             kind: ImportSourceKind::Bytes(bytes),
         });
     }
+    // Phase 1 of Plan item 138 lists and previews a camera's photos; phase 2 imports them.
+    if camera_import::is_camera_id(source) {
+        return Err("Importing from a camera connected over USB is not available yet.".to_string());
+    }
     let (path, sidecar) = parse_virtual_path(source);
     if !path.exists() {
         return Err(format!("Source file not found: {source}"));
@@ -976,8 +1014,10 @@ pub async fn preview_import_folder(
         let Some(path) = path else {
             return String::new();
         };
-        let (path, _) = parse_virtual_path(&path);
-        let date = without_file_mapping(|| exif_processing::get_creation_date_from_path(&path));
+        let date = camera_import::capture_time(&path).unwrap_or_else(|| {
+            let (path, _) = parse_virtual_path(&path);
+            without_file_mapping(|| exif_processing::get_creation_date_from_path(&path))
+        });
         date_subfolder(&pattern, date, &month_names)
             .to_string_lossy()
             .into_owned()

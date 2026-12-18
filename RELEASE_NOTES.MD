@@ -5,6 +5,37 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.7.3-dev-camera-import — 2026-12-18
+
+- Portrait RAW photos on a camera connected over USB are now shown
+  upright in Import: ThisIsRAW reads the orientation from the start of
+  the photo, as it does for photos on a drive.
+
+## 2.7.2-dev-camera-import — 2026-12-18
+
+- Portrait photos on a camera connected over USB are now shown upright
+  in Import: the photo's orientation is read from the camera.
+- HEIF photos on such a camera now show a preview: the camera sends
+  none, so ThisIsRAW reads the photo and makes one.
+
+## 2.7.1-dev-camera-import — 2026-12-18
+
+- Previews of HEIF photos on a camera connected over USB now show
+  instead of an empty tile, and portrait photos are shown upright.
+- iPhones and iPads are no longer listed as cameras in Import and no
+  longer open it when connected.
+
+## 2.7.0-dev-camera-import — 2026-12-18
+
+- On macOS, a camera connected over USB that does not show up as a drive
+  (such as the Fujifilm X-M5) now appears in Import as a source, with a
+  camera icon. Connecting it opens Import by itself, like a memory card.
+  Its photos are listed by capture time with previews from the camera.
+- Photos on a camera are always copied: Move is not available for a
+  camera, and nothing on it is changed.
+- Importing the photos from such a camera comes in the next version;
+  for now Import reports that it is not available yet.
+
 ## 2.6.3-fix-upstream-batch-2 — 2026-12-18
 
 - Keywords added by AI tagging now look different from your own

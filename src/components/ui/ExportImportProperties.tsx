@@ -249,11 +249,13 @@ export interface ImportCandidate {
   captureTime: string;
 }
 
-/** Rust `ImportVolume`: a memory card or camera mounted as a drive. */
+/** Rust `ImportVolume`: a memory card or camera mounted as a drive, or a camera connected over PTP. */
 export interface ImportVolume {
   name: string;
-  /** Its `DCIM` folder. */
+  /** Its `DCIM` folder, or the camera's `camera://` id. */
   path: string;
+  /** A camera connected over PTP: nothing on it is changed, so it imports as a Copy. */
+  isCamera: boolean;
 }
 
 /** Rust `ImportIssueKind`. */

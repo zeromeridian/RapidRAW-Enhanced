@@ -60,8 +60,12 @@ pub async fn preview_filename_template(
     tauri::async_runtime::spawn_blocking(move || {
         let parsed = Template::parse(&template);
         let stem = path.map_or_else(String::new, |path| {
-            let source =
+            let mut source =
                 NamingSource::new(&path, 1, 1).with_texts(texts.as_deref().unwrap_or_default());
+            // A photo still on a camera (Import) has the capture time the camera listed.
+            if let Some(date) = crate::camera_import::capture_time(&path) {
+                source = source.with_capture_date(date);
+            }
             file_stem_from_rendered(&parsed.template.render(&source), &source)
         });
         FilenameTemplatePreview {

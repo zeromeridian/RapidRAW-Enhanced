@@ -406,7 +406,9 @@ details are in `RELEASE_NOTES.MD`.
   button in the Library header and Cmd/Ctrl+Shift+I; a source of a
   folder (subfolders optional), single files, or a card or camera drive
   (`DCIM`, found by itself; connecting one opens Import unless turned
-  off in Settings → Library); the source's photos in a preview grid by
+  off in Settings → Library); on macOS also a camera connected over USB
+  that is not a drive (PTP, as Image Capture reads it; Plan item 138,
+  listed and previewed since `2.7.0`, always a Copy); the source's photos in a preview grid by
   capture day with per-photo and per-day ticks, Check All / Uncheck
   All, imported in capture order; a remembered
   destination (one outside the Library is added to it); date subfolders
