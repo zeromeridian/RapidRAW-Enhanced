@@ -11,7 +11,7 @@
 #[cfg(target_os = "macos")]
 mod macos;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
@@ -123,8 +123,44 @@ pub fn list_photos(
     }
 }
 
-/// A preview of the photo `id` from the camera, its long side at most `max_size` pixels.
+/// The cameras an import is reading from. A camera answers one request at a time, so their
+/// previews wait until the import is done (owner 2026-12-18: an import got ≈ 3 MB/s of the
+/// camera's ≈ 27 MB/s while previews loaded).
+static IMPORTING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+
+fn importing() -> std::sync::MutexGuard<'static, HashSet<String>> {
+    IMPORTING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Marks the cameras among an import's sources as importing until dropped.
+pub struct ImportingCameras(HashSet<String>);
+
+impl ImportingCameras {
+    pub fn new(sources: &[String]) -> Self {
+        let cameras: HashSet<String> = sources
+            .iter()
+            .filter_map(|source| camera_of(source))
+            .map(str::to_string)
+            .collect();
+        importing().extend(cameras.iter().cloned());
+        Self(cameras)
+    }
+}
+
+impl Drop for ImportingCameras {
+    fn drop(&mut self) {
+        importing().retain(|camera| !self.0.contains(camera));
+    }
+}
+
+/// A preview of the photo `id` from the camera, its long side at most `max_size` pixels; refused
+/// while an import reads from that camera.
 pub fn thumbnail(id: &str, max_size: u32, app_handle: &AppHandle) -> Result<DynamicImage, String> {
+    if camera_of(id).is_some_and(|camera| importing().contains(camera)) {
+        return Err("The camera is importing; its previews follow once the import is done.".into());
+    }
     #[cfg(target_os = "macos")]
     {
         macos::thumbnail(id, max_size, app_handle)
@@ -137,15 +173,21 @@ pub fn thumbnail(id: &str, max_size: u32, app_handle: &AppHandle) -> Result<Dyna
 }
 
 /// Copies the photo `id` from the camera into the new file `to`, which takes the photo's file
-/// date; nothing on the camera is changed. A failed copy can leave part of the photo in `to`.
-pub fn download(id: &str, to: &Path, app_handle: &AppHandle) -> Result<(), String> {
+/// date; nothing on the camera is changed. Stops with an error between parts of the photo once
+/// `is_cancelled`. A failed or stopped copy can leave part of the photo in `to`.
+pub fn download(
+    id: &str,
+    to: &Path,
+    is_cancelled: &dyn Fn() -> bool,
+    app_handle: &AppHandle,
+) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        macos::download(id, to, app_handle)
+        macos::download(id, to, is_cancelled, app_handle)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (id, to, app_handle);
+        let _ = (id, to, is_cancelled, app_handle);
         Err(UNSUPPORTED.to_string())
     }
 }
@@ -176,6 +218,19 @@ mod tests {
         assert_eq!(camera_of(&camera), Some(camera.as_str()));
         assert_eq!(camera_of("camera://"), None);
         assert_eq!(camera_of("/DCIM/DSCF0001.RAF"), None);
+    }
+
+    #[test]
+    fn an_import_marks_only_its_cameras_until_it_ends() {
+        let camera = camera_id("test-importing");
+        let card = "/Volumes/CARD/DCIM/100_FUJI/B.RAF".to_string();
+        {
+            let _importing =
+                ImportingCameras::new(&[photo_id(&camera, "DCIM/A.RAF"), card.clone()]);
+            assert!(importing().contains(&camera));
+            assert!(!importing().contains(&card));
+        }
+        assert!(!importing().contains(&camera));
     }
 
     #[test]

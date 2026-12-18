@@ -4,7 +4,8 @@
 //! date subfolders, under names from the shared filename template. A name
 //! that is already taken gets a number or is skipped (the import's choice);
 //! a file that fails is reported and the others still import. The import can
-//! be cancelled between files and ends with a report of what happened.
+//! be cancelled between files (a photo downloading from a camera also between
+//! its parts) and ends with a report of what happened.
 //!
 //! Sources are folders, single files, memory cards and cameras mounted as
 //! drives (a `DCIM` folder), and cameras connected over PTP (`camera_import`,
@@ -17,7 +18,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use chrono::{Datelike, NaiveDateTime};
@@ -790,7 +791,12 @@ struct CameraDownload {
 }
 
 impl CameraDownload {
-    fn start(source: &str, folder: &Path, app_handle: &AppHandle) -> Result<Self, String> {
+    fn start(
+        source: &str,
+        folder: &Path,
+        is_cancelled: &dyn Fn() -> bool,
+        app_handle: &AppHandle,
+    ) -> Result<Self, String> {
         let name = Path::new(source).file_name().unwrap_or_default();
         let path = folder.join(format!(
             "{CAMERA_DOWNLOAD_PREFIX}{}",
@@ -801,7 +807,7 @@ impl CameraDownload {
         };
         fs::create_dir_all(folder)
             .map_err(|error| format!("Failed to create destination folder: {error}"))?;
-        camera_import::download(source, &path, app_handle)?;
+        camera_import::download(source, &path, is_cancelled, app_handle)?;
         Ok(download)
     }
 
@@ -837,10 +843,18 @@ struct ImportRun<'a> {
     /// from a camera is downloaded before it is named.
     name_reads_file: bool,
     planner: ImportNamePlanner,
+    /// Set by Cancel; a photo downloading from a camera stops between its parts.
+    cancelled: &'a AtomicBool,
     app_handle: &'a AppHandle,
 }
 
 impl ImportRun<'_> {
+    /// Downloads the photo `source` from its camera into `folder` (`CameraDownload`).
+    fn download(&self, source: &str, folder: &Path) -> Result<CameraDownload, String> {
+        let is_cancelled = || self.cancelled.load(Ordering::SeqCst);
+        CameraDownload::start(source, folder, &is_cancelled, self.app_handle)
+    }
+
     /// A copy imported under a new name remembers the camera's (owner 2026-11-16).
     fn remember_original_name(
         &self,
@@ -873,7 +887,7 @@ impl ImportRun<'_> {
         // Otherwise a photo from a camera is downloaded only once its name is free.
         let downloaded = match kind {
             ImportSourceKind::Camera if self.name_reads_file => {
-                Some(CameraDownload::start(source, &folder, self.app_handle)?)
+                Some(self.download(source, &folder)?)
             }
             _ => None,
         };
@@ -935,7 +949,7 @@ impl ImportRun<'_> {
             ImportSourceKind::Camera => {
                 let download = match downloaded {
                     Some(download) => download,
-                    None => CameraDownload::start(source, &folder, self.app_handle)?,
+                    None => self.download(source, &folder)?,
                 };
                 download.finish(&target)?;
                 let camera_path = Path::new(source);
@@ -1007,8 +1021,10 @@ pub async fn import_files(
                     .iter()
                     .map(|source| parse_virtual_path(source).0),
             ),
+            cancelled: &cancellation_token,
             app_handle: &app_handle,
         };
+        let _importing = camera_import::ImportingCameras::new(&source_paths);
         let mut report = ImportReport {
             destination: destination_folder.clone(),
             total,
@@ -1040,6 +1056,12 @@ pub async fn import_files(
                     kind: ImportIssueKind::NameTaken,
                     message: None,
                 }),
+                // A photo from a camera stops mid-download on Cancel: it was not imported.
+                Err(_) if cancellation_token.load(Ordering::SeqCst) => {
+                    report.cancelled = true;
+                    report.not_started = total - index;
+                    break;
+                }
                 Err(error) => {
                     log::warn!("Failed to import {source}: {error}");
                     report.issues.push(ImportIssue {

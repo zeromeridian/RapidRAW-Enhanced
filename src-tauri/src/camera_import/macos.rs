@@ -9,9 +9,9 @@
 //! on iOS.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
-use std::io::Write;
+use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::{Mutex, mpsc};
 use std::thread;
@@ -35,7 +35,7 @@ use tauri::AppHandle;
 
 use super::{camera_id, camera_of, photo_id};
 use crate::focus_point::{READ_LIMIT, read_orientation};
-use crate::formats::{is_heif_file, is_supported_image_file};
+use crate::formats::{is_heif_file, is_raw_file, is_supported_image_file};
 use crate::image_processing::apply_orientation;
 use crate::photo_import::ImportVolume;
 
@@ -51,6 +51,8 @@ const THUMBNAIL_TIMEOUT: Duration = Duration::from_secs(30);
 const FILE_READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// How much of a photo one read asks the camera for while the photo is downloaded.
 const DOWNLOAD_CHUNK_BYTES: i64 = 16 * 1024 * 1024;
+/// Reads of a download asked for at once: the next one waits at the camera while one is written.
+const DOWNLOAD_PARTS_IN_FLIGHT: usize = 2;
 /// HEIF previews are decoded at full size, so one at a time.
 static HEIF_DECODE: Mutex<()> = Mutex::new(());
 /// How often a worker looks again while it waits for the browser or a camera.
@@ -553,30 +555,67 @@ fn file_facts(cameras: &Cameras, id: &str) -> Result<(i64, Option<SystemTime>), 
     Ok((size, date.as_deref().and_then(system_time)))
 }
 
-pub(super) fn download(id: &str, to: &Path, app_handle: &AppHandle) -> Result<(), String> {
+/// Asks the camera for `length` bytes of photo `id` from `offset`.
+fn request_part(
+    id: &str,
+    offset: i64,
+    length: i64,
+    app_handle: &AppHandle,
+) -> Result<DataAnswer, String> {
+    let photo = id.to_string();
+    on_main(app_handle, move |mtm| {
+        with_cameras(mtm, |cameras| {
+            listed_file(cameras, &photo).map(|file| read_file(&file, offset, length))
+        })
+    })?
+}
+
+/// Keeps `DOWNLOAD_PARTS_IN_FLIGHT` parts asked for, so the camera does not wait while a part is
+/// written; each part is written at its own place, and a short one is asked for again from where
+/// it ended.
+pub(super) fn download(
+    id: &str,
+    to: &Path,
+    is_cancelled: &dyn Fn() -> bool,
+    app_handle: &AppHandle,
+) -> Result<(), String> {
     let started = Instant::now();
     let photo = id.to_string();
     let (size, modified) = on_main(app_handle, move |mtm| {
         with_cameras(mtm, |cameras| file_facts(cameras, &photo))
     })??;
-    let mut file = File::create(to).map_err(|error| error.to_string())?;
-    let mut offset = 0;
-    while offset < size {
-        let photo = id.to_string();
-        let part = on_main(app_handle, move |mtm| {
-            with_cameras(mtm, |cameras| {
-                listed_file(cameras, &photo)
-                    .map(|file| read_file(&file, offset, DOWNLOAD_CHUNK_BYTES))
-            })
-        })??;
+    let file = File::create(to).map_err(|error| error.to_string())?;
+    let mut parts = VecDeque::new();
+    let mut next = 0;
+    loop {
+        while parts.len() < DOWNLOAD_PARTS_IN_FLIGHT && next < size {
+            let length = DOWNLOAD_CHUNK_BYTES.min(size - next);
+            parts.push_back((next, length, request_part(id, next, length, app_handle)?));
+            next += length;
+        }
+        let Some((offset, length, part)) = parts.pop_front() else {
+            break;
+        };
+        if is_cancelled() {
+            return Err("The import was cancelled.".to_string());
+        }
         let bytes = part
             .recv_timeout(FILE_READ_TIMEOUT)
             .map_err(|_| "The camera did not send the photo in time.".to_string())??;
         if bytes.is_empty() {
             return Err("The camera stopped sending the photo.".to_string());
         }
-        file.write_all(&bytes).map_err(|error| error.to_string())?;
-        offset += bytes.len() as i64;
+        let received = bytes.len().min(length as usize);
+        file.write_all_at(&bytes[..received], offset as u64)
+            .map_err(|error| error.to_string())?;
+        let (rest_offset, rest) = (offset + received as i64, length - received as i64);
+        if rest > 0 {
+            parts.push_front((
+                rest_offset,
+                rest,
+                request_part(id, rest_offset, rest, app_handle)?,
+            ));
+        }
     }
     // After the last write, which would set the date to now. A card's photos keep theirs too.
     if let Some(modified) = modified
@@ -601,7 +640,12 @@ pub(super) fn thumbnail(
     app_handle: &AppHandle,
 ) -> Result<DynamicImage, String> {
     let preview = if is_heif_file(Path::new(id)) {
-        heif_preview(id, app_handle)
+        // The RAW of the same shot has a small camera preview; a HEIF alone is read whole
+        // (owner 2026-12-18: half the preview traffic for RAW+HEIF).
+        raw_partner(id, app_handle).and_then(|raw| match raw {
+            Some(raw) => camera_preview(&raw, max_size, app_handle),
+            None => heif_preview(id, app_handle),
+        })
     } else {
         camera_preview(id, max_size, app_handle)
     };
@@ -609,6 +653,24 @@ pub(super) fn thumbnail(
         log::warn!("[import] No camera preview of {id}: {error}");
     }
     preview
+}
+
+/// The RAW file of the same shot as photo `id` (same folder and name) in its camera's listing.
+fn raw_partner(id: &str, app_handle: &AppHandle) -> Result<Option<String>, String> {
+    let photo = id.to_string();
+    on_main(app_handle, move |mtm| {
+        with_cameras(mtm, |cameras| {
+            let shot = Path::new(&photo).with_extension("");
+            let files = cameras.files.borrow();
+            files.get(camera_of(&photo)?)?.keys().find_map(|other| {
+                let same_shot = Path::new(other)
+                    .with_extension("")
+                    .as_os_str()
+                    .eq_ignore_ascii_case(shot.as_os_str());
+                (same_shot && is_raw_file(other)).then(|| other.clone())
+            })
+        })
+    })
 }
 
 /// The camera's own preview, turned upright by the photo's orientation.

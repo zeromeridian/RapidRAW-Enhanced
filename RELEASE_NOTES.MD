@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.8.1-dev-camera-import — 2026-12-18
+
+- Importing from a camera connected over USB is much faster: previews
+  no longer keep loading from the camera after the Import dialog
+  closes, and none are made while the import runs.
+- Previews of HEIF photos on a camera appear faster when the same shot
+  was also taken as RAW: the RAW's preview is shown for both.
+- Cancel now stops an import from a camera right away instead of
+  finishing the photo being copied first; that photo is not kept.
+
 ## 2.8.0-dev-camera-import — 2026-12-18
 
 - Photos on a camera connected over USB (macOS) can now be imported,

@@ -14,9 +14,17 @@ const MAX_THUMBNAIL_LOADS = 4;
 let activeThumbnailLoads = 0;
 const waitingThumbnailLoads: Array<() => void> = [];
 
-const loadThumbnail = async (path: string): Promise<string> => {
+/**
+ * A preview's object URL, or null when its tile went away (the dialog closed) while it waited: a
+ * camera then has its one connection free for the import.
+ */
+const loadThumbnail = async (path: string, isWanted: () => boolean): Promise<string | null> => {
   if (activeThumbnailLoads >= MAX_THUMBNAIL_LOADS) {
     await new Promise<void>((resolve) => waitingThumbnailLoads.push(resolve));
+  }
+  if (!isWanted()) {
+    waitingThumbnailLoads.shift()?.();
+    return null;
   }
   activeThumbnailLoads += 1;
   try {
@@ -52,8 +60,9 @@ function ImportTile({
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
       observer.disconnect();
-      loadThumbnail(candidate.path)
+      loadThumbnail(candidate.path, () => isCurrent)
         .then((objectUrl) => {
+          if (!objectUrl) return;
           loadedUrl = objectUrl;
           if (isCurrent) setUrl(objectUrl);
           else URL.revokeObjectURL(objectUrl);
