@@ -5160,30 +5160,23 @@ pub fn move_folders(
     Ok(())
 }
 
+/// Moves the folder to the Trash, or deletes it for good when `permanently`; false when the
+/// Trash did not take it, for the user to decide.
 #[tauri::command]
-pub fn delete_folder(path: String, app_handle: AppHandle) -> Result<(), String> {
+pub fn delete_folder(
+    path: String,
+    permanently: bool,
+    app_handle: AppHandle,
+) -> Result<bool, String> {
     let _recount = recount_folders_afterwards(&app_handle, vec![PathBuf::from(&path)], true);
-    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-    {
-        if let Err(trash_error) = trash::delete(&path) {
-            log::warn!(
-                "Failed to move folder to trash: {}. Falling back to permanent delete.",
-                trash_error
-            );
-            fs::remove_dir_all(&path).map_err(|e| e.to_string())?;
-        }
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        fs::remove_dir_all(&path).map_err(|e| e.to_string())?;
-    }
-
-    let mut deletions = HashSet::new();
-    deletions.insert(path);
-    sync_album_path_changes(&app_handle, None, Some(&deletions), None);
-
-    Ok(())
+    remove_files(&[PathBuf::from(&path)], permanently);
+    let kept = sort_out_deletions(
+        &app_handle,
+        vec![path],
+        |path| Path::new(path).exists(),
+        permanently,
+    )?;
+    Ok(kept.is_empty())
 }
 
 /// Copies the photo file with its edit and none of its history (owner 2026-12-12); the copy's
@@ -6802,21 +6795,53 @@ fn get_presets_path(app_handle: &AppHandle) -> Result<std::path::PathBuf, String
     Ok(presets_dir.join("presets.json"))
 }
 
+/// The saved preset tree; none when the file does not exist yet.
+fn read_preset_tree(path: &Path) -> Result<Vec<PresetItem>, String> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("Could not read {}: {error}", path.display())),
+    };
+    serde_json::from_slice(&bytes)
+        .map_err(|error| format!("Could not read the presets in {}: {error}", path.display()))
+}
+
 #[tauri::command]
 pub fn load_presets(app_handle: AppHandle) -> Result<Vec<PresetItem>, String> {
-    let path = get_presets_path(&app_handle)?;
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-    let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
-    serde_json::from_str(&content).map_err(|e| e.to_string())
+    read_preset_tree(&get_presets_path(&app_handle)?)
 }
 
 #[tauri::command]
 pub fn save_presets(presets: Vec<PresetItem>, app_handle: AppHandle) -> Result<(), String> {
     let path = get_presets_path(&app_handle)?;
+    // Never write over presets that could not be read: the app holds none of them.
+    read_preset_tree(&path)?;
     let json_string = serde_json::to_string_pretty(&presets).map_err(|e| e.to_string())?;
     write_file_atomically(&path, json_string.as_bytes())
+}
+
+#[cfg(test)]
+mod preset_tree_tests {
+    use super::read_preset_tree;
+
+    #[test]
+    fn a_missing_preset_file_reads_as_no_presets() {
+        let folder = tempfile::tempdir().unwrap();
+        assert!(
+            read_preset_tree(&folder.path().join("presets.json"))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    /// `save_presets` refuses to write when this fails, so unreadable presets are never lost.
+    #[test]
+    fn an_unreadable_preset_file_is_an_error() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("presets.json");
+        std::fs::write(&path, b"[{\"preset\": ").unwrap();
+        assert!(read_preset_tree(&path).is_err());
+    }
 }
 
 fn get_internal_library_root_path(app_handle: &AppHandle) -> Result<std::path::PathBuf, String> {
@@ -7398,61 +7423,161 @@ fn photo_sidecars(photos_by_folder: &HashMap<PathBuf, HashSet<String>>) -> Vec<P
     })
 }
 
-/// Moves `paths` to the system Trash in one call, or deletes them for good where there is
-/// no Trash or moving them fails.
-fn trash_or_delete_all(paths: &[PathBuf]) -> Result<(), String> {
-    if paths.is_empty() {
-        return Ok(());
-    }
-    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-    match trash::delete_all(paths) {
-        Ok(()) => return Ok(()),
-        Err(error) => log::warn!(
-            "Failed to move files to trash: {}. Falling back to permanent delete.",
-            error
-        ),
-    }
-    for path in paths {
-        if path.is_file() {
-            fs::remove_file(path)
-                .map_err(|e| format!("Failed to delete file {}: {}", path.display(), e))?;
-        } else if path.is_dir() {
+/// Deletes `files` (files or folders) for good; the ones that cannot be deleted are logged.
+fn delete_permanently(files: &[PathBuf]) {
+    for path in files {
+        let removed = if path.is_dir() {
             fs::remove_dir_all(path)
-                .map_err(|e| format!("Failed to delete directory {}: {}", path.display(), e))?;
+        } else {
+            fs::remove_file(path)
+        };
+        if let Err(error) = removed {
+            log::warn!("Failed to delete {}: {error}", path.display());
         }
     }
-    Ok(())
 }
 
-/// Deletes the photos (with their sidecars and orphaned XMPs) or virtual copies of `paths`.
-/// Runs off the main thread, so the window stays responsive during a large delete.
+/// Moves `files` to the system Trash; files it does not take stay where they are.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn move_to_trash(files: &[PathBuf]) {
+    if let Err(error) = trash::delete_all(files) {
+        log::warn!("Failed to move files to the Trash: {error}");
+    }
+}
+
+/// Moves `files` to the Recycle Bin; files it cannot take stay where they are.
+#[cfg(target_os = "windows")]
+fn move_to_trash(files: &[PathBuf]) {
+    let recyclable: Vec<&PathBuf> = files.iter().filter(|file| has_recycle_bin(file)).collect();
+    if !recyclable.is_empty()
+        && let Err(error) = trash::delete_all(recyclable)
+    {
+        log::warn!("Failed to move files to the Recycle Bin: {error}");
+    }
+}
+
+/// Without a Trash, deleting is for good.
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+fn move_to_trash(files: &[PathBuf]) {
+    delete_permanently(files);
+}
+
+/// Windows deletes files for good, without asking, on drives without a Recycle Bin (network
+/// shares, removable drives), so only files on fixed local drives are sent to it.
+#[cfg(target_os = "windows")]
+fn has_recycle_bin(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::{Component, Prefix};
+    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+    use windows::core::PCWSTR;
+    const DRIVE_FIXED: u32 = 3;
+
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)) {
+        return false;
+    }
+    let mut root: Vec<u16> = prefix.as_os_str().encode_wide().collect();
+    root.extend(['\\' as u16, 0]);
+    // SAFETY: `root` is a NUL-terminated wide string that outlives the call.
+    unsafe { GetDriveTypeW(PCWSTR::from_raw(root.as_ptr())) == DRIVE_FIXED }
+}
+
+/// Moves `files` to the system Trash, or deletes them for good when `permanently`. Files the
+/// Trash does not take (on a network drive, say) are left in place: the user is asked first.
+fn remove_files(files: &[PathBuf], permanently: bool) {
+    if files.is_empty() {
+        return;
+    }
+    if permanently {
+        delete_permanently(files);
+    } else {
+        move_to_trash(files);
+    }
+}
+
+#[cfg(test)]
+mod remove_files_tests {
+    use super::remove_files;
+
+    /// Deleting for good takes files and folders; a file already gone is no error.
+    #[test]
+    fn deleting_for_good_removes_files_and_folders() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("IMG_1.CR3");
+        let subfolder = folder.path().join("shoot");
+        std::fs::write(&file, b"raw").unwrap();
+        std::fs::create_dir(&subfolder).unwrap();
+        std::fs::write(subfolder.join("IMG_2.CR3"), b"raw").unwrap();
+
+        let missing = folder.path().join("gone.jpg");
+        remove_files(&[file.clone(), subfolder.clone(), missing], true);
+        assert!(!file.exists());
+        assert!(!subfolder.exists());
+    }
+}
+
+/// The deleted photos and copies of `paths` (synced to the albums) and the ones still on disk,
+/// which the Trash did not take; an error when deleting for good left any behind.
+fn sort_out_deletions(
+    app_handle: &AppHandle,
+    paths: Vec<String>,
+    still_on_disk: impl Fn(&str) -> bool,
+    permanently: bool,
+) -> Result<Vec<String>, String> {
+    let (kept, deleted): (Vec<String>, Vec<String>) =
+        paths.into_iter().partition(|path| still_on_disk(path));
+    if !deleted.is_empty() {
+        let deletions: HashSet<String> = deleted.into_iter().collect();
+        sync_album_path_changes(app_handle, None, Some(&deletions), None);
+    }
+    if permanently && !kept.is_empty() {
+        return Err(format!("{} could not be deleted", kept.len()));
+    }
+    Ok(kept)
+}
+
+/// Moves the photos (with their sidecars and orphaned XMPs) or virtual copies of `paths` to
+/// the Trash, or deletes them for good when `permanently`; returns the ones the Trash did not
+/// take, for the user to decide. Runs off the main thread, so the window stays responsive
+/// during a large delete.
 #[tauri::command]
 pub async fn delete_files_from_disk(
     paths: Vec<String>,
+    permanently: bool,
     app_handle: AppHandle,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let _recount = recount_folders_afterwards(&app_handle, parent_folders(&paths), false);
     let order_handle = app_handle.clone();
     crate::blocking_command::run_in_file_order(&order_handle, move || {
-        delete_files_from_disk_blocking(&paths)?;
-        let deletions: HashSet<String> = paths.into_iter().collect();
-        sync_album_path_changes(&app_handle, None, Some(&deletions), None);
-        Ok(())
+        delete_files_from_disk_blocking(&paths, permanently);
+        let still_on_disk = |path: &str| {
+            let (source_path, sidecar_path) = parse_virtual_path(path);
+            if path.contains("?vc=") {
+                sidecar_path.exists()
+            } else {
+                source_path.exists()
+            }
+        };
+        sort_out_deletions(&app_handle, paths, still_on_disk, permanently)
     })
     .await
 }
 
-fn delete_files_from_disk_blocking(paths: &[String]) -> Result<(), String> {
+fn delete_files_from_disk_blocking(paths: &[String], permanently: bool) {
     // No sidecar of these names is written while they go.
     let sources: Vec<PathBuf> = paths
         .iter()
         .map(|path| parse_virtual_path(path).0)
         .collect();
     let sources: Vec<&Path> = sources.iter().map(PathBuf::as_path).collect();
-    crate::sidecar_store::with_stem_locks(&sources, || delete_files_from_disk_locked(paths))
+    crate::sidecar_store::with_stem_locks(&sources, || {
+        delete_files_from_disk_locked(paths, permanently)
+    })
 }
 
-fn delete_files_from_disk_locked(paths: &[String]) -> Result<(), String> {
+fn delete_files_from_disk_locked(paths: &[String], permanently: bool) {
     let started = std::time::Instant::now();
     let mut files_to_trash = Vec::new();
     let mut deleted_photos = Vec::new();
@@ -7476,7 +7601,7 @@ fn delete_files_from_disk_locked(paths: &[String]) -> Result<(), String> {
     files_to_trash.sort();
     files_to_trash.dedup();
     let scanned = started.elapsed();
-    trash_or_delete_all(&files_to_trash)?;
+    remove_files(&files_to_trash, permanently);
     let trashed = started.elapsed();
 
     // After the photos, so a RAW+JPEG pair's shared XMP goes only with the
@@ -7501,12 +7626,10 @@ fn delete_files_from_disk_locked(paths: &[String]) -> Result<(), String> {
         .collect();
     xmps.sort();
     xmps.dedup();
-    if let Err(error) = trash_or_delete_all(&xmps) {
-        log::warn!("Could not remove the XMPs of deleted photos: {error}");
-    }
+    remove_files(&xmps, permanently);
 
     log::info!(
-        "Deleted {} photos and copies ({} files, {} XMPs): listing {:?}, Trash {:?}, total {:?}",
+        "Deleted {} photos and copies ({} files, {} XMPs, permanently: {permanently}): listing {:?}, Trash {:?}, total {:?}",
         paths.len(),
         files_to_trash.len(),
         xmps.len(),
@@ -7514,7 +7637,6 @@ fn delete_files_from_disk_locked(paths: &[String]) -> Result<(), String> {
         trashed - scanned,
         started.elapsed()
     );
-    Ok(())
 }
 
 fn deletion_stem_for(filename: &str) -> Option<&str> {
@@ -7546,15 +7668,17 @@ fn deletion_stem_for(filename: &str) -> Option<&str> {
         .and_then(|s| s.to_str())
 }
 
-/// Deletes every file sharing a name stem with a photo of `paths` (RAW+JPEG pairs, XMPs,
-/// sidecars). Runs off the main thread, as `delete_files_from_disk` does.
+/// Moves every file sharing a name stem with a photo of `paths` (RAW+JPEG pairs, XMPs,
+/// sidecars) to the Trash, or deletes them for good; returns what `delete_files_from_disk`
+/// does, and runs off the main thread as it does.
 #[tauri::command]
 pub async fn delete_files_with_associated(
     paths: Vec<String>,
+    permanently: bool,
     app_handle: AppHandle,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     if paths.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let _recount = recount_folders_afterwards(&app_handle, parent_folders(&paths), false);
     let order_handle = app_handle.clone();
@@ -7566,10 +7690,9 @@ pub async fn delete_files_with_associated(
         let files_to_trash = files_in_folders_matching(&stems_by_folder, |name, stems| {
             deletion_stem_for(name).is_some_and(|stem| stems.contains(stem))
         });
-        trash_or_delete_all(&files_to_trash)?;
-        let deletions: HashSet<String> = paths.into_iter().collect();
-        sync_album_path_changes(&app_handle, None, Some(&deletions), None);
-        Ok(())
+        remove_files(&files_to_trash, permanently);
+        let still_on_disk = |path: &str| parse_virtual_path(path).0.exists();
+        sort_out_deletions(&app_handle, paths, still_on_disk, permanently)
     })
     .await
 }

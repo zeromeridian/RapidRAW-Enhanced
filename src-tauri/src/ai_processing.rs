@@ -1111,7 +1111,12 @@ fn persist_downloaded_asset(dest: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 async fn download_model(url: &str, dest: &Path) -> Result<()> {
-    let response = reqwest::get(url).await?.error_for_status()?;
+    // A stalled server fails the download instead of hanging the AI feature waiting for it.
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()?;
+    let response = client.get(url).send().await?.error_for_status()?;
     let bytes = response.bytes().await?;
     persist_downloaded_asset(dest, &bytes)
 }

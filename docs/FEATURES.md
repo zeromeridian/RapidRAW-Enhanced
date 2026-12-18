@@ -1282,6 +1282,12 @@ details are in `RELEASE_NOTES.MD`.
   (upstream `1dafb833`, `a6518de2`).
 - Sidecars keep top-level fields written by a newer ThisIsRAW when an older
   one saves them (upstream `e41833b6`).
+- No silent data loss (upstream `6be43a5f`, `65ef51f7`): deleted photos and
+  folders go to the Trash, and what the Trash does not take (network
+  drives; on Windows anything off a local fixed drive) is deleted for good
+  only after asking; an unreadable setting falls back to its default alone
+  and a damaged `settings.json` is kept as `settings.json.broken`; an
+  unreadable `presets.json` is never overwritten.
 - Automatically preserves settings, catalogs, and cached thumbnails from the
   previous application identifier without blocking the UI on large caches.
 - Downloaded AI models live outside the user-data folder (default: a sibling

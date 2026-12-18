@@ -1376,12 +1376,51 @@ pub fn load_settings(app_handle: AppHandle) -> Result<AppSettings, String> {
     settings_snapshot(&app_handle).map(|settings| (*settings).clone())
 }
 
+/// Reads saved settings without losing the readable ones: a setting that does not fit its type
+/// (one written by another version, say) falls back to its default on its own.
+fn settings_from_json(value: Value) -> AppSettings {
+    if let Ok(settings) = AppSettings::deserialize(&value) {
+        return settings;
+    }
+    let (Value::Object(saved), Ok(Value::Object(mut merged))) =
+        (value, serde_json::to_value(AppSettings::default()))
+    else {
+        return AppSettings::default();
+    };
+    for (key, entry) in saved {
+        let fallback = merged.insert(key.clone(), entry);
+        if AppSettings::deserialize(&Value::Object(merged.clone())).is_err() {
+            log::warn!("Ignoring the unreadable setting {key}");
+            match fallback {
+                Some(fallback) => merged.insert(key, fallback),
+                None => merged.remove(&key),
+            };
+        }
+    }
+    AppSettings::deserialize(&Value::Object(merged)).unwrap_or_default()
+}
+
 fn read_settings_from_disk(app_handle: &AppHandle) -> Result<AppSettings, String> {
     let path = get_settings_path(app_handle)?;
 
     let mut settings: AppSettings = if path.exists() {
         let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        serde_json::from_str(&content).unwrap_or_default()
+        match serde_json::from_str::<Value>(content.trim_start_matches('\u{feff}')) {
+            Ok(value) => settings_from_json(value),
+            Err(error) => {
+                // Defaults are written over the file below, so keep the unreadable one.
+                let broken = path.with_extension("json.broken");
+                log::error!(
+                    "{} is not valid JSON ({error}); starting with default settings and keeping it as {}",
+                    path.display(),
+                    broken.display()
+                );
+                if let Err(error) = fs::copy(&path, &broken) {
+                    log::error!("Could not keep {}: {error}", broken.display());
+                }
+                AppSettings::default()
+            }
+        }
     } else {
         AppSettings::default()
     };
@@ -1531,9 +1570,34 @@ pub fn save_settings(mut settings: AppSettings, app_handle: AppHandle) -> Result
 mod tests {
     use super::{
         AppSettings, HIDDEN_BY_DEFAULT_TOOLBAR_ITEMS, KEYWORD_SET_SIZE, migrate_keyword_sets,
-        migrate_settings,
+        migrate_settings, settings_from_json,
     };
     use serde_json::json;
+
+    /// One setting of the wrong type falls back to its default; every other setting is kept.
+    #[test]
+    fn an_unreadable_setting_does_not_reset_the_others() {
+        let defaults = AppSettings::default();
+        let settings = settings_from_json(json!({
+            "rootFolders": ["/photos", "/archive"],
+            "theme": 42,
+            "skipSplashScreen": true,
+            "unknownFutureSetting": { "a": 1 },
+        }));
+
+        assert_eq!(settings.root_folders, vec!["/photos", "/archive"]);
+        assert!(settings.skip_splash_screen);
+        assert_eq!(settings.theme, defaults.theme);
+    }
+
+    #[test]
+    fn settings_that_are_not_an_object_give_the_defaults() {
+        let defaults = AppSettings::default();
+        let settings = settings_from_json(json!(["not", "settings"]));
+        assert_eq!(settings.theme, defaults.theme);
+        assert_eq!(settings.export_presets.len(), defaults.export_presets.len());
+        assert!(settings.root_folders.is_empty());
+    }
 
     #[test]
     fn migrated_settings_stay_unchanged_when_migrated_again() {

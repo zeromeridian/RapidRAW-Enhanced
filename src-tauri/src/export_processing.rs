@@ -949,8 +949,8 @@ pub(crate) struct PreparedPhoto {
 }
 
 /// Decodes the photo (or takes the editor's, when it is the photo open there), makes AI Denoise
-/// and Super Resolution ready and prepares the base. `check` runs between the slow steps and
-/// stops the work when it fails (a cancelled export).
+/// and Super Resolution ready and prepares the base. Setting `cancelled` (a cancelled export)
+/// stops the work between the slow steps and inside the AI runs.
 pub(crate) fn prepare_photo_for_render(
     app_handle: &tauri::AppHandle,
     state: &tauri::State<AppState>,
@@ -958,8 +958,9 @@ pub(crate) fn prepare_photo_for_render(
     js_adjustments: &Value,
     is_current_edit: bool,
     settings: &crate::app_settings::AppSettings,
-    check: &dyn Fn() -> Result<(), String>,
+    cancelled: &AtomicBool,
 ) -> Result<PreparedPhoto, String> {
+    let check = || ensure_export_not_cancelled(cancelled);
     let current_original = is_current_edit
         .then(|| crate::get_original_image(state).ok())
         .flatten()
@@ -975,6 +976,7 @@ pub(crate) fn prepare_photo_for_render(
         &decoded_base,
         source_path_str,
         js_adjustments,
+        cancelled,
     )?;
     check()?;
     crate::ai_upscale::ensure_ready_blocking(
@@ -982,6 +984,7 @@ pub(crate) fn prepare_photo_for_render(
         &decoded_base,
         source_path_str,
         js_adjustments,
+        cancelled,
     )?;
     let base_image = prepare_base_image(
         &decoded_base,
@@ -2412,7 +2415,7 @@ pub(crate) async fn export_images_impl(
                         &js_adjustments,
                         is_current_edit,
                         &settings,
-                        &|| ensure_export_not_cancelled(&cancellation_token_clone),
+                        &cancellation_token_clone,
                     )?;
 
                     let mut main_export_adjustments = js_adjustments.clone();

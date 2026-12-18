@@ -593,12 +593,14 @@ pub fn generate_in_background(
 }
 
 /// Generates every missing upscale synchronously. Exports call this after
-/// `ai_denoise::ensure_ready_blocking`, so the denoised input exists.
+/// `ai_denoise::ensure_ready_blocking`, so the denoised input exists; setting
+/// `cancelled` (a cancelled export) stops the run.
 pub fn ensure_ready_blocking(
     app_handle: &tauri::AppHandle,
     base: &DynamicImage,
     path: &str,
     adjustments: &serde_json::Value,
+    cancelled: &AtomicBool,
 ) -> Result<(), String> {
     if !is_enabled(adjustments) {
         return Ok(());
@@ -614,7 +616,7 @@ pub fn ensure_ready_blocking(
             Some(session) => session,
             None => session.insert(tauri::async_runtime::block_on(load_session(app_handle))?),
         };
-        generate_entry(base, path, input, session, &|_| {}, &AtomicBool::new(false))?;
+        generate_entry(base, path, input, session, &|_| {}, cancelled)?;
     }
     Ok(())
 }

@@ -26,6 +26,7 @@ use image::imageops::FilterType;
 use image::{DynamicImage, GrayImage};
 use serde_json::Value;
 use std::collections::VecDeque;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 /// Longest edge of a preview photo, in pixels.
@@ -332,7 +333,7 @@ fn render<const N: usize>(
         &adjustments,
         is_current_edit,
         &settings,
-        &|| Ok(()),
+        &AtomicBool::new(false),
     )?;
     let is_raw = is_raw_file(&source);
     let bytes = with_full_size_job(

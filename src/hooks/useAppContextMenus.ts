@@ -68,6 +68,7 @@ import { addToLutStudio } from '../store/useLutStudioStore';
 import { useProcessStore } from '../store/useProcessStore';
 import { useUIStore } from '../store/useUIStore';
 import { useSettingsStore } from '../store/useSettingsStore';
+import { confirmPermanentDelete } from './useFileOperations';
 import {
   Invokes,
   Option,
@@ -1203,9 +1204,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
               icon: Check,
               isDestructive: true,
               onClick: async () => {
-                try {
-                  await invoke(Invokes.DeleteFolder, { path: targetPath });
-
+                const afterDelete = () => {
                   const isCurrentInTarget =
                     currentFolderPath === targetPath ||
                     currentFolderPath?.startsWith(targetPath + '/') ||
@@ -1235,8 +1234,23 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
                   }
 
                   props.refreshAllFolderTrees();
-                } catch (err) {
+                };
+                // False when the Trash did not take the folder (on a network drive, say).
+                const deleteFolder = async (permanently: boolean) => {
+                  const removed = await invoke<boolean>(Invokes.DeleteFolder, { path: targetPath, permanently });
+                  if (removed) afterDelete();
+                  return removed;
+                };
+                const reportFailure = (err: unknown) =>
                   toast.error(t('contextMenus.toasts.failedDeleteFolder', { err }));
+                try {
+                  if (!(await deleteFolder(false))) {
+                    confirmPermanentDelete(t('library.delete.trashFailedFolderMessage'), 1, () =>
+                      deleteFolder(true).catch(reportFailure),
+                    );
+                  }
+                } catch (err) {
+                  reportFailure(err);
                 }
               },
             },

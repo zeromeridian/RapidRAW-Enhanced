@@ -95,6 +95,9 @@ export const canToggleLibraryPanel = (
 ) => panel !== 'export' || hasPhotosToExport || getLibraryPanel(ui, true) === 'export';
 
 export interface ConfirmModalState {
+  cancelText?: string;
+  /** False for a choice that cannot be undone: Enter then does not confirm it. */
+  confirmOnEnter?: boolean;
   confirmText?: string;
   confirmVariant?: string;
   isOpen: boolean;

@@ -539,9 +539,9 @@
     "deleteRejectedCount": "Delete {{count}} rejected files in this folder",
     "deleteRejectedCount_one": "Delete 1 rejected file in this folder",
     "deleteRejectedCount_other": "Delete {{count}} rejected files in this folder",
-    "deleteRejectedMessage": "Permanently delete {{count}} rejected files from the current folder? This cannot be undone.",
-    "deleteRejectedMessage_one": "Permanently delete the rejected file from the current folder? This cannot be undone.",
-    "deleteRejectedMessage_other": "Permanently delete {{count}} rejected files from the current folder? This cannot be undone.",
+    "deleteRejectedMessage": "Move {{count}} rejected files from the current folder to the Trash?",
+    "deleteRejectedMessage_one": "Move the rejected file from the current folder to the Trash?",
+    "deleteRejectedMessage_other": "Move {{count}} rejected files from the current folder to the Trash?",
     "refineConfirm": "Refine",
     "refineDone": "Refined {{count}} photos.",
     "refineDone_one": "Refined 1 photo.",
@@ -1138,6 +1138,8 @@
         "sortAll": "Sort All Alphabetically",
         "updateWithCurrent": "Update with Current Settings…"
       },
+      "loadFailed": "Your presets could not be loaded and are left untouched on disk: {{error}}",
+      "saveFailed": "Presets were not saved: {{error}}",
       "settingsCount_one": "{{count}} setting",
       "settingsCount_other": "{{count}} settings",
       "status": {
@@ -1642,6 +1644,18 @@
       "toggleFit": "Toggle 1:1 / Fit",
       "undoRemove": "Undo removal",
       "vc": "VC"
+    },
+    "delete": {
+      "deleteForGood": "Delete for Good",
+      "keep_one": "Keep It",
+      "keep_other": "Keep Them",
+      "message_one": "Move this image to the Trash? Right-click for more options (e.g., deleting associated files).",
+      "message_other": "Move these {{count}} images to the Trash? Right-click for more options (e.g., deleting associated files).",
+      "messageVirtualCopies": "Move this image and all of its virtual copies to the Trash?",
+      "trashFailedFolderMessage": "This folder can't be moved to the Trash, for example because it is on a network drive. Delete it for good? This cannot be undone.",
+      "trashFailedMessage_one": "{{count}} image can't be moved to the Trash, for example because it is on a network drive. Delete it for good? This cannot be undone.",
+      "trashFailedMessage_other": "{{count}} images can't be moved to the Trash, for example because they are on a network drive. Delete them for good? This cannot be undone.",
+      "trashFailedTitle": "Can't Move to Trash"
     },
     "filterPresets": {
       "defaults": {

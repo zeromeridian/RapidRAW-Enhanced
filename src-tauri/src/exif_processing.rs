@@ -60,6 +60,7 @@ pub fn load_sidecar(sidecar_path: &Path) -> ImageMetadata {
                 *val = truncate_large_exif(val);
             }
         }
+        drop_copied_35mm_focal_length(exif_map);
     }
 
     if meta
@@ -71,6 +72,17 @@ pub fn load_sidecar(sidecar_path: &Path) -> ImageMetadata {
     }
 
     meta
+}
+
+/// Up to Plan item 144 the lens's own focal length was cached as the 35 mm equivalent too, and
+/// exports wrote it as such. The file's own tag reads "50 mm", so a value equal to
+/// `FocalLength` ("50") is that copy, and the file has no 35 mm tag: drop it as a new read would.
+fn drop_copied_35mm_focal_length(exif: &mut HashMap<String, String>) {
+    if exif.get("FocalLengthIn35mmFilm").is_some()
+        && exif.get("FocalLengthIn35mmFilm") == exif.get("FocalLength")
+    {
+        exif.remove("FocalLengthIn35mmFilm");
+    }
 }
 
 fn to_ur64(val: &exif::Rational) -> uR64 {
@@ -634,7 +646,6 @@ fn extract_metadata_fields(file_bytes: &[u8]) -> Option<HashMap<String, String>>
                     {
                         let val = v[0].num as f32 / v[0].denom as f32;
                         map.insert("FocalLength".to_string(), val.to_string());
-                        map.insert("FocalLengthIn35mmFilm".to_string(), val.to_string());
                     }
                 }
                 exif::Tag::PhotographicSensitivity | exif::Tag::ISOSpeed => {
@@ -881,7 +892,6 @@ fn extract_metadata_fields(file_bytes: &[u8]) -> Option<HashMap<String, String>>
     if let Some(r) = exif.focal_length {
         let val = fmt_rat(&r);
         insert_if_present("FocalLength", val.to_string());
-        insert_if_present("FocalLengthIn35mmFilm", val.to_string());
     }
 
     if let Some(r) = exif.exposure_bias {
@@ -2343,6 +2353,36 @@ mod tests {
         };
         fs::write(&sidecar, serde_json::to_string(&complete).unwrap()).unwrap();
         assert_eq!(load_sidecar(&sidecar).exif, complete.exif);
+    }
+
+    /// The lens's focal length copied as the 35 mm value by older builds is dropped on read;
+    /// a real 35 mm tag ("75 mm", or "50 mm" on a full-frame camera) is kept.
+    #[test]
+    fn a_copied_35mm_focal_length_is_dropped_on_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let sidecar = folder.path().join("image.cr3.tirdata");
+        let cached = |focal_35mm: &str| ImageMetadata {
+            exif: Some(HashMap::from([
+                ("Model".to_string(), "EOS R5".to_string()),
+                ("Artist".to_string(), "Edited by hand".to_string()),
+                ("FocalLength".to_string(), "50".to_string()),
+                ("FocalLengthIn35mmFilm".to_string(), focal_35mm.to_string()),
+            ])),
+            ..ImageMetadata::default()
+        };
+
+        fs::write(&sidecar, serde_json::to_string(&cached("50")).unwrap()).unwrap();
+        let exif = load_sidecar(&sidecar).exif.unwrap();
+        assert!(!exif.contains_key("FocalLengthIn35mmFilm"));
+        assert_eq!(exif["Artist"], "Edited by hand");
+
+        for real in ["75 mm", "50 mm"] {
+            fs::write(&sidecar, serde_json::to_string(&cached(real)).unwrap()).unwrap();
+            assert_eq!(
+                load_sidecar(&sidecar).exif.unwrap()["FocalLengthIn35mmFilm"],
+                real
+            );
+        }
     }
 
     #[test]

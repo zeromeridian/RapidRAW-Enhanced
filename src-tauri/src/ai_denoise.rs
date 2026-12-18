@@ -244,12 +244,14 @@ async fn load_session(
 }
 
 /// Generates the denoised base synchronously when it is missing. Exports call
-/// this so an image is never written without the AI denoise its edit requests.
+/// this so an image is never written without the AI denoise its edit requests;
+/// setting `cancelled` (a cancelled export) stops the run.
 pub fn ensure_ready_blocking(
     app_handle: &tauri::AppHandle,
     base: &DynamicImage,
     path: &str,
     adjustments: &serde_json::Value,
+    cancelled: &AtomicBool,
 ) -> Result<(), String> {
     if !is_enabled(adjustments) {
         return Ok(());
@@ -262,14 +264,7 @@ pub fn ensure_ready_blocking(
     }
 
     let session = tauri::async_runtime::block_on(load_session(app_handle))?;
-    generate_entry(
-        base,
-        key,
-        source,
-        &session,
-        &|_| {},
-        &AtomicBool::new(false),
-    )
+    generate_entry(base, key, source, &session, &|_| {}, cancelled)
 }
 
 /// Generates the missing denoised base of `path` in the calling thread:

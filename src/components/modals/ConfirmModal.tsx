@@ -6,6 +6,8 @@ import { TextVariants } from '../../types/typography';
 
 interface ConfirmModalProps {
   cancelText?: string;
+  /** False for a choice that cannot be undone: Enter then does not confirm it. */
+  confirmOnEnter?: boolean;
   confirmText?: string;
   confirmVariant?: string;
   isOpen: boolean;
@@ -17,6 +19,7 @@ interface ConfirmModalProps {
 
 export default function ConfirmModal({
   cancelText,
+  confirmOnEnter = true,
   confirmText,
   confirmVariant = 'primary',
   isOpen,
@@ -57,7 +60,7 @@ export default function ConfirmModal({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
-      if (e.key === 'Enter') {
+      if (e.key === 'Enter' && confirmOnEnter) {
         e.preventDefault();
         e.stopPropagation();
         e.nativeEvent.stopImmediatePropagation();
@@ -69,7 +72,7 @@ export default function ConfirmModal({
         onClose();
       }
     },
-    [handleConfirm, onClose],
+    [handleConfirm, onClose, confirmOnEnter],
   );
 
   if (!isMounted) {
@@ -114,7 +117,7 @@ export default function ConfirmModal({
           <Button
             onClick={handleConfirm}
             variant={confirmVariant}
-            autoFocus={true}
+            autoFocus={confirmOnEnter}
             className="focus:outline-hidden focus:ring-0 focus:ring-offset-0"
           >
             {resolvedConfirmText}

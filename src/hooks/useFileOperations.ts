@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import i18n from 'i18next';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
 import { useLibraryStore } from '../store/useLibraryStore';
@@ -15,6 +16,24 @@ import { debouncedSave } from './useEditorActions';
 import { DEFAULT_IMPORT_TEMPLATE } from '../utils/filenameTemplates';
 import { DEFAULT_DATE_FOLDER_FORMAT, pickImportFiles } from '../utils/importSettings';
 import { showLoadingToastAfterDelay } from '../utils/progressToast';
+
+/**
+ * Asks before deleting for good the `count` items the Trash did not take (on a network drive,
+ * say); `deleteForGood` runs only on the user's yes. Enter does not confirm it.
+ */
+export const confirmPermanentDelete = (message: string, count: number, deleteForGood: () => Promise<unknown>) =>
+  useUIStore.getState().setUI({
+    confirmModalState: {
+      cancelText: i18n.t('library.delete.keep', { count }),
+      confirmOnEnter: false,
+      confirmText: i18n.t('library.delete.deleteForGood'),
+      confirmVariant: 'destructive',
+      isOpen: true,
+      message,
+      onConfirm: () => void deleteForGood(),
+      title: i18n.t('library.delete.trashFailedTitle'),
+    },
+  });
 
 export function useFileOperations(
   refreshImageList: () => Promise<void>,
@@ -77,9 +96,23 @@ export function useFileOperations(
       );
       try {
         const command = options.includeAssociated ? 'delete_files_with_associated' : 'delete_files_from_disk';
-        await invoke(command, { paths: pathsToDelete });
+        const notTrashed = await invoke<string[]>(command, { paths: pathsToDelete, permanently: false });
         // The folder tree too, so its photo counts follow (Plan item 66).
-        await Promise.all([refreshImageList(), refreshAllFolderTrees()]);
+        const refreshLibrary = () => Promise.all([refreshImageList(), refreshAllFolderTrees()]);
+        await refreshLibrary();
+
+        if (notTrashed.length > 0) {
+          const count = notTrashed.length;
+          confirmPermanentDelete(t('library.delete.trashFailedMessage', { count }), count, async () => {
+            try {
+              await invoke(command, { paths: notTrashed, permanently: true });
+            } catch (err) {
+              console.error('Failed to delete files:', err);
+              toast.error(`Failed to delete files: ${err}`);
+            }
+            await refreshLibrary();
+          });
+        }
 
         if (selectedImage) {
           const physicalPath = selectedImage.path.split('?vc=')[0];
@@ -131,13 +164,10 @@ export function useFileOperations(
 
     if (selectionHasVirtualCopies) {
       modalTitle = 'Delete Image and All Virtual Copies?';
-      modalMessage = `Are you sure you want to permanently delete this image and all of its virtual copies? This action cannot be undone.`;
+      modalMessage = t('library.delete.messageVirtualCopies');
       confirmText = 'Delete All';
-    } else if (isSingle) {
-      modalMessage = `Are you sure you want to permanently delete this image? This action cannot be undone. Right-click for more options (e.g., deleting associated files).`;
-      confirmText = 'Delete Selected Only';
     } else {
-      modalMessage = `Are you sure you want to permanently delete these ${pathsToDelete.length} images? This action cannot be undone. Right-click for more options (e.g., deleting associated files).`;
+      modalMessage = t('library.delete.message', { count: pathsToDelete.length });
       confirmText = 'Delete Selected Only';
     }
 
@@ -151,7 +181,7 @@ export function useFileOperations(
         title: modalTitle,
       },
     });
-  }, [executeDelete]);
+  }, [executeDelete, t]);
 
   // Bottom bar button and context menus: every Rejected photo of the loaded folder (none in collections).
   const handleDeleteRejected = useCallback(() => {

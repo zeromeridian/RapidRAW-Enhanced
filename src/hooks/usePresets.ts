@@ -1,6 +1,8 @@
 import { useEffect, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import i18n from 'i18next';
 import debounce from 'lodash.debounce';
+import { toast } from 'react-toastify';
 import { create } from 'zustand';
 import { Adjustments } from '../utils/adjustments';
 import { toPortableMasks } from '../utils/maskUtils';
@@ -154,7 +156,10 @@ const setPresets = (update: Array<UserPreset> | ((current: Array<UserPreset>) =>
   }));
 
 const savePresetsToBackend = debounce((presetsToSave: Array<UserPreset>) => {
-  invoke(Invokes.SavePresets, { presets: presetsToSave }).catch((err) => console.error('Failed to save presets:', err));
+  invoke(Invokes.SavePresets, { presets: presetsToSave }).catch((error) => {
+    console.error('Failed to save presets:', error);
+    toast.error(i18n.t('editor.presets.saveFailed', { error: String(error) }), { toastId: 'presets-save-failed' });
+  });
 }, 500);
 
 /** `preset` with portable masks (`toPortableMasks`); the same object when they already are. */
@@ -193,8 +198,9 @@ const loadPresets = async () => {
   try {
     receivePresets(await invoke<Array<UserPreset>>(Invokes.LoadPresets));
   } catch (error) {
+    // The list stays empty and the backend refuses to save over the unreadable file.
     console.error('Failed to load presets:', error);
-    setPresets([]);
+    toast.error(i18n.t('editor.presets.loadFailed', { error: String(error) }));
   } finally {
     setIsLoading(false);
   }

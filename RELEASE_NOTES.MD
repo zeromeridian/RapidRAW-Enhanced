@@ -5,6 +5,31 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.6.2-fix-data-loss — 2026-12-17
+
+- Deleting photos or a folder never deletes them for good without
+  asking. When they cannot go to the Trash (for example on a network
+  drive), ThisIsRAW now asks whether to delete them for good or keep
+  them. On Windows, only files on local fixed drives go to the Recycle
+  Bin; others are asked about instead of being deleted silently. The
+  delete dialogs now say that photos go to the Trash.
+- A settings file that cannot be read no longer resets every setting.
+  A single setting ThisIsRAW cannot read falls back to its default on
+  its own; a damaged file is kept as `settings.json.broken` before the
+  defaults are used.
+- Presets that cannot be loaded are no longer replaced by an empty list
+  on the next save: ThisIsRAW shows an error and leaves the presets file
+  untouched.
+- Downloads of AI models no longer hang on a stalled server; they fail
+  after a timeout and can be tried again.
+- Cancelling an export now also stops AI Denoise and Super Resolution
+  that were running for it, instead of waiting for them to finish.
+- RAW exports no longer write the lens's focal length as the 35 mm
+  equivalent. Photos already in the Library drop this wrong value too,
+  so their next export is correct.
+- Generative Replace uploads the photo again after it changed, instead
+  of working on an older upload.
+
 ## 2.6.1-fix-pink-dng — 2026-12-17
 
 - The small file type badge on Library thumbnails and in the list shows
