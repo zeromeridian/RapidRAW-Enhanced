@@ -12,13 +12,15 @@ use std::sync::{Mutex, OnceLock, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use chrono::NaiveDateTime;
 use rayon::prelude::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use walkdir::WalkDir;
 
 use crate::AppSettings;
 use crate::embedded_xmp::can_embed_xmp;
+use crate::exif_processing::parse_creation_datetime;
 use crate::file_management::{
     is_cloud_placeholder, library_exif, modified_nanos, parse_sidecar_filename, parse_virtual_path,
     read_xmp_on_sight, resolve_xmp_path,
@@ -59,8 +61,9 @@ static IS_SCANNING: AtomicBool = AtomicBool::new(false);
 static PENDING_SCOPES: Mutex<Vec<ScanScope>> = Mutex::new(Vec::new());
 static WRITTEN_SIDECARS: OnceLock<mpsc::Sender<PathBuf>> = OnceLock::new();
 
-/// What smart albums read of a photo, in the shape of the Library's `ImageFile`.
-#[derive(Serialize)]
+/// What smart albums read of a photo, in the shape of the Library's `ImageFile`, and the name it
+/// had before its first rename (for an import's suspected duplicates, `import_duplicates`).
+#[derive(Serialize, Deserialize)]
 struct IndexedPhoto {
     path: String,
     rating: u8,
@@ -70,6 +73,19 @@ struct IndexedPhoto {
     is_raw: bool,
     is_virtual_copy: bool,
     exif: HashMap<String, String>,
+    /// The file name before the photo's first rename (`preserved_file_name`); none if never
+    /// renamed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    original_name: Option<String>,
+}
+
+/// A Library photo as an import's duplicate check compares it (`indexed_originals`).
+pub struct IndexedOriginal {
+    pub path: PathBuf,
+    /// The name it had before its first rename, else its own.
+    pub name: String,
+    /// The capture time its EXIF records.
+    pub capture_time: NaiveDateTime,
 }
 
 #[derive(Serialize)]
@@ -176,6 +192,7 @@ fn read_entry(
         is_raw,
         is_virtual_copy,
         exif,
+        original_name: metadata.preserved_file_name.clone(),
     };
     KeywordIndexEntry {
         key,
@@ -613,6 +630,32 @@ fn library_index_photos(app_handle: &AppHandle) -> Result<LibraryIndexPhotos, St
     })
 }
 
+/// The indexed Library photos (not virtual copies) whose EXIF records a capture time, with the
+/// name each had before its first rename; `is_scanning` says the list may still grow.
+pub fn indexed_originals(app_handle: &AppHandle) -> Result<(Vec<IndexedOriginal>, bool), String> {
+    let originals = library_catalog::library_index_photos(app_handle)?
+        .iter()
+        .filter_map(|json| indexed_original(serde_json::from_str(json).ok()?))
+        .collect();
+    Ok((originals, IS_SCANNING.load(Ordering::SeqCst)))
+}
+
+fn indexed_original(photo: IndexedPhoto) -> Option<IndexedOriginal> {
+    if photo.is_virtual_copy {
+        return None;
+    }
+    let capture_time = parse_creation_datetime(photo.exif.get("DateTimeOriginal")?)?;
+    let path = PathBuf::from(photo.path);
+    let name = photo
+        .original_name
+        .or_else(|| Some(path.file_name()?.to_string_lossy().into_owned()))?;
+    Some(IndexedOriginal {
+        path,
+        name,
+        capture_time,
+    })
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryIndexPhotos {
@@ -837,5 +880,44 @@ mod tests {
             photo["exif"],
             serde_json::json!({"Make": "Canon", "Model": "EOS R5", "FNumber": "2.8"})
         );
+    }
+
+    #[test]
+    fn an_original_carries_the_name_before_the_first_rename_and_the_capture_time() {
+        let temporary = tempfile::tempdir().unwrap();
+        let entry = |name: &str, sidecar_json: &str, is_virtual_copy: bool| {
+            let image = temporary.path().join(name);
+            fs::write(&image, b"").unwrap();
+            let sidecar = temporary.path().join(format!("{name}.tirdata"));
+            fs::write(&sidecar, sidecar_json).unwrap();
+            let entry = read_entry(
+                &image,
+                &sidecar,
+                image.to_string_lossy().into_owned(),
+                is_virtual_copy,
+                &AppSettings::default(),
+                "stamp".to_owned(),
+            );
+            indexed_original(serde_json::from_str(&entry.photo_json).unwrap())
+        };
+        let dated = r#"{"version":1,"rating":0,"adjustments":{},
+            "exif":{"DateTimeOriginal":"2026-12-18 14:27:01"}}"#;
+        let renamed = r#"{"version":1,"rating":0,"adjustments":{},
+            "preserved_file_name":"XM5X9234.JPG",
+            "exif":{"DateTimeOriginal":"2026:12:18 14:27:01"}}"#;
+        let capture_time = NaiveDateTime::parse_from_str("2026-12-18 14:27:01", "%F %T").unwrap();
+
+        // JPEGs: a RAW's cached EXIF counts only with its pixel size (`library_exif`).
+        let own = entry("XM5X9235.JPG", dated, false).unwrap();
+        assert_eq!(
+            (own.name.as_str(), own.capture_time),
+            ("XM5X9235.JPG", capture_time)
+        );
+        let original = entry("Berlin_0001.JPG", renamed, false).unwrap();
+        assert_eq!(original.name, "XM5X9234.JPG");
+        assert_eq!(original.capture_time, capture_time);
+        let undated = r#"{"version":1,"rating":0,"adjustments":{},"exif":{"Make":"FUJIFILM"}}"#;
+        assert!(entry("undated.jpg", undated, false).is_none());
+        assert!(entry("copy.JPG", dated, true).is_none());
     }
 }

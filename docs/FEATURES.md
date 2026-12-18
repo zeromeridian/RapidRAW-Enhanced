@@ -409,7 +409,10 @@ details are in `RELEASE_NOTES.MD`.
   off in Settings → Library); on macOS also a camera connected over USB
   that is not a drive (PTP, as Image Capture reads it; Plan item 138,
   `2.7.0`–`2.8.0`; iPhones and iPads left out), always a Copy, its
-  photos downloaded under a hidden name and named when complete; the
+  photos downloaded under a hidden name and named when complete; an
+  optional "Don't import suspected duplicates" (`2.9.0`; same original
+  name, capture time and size as a Library photo, as in Lightroom
+  Classic; remembered and kept in Import Presets); the
   source's photos in a preview grid by
   capture day with per-photo and per-day ticks, Check All / Uncheck
   All, imported in capture order; a remembered

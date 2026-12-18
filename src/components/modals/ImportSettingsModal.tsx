@@ -120,21 +120,37 @@ export default function ImportSettingsModal({
   const [copyright, setCopyright] = useState('');
   const [presetId, setPresetId] = useState<string | null>(null);
   const [exampleFolder, setExampleFolder] = useState('');
+  const [skipDuplicates, setSkipDuplicates] = useState(false);
+  // The listed photos the Library already holds, while the switch is on; they are left out.
+  const [duplicates, setDuplicates] = useState<ReadonlySet<string>>(new Set());
+  const [isCheckingDuplicates, setIsCheckingDuplicates] = useState(false);
+  const [isLibraryIndexing, setIsLibraryIndexing] = useState(false);
 
   const savedPresets = useSettingsStore((state) => state.appSettings?.importPresets);
   const presets = useMemo(() => sanitizeImportPresets(savedPresets), [savedPresets]);
   const clearsEmpty = useSettingsStore((state) => state.appSettings?.importPresetClearsEmpty !== false);
   const selectedPreset = presets.find((preset) => preset.id === presetId) ?? null;
 
+  // `checked` keeps the ticks a left-out duplicate had, so turning the switch off brings them back.
   const selectedPaths = useMemo(
-    () => candidates.filter((candidate) => checked.has(candidate.path)).map((candidate) => candidate.path),
-    [candidates, checked],
+    () =>
+      candidates
+        .filter((candidate) => checked.has(candidate.path) && !duplicates.has(candidate.path))
+        .map((candidate) => candidate.path),
+    [candidates, checked, duplicates],
   );
   const fileCount = selectedPaths.length;
   const template = filenameTemplate.trim();
   const shownTexts = customTexts ?? defaultCustomTexts(template);
   const filenameTexts = textsForTemplate(template, shownTexts);
-  const presetFields: ImportPresetFields = { keywords, creator, copyright, template, texts: shownTexts };
+  const presetFields: ImportPresetFields = {
+    keywords,
+    creator,
+    copyright,
+    template,
+    texts: shownTexts,
+    skipDuplicates,
+  };
   const examplePath = selectedPaths[0];
   const preview = useFilenameTemplatePreview(isOpen ? (examplePath ?? null) : null, template, filenameTexts);
   const exampleExtension = examplePath?.includes('.') ? examplePath.substring(examplePath.lastIndexOf('.')) : '';
@@ -167,6 +183,7 @@ export default function ImportSettingsModal({
         copyright: last.copyright,
         template: last.filenameTemplate,
         texts: noTexts,
+        skipDuplicates: last.skipDuplicates,
       };
       const fields = lastPreset
         ? applyImportPreset(lastPreset, opened, appSettings?.importPresetClearsEmpty !== false)
@@ -186,6 +203,7 @@ export default function ImportSettingsModal({
       setKeywords(fields.keywords);
       setCreator(fields.creator);
       setCopyright(fields.copyright);
+      setSkipDuplicates(fields.skipDuplicates);
       setPresetId(lastPreset?.id ?? null);
       setIsMounted(true);
       invoke<Array<ImportVolume>>(Invokes.ListImportVolumes)
@@ -227,6 +245,29 @@ export default function ImportSettingsModal({
     };
   }, [isOpen, source, includeSubfolders]);
 
+  // With the switch on, the listed photos are compared with the Library (Rust `import_duplicates`).
+  useEffect(() => {
+    setDuplicates(new Set());
+    setIsLibraryIndexing(false);
+    if (!isOpen || !skipDuplicates || isScanning || candidates.length === 0) return;
+    let isCurrent = true;
+    setIsCheckingDuplicates(true);
+    invoke<{ paths: Array<string>; isScanning: boolean }>(Invokes.FindSuspectedDuplicates, {
+      paths: candidates.map((candidate) => candidate.path),
+    })
+      .then((found) => {
+        if (!isCurrent) return;
+        setDuplicates(new Set(found.paths));
+        setIsLibraryIndexing(found.isScanning);
+      })
+      .catch((error) => console.error('Failed to look for suspected duplicates:', error))
+      .finally(() => isCurrent && setIsCheckingDuplicates(false));
+    return () => {
+      isCurrent = false;
+      setIsCheckingDuplicates(false);
+    };
+  }, [isOpen, skipDuplicates, isScanning, candidates]);
+
   useEffect(() => {
     if (!isOpen || !organizeByDate || !dateFolderFormat || !examplePath) {
       setExampleFolder('');
@@ -256,7 +297,8 @@ export default function ImportSettingsModal({
     if (typeof selected === 'string') setDestination(selected);
   }, [destination]);
 
-  const canImport = fileCount > 0 && !!template && !!destination && (!organizeByDate || !!dateFolderFormat);
+  const canImport =
+    fileCount > 0 && !!template && !!destination && (!organizeByDate || !!dateFolderFormat) && !isCheckingDuplicates;
 
   const handleSave = useCallback(() => {
     if (!canImport) return;
@@ -272,6 +314,7 @@ export default function ImportSettingsModal({
           filenameTemplate: template,
           nameClash,
           includeSubfolders,
+          skipDuplicates,
           creator: creator.trim(),
           copyright: copyright.trim(),
           presetId: selectedPreset?.id ?? null,
@@ -311,6 +354,7 @@ export default function ImportSettingsModal({
     importMode,
     nameClash,
     includeSubfolders,
+    skipDuplicates,
     months,
     selectedPaths,
     selectedPreset,
@@ -322,6 +366,7 @@ export default function ImportSettingsModal({
     setCopyright(fields.copyright);
     setFilenameTemplate(fields.template);
     setCustomTexts(fields.texts);
+    setSkipDuplicates(fields.skipDuplicates);
   };
 
   const savePresets = (next: Array<ImportPreset>) => {
@@ -452,7 +497,10 @@ export default function ImportSettingsModal({
                   {candidates.length > 0 && !isScanning && (
                     <>
                       <Text variant={TextVariants.small} className="shrink-0">
-                        {t('modals.importSettings.selectedCount', { selected: fileCount, total: candidates.length })}
+                        {t('modals.importSettings.selectedCount', {
+                          selected: fileCount,
+                          total: candidates.length - duplicates.size,
+                        })}
                       </Text>
                       <button
                         className={panelButtonClass()}
@@ -474,6 +522,7 @@ export default function ImportSettingsModal({
               <ImportSourceGrid
                 candidates={candidates}
                 checked={checked}
+                duplicates={duplicates}
                 isScanning={isScanning}
                 onCheckedChange={setChecked}
               />
@@ -543,6 +592,20 @@ export default function ImportSettingsModal({
                 )}
                 {isCameraSource && (
                   <Text variant={TextVariants.small}>{t('modals.importSettings.cameraCopyOnly')}</Text>
+                )}
+                <Switch
+                  checked={skipDuplicates}
+                  label={t('modals.importSettings.skipDuplicates')}
+                  onChange={setSkipDuplicates}
+                  tooltip={t('modals.importSettings.skipDuplicatesTooltip')}
+                />
+                {skipDuplicates && candidates.length > 0 && (
+                  <Text variant={TextVariants.small}>
+                    {isCheckingDuplicates
+                      ? t('modals.importSettings.checkingDuplicates')
+                      : t('modals.importSettings.duplicatesFound', { count: duplicates.size })}
+                    {isLibraryIndexing && ` ${t('modals.importSettings.duplicatesIndexing')}`}
+                  </Text>
                 )}
                 <div className="flex items-center gap-2">
                   <Text as="div" className="flex-1 min-w-0 break-all font-mono bg-bg-primary rounded-md px-3 py-2">

@@ -54,6 +54,7 @@ mod identifier_migration;
 mod image_loader;
 mod image_preload;
 mod image_processing;
+mod import_duplicates;
 mod inpainting;
 mod keyword_index;
 mod launch_request;
@@ -3230,6 +3231,7 @@ pub fn run() {
             photo_import::generate_import_thumbnail,
             photo_import::export_import_presets,
             photo_import::import_import_presets,
+            import_duplicates::find_suspected_duplicates,
             file_management::create_virtual_copy,
             file_management::get_albums,
             file_management::save_albums,

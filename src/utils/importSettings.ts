@@ -30,6 +30,8 @@ export interface LastImportSettings {
   nameClash: ImportNameClash;
   /** Whether a folder or card source lists its subfolders' photos too. */
   includeSubfolders: boolean;
+  /** Don't import suspected duplicates (owner 2026-12-18: an option, off at first). */
+  skipDuplicates: boolean;
   /** Given to every imported photo; remembered, unlike the keywords (decision 9). */
   creator: string;
   copyright: string;
@@ -49,6 +51,7 @@ export const readLastImportSettings = (value: unknown): LastImportSettings => {
     filenameTemplate: isNonEmptyString(saved.filenameTemplate) ? saved.filenameTemplate : DEFAULT_IMPORT_TEMPLATE,
     nameClash: saved.nameClash === ImportNameClash.Skip ? ImportNameClash.Skip : ImportNameClash.AddSuffix,
     includeSubfolders: saved.includeSubfolders !== false,
+    skipDuplicates: saved.skipDuplicates === true,
     creator: typeof saved.creator === 'string' ? saved.creator : '',
     copyright: typeof saved.copyright === 'string' ? saved.copyright : '',
     presetId: isNonEmptyString(saved.presetId) ? saved.presetId : null,

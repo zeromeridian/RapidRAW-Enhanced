@@ -1,8 +1,9 @@
 /**
  * Import Presets (Plan item 64 phase 4, `docs/IMPORT_PLAN.md` decisions 19 and 20): named sets of
- * the Import dialog's keywords, author, copyright and file name template with its Custom Texts,
- * kept in the app settings (`importPresets`). The template part is a `FilenameTemplate`'s, stored
- * as text, so the template helpers apply to it unchanged.
+ * the Import dialog's keywords, author, copyright, file name template with its Custom Texts and
+ * "Don't import suspected duplicates" switch, kept in the app settings (`importPresets`). The
+ * template part is a `FilenameTemplate`'s, stored as text, so the template helpers apply to it
+ * unchanged.
  */
 import { presetIdentities } from './namedPresets';
 import { FilenameTemplate, isFilenameTemplateDirty, normalizeCustomTexts, withTemplate } from './filenameTemplates';
@@ -13,6 +14,8 @@ export interface ImportPreset extends FilenameTemplate {
   keywords: Array<string>;
   creator: string;
   copyright: string;
+  /** Absent in presets saved before the switch existed, which then leave the dialog's as it is. */
+  skipDuplicates?: boolean;
 }
 
 /** The Import dialog's fields a preset holds. */
@@ -23,14 +26,19 @@ export interface ImportPresetFields {
   template: string;
   /** One per `{text}`, `{text2}`, `{text3}`. */
   texts: Array<string>;
+  skipDuplicates: boolean;
 }
 
-/** A preset with this id and name holding `fields`. */
-const withFields = ({ id, name }: { id: string; name: string }, fields: ImportPresetFields): ImportPreset => ({
+/** A preset with this id and name holding `fields`; `skipDuplicates` only when known. */
+const withFields = (
+  { id, name }: { id: string; name: string },
+  fields: Omit<ImportPresetFields, 'skipDuplicates'> & { skipDuplicates?: boolean },
+): ImportPreset => ({
   ...withTemplate({ id, name }, fields.template.trim(), fields.texts),
   keywords: [...fields.keywords],
   creator: fields.creator.trim(),
   copyright: fields.copyright.trim(),
+  ...(fields.skipDuplicates === undefined ? {} : { skipDuplicates: fields.skipDuplicates }),
 });
 
 export const createImportPreset = (name: string, fields: ImportPresetFields): ImportPreset =>
@@ -59,6 +67,8 @@ export const applyImportPreset = (
     template: hasTemplate ? preset.template : current.template,
     // Like picking a saved template: its own texts when it has some, else the dialog's.
     texts: hasTemplate && preset.texts !== undefined ? normalizeCustomTexts(preset.texts) : current.texts,
+    // A switch is never empty, so "clears empty" does not apply to it.
+    skipDuplicates: preset.skipDuplicates ?? current.skipDuplicates,
   };
 };
 
@@ -72,6 +82,7 @@ export const isImportPresetDirty = (preset: ImportPreset, current: ImportPresetF
     !sameKeywords(applied.keywords, current.keywords) ||
     applied.creator !== current.creator.trim() ||
     applied.copyright !== current.copyright.trim() ||
+    applied.skipDuplicates !== current.skipDuplicates ||
     isFilenameTemplateDirty(
       { id: preset.id, name: preset.name, template: applied.template.trim(), texts: applied.texts },
       current.template.trim(),
@@ -111,6 +122,7 @@ export const sanitizeImportPresets = (values: unknown, existing: Array<ImportPre
         copyright: text(candidate.copyright),
         template: text(candidate.template),
         texts: normalizeCustomTexts(candidate.texts),
+        skipDuplicates: typeof candidate.skipDuplicates === 'boolean' ? candidate.skipDuplicates : undefined,
       }),
     );
   }

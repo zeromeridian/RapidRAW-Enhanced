@@ -33,7 +33,7 @@ use objc2_image_capture_core::{
 use rawler::Orientation;
 use tauri::AppHandle;
 
-use super::{camera_id, camera_of, photo_id};
+use super::{ListedPhoto, camera_id, camera_of, photo_id};
 use crate::focus_point::{READ_LIMIT, read_orientation};
 use crate::formats::{is_heif_file, is_raw_file, is_supported_image_file};
 use crate::image_processing::apply_orientation;
@@ -383,12 +383,12 @@ fn open_session(cameras: &Cameras, id: &str) -> Result<Option<Answer<()>>, Strin
     Ok(Some(receiver))
 }
 
-/// The supported photos of camera `id` and their capture times once it has listed its whole
-/// contents, else `None`; remembers each photo's file for its thumbnail.
+/// The supported photos of camera `id` once it has listed its whole contents, else `None`;
+/// remembers each photo's file for its thumbnail.
 fn listed_photos(
     cameras: &Cameras,
     id: &str,
-) -> Result<Option<Vec<(String, NaiveDateTime)>>, String> {
+) -> Result<Option<Vec<(String, ListedPhoto)>>, String> {
     let camera = cameras.camera(id)?;
     let is_ready = cameras.delegate.ivars().ready.borrow().contains(id)
         // SAFETY: properties of a connected camera, read on the main thread.
@@ -405,12 +405,13 @@ fn listed_photos(
             continue;
         };
         // SAFETY: properties of the camera's files, read on the main thread.
-        let (name, date) = unsafe {
+        let (name, date, size) = unsafe {
             (
                 file.name(),
                 file.exifCreationDate()
                     .or_else(|| file.creationDate())
                     .or_else(|| file.fileCreationDate()),
+                file.fileSize(),
             )
         };
         let Some(name) = name.map(|name| name.to_string()) else {
@@ -424,7 +425,8 @@ fn listed_photos(
             .as_deref()
             .and_then(local_time)
             .unwrap_or_else(|| Local::now().naive_local());
-        photos.push((photo.clone(), capture_time));
+        let size = u64::try_from(size).unwrap_or_default();
+        photos.push((photo.clone(), ListedPhoto { capture_time, size }));
         files.insert(photo, file);
     }
     cameras.files.borrow_mut().insert(id.to_string(), files);
@@ -435,7 +437,7 @@ pub(super) fn list_photos(
     id: &str,
     is_current: &dyn Fn() -> bool,
     app_handle: &AppHandle,
-) -> Result<Vec<(String, NaiveDateTime)>, String> {
+) -> Result<Vec<(String, ListedPhoto)>, String> {
     let started = Instant::now();
     let camera = id.to_string();
     let opening = on_main(app_handle, move |mtm| {

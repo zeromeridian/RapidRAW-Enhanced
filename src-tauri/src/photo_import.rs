@@ -51,8 +51,9 @@ use crate::tagging::add_tags_to_paths;
 /// The highest number tried after a taken name (`IMG_1-9999`).
 const MAX_NAME_SUFFIX: usize = 9999;
 
-/// Threads that read capture times while a source is listed (a card or disk gains little from more).
-const IMPORT_SCAN_THREADS: usize = 4;
+/// Threads that read capture times while a source is listed or checked for suspected duplicates
+/// (a card or disk gains little from more).
+pub(crate) const IMPORT_SCAN_THREADS: usize = 4;
 
 /// Files larger than this (e.g. 850 MB scan TIFFs) are decoded for a preview one at a time,
 /// so a grid of them never holds several full-size decodes in memory at once.

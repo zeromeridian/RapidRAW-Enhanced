@@ -222,6 +222,7 @@ export enum Invokes {
   ScanImportSource = 'scan_import_source',
   ListImportVolumes = 'list_import_volumes',
   GenerateImportThumbnail = 'generate_import_thumbnail',
+  FindSuspectedDuplicates = 'find_suspected_duplicates',
   PreviewRename = 'preview_rename',
   RenameFiles = 'rename_files',
   RenameFolder = 'rename_folder',

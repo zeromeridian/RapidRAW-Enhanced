@@ -147,8 +147,9 @@ fn open_at(path: PathBuf) -> Result<Connection, String> {
     Ok(connection)
 }
 
-/// What the library index records per photo; a new version empties the index once.
-const LIBRARY_INDEX_VERSION: &str = "1";
+/// What the library index records per photo; a new version empties the index once. `2`: the
+/// name before a photo's first rename, for an import's suspected duplicates (Plan item 138).
+const LIBRARY_INDEX_VERSION: &str = "2";
 
 /// Runs `reset_sql` and records `version` under `meta_key` when the catalog holds another version.
 fn reset_on_version_change(

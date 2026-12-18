@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.9.0-dev-camera-import — 2026-12-18
+
+- Import can leave out photos you already have: turn on "Don't import
+  suspected duplicates" in the Import dialog. A photo counts as a
+  suspected duplicate when a photo in the Library has the same original
+  file name (also after a rename on import), the same capture time and
+  the same file size, as in Lightroom Classic. Those photos are marked
+  "In Library" and cannot be ticked; the dialog says how many there are.
+- Photos on a camera connected over USB are checked from the camera's
+  list of photos, without copying them first.
+- The switch is off at first, is remembered for the next import and is
+  saved in Import Presets. Presets saved earlier leave it as it is.
+- After this update, the Library reads all its folders once again in
+  the background, which also lets the duplicate check recognise photos
+  renamed on import. Smart albums and the Keyword List fill up again
+  while it runs.
+
 ## 2.8.1-dev-camera-import — 2026-12-18
 
 - Importing from a camera connected over USB is much faster: previews

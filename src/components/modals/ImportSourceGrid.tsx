@@ -38,16 +38,22 @@ const loadThumbnail = async (path: string, isWanted: () => boolean): Promise<str
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-/** One photo's tile; its preview loads once the tile scrolls into view. */
+/**
+ * One photo's tile; its preview loads once the tile scrolls into view. A suspected duplicate is left
+ * out of the import and cannot be ticked.
+ */
 function ImportTile({
   candidate,
   isChecked,
+  isDuplicate,
   onToggle,
 }: {
   candidate: ImportCandidate;
   isChecked: boolean;
+  isDuplicate: boolean;
   onToggle(): void;
 }) {
+  const { t } = useTranslation();
   const tileRef = useRef<HTMLButtonElement>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [hasFailed, setHasFailed] = useState(false);
@@ -81,9 +87,14 @@ function ImportTile({
     <button
       className={clsx(
         'relative aspect-square rounded-md overflow-hidden bg-cell transition-opacity',
-        isChecked ? 'ring-2 ring-accent' : 'opacity-50 hover:opacity-80',
+        isDuplicate ? 'opacity-40 cursor-default' : isChecked ? 'ring-2 ring-accent' : 'opacity-50 hover:opacity-80',
       )}
-      data-tooltip={fileName(candidate.path)}
+      data-tooltip={
+        isDuplicate
+          ? `${fileName(candidate.path)}: ${t('modals.importSettings.duplicateTooltip')}`
+          : fileName(candidate.path)
+      }
+      disabled={isDuplicate}
       onClick={onToggle}
       ref={tileRef}
       type="button"
@@ -96,8 +107,13 @@ function ImportTile({
         </span>
       )}
       <span className="absolute top-1 left-1">
-        <TickBox state={isChecked ? 'all' : 'none'} />
+        <TickBox state={isChecked && !isDuplicate ? 'all' : 'none'} />
       </span>
+      {isDuplicate && (
+        <span className="absolute bottom-1 left-1 rounded px-1.5 py-0.5 bg-bg-primary/80 text-xs text-text-primary">
+          {t('modals.importSettings.duplicateBadge')}
+        </span>
+      )}
     </button>
   );
 }
@@ -105,12 +121,20 @@ function ImportTile({
 interface ImportSourceGridProps {
   candidates: Array<ImportCandidate>;
   checked: ReadonlySet<string>;
+  /** Suspected duplicates, left out of the import. */
+  duplicates: ReadonlySet<string>;
   onCheckedChange(checked: Set<string>): void;
   isScanning: boolean;
 }
 
 /** The photos of an import source by capture day, each day with its own tick (Lightroom Classic's grid). */
-export default function ImportSourceGrid({ candidates, checked, onCheckedChange, isScanning }: ImportSourceGridProps) {
+export default function ImportSourceGrid({
+  candidates,
+  checked,
+  duplicates,
+  onCheckedChange,
+  isScanning,
+}: ImportSourceGridProps) {
   const { t, i18n } = useTranslation();
 
   const days = useMemo(() => {
@@ -149,8 +173,10 @@ export default function ImportSourceGrid({ candidates, checked, onCheckedChange,
     // The padding keeps each tile's selection ring inside the scrolling area, which clips.
     <div className="flex-1 overflow-y-auto p-1 pr-2 space-y-4">
       {days.map(({ day, photos }) => {
-        const tickedCount = photos.filter((photo) => checked.has(photo.path)).length;
-        const state = getTickState(tickedCount, photos.length);
+        // A day's tick and count cover only the photos that can be imported.
+        const importable = photos.filter((photo) => !duplicates.has(photo.path));
+        const tickedCount = importable.filter((photo) => checked.has(photo.path)).length;
+        const state = getTickState(tickedCount, importable.length);
         // `YYYY-MM-DD` read as a local date, so the day shown is the camera's day.
         const [year, month, date] = day.split('-').map(Number);
         return (
@@ -159,7 +185,7 @@ export default function ImportSourceGrid({ candidates, checked, onCheckedChange,
               className="flex items-center gap-2 mb-2 text-left"
               onClick={() =>
                 setPaths(
-                  photos.map((photo) => photo.path),
+                  importable.map((photo) => photo.path),
                   state !== 'all',
                 )
               }
@@ -170,7 +196,7 @@ export default function ImportSourceGrid({ candidates, checked, onCheckedChange,
                 {dayFormat.format(new Date(year, month - 1, date))}
               </Text>
               <Text as="span" variant={TextVariants.small}>
-                {t('modals.importSettings.selectedCount', { selected: tickedCount, total: photos.length })}
+                {t('modals.importSettings.selectedCount', { selected: tickedCount, total: importable.length })}
               </Text>
             </button>
             <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(186px, 1fr))' }}>
@@ -178,6 +204,7 @@ export default function ImportSourceGrid({ candidates, checked, onCheckedChange,
                 <ImportTile
                   candidate={photo}
                   isChecked={checked.has(photo.path)}
+                  isDuplicate={duplicates.has(photo.path)}
                   key={photo.path}
                   onToggle={() => setPaths([photo.path], !checked.has(photo.path))}
                 />

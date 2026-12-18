@@ -23,10 +23,22 @@ use crate::photo_import::{ImportCandidate, ImportVolume};
 
 const CAMERA_ID_PREFIX: &str = "camera://";
 
-/// The capture times of the photos last listed, by id, so a preview of a name or a date folder
-/// needs no trip to the camera.
-static CAPTURE_TIMES: LazyLock<Mutex<HashMap<String, NaiveDateTime>>> =
-    LazyLock::new(Mutex::default);
+/// What a camera's listing tells of one of its photos.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ListedPhoto {
+    capture_time: NaiveDateTime,
+    size: u64,
+}
+
+/// The photos last listed, by id, so a preview of a name or a date folder, or a check for
+/// suspected duplicates, needs no trip to the camera.
+static LISTED: LazyLock<Mutex<HashMap<String, ListedPhoto>>> = LazyLock::new(Mutex::default);
+
+fn listed() -> std::sync::MutexGuard<'static, HashMap<String, ListedPhoto>> {
+    LISTED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Whether `path` names a camera or a photo on one rather than a file.
 pub fn is_camera_id(path: &str) -> bool {
@@ -62,24 +74,22 @@ fn camera_of(id: &str) -> Option<&str> {
     (end > 0).then(|| &id[..CAMERA_ID_PREFIX.len() + end])
 }
 
-/// Remembers the capture times of `camera`'s photos (id and time), replacing those listed
-/// before for it.
+/// Remembers `camera`'s listed photos, replacing those listed before for it.
 #[cfg(any(target_os = "macos", test))]
-fn remember_capture_times(camera: &str, photos: &[(String, NaiveDateTime)]) {
-    let mut times = CAPTURE_TIMES
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    times.retain(|id, _| camera_of(id) != Some(camera));
-    times.extend(photos.iter().cloned());
+fn remember_listing(camera: &str, photos: &[(String, ListedPhoto)]) {
+    let mut listed = listed();
+    listed.retain(|id, _| camera_of(id) != Some(camera));
+    listed.extend(photos.iter().cloned());
 }
 
 /// The capture time of the photo `id`, from the camera's last listing.
 pub fn capture_time(id: &str) -> Option<NaiveDateTime> {
-    CAPTURE_TIMES
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(id)
-        .copied()
+    listed().get(id).map(|photo| photo.capture_time)
+}
+
+/// The file size of the photo `id` in bytes, from the camera's last listing.
+pub fn file_size(id: &str) -> Option<u64> {
+    listed().get(id).map(|photo| photo.size)
 }
 
 /// The cameras connected over PTP, as Import sources. Cameras that mount as a drive are left
@@ -110,10 +120,10 @@ pub fn list_photos(
     #[cfg(target_os = "macos")]
     {
         let photos = macos::list_photos(camera, is_current, app_handle)?;
-        remember_capture_times(camera, &photos);
+        remember_listing(camera, &photos);
         Ok(photos
             .into_iter()
-            .map(|(path, capture_time)| ImportCandidate::new(path, capture_time))
+            .map(|(path, photo)| ImportCandidate::new(path, photo.capture_time))
             .collect())
     }
     #[cfg(not(target_os = "macos"))]
@@ -239,16 +249,23 @@ mod tests {
             NaiveDateTime::parse_from_str(&format!("2026-12-18 10:00:{second:02}"), "%F %T")
                 .unwrap()
         };
-        let photo = |camera: &str, name: &str, second| (photo_id(camera, name), date(second));
+        let photo = |camera: &str, name: &str, second: u32| {
+            let listed = ListedPhoto {
+                capture_time: date(second),
+                size: u64::from(second) * 1000,
+            };
+            (photo_id(camera, name), listed)
+        };
         let (first, second) = (camera_id("test-first"), camera_id("test-second"));
-        remember_capture_times(
+        remember_listing(
             &first,
             &[photo(&first, "A.RAF", 1), photo(&first, "B.RAF", 2)],
         );
-        remember_capture_times(&second, &[photo(&second, "A.RAF", 3)]);
-        remember_capture_times(&first, &[photo(&first, "C.RAF", 4)]);
+        remember_listing(&second, &[photo(&second, "A.RAF", 3)]);
+        remember_listing(&first, &[photo(&first, "C.RAF", 4)]);
         assert_eq!(capture_time(&photo_id(&first, "A.RAF")), None);
         assert_eq!(capture_time(&photo_id(&first, "C.RAF")), Some(date(4)));
+        assert_eq!(file_size(&photo_id(&first, "C.RAF")), Some(4000));
         assert_eq!(capture_time(&photo_id(&second, "A.RAF")), Some(date(3)));
     }
 }
