@@ -566,6 +566,12 @@ export interface AppSettings {
   groupPreferredType?: GroupPreference; // legacy
   alwaysDecodeRawThumbnails?: boolean;
   bottomToolbarVisibility?: Record<string, boolean>;
+  /** One bottom toolbar layout per view and tool (Plan item 158, `utils/toolbarContexts.ts`; absent = off). */
+  contextToolbar?: boolean;
+  /** Each context's own toolbar ticks, by `ToolbarContext`; a missing tick uses the context's default. */
+  bottomToolbarProfiles?: Partial<Record<string, Record<string, boolean>>>;
+  /** Toolbar buttons that cannot act on the selection are hidden instead of greyed out (absent = off). */
+  toolbarHidesUnavailable?: boolean;
   imageStacks?: ImageStack[];
   autoStackCreatedImages?: boolean;
   expandAutoCreatedStacks?: boolean;

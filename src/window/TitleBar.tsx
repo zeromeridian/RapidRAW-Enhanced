@@ -8,6 +8,7 @@ import type { MenuBarModel } from '../hooks/useMenuBar';
 import { MenuBarMenus } from './MenuBarMenus';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
+import { isSharedToolbarItemShown } from '../utils/toolbarContexts';
 
 // The title bar's own inset from the window edge (`px-2`) and the padding the main pane keeps
 // between its edge and its content (the BottomBar's `px-3`).
@@ -54,7 +55,7 @@ export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
   const appWindow = getCurrentWindow();
   const mainPaneBounds = useUIStore((state) => state.mainPaneBounds);
   const toolbarVisibility = useSettingsStore((state) => state.appSettings?.bottomToolbarVisibility);
-  const isToolbarItemVisible = (id: string) => toolbarVisibility?.[id] !== false;
+  const isToolbarItemVisible = (id: string) => isSharedToolbarItemShown(toolbarVisibility, id);
   // The system draws the window buttons with native decorations, and fullscreen has none.
   const hasNativeDecorations = useSettingsStore((state) => Boolean(state.appSettings?.decorations));
   const isWindowFullScreen = useUIStore((state) => state.isWindowFullScreen);

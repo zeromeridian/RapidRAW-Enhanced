@@ -5,6 +5,25 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.14.0-dev-stack-tweaks — 2026-12-19
+
+### Bottom toolbar
+
+- New setting "Toolbar per View and Tool" (Settings → Interface → Bottom
+  Toolbar, off by default): Library, Cull, Develop, Crop, Masks and
+  Compare each keep their own toolbar, which switches as you move
+  between them. Customize Toolbar then shows and changes only the layout
+  you are in, and offers "Use This Layout Everywhere" and "Reset This
+  Layout". Your current Library and Develop toolbars stay as they are
+  when you turn it on; Keep RAW Only and Keep JPEG/HEIF Only are then
+  shown in Library and Cull unless you had turned them off.
+- New setting "Hide unavailable buttons": buttons that cannot act on the
+  current selection are hidden instead of greyed out.
+- Stack by Name is now in the toolbar's stack buttons.
+- The image count can now be hidden in Customize Toolbar.
+- Denoise is no longer in the toolbar; it stays in the Photo menu and the
+  right-click menus.
+
 ## 2.13.0-dev-stack-tweaks — 2026-12-19
 
 ### Library

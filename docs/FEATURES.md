@@ -47,8 +47,16 @@ details are in `RELEASE_NOTES.MD`.
   then switches with a short fade, so stepping never shows a blank stage or an
   unedited preview (GPU renderer).
 - Customizable bottom toolbar shared by Library and Develop, with Productivity,
-  Copy, Stacking, Flags, and direct color-label controls. When the window is
+  Copy, Stacking (Stack by Name included), Flags, and direct color-label
+  controls; the image count can be hidden too. When the window is
   too narrow, the groups that do not fit move into a » menu on the bar.
+  **Toolbar per View and Tool** (Settings → Interface, off by default):
+  Library (Grid and List), Cull, Develop, Crop, Masks/AI and Compare each
+  keep their own layout, chosen by view and tool, never by the selection;
+  Customize toolbar edits the current one, with Use This Layout
+  Everywhere and Reset This Layout. Library and Develop start from the
+  shared layout. **Hide unavailable buttons** hides buttons that cannot
+  act on the selection instead of greying them out.
 - Lightroom-style **Metadata** panel next to the Library grid: file
   information, camera details, editable author and copyright (also kept
   in XMP as `dc:creator` / `dc:rights` with XMP sync on), rating and
@@ -97,7 +105,8 @@ details are in `RELEASE_NOTES.MD`.
   A Library | Develop module switch at the left of the top bar replaces
   Develop's Back arrow; Info, Tagging and Export stay at the right.
   New installs show a smaller Productivity set (Apply Preset, Auto
-  Adjust, Denoise, Cull); the rest start hidden in Customize toolbar.
+  Adjust, Cull); the rest start hidden in Customize toolbar. Denoise is
+  in the Photo and right-click menus, not the toolbar.
   An expanded stack's cells share one shade, joined across the gaps,
   24 grey levels from the normal cell in every theme; in Graphite the
   grid and filmstrip sit on a lighter ground (95) with cells at 103.

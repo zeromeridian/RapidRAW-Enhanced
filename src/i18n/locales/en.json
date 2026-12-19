@@ -3297,6 +3297,7 @@
       "placeholder": "Search settings"
     },
     "sections": {
+      "bottomToolbar": "Bottom Toolbar",
       "lightsOut": "Lights Out"
     },
     "controls": {
@@ -3464,6 +3465,12 @@
       "pairActsOnBothDesc": "A pick, reject, rating or color label on a collapsed RAW+JPEG or RAW+HEIF pair (a group, or a stack of files with one name) reaches every file of the pair. Expanded stacks and stacks of several shots still act on one photo.",
       "stackTopRule": "Top of New Stacks",
       "stackTopRuleDesc": "Which photo Stack by Name and Auto-Stack by Capture Time put on top. Ties keep the grid's order. Each dialog can change it for one run, and Move to Top of Stack changes it later.",
+      "contextToolbar": "Toolbar per View and Tool",
+      "contextToolbarDesc": "Library, Cull, Develop, Crop, Masks and Compare each keep their own bottom toolbar, which switches as you move between them. Customize Toolbar then changes the layout you are in. When off, one layout is used everywhere.",
+      "enableContextToolbar": "Use a toolbar per view and tool",
+      "toolbarHidesUnavailable": "Unavailable Toolbar Buttons",
+      "toolbarHidesUnavailableDesc": "Buttons that cannot act on the current selection are greyed out. When this is on they are hidden instead, so the toolbar changes as the selection changes.",
+      "enableToolbarHidesUnavailable": "Hide unavailable buttons",
       "focusMode": "Focus Mode",
       "focusModeDesc": "Helps you focus by automatically closing other panels when you open a new one.",
       "exportFileSuffix": "Export File Suffix",
@@ -3893,10 +3900,20 @@
   },
   "ui": {
     "bottomBar": {
+      "contexts": {
+        "develop": "Develop",
+        "developCompare": "Develop › Compare",
+        "developCrop": "Develop › Crop",
+        "developMasks": "Develop › Masks",
+        "libraryCull": "Library › Cull",
+        "libraryGrid": "Library"
+      },
       "customizeToolbar": "Customize Toolbar",
+      "imageCount": "Image Count",
       "imagesInView_one": "{{count}} image",
       "imagesInView_other": "{{count}} images",
       "imagesSelected": "{{current}} of {{total}} images selected",
+      "resetLayout": "Reset This Layout",
       "selectBy": {
         "clear": "Clear selection",
         "description": "Replace the selection without changing filters",
@@ -3920,6 +3937,7 @@
         "stackSelected": "Stack Selected Photos",
         "toggleStack": "Expand/Collapse Stack"
       },
+      "useLayoutEverywhere": "Use This Layout Everywhere",
       "zoomLabel": "Zoom",
       "zoomLabelReset": "Reset Zoom"
     },

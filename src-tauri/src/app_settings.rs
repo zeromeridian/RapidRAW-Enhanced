@@ -1036,6 +1036,15 @@ pub struct AppSettings {
     pub custom_aspect_ratios: Vec<CustomAspectRatio>,
     #[serde(default)]
     pub bottom_toolbar_visibility: HashMap<String, bool>,
+    /// One bottom toolbar layout per view and tool (Plan item 158, `utils/toolbarContexts.ts`).
+    #[serde(default)]
+    pub context_toolbar: bool,
+    /// Each toolbar context's own ticks; a missing tick uses the context's default.
+    #[serde(default)]
+    pub bottom_toolbar_profiles: HashMap<String, HashMap<String, bool>>,
+    /// Toolbar buttons that cannot act on the selection are hidden instead of greyed out.
+    #[serde(default)]
+    pub toolbar_hides_unavailable: bool,
     #[serde(default)]
     pub image_stacks: Option<Value>,
     #[serde(default = "default_true")]
@@ -1308,6 +1317,9 @@ impl Default for AppSettings {
                 .iter()
                 .map(|id| (id.to_string(), false))
                 .collect(),
+            context_toolbar: false,
+            bottom_toolbar_profiles: HashMap::new(),
+            toolbar_hides_unavailable: false,
             image_stacks: None,
             auto_stack_created_images: true,
             expand_auto_created_stacks: true,

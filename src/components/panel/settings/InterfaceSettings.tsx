@@ -236,6 +236,38 @@ export default function InterfaceSettings({ query }: SettingsPageProps) {
           ],
         },
         {
+          id: 'bottom-toolbar',
+          title: t('settings.sections.bottomToolbar'),
+          rows: [
+            {
+              id: 'context-toolbar',
+              label: t('settings.general.contextToolbar'),
+              description: t('settings.general.contextToolbarDesc'),
+              control: (
+                <SettingSwitch
+                  checked={appSettings?.contextToolbar ?? false}
+                  id="context-toolbar-toggle"
+                  label={t('settings.general.enableContextToolbar')}
+                  onChange={(checked) => updateSetting('contextToolbar', checked)}
+                />
+              ),
+            },
+            {
+              id: 'toolbar-hides-unavailable',
+              label: t('settings.general.toolbarHidesUnavailable'),
+              description: t('settings.general.toolbarHidesUnavailableDesc'),
+              control: (
+                <SettingSwitch
+                  checked={appSettings?.toolbarHidesUnavailable ?? false}
+                  id="toolbar-hides-unavailable-toggle"
+                  label={t('settings.general.enableToolbarHidesUnavailable')}
+                  onChange={(checked) => updateSetting('toolbarHidesUnavailable', checked)}
+                />
+              ),
+            },
+          ],
+        },
+        {
           id: 'lights-out',
           title: t('settings.sections.lightsOut'),
           rows: [
