@@ -26,6 +26,7 @@ import { showProgressToast } from '../utils/progressToast';
 import { applyBatchEditToPaths, debouncedSave, useEditorActions } from './useEditorActions';
 import {
   getStackTargetPath,
+  keepPairSide,
   openCaptureTimeStackModal,
   openStackByNameModal,
   saveImageStacks,
@@ -52,6 +53,8 @@ export type PhotoCommand =
   | 'goToFolder'
   | 'hdr'
   | 'importLightroomEdits'
+  | 'keepRawOnly'
+  | 'keepRenderedOnly'
   | 'panorama'
   | 'removeFromAlbum'
   | 'stackByName'
@@ -335,6 +338,9 @@ export function usePhotoCommands({
           setUI({ lightroomImportModalState: { isOpen: true, targetPaths } });
         },
       },
+      // Pair culling (Plan item 157): runs on any selection and says so when it holds no pair.
+      keepRawOnly: { canRun: hasPhotos, run: (paths) => void keepPairSide('raw', paths) },
+      keepRenderedOnly: { canRun: hasPhotos, run: (paths) => void keepPairSide('rendered', paths) },
       panorama: {
         canRun: (paths) => hasCount(paths, PANORAMA_PHOTOS),
         run: (stitchingSourcePaths) =>

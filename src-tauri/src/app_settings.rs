@@ -1042,6 +1042,10 @@ pub struct AppSettings {
     pub auto_stack_created_images: bool,
     #[serde(default = "default_true")]
     pub expand_auto_created_stacks: bool,
+    /// A pick, reject, rating or label on a collapsed RAW+JPEG/HEIF pair reaches every file of
+    /// it (Plan item 157, `utils/pairs.ts`).
+    #[serde(default = "default_true")]
+    pub pair_acts_on_both: bool,
     /// Which photo tops a stack the stacking dialogs make (`StackTopRule` in the frontend).
     #[serde(default)]
     pub stack_top_rule: Option<String>,
@@ -1307,6 +1311,7 @@ impl Default for AppSettings {
             image_stacks: None,
             auto_stack_created_images: true,
             expand_auto_created_stacks: true,
+            pair_acts_on_both: true,
             stack_top_rule: None,
             skip_splash_screen: false,
             export_file_suffix_enabled: false,

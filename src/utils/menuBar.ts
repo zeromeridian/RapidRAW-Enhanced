@@ -292,6 +292,9 @@ export const MENU_BAR: MenuDefinition[] = [
         action('flag_selected', 'flags.selected'),
         action('flag_deferred', 'flags.deferred'),
         action('flag_unflagged', 'flags.unflagged'),
+        SEPARATOR,
+        command('keepRawOnly', 'pairs.keepRawOnly'),
+        command('keepRenderedOnly', 'pairs.keepRenderedOnly'),
       ]),
       submenu('contextMenus.editor.colorLabel', [
         action('color_label_none', 'contextMenus.editor.noLabel'),

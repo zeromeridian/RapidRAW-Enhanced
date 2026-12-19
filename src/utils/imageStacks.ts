@@ -1,5 +1,5 @@
 import { ImageFile, ImageStack, StackTopRule } from '../components/ui/AppProperties';
-import { GroupBadgeInfo, GroupId, StackMemberPosition } from './imageGrouping';
+import type { GroupBadgeInfo, GroupId, StackMemberPosition } from './imageGrouping';
 import { getImageDimensions } from './imageDimensions';
 
 export interface AutoStackPair {
@@ -316,7 +316,7 @@ const NAME_ROOT_PATTERNS: Record<Exclude<NameRootRule, 'characters'>, RegExp> = 
 };
 
 /** A photo's folder and its file name without extension; a virtual copy has its file's. */
-const splitPhotoPath = (path: string) => {
+export const splitPhotoPath = (path: string) => {
   const physicalPath = path.split('?')[0];
   const nameStart = Math.max(physicalPath.lastIndexOf('/'), physicalPath.lastIndexOf('\\')) + 1;
   const fileName = physicalPath.slice(nameStart);
@@ -425,6 +425,20 @@ export const moveImageToTopOfStack = (stacks: ImageStack[], stackId: string, ima
         }
       : stack,
   );
+
+/**
+ * Gives the stacks of `stackIds` the order and top photo they had in `previous` (an Undo), as long as they still
+ * hold the same photos; any other stack, or one changed since, stays as it is.
+ */
+export const restoreStackOrders = (stacks: ImageStack[], previous: ImageStack[], stackIds: string[]): ImageStack[] =>
+  stacks.map((stack) => {
+    const earlier = stackIds.includes(stack.id) ? previous.find((candidate) => candidate.id === stack.id) : undefined;
+    const sameMembers =
+      !!earlier &&
+      earlier.paths.length === stack.paths.length &&
+      earlier.paths.every((path) => stack.paths.includes(path));
+    return earlier && sameMembers ? { ...stack, paths: earlier.paths, coverPath: earlier.coverPath } : stack;
+  });
 
 export const unstackImagePaths = (stacks: ImageStack[], paths: string[]): ImageStack[] => {
   const selectedPaths = new Set(paths);

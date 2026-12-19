@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import i18n from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { showActionToast } from '../components/ui/ActionToast';
@@ -7,10 +8,17 @@ import { useLibraryStore } from '../store/useLibraryStore';
 import { useEditorStore } from '../store/useEditorStore';
 import { useUIStore } from '../store/useUIStore';
 import { Invokes, ImageFile, ImageStack, AlbumItem, Album, AlbumGroup } from '../components/ui/AppProperties';
-import { createImageStack, findImageStack, moveImageToTopOfStack, toggleImageStacks } from '../utils/imageStacks';
+import {
+  createImageStack,
+  findImageStack,
+  moveImageToTopOfStack,
+  restoreStackOrders,
+  toggleImageStacks,
+} from '../utils/imageStacks';
 import { globalImageCache } from '../utils/ImageLRUCache';
 import { useSettingsStore } from '../store/useSettingsStore';
-import { computeFilteredLibrary, computeSortedLibrary } from './useSortedLibrary';
+import { computeFilteredLibrary, computeGroupedLibrary, computeSortedLibrary } from './useSortedLibrary';
+import { expandPathsToShots, PairSide, planKeep } from '../utils/pairs';
 import { getRefineChanges, ImageFlag, IMAGE_FLAG_PREFIX } from '../utils/imageFlags';
 import { USER_TAG_PREFIX, isSameKeyword } from '../utils/keywords';
 import { refreshAlbumTree } from '../utils/albums';
@@ -111,7 +119,8 @@ const setTagInLibrary = (tag: string, paths: string[], apply: boolean) => {
   }));
 };
 
-const applyWithAutoAdvance = (changedPaths: string[], applyChange: () => void) => {
+/** `gridBefore`: the grid before the change, when the caller has it already. */
+const applyWithAutoAdvance = (changedPaths: string[], applyChange: () => void, gridBefore?: ImageFile[]) => {
   const { selectedImage } = useEditorStore.getState();
   const activePath = selectedImage?.path ?? useLibraryStore.getState().libraryActivePath;
 
@@ -120,7 +129,7 @@ const applyWithAutoAdvance = (changedPaths: string[], applyChange: () => void) =
     return;
   }
 
-  const before = computeSortedLibrary(useLibraryStore.getState(), useSettingsStore.getState());
+  const before = gridBefore ?? computeSortedLibrary(useLibraryStore.getState(), useSettingsStore.getState());
   applyChange();
   const after = computeSortedLibrary(useLibraryStore.getState(), useSettingsStore.getState());
 
@@ -143,6 +152,18 @@ const applyWithAutoAdvance = (changedPaths: string[], applyChange: () => void) =
   } else if (!selectedImage) {
     clearLibrarySelection();
   }
+};
+
+/**
+ * The photos a flag, rating or label on `paths` reaches, and the grid before the change: with "Collapsed pair
+ * acts on both files" on (Plan item 157), every tile of a RAW+JPEG/HEIF shot among `paths` reaches all files
+ * of the shot.
+ */
+const getCullingTargets = (paths: string[]) => {
+  const settingsState = useSettingsStore.getState();
+  const { displayList, shotTiles } = computeGroupedLibrary(useLibraryStore.getState(), settingsState);
+  const actsOnBoth = settingsState.appSettings?.pairActsOnBoth ?? true;
+  return { targets: actsOnBoth ? expandPathsToShots(paths, shotTiles) : paths, gridBefore: displayList };
 };
 
 /** Gives the loaded images at `paths` `flag` in the store; `SetFlagForPaths` saves it. */
@@ -176,6 +197,35 @@ const saveFlags = async (...changes: Array<[ImageFlag, string[]]>) => {
   return isSaved;
 };
 
+/**
+ * Keep RAW Only (`keep` = `raw`) or Keep JPEG/HEIF Only (`rendered`) on `paths` (Plan item 157): rejects the
+ * other side of every pair they reach, putting the kept file on top of a stack whose top it rejected, or gives
+ * back both files when all were already reduced that way. An Undo toast restores the flags and stack tops.
+ */
+export const keepPairSide = async (keep: PairSide, paths: string[] = getActionPaths()) => {
+  const stacksBefore = useSettingsStore.getState().appSettings?.imageStacks || [];
+  const plan = planKeep(paths, keep, useLibraryStore.getState().imageList, stacksBefore);
+  if (!plan) {
+    toast.info(i18n.t('pairs.noPair'));
+    return;
+  }
+  if (!(await saveFlags(...plan.flagChanges))) return;
+  const movedStackIds = plan.coverMoves.map(({ stackId }) => stackId);
+  if (movedStackIds.length > 0) {
+    saveImageStacks((stacks) =>
+      plan.coverMoves.reduce((next, { stackId, path }) => moveImageToTopOfStack(next, stackId, path), stacks),
+    );
+  }
+  const count = plan.pairCount;
+  const message = plan.restores
+    ? i18n.t('pairs.restored', { count })
+    : i18n.t(keep === 'raw' ? 'pairs.keptRaw' : 'pairs.keptRendered', { count });
+  showActionToast(message, i18n.t('pairs.undo'), () => {
+    void saveFlags(...plan.previousFlags);
+    if (movedStackIds.length > 0) saveImageStacks((stacks) => restoreStackOrders(stacks, stacksBefore, movedStackIds));
+  });
+};
+
 /** What Refine Photos would change: the photos the grid shows after filters and search, hidden stack members too. */
 export const getViewRefineChanges = () => getRefineChanges(computeFilteredLibrary(useLibraryStore.getState()));
 
@@ -197,18 +247,22 @@ export function useLibraryActions(handleImageSelect?: (path: string) => void) {
 
     const currentRating = imageRatings[pathsToRate[0]] || 0;
     const finalRating = newRating === currentRating ? 0 : newRating;
+    const { targets, gridBefore } = getCullingTargets(pathsToRate);
 
-    applyWithAutoAdvance(pathsToRate, () =>
-      setLibrary((state) => {
-        const newRatings = { ...state.imageRatings };
-        pathsToRate.forEach((p) => {
-          newRatings[p] = finalRating;
-        });
-        return { imageRatings: newRatings };
-      }),
+    applyWithAutoAdvance(
+      targets,
+      () =>
+        setLibrary((state) => {
+          const newRatings = { ...state.imageRatings };
+          targets.forEach((p) => {
+            newRatings[p] = finalRating;
+          });
+          return { imageRatings: newRatings };
+        }),
+      gridBefore,
     );
 
-    invoke(Invokes.SetRatingForPaths, { paths: pathsToRate, rating: finalRating }).catch((err) => {
+    invoke(Invokes.SetRatingForPaths, { paths: targets, rating: finalRating }).catch((err) => {
       console.error(err);
       toast.error(`Failed to apply rating: ${err}`);
     });
@@ -230,20 +284,25 @@ export function useLibraryActions(handleImageSelect?: (path: string) => void) {
       if (colorTag) currentColor = colorTag.substring(6);
     }
     const finalColor = color !== null && color === currentColor ? null : color;
+    const { targets, gridBefore } = getCullingTargets(pathsToUpdate);
+    const targetSet = new Set(targets);
 
     try {
-      await invoke(Invokes.SetColorLabelForPaths, { paths: pathsToUpdate, color: finalColor });
-      applyWithAutoAdvance(pathsToUpdate, () =>
-        setLibrary((state) => ({
-          imageList: state.imageList.map((image: ImageFile) => {
-            if (pathsToUpdate.includes(image.path)) {
-              const otherTags = (image.tags || []).filter((tag: string) => !tag.startsWith('color:'));
-              const newTags = finalColor ? [...otherTags, `color:${finalColor}`] : otherTags;
-              return { ...image, tags: newTags };
-            }
-            return image;
-          }),
-        })),
+      await invoke(Invokes.SetColorLabelForPaths, { paths: targets, color: finalColor });
+      applyWithAutoAdvance(
+        targets,
+        () =>
+          setLibrary((state) => ({
+            imageList: state.imageList.map((image: ImageFile) => {
+              if (targetSet.has(image.path)) {
+                const otherTags = (image.tags || []).filter((tag: string) => !tag.startsWith('color:'));
+                const newTags = finalColor ? [...otherTags, `color:${finalColor}`] : otherTags;
+                return { ...image, tags: newTags };
+              }
+              return image;
+            }),
+          })),
+        gridBefore,
       );
     } catch (err) {
       toast.error(`Failed to set color label: ${err}`);
@@ -253,10 +312,11 @@ export function useLibraryActions(handleImageSelect?: (path: string) => void) {
   const handleSetFlag = useCallback(async (flag: ImageFlag, paths?: string[]) => {
     const pathsToUpdate = paths || getActionPaths();
     if (pathsToUpdate.length === 0) return;
+    const { targets, gridBefore } = getCullingTargets(pathsToUpdate);
 
     try {
-      await invoke(Invokes.SetFlagForPaths, { paths: pathsToUpdate, flag });
-      applyWithAutoAdvance(pathsToUpdate, () => setFlagInLibrary(flag, pathsToUpdate));
+      await invoke(Invokes.SetFlagForPaths, { paths: targets, flag });
+      applyWithAutoAdvance(targets, () => setFlagInLibrary(flag, targets), gridBefore);
     } catch (err) {
       toast.error(`Failed to set flag: ${err}`);
     }

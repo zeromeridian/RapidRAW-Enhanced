@@ -205,6 +205,19 @@ export default function LibrarySettings({ query }: SettingsPageProps) {
               ),
             },
             {
+              id: 'pair-acts-on-both',
+              label: t('settings.general.pairActsOnBoth'),
+              description: t('settings.general.pairActsOnBothDesc'),
+              control: (
+                <SettingSwitch
+                  checked={appSettings?.pairActsOnBoth ?? true}
+                  id="pair-acts-on-both-toggle"
+                  label={t('settings.general.pairActsOnBoth')}
+                  onChange={(checked) => updateSetting('pairActsOnBoth', checked)}
+                />
+              ),
+            },
+            {
               id: 'stack-top-rule',
               label: t('settings.general.stackTopRule'),
               description: t('settings.general.stackTopRuleDesc'),

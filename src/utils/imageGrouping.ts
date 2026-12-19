@@ -10,15 +10,25 @@ export interface StackVisualInfo {
   position: StackMemberPosition;
 }
 
+/** One file type of a pair badge (`RAF`, `HIF`); `dropped` when a Keep command rejected that side (Plan item 157). */
+export interface PairBadgePart {
+  label: string;
+  dropped: boolean;
+}
+
 export interface GroupBadgeInfo {
   count: number;
   label: string;
   stackVisual?: StackVisualInfo;
+  /** Set while one side of the tile's RAW+JPEG/HEIF pair is dropped (`utils/pairs.ts`). */
+  pairParts?: PairBadgePart[];
 }
 
 export interface GroupingResult {
   displayList: ImageFile[];
   badges: Map<GroupId, GroupBadgeInfo>;
+  /** The files of each group of two or more, the first shown in front of the others by `pickGroupPrimary`. */
+  groups: Map<GroupId, ImageFile[]>;
 }
 
 export function buildImageGroups(
@@ -42,11 +52,13 @@ export function buildImageGroups(
 
   const groupedPaths = new Set<string>();
   const badges = new Map<GroupId, GroupBadgeInfo>();
+  const groups = new Map<GroupId, ImageFile[]>();
 
   for (const [groupId, files] of buckets) {
     if (files.length < 2) continue;
+    groups.set(groupId, files);
 
-    const primary = pickPrimary(files, preference);
+    const primary = pickGroupPrimary(files, preference);
     for (const file of files) {
       if (file.path !== primary.path) {
         groupedPaths.add(file.path);
@@ -61,10 +73,11 @@ export function buildImageGroups(
   }
 
   const displayList = images.filter((img) => !groupedPaths.has(img.path));
-  return { displayList, badges };
+  return { displayList, badges, groups };
 }
 
-function pickPrimary(files: ImageFile[], preference: GroupPreference): ImageFile {
+/** The file of a group the grid shows: its RAW or its other file, as `preference` says. */
+export function pickGroupPrimary(files: ImageFile[], preference: GroupPreference): ImageFile {
   const raw = files.find((f) => f.is_raw);
   const nonRaw = files.find((f) => !f.is_raw);
 

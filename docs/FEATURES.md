@@ -180,6 +180,20 @@ details are in `RELEASE_NOTES.MD`.
   deletion for the currently loaded folder view (bottom-bar button and
   **Delete Rejected Files** in the photo, Library background and Develop
   right-click menus).
+- **Pair culling** for RAW+JPEG and RAW+HEIF shots: a flag, rating or
+  colour label set on a collapsed group or a collapsed stack whose files
+  share one name reaches every file of that shot (setting "Collapsed
+  pair acts on both files", Settings → Library, on by default); other
+  stacks, expanded stacks and single tiles act on one file. **Keep RAW
+  Only** and **Keep JPEG/HEIF Only** (Photo → Flag menu, right-click
+  menu, optional bottom-toolbar buttons, bindable keys without
+  defaults) reject the other side of every pair in the selection,
+  whatever the grouping, move the kept file to the top of its stack,
+  and toggle back when pressed again; a toast offers Undo. The pair
+  badge strikes through the dropped side. Delete Rejected's
+  confirmation counts whole pairs, JPEG/HEIF only, RAW only and other
+  files, and a deleted RAW takes the shared XMP with it when only its
+  JPEG/HEIF stays.
 - **Elimination culling** in the Library's Culling view (ported from
   upstream): up to 12 selected photos side by side in even rows (− and +,
   remembered; "Showing X of Y selected" when more are selected). Backspace

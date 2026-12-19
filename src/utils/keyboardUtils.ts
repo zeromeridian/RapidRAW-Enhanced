@@ -194,6 +194,21 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     section: 'library',
     command: 'deleteRejected',
   },
+  // Pair culling (Plan item 157, decision 5): bindable, no default key.
+  {
+    action: 'keep_raw_only',
+    description: 'settings.keybinds.actions.keep_raw_only',
+    defaultCombo: [],
+    section: 'library',
+    command: 'keepRawOnly',
+  },
+  {
+    action: 'keep_rendered_only',
+    description: 'settings.keybinds.actions.keep_rendered_only',
+    defaultCombo: [],
+    section: 'library',
+    command: 'keepRenderedOnly',
+  },
   {
     // Lightroom Classic's Control+M and Control+H are Cmd+M and Cmd+H here (Minimize and Hide on macOS).
     action: 'panorama',

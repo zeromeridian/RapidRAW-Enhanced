@@ -569,6 +569,8 @@ export interface AppSettings {
   imageStacks?: ImageStack[];
   autoStackCreatedImages?: boolean;
   expandAutoCreatedStacks?: boolean;
+  /** A pick, reject, rating or label on a collapsed RAW+JPEG/HEIF pair reaches both files (absent = on). */
+  pairActsOnBoth?: boolean;
   stackTopRule?: StackTopRule;
   skipSplashScreen?: boolean;
   exportFileSuffixEnabled?: boolean;

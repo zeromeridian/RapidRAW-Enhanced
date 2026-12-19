@@ -5,6 +5,7 @@ import { useUIStore } from '../store/useUIStore';
 import { SortDirection, ImageFile, GroupingMode } from '../components/ui/AppProperties';
 import { buildImageGroups, GroupBadgeInfo, GroupId } from '../utils/imageGrouping';
 import { applyImageStacks, getCaptureTime } from '../utils/imageStacks';
+import { getShotTiles, withPairBadgeParts } from '../utils/pairs';
 import { getImageFlag } from '../utils/imageFlags';
 import { createLibraryFilter, getActiveFilterCriteria, libraryFilterContext } from '../utils/libraryFilters';
 import { hasKeywordOrChild } from '../utils/keywords';
@@ -29,6 +30,8 @@ const compareFileNames = (a: ImageFile, b: ImageFile): number => {
 export interface GroupedLibrary {
   displayList: ImageFile[];
   badges: Map<GroupId, GroupBadgeInfo> | null;
+  /** The tiles that stand for one RAW+JPEG/HEIF shot, with its files (`getShotTiles`, Plan item 157). */
+  shotTiles: Map<string, ImageFile[]>;
   /** A published album's sections, in `displayList` order; `null` outside one. */
   publishSections: PublishSectionGroup[] | null;
 }
@@ -238,16 +241,21 @@ export function computeGroupedLibrary(
     return order === SortDirection.Ascending ? comparison : -comparison;
   });
 
-  const badges = isGroupingActive
-    ? buildImageGroups(imageList, groupingMode, appSettings?.groupEditedFiles ?? true).badges
+  const allGroups = isGroupingActive
+    ? buildImageGroups(imageList, groupingMode, appSettings?.groupEditedFiles ?? true)
     : null;
 
-  const stacked = applyImageStacks(list, imageList, appSettings?.imageStacks, badges);
+  const stacked = applyImageStacks(list, imageList, appSettings?.imageStacks, allGroups?.badges ?? null);
+  const shotTiles = getShotTiles(stacked.displayList, imageList, appSettings?.imageStacks, {
+    groups: allGroups?.groups ?? null,
+    preference: isGroupingActive ? groupingMode : 'raw',
+  });
+  const badges = withPairBadgeParts(stacked.badges, shotTiles);
   // A published album lists its photos by what Publish would do with them, so every view follows the sections.
   const publishStatus = getOpenAlbumPublishStatus(libraryState);
-  if (!publishStatus) return { ...stacked, publishSections: null };
+  if (!publishStatus) return { displayList: stacked.displayList, badges, shotTiles, publishSections: null };
   const { displayList, sections } = splitByPublishSection(stacked.displayList, publishStatus.plan);
-  return { ...stacked, displayList, publishSections: sections };
+  return { displayList, badges, shotTiles, publishSections: sections };
 }
 
 /** Every photo that passes the Library filters and the search, members hidden in collapsed stacks included; unsorted. */

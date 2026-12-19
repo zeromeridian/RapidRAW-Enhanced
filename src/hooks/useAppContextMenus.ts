@@ -12,6 +12,7 @@ import {
   CopyPlus,
   Edit,
   FileEdit,
+  FileImage,
   FileInput,
   Flag,
   Folder,
@@ -883,6 +884,8 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
             })),
           ],
         },
+        photoCommandOption('keepRawOnly', finalSelection, { label: t('pairs.keepRawOnly'), icon: Aperture }),
+        photoCommandOption('keepRenderedOnly', finalSelection, { label: t('pairs.keepRenderedOnly'), icon: FileImage }),
         {
           label: t('contextMenus.editor.tagging'),
           icon: Tag,

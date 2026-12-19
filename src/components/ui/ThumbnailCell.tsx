@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { COLOR_LABELS, Color } from '../../utils/adjustments';
 import { ImageFlag } from '../../utils/imageFlags';
-import { StackMemberPosition, StackVisualInfo } from '../../utils/imageGrouping';
+import { PairBadgePart, StackMemberPosition, StackVisualInfo } from '../../utils/imageGrouping';
 import { toggleStacksOfPaths } from '../../hooks/useLibraryActions';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { TextColors, TextVariants } from '../../types/typography';
@@ -105,6 +105,7 @@ export function ThumbnailBadges({
   isUpscaled = false,
   unsavedLutName,
   groupBadge,
+  pairParts,
   compact = false,
 }: {
   tags?: string[] | null;
@@ -115,6 +116,8 @@ export function ThumbnailBadges({
   unsavedLutName?: string;
   /** A RAW+JPEG group; a stack shows `StackMarks` instead, so leave it out for stacks. */
   groupBadge?: { label: string; count?: number };
+  /** The file types of a pair with one side dropped by a Keep command (Plan item 157), for groups and stacks. */
+  pairParts?: PairBadgePart[];
   compact?: boolean;
 }) {
   const { t } = useTranslation();
@@ -129,7 +132,8 @@ export function ThumbnailBadges({
   const hasColorLabel = !!colorLabel;
   const hasRating = rating > 0;
   const hasGroupBadge = !!groupBadge;
-  const hasAnyBadge = hasIconBefore || hasColorLabel || hasRating || hasGroupBadge;
+  const hasPairParts = !!pairParts?.length;
+  const hasAnyBadge = hasIconBefore || hasColorLabel || hasRating || hasGroupBadge || hasPairParts;
 
   return (
     <>
@@ -201,6 +205,27 @@ export function ThumbnailBadges({
               </Text>
             )}
           </div>
+
+          {pairParts && hasPairParts && (
+            <div
+              className={clsx(
+                'flex items-center gap-1 shrink-0 text-[10px] font-semibold leading-none',
+                (hasIconBefore || hasColorLabel || hasRating || hasGroupBadge) && 'ml-1.5',
+              )}
+            >
+              {pairParts.map(({ label, dropped }) =>
+                dropped ? (
+                  <s key={label} className="text-white/55" data-tooltip={t('pairs.droppedSide', { type: label })}>
+                    {label}
+                  </s>
+                ) : (
+                  <span key={label} className="text-white">
+                    {label}
+                  </span>
+                ),
+              )}
+            </div>
+          )}
         </div>
       </div>
     </>

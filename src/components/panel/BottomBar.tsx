@@ -1,6 +1,7 @@
 import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
+  Aperture,
   Check,
   ChevronDown,
   ChevronsRight,
@@ -9,6 +10,7 @@ import {
   Clock,
   Copy,
   CopyPlus,
+  FileImage,
   Film,
   Grip,
   Images,
@@ -56,6 +58,7 @@ import { runShortcutAction } from '../../hooks/useKeyboardShortcuts';
 import { findImageStack, findToggleTargetStack, unstackImagePaths } from '../../utils/imageStacks';
 import {
   getStackTargetPath,
+  keepPairSide,
   moveImageToStackTop,
   openCaptureTimeStackModal,
   saveImageStacks,
@@ -133,7 +136,17 @@ const PRODUCTIVITY_TOOLBAR_IDS = [
 ] as const;
 const COPY_TOOLBAR_IDS = ['physicalCopy', 'virtualCopy'] as const;
 const STACK_TOOLBAR_IDS = ['stackSelected', 'toggleStack', 'setStackCover', 'unstack', 'autoStack'] as const;
-const FLAG_TOOLBAR_IDS = ['flagRejected', 'flagSelected', 'flagDeferred', 'flagUnflagged', 'deleteRejected'] as const;
+const FLAG_TOOLBAR_IDS = [
+  'flagRejected',
+  'flagSelected',
+  'flagDeferred',
+  'flagUnflagged',
+  'keepRawOnly',
+  'keepRenderedOnly',
+  'deleteRejected',
+] as const;
+/** Items shown only once ticked in Customize toolbar, also in settings saved before they existed (Plan item 157). */
+const OPT_IN_TOOLBAR_IDS: readonly string[] = ['keepRawOnly', 'keepRenderedOnly'];
 const COLOR_TOOLBAR_IDS = ['colorRed', 'colorYellow', 'colorGreen', 'colorBlue', 'colorPurple', 'colorNone'] as const;
 const SETTINGS_TOOLBAR_IDS = ['copySettings', 'pasteSettings', 'copyPasteSettings'] as const;
 const FILTER_TOOLBAR_IDS = ['quickFilter', 'selectBy'] as const;
@@ -317,7 +330,8 @@ export default function BottomBar({
   );
 
   const toolbarVisibility = appSettings?.bottomToolbarVisibility || {};
-  const isToolbarItemVisible = (id: string) => toolbarVisibility[id] !== false;
+  const isToolbarItemVisible = (id: string) =>
+    OPT_IN_TOOLBAR_IDS.includes(id) ? toolbarVisibility[id] === true : toolbarVisibility[id] !== false;
   const isToolbarGroupVisible = (ids: readonly string[]) => ids.some(isToolbarItemVisible);
   const toggleToolbarItem = (id: string) => {
     if (!appSettings) return;
@@ -380,6 +394,8 @@ export default function BottomBar({
     { id: 'flagSelected', label: t('flags.selected') },
     { id: 'flagDeferred', label: t('flags.deferred') },
     { id: 'flagUnflagged', label: t('flags.unflagged') },
+    { id: 'keepRawOnly', label: t('pairs.keepRawOnly') },
+    { id: 'keepRenderedOnly', label: t('pairs.keepRenderedOnly') },
     { id: 'deleteRejected', label: t('flags.deleteRejected') },
     { id: 'copySettings', label: t('ui.bottomBar.tooltips.copySettings') },
     { id: 'pasteSettings', label: t('ui.bottomBar.tooltips.pasteSettings') },
@@ -719,6 +735,26 @@ export default function BottomBar({
               data-tooltip={t('flags.unflaggedShortcut')}
             >
               <ImageFlagIcon flag={ImageFlag.Unflagged} size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('keepRawOnly') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount === 0}
+              onClick={() => void keepPairSide('raw', productivityPaths)}
+              data-tooltip={t('pairs.keepRawOnly')}
+            >
+              <Aperture size={TOOLBAR_ICON_SIZE} />
+            </button>
+          )}
+          {isToolbarItemVisible('keepRenderedOnly') && (
+            <button
+              className={productivityButtonClass}
+              disabled={productivityCount === 0}
+              onClick={() => void keepPairSide('rendered', productivityPaths)}
+              data-tooltip={t('pairs.keepRenderedOnly')}
+            >
+              <FileImage size={TOOLBAR_ICON_SIZE} />
             </button>
           )}
           {isToolbarItemVisible('deleteRejected') && (

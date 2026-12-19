@@ -9,7 +9,8 @@ import { TextColors, TextVariants, TextWeights } from '../../types/typography';
 import { useProcessStore } from '../../store/useProcessStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
-import { GroupBadgeInfo } from '../../utils/imageGrouping';
+import { GroupBadgeInfo, PairBadgePart } from '../../utils/imageGrouping';
+import { getTilePairParts } from '../../utils/pairs';
 import { getImageFlag } from '../../utils/imageFlags';
 import ImageFlagBadge from '../ui/ImageFlagBadge';
 import {
@@ -59,6 +60,7 @@ const FilmstripThumbnail = memo(
     index,
     setRatio,
     stackBadge,
+    pairParts,
   }: {
     imageFile: ImageFile;
     imageRatings: any;
@@ -71,6 +73,7 @@ const FilmstripThumbnail = memo(
     index: number;
     setRatio: (index: number, ratio: number) => void;
     stackBadge?: GroupBadgeInfo;
+    pairParts?: PairBadgePart[];
   }) => {
     const { t } = useTranslation();
     const thumbData = useProcessStore((s) => s.thumbnails[imageFile.path]);
@@ -257,6 +260,7 @@ const FilmstripThumbnail = memo(
                 ? { label: stackBadge.label, count: stackBadge.count }
                 : undefined
             }
+            pairParts={pairParts}
             compact
           />
 
@@ -329,6 +333,7 @@ const FilmstripCell = ({
           index={columnIndex}
           setRatio={setRatio}
           stackBadge={groupBadgeInfo?.get(imageFile.path)}
+          pairParts={getTilePairParts(groupBadgeInfo, imageFile)}
         />
       </div>
     </div>

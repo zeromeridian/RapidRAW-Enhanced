@@ -5,6 +5,29 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.12.0-dev-pair-culling — 2026-12-18
+
+### Library
+
+- Culling RAW+JPEG and RAW+HEIF pairs is now one pass: a pick, reject,
+  rating or colour label set on a collapsed pair (a RAW+JPEG/HEIF group,
+  or a stack whose files all share one name) reaches both files. Other
+  stacks, such as bursts, still change only their top photo. Turn this
+  off with "Collapsed pair acts on both files" in Settings → Library.
+- New **Keep RAW Only** and **Keep JPEG/HEIF Only** commands (Photo →
+  Flag, the thumbnail right-click menu, and optional buttons in the
+  bottom toolbar via Customize toolbar; assign keys in Keyboard
+  Shortcuts). They reject the other file of every pair in the selection,
+  also in stacks of several pairs, and move the kept file to the top of
+  its stack. Running the same command again restores both files. A
+  message offers Undo.
+- The pair badge on a thumbnail strikes through the file that is set to
+  go.
+- Delete Rejected now says how many whole pairs, JPEG/HEIF-only files,
+  RAW-only files and other files it will delete.
+- Deleting a RAW whose JPEG or HEIF stays now also removes the RAW's XMP,
+  so the kept file no longer picks up the RAW's edit, rating or stack.
+
 ## 2.11.0-dev-camera-import — 2026-12-18
 
 - On Linux, a camera connected over USB can now be imported from when

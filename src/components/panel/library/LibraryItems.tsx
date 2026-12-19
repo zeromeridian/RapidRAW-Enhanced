@@ -19,6 +19,7 @@ import { useProcessStore } from '../../../store/useProcessStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { IconAperture, IconFocalLength, IconIso, IconShutter } from '../editor/ExifIcons';
 import { reorderStackPaths } from '../../../utils/imageStacks';
+import { getTilePairParts } from '../../../utils/pairs';
 import { getDisplayFilename, getFileTypeBadgeLabel } from '../../../utils/outputNaming';
 import { getImageFlag } from '../../../utils/imageFlags';
 import ImageFlagBadge from '../../ui/ImageFlagBadge';
@@ -75,6 +76,7 @@ const ThumbnailComponent = ({
   isCloudPlaceholder,
   groupBadgeLabel,
   groupBadgeCount,
+  pairParts,
   stackVisual,
   isRaw,
   isStackDraggable,
@@ -304,6 +306,7 @@ const ThumbnailComponent = ({
           unsavedLutName={isLutNotSaved(lut, lutFingerprints) ? lut.name : undefined}
           // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
           groupBadge={groupBadgeLabel && !stackVisual ? { label: groupBadgeLabel } : undefined}
+          pairParts={pairParts}
         />
 
         <div
@@ -1154,6 +1157,7 @@ const RowComponent = ({
                   stackBadge?.label || (imageFile.group_id && groupBadgeInfo?.get(imageFile.group_id)?.label)
                 }
                 groupBadgeCount={stackBadge?.count}
+                pairParts={getTilePairParts(groupBadgeInfo, imageFile)}
                 stackVisual={stackBadge?.stackVisual}
                 isStackDraggable={isStackDraggable}
                 onStackDragStart={handleStackDragStart}

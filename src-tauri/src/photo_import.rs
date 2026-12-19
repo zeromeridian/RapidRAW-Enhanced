@@ -744,11 +744,18 @@ fn photo_stem_key(path: &Path) -> Option<String> {
 /// The stems (as `photo_stem_key` gives them) of the photos in `dir`, from
 /// one listing of it.
 pub(crate) fn photo_stems_in(dir: &Path) -> HashSet<String> {
+    photo_stems_in_matching(dir, |_| true)
+}
+
+/// The stems of the photos in `dir` that `keep` accepts, as `photo_stems_in`.
+pub(crate) fn photo_stems_in_matching(dir: &Path, keep: impl Fn(&Path) -> bool) -> HashSet<String> {
     fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|entry| photo_stem_key(&entry.path()))
+        .map(|entry| entry.path())
+        .filter(|path| keep(path))
+        .filter_map(|path| photo_stem_key(&path))
         .collect()
 }
 

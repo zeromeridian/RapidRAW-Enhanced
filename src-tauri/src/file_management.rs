@@ -638,12 +638,13 @@ mod output_naming_tests {
     use super::{
         DC_CREATOR, DC_RIGHTS, DC_SUBJECT, LOCAL_ONLY_ADJUSTMENT_KEYS, LR_HIERARCHICAL_SUBJECT,
         XmpFolderRead, apply_preset_adjustments_to_path, collect_preset_batch_folder_paths,
-        compute_thumbnail_cache_hash, deletion_stem_for, ensure_transfer_destination_free,
-        extract_app_xmp_value, extract_xmp_array, extract_xmp_stack, find_all_associated_files,
-        generate_filename_from_template, import_rapidraw_sidecars_blocking, is_sidecar_of,
-        names_by_folder, parse_sidecar_filename, parse_virtual_path, photo_sidecars,
-        read_xmp_from_folder_blocking, sanitize_filename_suffix, set_app_xmp_value,
-        sync_metadata_from_xmp, sync_metadata_to_xmp, update_exif_fields_for_path,
+        compute_thumbnail_cache_hash, delete_files_from_disk_blocking, deletion_stem_for,
+        ensure_transfer_destination_free, extract_app_xmp_value, extract_xmp_array,
+        extract_xmp_stack, find_all_associated_files, generate_filename_from_template,
+        import_rapidraw_sidecars_blocking, is_sidecar_of, names_by_folder, parse_sidecar_filename,
+        parse_virtual_path, photo_sidecars, read_xmp_from_folder_blocking,
+        sanitize_filename_suffix, set_app_xmp_value, sync_metadata_from_xmp, sync_metadata_to_xmp,
+        update_exif_fields_for_path,
     };
     use crate::app_settings::AppSettings;
     use crate::image_processing::ImageMetadata;
@@ -941,6 +942,34 @@ mod output_naming_tests {
                 "IMG_2.JPG.tirdata"
             ]
         );
+    }
+
+    /// A deleted RAW takes the shared XMP when only its JPEG or HEIF stays (Plan item 157,
+    /// decision 4); a deleted JPEG leaves it to the RAW, and the last photo of the name takes it.
+    #[test]
+    fn a_deleted_raw_takes_the_shared_xmp_unless_another_raw_of_its_name_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        let names = "A.RAF A.HIF A.xmp A.HIF.xmp B.RAF B.JPG B.xmp C.RAF C.DNG C.JPG C.xmp D.RAF \
+                     D.JPG D.xmp";
+        for name in names.split_whitespace() {
+            fs::write(path(name), []).unwrap();
+        }
+        let delete = |names: &[&str]| {
+            let paths: Vec<String> = names
+                .iter()
+                .map(|name| path(name).to_string_lossy().into_owned())
+                .collect();
+            delete_files_from_disk_blocking(&paths, true);
+        };
+
+        delete(&["A.RAF", "B.JPG", "C.RAF", "D.RAF", "D.JPG"]);
+
+        assert!(!path("A.xmp").exists(), "the RAW's XMP goes with it");
+        assert!(path("A.HIF.xmp").exists(), "the HEIF's own XMP stays");
+        assert!(path("B.xmp").exists(), "the RAW keeps its XMP");
+        assert!(path("C.xmp").exists(), "another RAW of the name keeps it");
+        assert!(!path("D.xmp").exists(), "the last photo takes it");
     }
 
     #[test]
@@ -7712,20 +7741,35 @@ fn delete_files_from_disk_locked(paths: &[String], permanently: bool) {
     let trashed = started.elapsed();
 
     // After the photos, so a RAW+JPEG pair's shared XMP goes only with the
-    // last photo of its name (as an import's Move does).
-    let stems_left: HashMap<&Path, HashSet<String>> = photos_by_folder
+    // last photo of its name (as an import's Move does). A deleted RAW takes
+    // it unless another RAW of its name stays: the RAW owned it, so a JPEG or
+    // HEIF kept from the pair must not read the RAW's edit, ratings or stack
+    // from it (Plan item 157, decision 4).
+    let stems_left: HashMap<&Path, (HashSet<String>, HashSet<String>)> = photos_by_folder
         .keys()
         .map(|folder| {
             (
                 folder.as_path(),
-                crate::photo_import::photo_stems_in(folder),
+                (
+                    crate::photo_import::photo_stems_in(folder),
+                    crate::photo_import::photo_stems_in_matching(folder, |path| is_raw_file(path)),
+                ),
             )
         })
         .collect();
     let mut xmps: Vec<PathBuf> = deleted_photos
         .iter()
         .flat_map(|photo| {
-            let stems = photo.parent().and_then(|folder| stems_left.get(folder));
+            let stems = photo
+                .parent()
+                .and_then(|folder| stems_left.get(folder))
+                .map(|(photo_stems, raw_stems)| {
+                    if is_raw_file(photo) {
+                        raw_stems
+                    } else {
+                        photo_stems
+                    }
+                });
             crate::photo_import::orphaned_xmp_sidecars(photo, |stem| {
                 stems.is_some_and(|stems| stems.contains(stem))
             })

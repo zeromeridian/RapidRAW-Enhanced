@@ -12,6 +12,7 @@ import { Invokes, LibraryViewMode } from '../components/ui/AppProperties';
 import { ImportSettings, Status } from '../components/ui/ExportImportProperties';
 import { isCollectionView, isPathWithin } from '../utils/libraryViews';
 import { getRejectedPathsForLoadedFolder } from '../utils/imageFlags';
+import { getRejectedBreakdown } from '../utils/pairs';
 import { debouncedSave } from './useEditorActions';
 import { DEFAULT_IMPORT_TEMPLATE } from '../utils/filenameTemplates';
 import { DEFAULT_DATE_FOLDER_FORMAT, pickImportFiles } from '../utils/importSettings';
@@ -188,13 +189,26 @@ export function useFileOperations(
     const { imageList, currentFolderPath } = useLibraryStore.getState();
     const rejectedPaths = getRejectedPathsForLoadedFolder(imageList, currentFolderPath);
     if (rejectedPaths.length === 0) return;
+    // What is left of each RAW+JPEG/HEIF shot (Plan item 157), when any rejected file belongs to a pair.
+    const { wholePairs, renderedOnly, rawOnly, others } = getRejectedBreakdown(rejectedPaths, imageList);
+    const breakdown =
+      wholePairs + renderedOnly + rawOnly > 0
+        ? [
+            t('pairs.breakdownWholePairs', { count: wholePairs }),
+            t('pairs.breakdownRenderedOnly', { count: renderedOnly }),
+            t('pairs.breakdownRawOnly', { count: rawOnly }),
+            ...(others > 0 ? [t('pairs.breakdownOthers', { count: others })] : []),
+          ]
+        : [];
 
     useUIStore.getState().setUI({
       confirmModalState: {
         confirmText: t('flags.deleteRejectedConfirm'),
         confirmVariant: 'destructive',
         isOpen: true,
-        message: t('flags.deleteRejectedMessage', { count: rejectedPaths.length }),
+        message: [t('flags.deleteRejectedMessage', { count: rejectedPaths.length }), breakdown.join('\n')]
+          .filter(Boolean)
+          .join('\n\n'),
         onConfirm: () => executeDelete(rejectedPaths, { includeAssociated: false }),
         title: t('flags.deleteRejected'),
       },
