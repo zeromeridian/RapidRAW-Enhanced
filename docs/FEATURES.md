@@ -408,8 +408,11 @@ details are in `RELEASE_NOTES.MD`.
   (`DCIM`, found by itself; connecting one opens Import unless turned
   off in Settings → Library); on macOS also a camera connected over USB
   that is not a drive (PTP, as Image Capture reads it; Plan item 138,
-  `2.7.0`–`2.8.0`; iPhones and iPads left out), always a Copy, its
-  photos downloaded under a hidden name and named when complete; an
+  `2.7.0`–`2.8.0`; iPhones and iPads left out), always a Copy; on Linux
+  such a camera as the desktop's GVfs serves it (GNOME, Cinnamon, Xfce;
+  one source per card slot; `2.11.0`), also always a Copy; every photo
+  written under a hidden name and named when complete (from cards and
+  folders too since `2.11.0`); an
   optional "Don't import suspected duplicates" (`2.9.0`; same original
   name, capture time and size as a Library photo, as in Lightroom
   Classic; remembered and kept in Import Presets); the

@@ -166,6 +166,8 @@ export default function ImportSettingsModal({
   // Nothing on a camera connected over PTP is changed: it always imports as a Copy.
   const isCameraSource = !!activeVolume?.isCamera;
   const importMode = isCameraSource ? ImportMode.Copy : mode;
+  // A camera hides the subfolder switch and lists all its folders (on Linux a GVfs `DCIM` path).
+  const scansSubfolders = includeSubfolders || isCameraSource;
 
   useEffect(() => {
     if (isOpen) {
@@ -229,7 +231,7 @@ export default function ImportSettingsModal({
     }
     let isCurrent = true;
     setIsScanning(true);
-    invoke<Array<ImportCandidate>>(Invokes.ScanImportSource, { paths: source.paths, recursive: includeSubfolders })
+    invoke<Array<ImportCandidate>>(Invokes.ScanImportSource, { paths: source.paths, recursive: scansSubfolders })
       .then((found) => {
         if (!isCurrent) return;
         setCandidates(found);
@@ -243,7 +245,7 @@ export default function ImportSettingsModal({
     return () => {
       isCurrent = false;
     };
-  }, [isOpen, source, includeSubfolders]);
+  }, [isOpen, source, scansSubfolders]);
 
   // With the switch on, the listed photos are compared with the Library (Rust `import_duplicates`).
   useEffect(() => {

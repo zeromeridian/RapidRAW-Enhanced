@@ -5,6 +5,19 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.11.0-dev-camera-import — 2026-12-18
+
+- On Linux, a camera connected over USB can now be imported from when
+  the desktop shows it in the file manager (GNOME, Cinnamon, Xfce): it
+  is listed in the Import dialog by its name, opens Import when
+  connected (unless turned off), and its photos are always copied,
+  with nothing on the camera changed. A camera with two card slots is
+  listed once per card.
+- Every imported photo is now written under a hidden name and gets its
+  name only once it is complete, also from memory cards and folders, so
+  a card or camera removed during an import leaves no partial photos
+  behind.
+
 ## 2.10.0-dev-camera-import — 2026-12-18
 
 - Previous Import, as in Lightroom Classic: the photos of your last

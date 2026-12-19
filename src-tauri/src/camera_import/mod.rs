@@ -3,11 +3,14 @@
 //!
 //! A camera that does not mount as a drive is reached through the operating system's own camera
 //! framework: ImageCaptureCore on macOS, as Image Capture does. Linux reaches cameras through the
-//! desktop's GVfs folders, which are ordinary paths (`photo_import`); Windows lists no cameras
-//! yet. A camera and its photos are named by `camera://` ids, which pass through the Import
+//! desktop's GVfs folders (`gvfs`), which are ordinary paths and import as cards do
+//! (`photo_import`); Windows lists no cameras yet. A camera and its photos are named by `camera://` ids, which pass through the Import
 //! dialog like paths but are never paths on disk: `camera://<camera>` for a camera and
 //! `camera://<camera>/<folders>/<file>` for a photo on it.
 
+// Its tests also run on macOS; GVfs folder names (`gphoto2:host=…`) cannot exist on Windows.
+#[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
+mod gvfs;
 #[cfg(target_os = "macos")]
 mod macos;
 
@@ -92,8 +95,9 @@ pub fn file_size(id: &str) -> Option<u64> {
     listed().get(id).map(|photo| photo.size)
 }
 
-/// The cameras connected over PTP, as Import sources. Cameras that mount as a drive are left
-/// out: Import lists them as drives.
+/// The cameras connected over PTP, as Import sources: `camera://` ids on macOS, the GVfs camera
+/// folders' `DCIM` paths on Linux. Cameras that mount as a drive are left out: Import lists them
+/// as drives.
 pub fn list_cameras(app_handle: &AppHandle) -> Vec<ImportVolume> {
     #[cfg(target_os = "macos")]
     {
@@ -102,7 +106,12 @@ pub fn list_cameras(app_handle: &AppHandle) -> Vec<ImportVolume> {
             Vec::new()
         })
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app_handle;
+        gvfs::list_cameras()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = app_handle;
         Vec::new()

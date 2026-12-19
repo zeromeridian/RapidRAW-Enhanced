@@ -1,7 +1,8 @@
 //! Import (Plan item 64, `docs/IMPORT_PLAN.md`).
 //!
 //! Photos are copied, or moved, into a destination folder, optionally into
-//! date subfolders, under names from the shared filename template. A name
+//! date subfolders, under names from the shared filename template; each is
+//! written under a hidden name and named once complete (`IncomingPhoto`). A name
 //! that is already taken gets a number or is skipped (the import's choice);
 //! a file that fails is reported and the others still import. The import can
 //! be cancelled between files (a photo downloading from a camera also between
@@ -9,8 +10,9 @@
 //! joins Previous Import (`previous_import`), which every import starts anew.
 //!
 //! Sources are folders, single files, memory cards and cameras mounted as
-//! drives (a `DCIM` folder), and cameras connected over PTP (`camera_import`,
-//! named by `camera://` ids); the dialog lists their photos by capture time
+//! drives (a `DCIM` folder), and cameras connected over PTP (`camera_import`:
+//! `camera://` ids on macOS, GVfs camera folders on Linux); the dialog lists
+//! their photos by capture time
 //! (`scan_import_source`) with small previews (`generate_import_thumbnail`).
 //! Everything read from a source goes through `without_file_mapping`: a card
 //! or camera unplugged mid-read must fail the read, not end the app.
@@ -782,42 +784,61 @@ pub(crate) fn remove_xmp_sidecars(
     Ok(())
 }
 
-/// The start of the hidden name a photo from a camera downloads under (`CameraDownload`).
-const CAMERA_DOWNLOAD_PREFIX: &str = ".thisisraw-import-";
+/// The start of the hidden name a photo is copied under until complete (`IncomingPhoto`).
+const INCOMING_PHOTO_PREFIX: &str = ".thisisraw-import-";
 
-/// A photo from a camera, downloaded under a hidden name in its destination folder that keeps
+/// A photo being imported, written under a hidden name in its destination folder that keeps
 /// the photo's name and extension (so its EXIF can be read). Removed when dropped unless
-/// `finish` gave it its name, so a failed, cancelled or skipped download leaves nothing behind.
-struct CameraDownload {
+/// `finish` gave it its name, so a failed, cancelled or skipped copy (a card or camera unplugged
+/// mid-copy) leaves nothing behind.
+struct IncomingPhoto {
     path: Option<PathBuf>,
 }
 
-impl CameraDownload {
-    fn start(
+impl IncomingPhoto {
+    /// Starts an incoming photo named after `source` in `folder`, written by `write`.
+    fn write(
+        source: &Path,
+        folder: &Path,
+        write: impl FnOnce(&Path) -> Result<(), String>,
+    ) -> Result<Self, String> {
+        let name = source.file_name().unwrap_or_default();
+        let path = folder.join(format!("{INCOMING_PHOTO_PREFIX}{}", name.to_string_lossy()));
+        let incoming = Self {
+            path: Some(path.clone()),
+        };
+        fs::create_dir_all(folder)
+            .map_err(|error| format!("Failed to create destination folder: {error}"))?;
+        write(&path)?;
+        Ok(incoming)
+    }
+
+    /// Downloads the photo `source` from its camera.
+    fn download(
         source: &str,
         folder: &Path,
         is_cancelled: &dyn Fn() -> bool,
         app_handle: &AppHandle,
     ) -> Result<Self, String> {
-        let name = Path::new(source).file_name().unwrap_or_default();
-        let path = folder.join(format!(
-            "{CAMERA_DOWNLOAD_PREFIX}{}",
-            name.to_string_lossy()
-        ));
-        let download = Self {
-            path: Some(path.clone()),
-        };
-        fs::create_dir_all(folder)
-            .map_err(|error| format!("Failed to create destination folder: {error}"))?;
-        camera_import::download(source, &path, is_cancelled, app_handle)?;
-        Ok(download)
+        Self::write(Path::new(source), folder, |path| {
+            camera_import::download(source, path, is_cancelled, app_handle)
+        })
+    }
+
+    /// Copies the file `source`.
+    fn copy(source: &Path, folder: &Path) -> Result<Self, String> {
+        Self::write(source, folder, |path| {
+            fs::copy(source, path)
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        })
     }
 
     fn path(&self) -> &Path {
         self.path.as_deref().unwrap_or(Path::new(""))
     }
 
-    /// Gives the downloaded photo its name in the destination.
+    /// Gives the complete photo its name in the destination.
     fn finish(mut self, target: &Path) -> Result<(), String> {
         let path = self.path.take().unwrap_or_default();
         fs::rename(&path, target).map_err(|error| {
@@ -827,7 +848,7 @@ impl CameraDownload {
     }
 }
 
-impl Drop for CameraDownload {
+impl Drop for IncomingPhoto {
     fn drop(&mut self) {
         if let Some(path) = self.path.take() {
             let _ = fs::remove_file(path);
@@ -851,10 +872,10 @@ struct ImportRun<'a> {
 }
 
 impl ImportRun<'_> {
-    /// Downloads the photo `source` from its camera into `folder` (`CameraDownload`).
-    fn download(&self, source: &str, folder: &Path) -> Result<CameraDownload, String> {
+    /// Downloads the photo `source` from its camera into `folder` (`IncomingPhoto`).
+    fn download(&self, source: &str, folder: &Path) -> Result<IncomingPhoto, String> {
         let is_cancelled = || self.cancelled.load(Ordering::SeqCst);
-        CameraDownload::start(source, folder, &is_cancelled, self.app_handle)
+        IncomingPhoto::download(source, folder, &is_cancelled, self.app_handle)
     }
 
     /// A copy imported under a new name remembers the camera's (owner 2026-11-16).
@@ -920,7 +941,7 @@ impl ImportRun<'_> {
             .map_err(|error| format!("Failed to create destination folder: {error}"))?;
         match kind {
             ImportSourceKind::File { path, sidecar } => {
-                fs::copy(&path, &target).map_err(|error| error.to_string())?;
+                IncomingPhoto::copy(&path, &folder)?.finish(&target)?;
                 if sidecar.exists() {
                     let (_, target_sidecar) = parse_virtual_path(&target.to_string_lossy());
                     fs::copy(&sidecar, &target_sidecar).map_err(|error| error.to_string())?;
@@ -1465,5 +1486,28 @@ mod tests {
         );
         let other = partner_key(Path::new("/card/other.JPG"));
         assert_eq!(planner.plan(&other, folder, "IMG_1", "JPG", exists), None);
+    }
+
+    #[test]
+    fn an_incoming_photo_gets_its_name_only_when_complete_and_leaves_nothing_otherwise() {
+        let temporary = tempfile::tempdir().unwrap();
+        let source = temporary.path().join("DSCF0001.RAF");
+        fs::write(&source, b"raw").unwrap();
+        let folder = temporary.path().join("2026/12");
+        let entries = || fs::read_dir(&folder).unwrap().count();
+
+        let incoming = IncomingPhoto::copy(&source, &folder).unwrap();
+        assert_eq!(
+            incoming.path(),
+            folder.join(".thisisraw-import-DSCF0001.RAF")
+        );
+        incoming.finish(&folder.join("Berlin_0001.RAF")).unwrap();
+        assert_eq!(fs::read(folder.join("Berlin_0001.RAF")).unwrap(), b"raw");
+        assert_eq!(entries(), 1);
+
+        drop(IncomingPhoto::copy(&source, &folder).unwrap());
+        assert_eq!(entries(), 1);
+        assert!(IncomingPhoto::copy(&temporary.path().join("gone.RAF"), &folder).is_err());
+        assert_eq!(entries(), 1);
     }
 }
