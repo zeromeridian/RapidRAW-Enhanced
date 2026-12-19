@@ -43,6 +43,7 @@ import { ImportState, Status } from '../ui/ExportImportProperties';
 import Text from '../ui/Text';
 import { TextColors, TextVariants, TextWeights } from '../../types/typography';
 import { useLibraryStore } from '../../store/useLibraryStore';
+import { useProcessStore } from '../../store/useProcessStore';
 import { useUIStore } from '../../store/useUIStore';
 import SettingsPanel from './SettingsPanel';
 
@@ -212,6 +213,7 @@ export default function MainLibrary(props: MainLibraryProps) {
   };
 
   const searchCriteria = useLibraryStore((state) => state.searchCriteria);
+  const folderThumbnailProgress = useProcessStore((state) => state.folderThumbnailProgress);
   const isMetadataFilterBarOpen = useUIStore((state) => Boolean(state.uiVisibility.metadataFilterBar));
   const storedFilterCriteria = useLibraryStore((state) => state.filterCriteria);
   const filterCriteria = useMemo(
@@ -719,6 +721,14 @@ export default function MainLibrary(props: MainLibraryProps) {
                   </Text>
                 </div>
               </div>
+              {folderThumbnailProgress.total > 0 && (
+                <Text variant={TextVariants.small} color={TextColors.secondary} className="shrink-0 whitespace-nowrap">
+                  {t('library.status.preparingThumbnails', {
+                    current: folderThumbnailProgress.current,
+                    total: folderThumbnailProgress.total,
+                  })}
+                </Text>
+              )}
             </div>
           )}
         </div>

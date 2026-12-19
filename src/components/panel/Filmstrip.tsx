@@ -14,6 +14,7 @@ import { getTilePairParts } from '../../utils/pairs';
 import { getImageFlag } from '../../utils/imageFlags';
 import ImageFlagBadge from '../ui/ImageFlagBadge';
 import {
+  CameraPreviewMark,
   RejectedDim,
   StackBand,
   StackCornerMark,
@@ -187,6 +188,7 @@ const FilmstripThumbnail = memo(
       >
         <div className="relative w-full h-full overflow-hidden">
           <StackOutline info={stackBadge?.stackVisual} />
+          <CameraPreviewMark path={path} compact />
           <ImageFlagBadge flag={imageFlag} className="absolute bottom-1 left-2 z-30 pointer-events-none" />
           {layers.length > 0 ? (
             <div className="absolute inset-0 w-full h-full">

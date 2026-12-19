@@ -2314,8 +2314,10 @@ pub(crate) async fn export_images_impl(
         num_threads
     );
 
+    let interactive = state.interactive_work.begin();
     let _export_task = tokio::spawn(async move {
         let _task_guard = task_guard;
+        let _interactive = interactive;
         let total_paths = paths.len();
         let settings = load_settings(app_handle.clone()).unwrap_or_default();
 

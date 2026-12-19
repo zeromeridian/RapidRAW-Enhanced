@@ -63,6 +63,7 @@ export enum Invokes {
   ClearAiDenoiseCache = 'clear_ai_denoise_cache',
   ClearAiUpscaleCache = 'clear_ai_upscale_cache',
   ClearThumbnailCache = 'clear_thumbnail_cache',
+  PrepareFolderThumbnails = 'prepare_folder_thumbnails',
   CopyFiles = 'copy_files',
   CopyFolders = 'copy_folders',
   CreateCustomProfile = 'create_custom_profile',
@@ -565,6 +566,8 @@ export interface AppSettings {
   groupEditedFiles?: boolean;
   groupPreferredType?: GroupPreference; // legacy
   alwaysDecodeRawThumbnails?: boolean;
+  /** Make the open folder's missing thumbnails in the background (Plan item 159); on when unset. */
+  prepareFolderThumbnails?: boolean;
   bottomToolbarVisibility?: Record<string, boolean>;
   /** One bottom toolbar layout per view and tool (Plan item 158, `utils/toolbarContexts.ts`; absent = off). */
   contextToolbar?: boolean;

@@ -951,6 +951,7 @@ pub async fn load_image(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<LoadImageResult, String> {
+    let _interactive = state.interactive_work.begin();
     let my_generation = state.load_image_generation.fetch_add(1, Ordering::SeqCst) + 1;
     let cancel_token = Some((state.load_image_generation.clone(), my_generation));
 

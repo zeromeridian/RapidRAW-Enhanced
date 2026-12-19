@@ -914,6 +914,7 @@ fn process_preview_job(
     active_waveform_channel: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     let fn_start = std::time::Instant::now();
+    let _interactive = state.interactive_work.begin();
     let context = get_or_init_gpu_context(&state, app_handle)?;
     hydrate_adjustments(&state, &mut adjustments_json);
     let adjustments_clone = adjustments_json;
@@ -1371,6 +1372,7 @@ fn render_uncropped_preview(app_handle: &tauri::AppHandle, job: UncroppedPreview
         context,
     } = job;
     let state = app_handle.state::<AppState>();
+    let _interactive = state.interactive_work.begin();
     let path = loaded_image.path.clone();
     let is_raw = loaded_image.is_raw;
     let unique_hash = calculate_full_job_hash(&path, &adjustments_clone);
@@ -3006,6 +3008,7 @@ pub fn run() {
             decoded_image_cache: Mutex::new(DecodedImageCache::new(5)),
             image_preloader: Default::default(),
             thumbnail_manager: ThumbnailManager::new(),
+            interactive_work: Default::default(),
             metadata_manager: MetadataManager::new(),
             disks_cache: Mutex::new(None),
             disks_cache_refreshing: AtomicBool::new(false),
@@ -3181,6 +3184,7 @@ pub fn run() {
             file_management::get_pinned_folder_trees,
             file_management::refresh_folder_photo_counts,
             file_management::update_thumbnail_queue,
+            file_management::prepare_folder_thumbnails,
             file_management::refresh_folder_thumbnails,
             file_management::regenerate_thumbnails,
             file_management::create_folder,

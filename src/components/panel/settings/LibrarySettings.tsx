@@ -153,6 +153,19 @@ export default function LibrarySettings({ query }: SettingsPageProps) {
               ),
             },
             {
+              id: 'prepare-folder-thumbnails',
+              label: t('settings.general.prepareFolderThumbnails'),
+              description: t('settings.general.prepareFolderThumbnailsDesc'),
+              control: (
+                <SettingSwitch
+                  checked={appSettings?.prepareFolderThumbnails ?? true}
+                  id="prepare-folder-thumbnails-toggle"
+                  label={t('settings.general.prepareFolderThumbnails')}
+                  onChange={(checked) => updateSetting('prepareFolderThumbnails', checked)}
+                />
+              ),
+            },
+            {
               id: 'import-on-card-connect',
               label: t('settings.general.importOnCardConnect'),
               description: t('settings.general.importOnCardConnectDesc'),

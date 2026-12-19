@@ -27,6 +27,7 @@ import {
   RejectedDim,
   StackBand,
   StackMarks,
+  CameraPreviewMark,
   ThumbnailBadges,
   isInExpandedStack,
   thumbnailStateClass,
@@ -244,6 +245,7 @@ const ThumbnailComponent = ({
             </span>
           )}
           <StackMarks info={stackVisual} count={groupBadgeCount} label={groupBadgeLabel} path={path} />
+          <CameraPreviewMark path={path} />
           {layers.length > 0 && (
             <div className="absolute inset-0 w-full h-full">
               {layers.map((layer) => (
@@ -749,6 +751,7 @@ const ListItemComponent = ({
             ))}
 
           <StackMarks info={stackVisual} count={stackBadgeCount} label={stackBadgeLabel} path={path} compact />
+          <CameraPreviewMark path={path} compact />
 
           {isCloudPlaceholder && layers.length > 0 && (
             <div

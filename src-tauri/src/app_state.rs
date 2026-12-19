@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use image::DynamicImage;
 use serde::{Deserialize, Serialize};
@@ -159,9 +160,53 @@ pub struct ThumbnailProgressTracker {
     pub completed: usize,
 }
 
+/// One photo of a folder fill: its path, the context generation it was queued for (it publishes
+/// only while that folder is open) and the scan that queued it (it counts only toward that
+/// scan's progress).
+pub struct FolderJob {
+    pub path: String,
+    pub context_generation: usize,
+    pub scan_generation: usize,
+}
+
+/// The open folder's missing thumbnails, made in the background behind on-screen requests
+/// (Plan item 159), and their progress.
+#[derive(Default)]
+pub struct FolderFill {
+    /// In the grid's order (path order on a rotational disk).
+    pub queue: VecDeque<FolderJob>,
+    /// Workers rendering a folder job now.
+    pub busy: usize,
+    /// Bumped by every new list and folder change; a running miss scan stops.
+    pub scan_generation: usize,
+    /// The miss scan is still adding jobs, so the fill is not finished yet.
+    pub scanning: bool,
+    pub completed: usize,
+    pub total: usize,
+}
+
+impl FolderFill {
+    /// Drops the queued jobs and the progress and stops the running scan; jobs being rendered
+    /// finish without counting.
+    pub fn reset(&mut self) {
+        self.queue.clear();
+        self.scan_generation += 1;
+        self.scanning = false;
+        self.completed = 0;
+        self.total = 0;
+    }
+
+    /// Whether every job of the current scan is done and the scan has ended.
+    pub fn is_finished(&self) -> bool {
+        !self.scanning && self.completed >= self.total
+    }
+}
+
 pub struct ThumbnailManager {
     /// Missing thumbnails requested by the currently visible Library/filmstrip.
     pub queue: Mutex<VecDeque<String>>,
+    /// The open folder's missing thumbnails (Plan item 159). Locked after `queue` when both are.
+    pub folder_fill: Mutex<FolderFill>,
     /// Low-priority work created only by an explicit folder refresh.
     pub refresh_queue: Mutex<VecDeque<String>>,
     pub cvar: Condvar,
@@ -182,6 +227,7 @@ impl ThumbnailManager {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             queue: Mutex::new(VecDeque::new()),
+            folder_fill: Mutex::new(FolderFill::default()),
             refresh_queue: Mutex::new(VecDeque::new()),
             cvar: Condvar::new(),
             processing_now: Mutex::new(HashSet::new()),
@@ -217,7 +263,11 @@ impl ThumbnailManager {
         *active_context = Some(context_id);
         self.active_context_generation
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-        self.queue.lock().unwrap().clear();
+        let mut queue = self.queue.lock().unwrap();
+        queue.clear();
+        // The previous folder's fill is dropped (owner decision 4, Plan item 159).
+        self.folder_fill.lock().unwrap().reset();
+        drop(queue);
         self.active_paths.lock().unwrap().clear();
         true
     }
@@ -327,9 +377,71 @@ pub struct AppState {
     pub decoded_image_cache: Mutex<DecodedImageCache>,
     pub image_preloader: crate::image_preload::ImagePreloader,
     pub thumbnail_manager: Arc<ThumbnailManager>,
+    /// Develop renders, photo loads and exports running; see `InteractiveWork`.
+    pub interactive_work: Arc<InteractiveWork>,
     pub metadata_manager: Arc<MetadataManager>,
     pub disks_cache: Mutex<Option<Disks>>,
     pub disks_cache_refreshing: AtomicBool,
+}
+
+/// How long background thumbnail work keeps waiting after interactive work ended: longer than
+/// the gap between two frames of a slider drag, so a drag is not interleaved with it.
+const INTERACTIVE_QUIET: Duration = Duration::from_millis(300);
+
+/// Develop renders, photo loads and exports in progress. A folder's background thumbnails
+/// (Plan item 159) wait while any runs and for `INTERACTIVE_QUIET` after.
+pub struct InteractiveWork {
+    active: AtomicUsize,
+    /// When the last one ended, in milliseconds since `started`.
+    last_end_ms: AtomicU64,
+    started: Instant,
+}
+
+impl Default for InteractiveWork {
+    fn default() -> Self {
+        Self {
+            active: AtomicUsize::new(0),
+            last_end_ms: AtomicU64::new(0),
+            started: Instant::now(),
+        }
+    }
+}
+
+impl InteractiveWork {
+    /// Marks interactive work as running until the guard is dropped.
+    pub fn begin(self: &Arc<Self>) -> InteractiveWorkGuard {
+        self.active.fetch_add(1, Ordering::AcqRel);
+        InteractiveWorkGuard(Arc::clone(self))
+    }
+
+    /// Whether background work may run now.
+    pub fn is_quiet(&self) -> bool {
+        self.is_quiet_for(INTERACTIVE_QUIET)
+    }
+
+    fn is_quiet_for(&self, quiet: Duration) -> bool {
+        self.active.load(Ordering::Acquire) == 0
+            && self.elapsed_ms()
+                >= self
+                    .last_end_ms
+                    .load(Ordering::Acquire)
+                    .saturating_add(quiet.as_millis() as u64)
+    }
+
+    fn elapsed_ms(&self) -> u64 {
+        self.started.elapsed().as_millis() as u64
+    }
+}
+
+pub struct InteractiveWorkGuard(Arc<InteractiveWork>);
+
+impl Drop for InteractiveWorkGuard {
+    fn drop(&mut self) {
+        self.0
+            .last_end_ms
+            .store(self.0.elapsed_ms(), Ordering::Release);
+        self.0.active.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 /// Marks a cancellable task (`AppState`'s preset batch or import) as running
@@ -419,5 +531,79 @@ mod thumbnail_manager_tests {
         assert!(!manager.is_active_path("old.jpg"));
         assert_eq!(manager.refresh_queue.lock().unwrap().len(), 1);
         assert!(!manager.is_current_foreground_generation(old_generation));
+    }
+
+    #[test]
+    fn changing_context_drops_the_folder_fill() {
+        let manager = ThumbnailManager::new();
+        manager.activate_context("folder-a".to_string());
+        let scan_generation = {
+            let mut fill = manager.folder_fill.lock().unwrap();
+            let scan_generation = fill.scan_generation;
+            fill.queue.push_back(super::FolderJob {
+                path: "a.jpg".to_string(),
+                context_generation: manager.foreground_generation(),
+                scan_generation,
+            });
+            fill.total = 1;
+            fill.busy = 1;
+            fill.scan_generation
+        };
+
+        assert!(!manager.activate_context("folder-a".to_string()));
+        assert_eq!(manager.folder_fill.lock().unwrap().queue.len(), 1);
+
+        assert!(manager.activate_context("folder-b".to_string()));
+        let fill = manager.folder_fill.lock().unwrap();
+        assert!(fill.queue.is_empty());
+        assert_eq!((fill.completed, fill.total), (0, 0));
+        assert_ne!(fill.scan_generation, scan_generation);
+        // The job being rendered still finishes and gives its worker back.
+        assert_eq!(fill.busy, 1);
+    }
+}
+
+#[cfg(test)]
+mod folder_fill_tests {
+    use super::FolderFill;
+
+    #[test]
+    fn a_fill_is_finished_only_after_its_scan_and_all_jobs() {
+        let mut fill = FolderFill {
+            scanning: true,
+            total: 2,
+            completed: 2,
+            ..FolderFill::default()
+        };
+        // Workers caught up while the scan still adds jobs.
+        assert!(!fill.is_finished());
+        fill.scanning = false;
+        assert!(fill.is_finished());
+        fill.total = 3;
+        assert!(!fill.is_finished());
+    }
+}
+
+#[cfg(test)]
+mod interactive_work_tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use super::InteractiveWork;
+
+    #[test]
+    fn background_work_waits_while_interactive_work_runs() {
+        let work = Arc::new(InteractiveWork::default());
+        assert!(work.is_quiet_for(Duration::ZERO));
+
+        let first = work.begin();
+        let second = work.begin();
+        assert!(!work.is_quiet_for(Duration::ZERO));
+        drop(first);
+        assert!(!work.is_quiet_for(Duration::ZERO));
+        drop(second);
+        assert!(work.is_quiet_for(Duration::ZERO));
+        // Right after it ends, a quiet period still holds background work back.
+        assert!(!work.is_quiet_for(Duration::from_secs(60)));
     }
 }

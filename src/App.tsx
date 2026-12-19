@@ -40,6 +40,7 @@ import { useProcessStore } from './store/useProcessStore';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useThumbnails } from './hooks/useThumbnails';
+import { useFolderThumbnailPrefetch } from './hooks/useFolderThumbnailPrefetch';
 import { ImageDimensions } from './hooks/useImageRenderSize';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useMenuBar } from './hooks/useMenuBar';
@@ -435,6 +436,7 @@ function App() {
 
   useAlbumPublishStatus();
   const { displayList: sortedImageList, badges: groupBadgeInfo, publishSections } = useSortedLibrary();
+  useFolderThumbnailPrefetch(sortedImageList);
   useImagePreloader(sortedImageList);
 
   const isLibraryGridShown = activeView === 'library' && !selectedImage;

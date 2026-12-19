@@ -1841,6 +1841,7 @@
       "unknownDate": "Unknown Date"
     },
     "items": {
+      "cameraPreview": "The camera's preview, shown until the edited thumbnail is ready",
       "cloudPlaceholder": "Stored in iCloud — not downloaded",
       "collapseFolder": "Collapse Folder",
       "collapseSection": "Collapse Section",
@@ -1904,6 +1905,7 @@
       "importing": "Importing images... ({{current}}/{{total}})",
       "indexing": "Indexing images... ({{current}}/{{total}})",
       "moment": "This may take a moment.",
+      "preparingThumbnails": "Preparing thumbnails {{current}}/{{total}}",
       "processing": "Processing images..."
     },
     "thumbnailFit": {
@@ -3482,6 +3484,8 @@
       "folderImageCountsDesc": "Show the number of images inside folders when hovering over the folder tree.",
       "hideEmptyFolders": "Hide Empty Folders",
       "hideEmptyFoldersDesc": "Hide folders that contain no supported images anywhere below them.",
+      "prepareFolderThumbnails": "Prepare All Thumbnails When a Folder Opens",
+      "prepareFolderThumbnailsDesc": "Make the missing thumbnails of the open folder in the background, so scrolling shows them at once. Thumbnails on screen, Develop and exports always come first.",
       "font": "Font",
       "fontDesc": "Change the application font.",
       "panelDensity": "Panel Density",

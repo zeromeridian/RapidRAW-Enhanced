@@ -1032,6 +1032,10 @@ pub struct AppSettings {
     pub group_preferred_type: Option<String>,
     #[serde(default)]
     pub always_decode_raw_thumbnails: Option<bool>,
+    /// Makes the open folder's missing thumbnails in the background (Plan item 159); on when
+    /// unset. The Library sends the folder's photos only while it is on.
+    #[serde(default)]
+    pub prepare_folder_thumbnails: Option<bool>,
     #[serde(default)]
     pub custom_aspect_ratios: Vec<CustomAspectRatio>,
     #[serde(default)]
@@ -1317,6 +1321,7 @@ impl Default for AppSettings {
             group_associated_files: Some(false),
             group_preferred_type: Some("raw".to_string()),
             always_decode_raw_thumbnails: Some(false),
+            prepare_folder_thumbnails: None,
             custom_aspect_ratios: Vec::new(),
             bottom_toolbar_visibility: HIDDEN_BY_DEFAULT_TOOLBAR_ITEMS
                 .iter()

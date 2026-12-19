@@ -1,10 +1,11 @@
-import { Blend, Layers, Maximize2, SlidersHorizontal, Star } from 'lucide-react';
+import { Blend, Hourglass, Layers, Maximize2, SlidersHorizontal, Star } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { COLOR_LABELS, Color } from '../../utils/adjustments';
 import { ImageFlag } from '../../utils/imageFlags';
 import { PairBadgePart, StackMemberPosition, StackVisualInfo } from '../../utils/imageGrouping';
 import { toggleStacksOfPaths } from '../../hooks/useLibraryActions';
+import { useProcessStore } from '../../store/useProcessStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { TextColors, TextVariants } from '../../types/typography';
 import Text from './Text';
@@ -318,6 +319,27 @@ export const StackCornerMark = ({ info, count, label, path, compact = false }: S
     >
       {count}
     </button>
+  );
+};
+
+/**
+ * Marks a cell that shows the camera's embedded preview while the photo's thumbnail is made (Plan
+ * item 159), in the bottom right corner. Place it in the `relative` image area.
+ */
+export const CameraPreviewMark = ({ path, compact = false }: { path: string; compact?: boolean }) => {
+  const { t } = useTranslation();
+  const isCameraPreview = useProcessStore((state) => Boolean(state.cameraPreviewPaths[path]));
+  if (!isCameraPreview) return null;
+  return (
+    <div
+      className={clsx(
+        'absolute z-20 rounded-sm bg-black/55 text-white p-0.5 pointer-events-auto',
+        compact ? 'bottom-0.5 right-0.5' : 'bottom-1.5 right-1.5',
+      )}
+      data-tooltip={t('library.items.cameraPreview')}
+    >
+      <Hourglass size={compact ? 9 : 11} />
+    </div>
   );
 };
 

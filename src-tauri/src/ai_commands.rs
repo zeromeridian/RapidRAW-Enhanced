@@ -316,6 +316,7 @@ pub async fn generate_ai_foreground_mask(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<AiForegroundMaskParameters, String> {
+    let _interactive = state.interactive_work.begin();
     let models = get_or_init_ai_models(
         &app_handle,
         &state.ai_state,
@@ -349,6 +350,7 @@ pub async fn generate_ai_sky_mask(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<AiSkyMaskParameters, String> {
+    let _interactive = state.interactive_work.begin();
     let models = get_or_init_ai_models(
         &app_handle,
         &state.ai_state,
@@ -390,6 +392,7 @@ pub async fn generate_ai_text_mask(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<AiTextMaskParameters, String> {
+    let _interactive = state.interactive_work.begin();
     let models = get_or_init_ai_models(
         &app_handle,
         &state.ai_state,
@@ -442,6 +445,7 @@ pub async fn generate_ai_depth_mask(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<AiDepthMaskParameters, String> {
+    let _interactive = state.interactive_work.begin();
     let models = get_or_init_ai_models(
         &app_handle,
         &state.ai_state,
@@ -577,6 +581,7 @@ pub async fn generate_ai_subject_mask(
     state: tauri::State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<AiSubjectMaskParameters, String> {
+    let _interactive = state.interactive_work.begin();
     let models = get_or_init_ai_models(
         &app_handle,
         &state.ai_state,

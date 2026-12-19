@@ -24,7 +24,11 @@ interface ProcessState {
   indexingJobId: number | null;
   indexingProgress: Progress;
   thumbnails: Record<string, string>;
+  /** Photos whose cell shows the camera's embedded preview until their thumbnail arrives (Plan item 159). */
+  cameraPreviewPaths: Record<string, true>;
   thumbnailProgress: Progress;
+  /** The open folder's background thumbnails (Plan item 159); 0 of 0 when none are being made. */
+  folderThumbnailProgress: Progress;
   previews: Record<string, { url: string; thumbKey: string; timestamp: number }>;
   aiModelDownloadStatus: string | null;
   copiedFilePaths: Array<string>;
@@ -57,7 +61,9 @@ export const useProcessStore = create<ProcessState>((set, get) => ({
   indexingJobId: null,
   indexingProgress: { current: 0, total: 0 },
   thumbnails: {},
+  cameraPreviewPaths: {},
   thumbnailProgress: { current: 0, total: 0 },
+  folderThumbnailProgress: { current: 0, total: 0 },
   previews: {},
   aiModelDownloadStatus: null,
   copiedFilePaths: [],

@@ -32,7 +32,7 @@ use crate::PendingMetadata;
 #[cfg(target_os = "android")]
 use crate::android_integration::*;
 use crate::app_settings::*;
-use crate::app_state::{cancel_task, start_cancellable_task};
+use crate::app_state::{FolderFill, FolderJob, cancel_task, start_cancellable_task};
 use crate::exif_processing;
 use crate::formats::{is_raw_file, is_supported_image_file};
 use crate::gpu_processing;
@@ -4556,6 +4556,44 @@ pub fn get_cached_thumbnail_image(path_str: &str, app_handle: &AppHandle) -> Opt
     image::open(cache_path).ok()
 }
 
+/// Where a photo's thumbnail is cached for the current settings and sidecar, with what the
+/// Library shows about it and the sidecar itself (handed on to the render).
+struct ThumbnailCacheEntry {
+    metadata: Option<ImageMetadata>,
+    rating: u8,
+    edit: EditState,
+    cache_path: PathBuf,
+}
+
+/// `None` when the source file cannot be read (no modification time for the key).
+fn thumbnail_cache_entry(
+    path_str: &str,
+    thumb_cache_dir: &Path,
+    settings: &AppSettings,
+    app_handle: &AppHandle,
+) -> Option<ThumbnailCacheEntry> {
+    let metadata = read_thumbnail_metadata(path_str, app_handle);
+    let (rating, edit, adjustments_bytes) = match &metadata {
+        Some(meta) => {
+            let is_raw = crate::formats::is_raw_file(path_str);
+            let tm = crate::image_processing::resolve_tonemapper_override(settings, is_raw);
+            (
+                meta.rating,
+                EditState::of(&meta.adjustments, is_raw, tm),
+                serde_json::to_vec(&meta.adjustments).unwrap_or_default(),
+            )
+        }
+        None => (0, EditState::default(), Vec::new()),
+    };
+    let cache_hash = compute_thumbnail_cache_hash(path_str, &adjustments_bytes, settings)?;
+    Some(ThumbnailCacheEntry {
+        metadata,
+        rating,
+        edit,
+        cache_path: thumb_cache_dir.join(format!("{cache_hash}.jpg")),
+    })
+}
+
 fn generate_single_thumbnail_and_cache(
     path_str: &str,
     thumb_cache_dir: &Path,
@@ -4593,24 +4631,12 @@ fn generate_single_thumbnail_and_cache_with(
 ) -> Option<(String, u8, EditState)> {
     let (source_path, _) = parse_virtual_path(path_str);
 
-    let metadata = read_thumbnail_metadata(path_str, app_handle);
-    let (rating, edit, adjustments_bytes) = match &metadata {
-        Some(meta) => {
-            let is_raw = crate::formats::is_raw_file(path_str);
-            let tm = crate::image_processing::resolve_tonemapper_override(settings, is_raw);
-            (
-                meta.rating,
-                EditState::of(&meta.adjustments, is_raw, tm),
-                serde_json::to_vec(&meta.adjustments).unwrap_or_default(),
-            )
-        }
-        None => (0, EditState::default(), Vec::new()),
-    };
-
-    let cache_hash = compute_thumbnail_cache_hash(path_str, &adjustments_bytes, settings)?;
-
-    let cache_filename = format!("{}.jpg", cache_hash);
-    let cache_path = thumb_cache_dir.join(cache_filename);
+    let ThumbnailCacheEntry {
+        metadata,
+        rating,
+        edit,
+        cache_path,
+    } = thumbnail_cache_entry(path_str, thumb_cache_dir, settings, app_handle)?;
 
     if !force_regenerate && cache_path.exists() {
         return Some((cache_path.to_string_lossy().into_owned(), rating, edit));
@@ -4686,66 +4712,66 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
     let state = app_handle.state::<crate::AppState>();
     let manager = state.thumbnail_manager.clone();
     let settings = load_settings(app_handle.clone()).unwrap_or_default();
-    let thread_count = settings.thumbnail_worker_threads.unwrap_or(4).clamp(1, 16);
+    let thread_count = settings.thumbnail_worker_threads.unwrap_or(4).clamp(1, 16) as usize;
+    // One worker always stays free for on-screen requests (Plan item 159).
+    let folder_cap = thread_count.saturating_sub(1).max(1);
 
     for worker_index in 0..thread_count {
         let app_clone = app_handle.clone();
         let manager_clone = manager.clone();
 
         std::thread::spawn(move || {
+            let state = app_clone.state::<crate::AppState>();
             loop {
-                let (path_to_process, foreground_generation): (String, Option<usize>) = {
-                    let mut queue = manager_clone.queue.lock().unwrap();
-                    while queue.is_empty()
-                        && (worker_index != 0
-                            || manager_clone.refresh_queue.lock().unwrap().is_empty())
-                    {
-                        queue = manager_clone.cvar.wait(queue).unwrap();
-                    }
-                    let (path, generation) = if let Some(path) = queue.pop_back() {
-                        (path, Some(manager_clone.foreground_generation()))
-                    } else {
-                        // Only one worker services explicit refreshes, leaving
-                        // the rest immediately available to the active folder.
-                        let path = manager_clone
-                            .refresh_queue
-                            .lock()
-                            .unwrap()
-                            .pop_back()
-                            .expect("the refresh queue was checked above");
-                        (path, None)
-                    };
-
+                let (path_to_process, job) = take_thumbnail_job(&state, worker_index, folder_cap);
+                {
                     let mut processing = manager_clone.processing_now.lock().unwrap();
-                    if processing.contains(&path) {
-                        let state = app_clone.state::<crate::AppState>();
-                        increment_thumbnail_progress(&state, &app_clone);
+                    if processing.contains(&path_to_process) {
+                        drop(processing);
+                        finish_thumbnail_job(&state, &app_clone, &job);
                         continue;
                     }
-                    processing.insert(path.clone());
-                    (path, generation)
-                };
+                    processing.insert(path_to_process.clone());
+                }
 
-                let state = app_clone.state::<crate::AppState>();
-                let gpu_context =
-                    crate::gpu_processing::get_or_init_gpu_context(&state, &app_clone).ok();
-
-                if let Ok(cache_dir) = get_thumb_cache_dir(&app_clone) {
+                let folder_job_left = matches!(
+                    job,
+                    ThumbnailJob::Folder { context_generation, .. }
+                        if !manager_clone.is_current_foreground_generation(context_generation)
+                );
+                if !folder_job_left && let Ok(cache_dir) = get_thumb_cache_dir(&app_clone) {
+                    let gpu_context =
+                        crate::gpu_processing::get_or_init_gpu_context(&state, &app_clone).ok();
+                    // Read per job, so a changed setting takes effect at once and the
+                    // cache key and the render use the same settings.
+                    let settings =
+                        crate::app_settings::settings_snapshot(&app_clone).unwrap_or_default();
+                    let shows_camera_preview =
+                        matches!(job, ThumbnailJob::OnScreen(_)) && is_raw_file(&path_to_process);
                     // Prefetch only for a full decode: on Linux it reads the whole
                     // source, which neither a cached thumbnail nor the embedded RAW
                     // preview (a small part of the file) needs.
                     let prefetch_before_decode = || {
+                        if shows_camera_preview {
+                            emit_camera_preview(
+                                &app_clone,
+                                &path_to_process,
+                                settings.thumbnail_resolution(),
+                            );
+                        }
                         if manager_clone.rotational_disk.load(Ordering::Relaxed) {
                             let _io_permit = manager_clone.io_gate.lock().unwrap();
                             prefetch_source_file(&path_to_process);
                         }
                     };
-                    // Read per job, so a changed setting takes effect at once and the
-                    // cache key and the render use the same settings.
-                    let settings =
-                        crate::app_settings::settings_snapshot(&app_clone).unwrap_or_default();
                     // Refresh thumbnails renders again even when the key still matches.
-                    let rerender = foreground_generation.is_none();
+                    let rerender = matches!(job, ThumbnailJob::Refresh);
+                    let is_folder_job = matches!(job, ThumbnailJob::Folder { .. });
+                    // A folder fill yields the CPU to the app; on Linux the thread
+                    // stays at the lower priority afterwards (`image_preload`).
+                    if is_folder_job {
+                        crate::image_preload::set_current_thread_background(true);
+                    }
                     let result = generate_single_thumbnail_and_cache_with(
                         &path_to_process,
                         &cache_dir,
@@ -4756,11 +4782,18 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
                         &settings,
                         prefetch_before_decode,
                     );
+                    if is_folder_job {
+                        crate::image_preload::set_current_thread_background(false);
+                    }
 
-                    let may_publish = foreground_generation.is_some_and(|generation| {
-                        manager_clone.is_current_foreground_generation(generation)
-                    }) || (foreground_generation.is_none()
-                        && manager_clone.is_active_path(&path_to_process));
+                    let may_publish = match job {
+                        ThumbnailJob::OnScreen(generation)
+                        | ThumbnailJob::Folder {
+                            context_generation: generation,
+                            ..
+                        } => manager_clone.is_current_foreground_generation(generation),
+                        ThumbnailJob::Refresh => manager_clone.is_active_path(&path_to_process),
+                    };
                     if may_publish && let Some((thumbnail_path, rating, edit)) = result {
                         emit_thumbnail_generated(
                             &app_clone,
@@ -4783,7 +4816,9 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
                             error
                         );
                     }
-                    increment_thumbnail_progress(&state, &app_clone);
+                    finish_thumbnail_job(&state, &app_clone, &job);
+                } else if matches!(job, ThumbnailJob::Folder { .. }) {
+                    finish_thumbnail_job(&state, &app_clone, &job);
                 }
                 manager_clone
                     .processing_now
@@ -4795,6 +4830,230 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
     }
 }
 
+/// Shows a RAW's embedded camera preview in its cell while the thumbnail is rendered from the
+/// full decode (Plan item 159, phase 3). Sent as data, never cached or cataloged: the Library
+/// shows it, marked, only in a cell that has no thumbnail yet.
+fn emit_camera_preview(app_handle: &AppHandle, path_str: &str, target_res: u32) {
+    let (source_path, _) = parse_virtual_path(path_str);
+    let Some(preview) = try_load_embedded_raw_preview(&source_path, target_res) else {
+        return;
+    };
+    let Ok(bytes) = encode_thumbnail(&preview, target_res) else {
+        return;
+    };
+    let _ = app_handle.emit(
+        "thumbnail-camera-preview",
+        serde_json::json!({
+            "path": path_str,
+            "data": format!("data:image/jpeg;base64,{}", general_purpose::STANDARD.encode(bytes)),
+        }),
+    );
+}
+
+/// Where a worker's job came from, which decides whether it publishes, renders again and
+/// which progress it counts toward.
+enum ThumbnailJob {
+    /// Requested on screen, with the context generation it was taken in.
+    OnScreen(usize),
+    /// The open folder's fill (`FolderJob`).
+    Folder {
+        context_generation: usize,
+        scan_generation: usize,
+    },
+    /// Refresh thumbnails.
+    Refresh,
+}
+
+/// How often a worker looks again at folder work it may not take yet (interactive work
+/// running, or the other workers already on it).
+const FOLDER_JOB_RECHECK: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Blocks until this worker has a job: on-screen requests first, then the folder fill (while
+/// fewer than `folder_cap` workers render it and no interactive work runs), then, on worker 0
+/// only, explicit refreshes.
+fn take_thumbnail_job(
+    state: &AppState,
+    worker_index: usize,
+    folder_cap: usize,
+) -> (String, ThumbnailJob) {
+    let manager = &state.thumbnail_manager;
+    let mut queue = manager.queue.lock().unwrap();
+    loop {
+        if let Some(path) = queue.pop_back() {
+            return (
+                path,
+                ThumbnailJob::OnScreen(manager.foreground_generation()),
+            );
+        }
+        let mut fill = manager.folder_fill.lock().unwrap();
+        let folder_waiting = !fill.queue.is_empty();
+        if folder_waiting && fill.busy < folder_cap && state.interactive_work.is_quiet() {
+            let job = fill
+                .queue
+                .pop_front()
+                .expect("the folder queue was checked above");
+            fill.busy += 1;
+            return (
+                job.path,
+                ThumbnailJob::Folder {
+                    context_generation: job.context_generation,
+                    scan_generation: job.scan_generation,
+                },
+            );
+        }
+        drop(fill);
+        // Only one worker services explicit refreshes, leaving the rest immediately
+        // available to the active folder.
+        if worker_index == 0
+            && let Some(path) = manager.refresh_queue.lock().unwrap().pop_back()
+        {
+            return (path, ThumbnailJob::Refresh);
+        }
+        queue = if folder_waiting {
+            manager
+                .cvar
+                .wait_timeout(queue, FOLDER_JOB_RECHECK)
+                .unwrap()
+                .0
+        } else {
+            manager.cvar.wait(queue).unwrap()
+        };
+    }
+}
+
+/// Counts a finished (or skipped) job toward its progress.
+fn finish_thumbnail_job(state: &AppState, app_handle: &AppHandle, job: &ThumbnailJob) {
+    let ThumbnailJob::Folder {
+        scan_generation, ..
+    } = job
+    else {
+        increment_thumbnail_progress(state, app_handle);
+        return;
+    };
+    let mut fill = state.thumbnail_manager.folder_fill.lock().unwrap();
+    fill.busy = fill.busy.saturating_sub(1);
+    // A job of an earlier list or folder no longer counts.
+    if fill.scan_generation == *scan_generation {
+        fill.completed += 1;
+        emit_folder_thumbnail_progress(&mut fill, app_handle);
+    }
+}
+
+/// Sends the folder fill's progress; once it is finished, resets it and sends 0 of 0, which
+/// hides the counter.
+fn emit_folder_thumbnail_progress(fill: &mut FolderFill, app_handle: &AppHandle) {
+    if fill.is_finished() {
+        fill.completed = 0;
+        fill.total = 0;
+    }
+    let _ = app_handle.emit(
+        "folder-thumbnail-progress",
+        serde_json::json!({ "current": fill.completed, "total": fill.total }),
+    );
+}
+
+/// Every this many queued photos the miss scan sends its progress (and once at its end).
+const FOLDER_SCAN_PROGRESS_STEP: usize = 64;
+
+/// Queues the open folder's photos whose thumbnails are missing (or out of date) for the
+/// workers, in the order given, so they are made in the background (Plan item 159). A later
+/// call for the same folder replaces the list; an empty list stops the fill.
+#[tauri::command]
+pub fn prepare_folder_thumbnails(
+    context_id: String,
+    paths: Vec<String>,
+    app_handle: tauri::AppHandle,
+) -> Result<(), String> {
+    let state = app_handle.state::<AppState>();
+    let manager = &state.thumbnail_manager;
+    manager.activate_context(context_id);
+    let context_generation = manager.foreground_generation();
+
+    let scan_generation = {
+        let mut fill = manager.folder_fill.lock().unwrap();
+        fill.reset();
+        fill.scanning = !paths.is_empty();
+        emit_folder_thumbnail_progress(&mut fill, &app_handle);
+        fill.scan_generation
+    };
+    if paths.is_empty() {
+        return Ok(());
+    }
+
+    let mut paths = paths;
+    if manager.rotational_disk.load(Ordering::Relaxed) {
+        paths.sort();
+    }
+    let scan_handle = app_handle.clone();
+    std::thread::Builder::new()
+        .name("thumbnail-folder-scan".to_string())
+        .spawn(move || {
+            scan_folder_thumbnails(&scan_handle, paths, context_generation, scan_generation)
+        })
+        .map(|_| ())
+        .map_err(|error| format!("Failed to start the folder thumbnail scan: {error}"))
+}
+
+/// Queues each photo whose thumbnail file is missing for the current settings and sidecar;
+/// stops when another list or folder replaces it.
+fn scan_folder_thumbnails(
+    app_handle: &AppHandle,
+    paths: Vec<String>,
+    context_generation: usize,
+    scan_generation: usize,
+) {
+    let state = app_handle.state::<AppState>();
+    let manager = &state.thumbnail_manager;
+    let Ok(cache_dir) = resolve_thumbnail_cache_dir(app_handle) else {
+        let mut fill = manager.folder_fill.lock().unwrap();
+        if fill.scan_generation == scan_generation {
+            fill.scanning = false;
+            emit_folder_thumbnail_progress(&mut fill, app_handle);
+        }
+        return;
+    };
+    let mut queued = 0;
+    for path in paths {
+        if manager.folder_fill.lock().unwrap().scan_generation != scan_generation {
+            return;
+        }
+        let settings = crate::app_settings::settings_snapshot(app_handle).unwrap_or_default();
+        // A cloud placeholder makes no thumbnail until it is downloaded.
+        if is_cloud_placeholder(&parse_virtual_path(&path).0) {
+            continue;
+        }
+        let is_missing = thumbnail_cache_entry(&path, &cache_dir, &settings, app_handle)
+            .is_some_and(|entry| !entry.cache_path.exists());
+        if !is_missing {
+            continue;
+        }
+        // Pushed under `queue`, so a worker checking for work cannot miss the notification.
+        let _queue = manager.queue.lock().unwrap();
+        let mut fill = manager.folder_fill.lock().unwrap();
+        if fill.scan_generation != scan_generation {
+            return;
+        }
+        fill.queue.push_back(FolderJob {
+            path,
+            context_generation,
+            scan_generation,
+        });
+        fill.total += 1;
+        queued += 1;
+        if queued % FOLDER_SCAN_PROGRESS_STEP == 0 {
+            emit_folder_thumbnail_progress(&mut fill, app_handle);
+        }
+        drop(fill);
+        manager.cvar.notify_one();
+    }
+
+    let mut fill = manager.folder_fill.lock().unwrap();
+    if fill.scan_generation == scan_generation {
+        fill.scanning = false;
+        emit_folder_thumbnail_progress(&mut fill, app_handle);
+    }
+}
+
 #[tauri::command]
 pub fn update_thumbnail_queue(
     paths: Vec<String>,
@@ -4803,7 +5062,11 @@ pub fn update_thumbnail_queue(
 ) -> Result<(), String> {
     let state = app_handle.state::<crate::AppState>();
 
-    state.thumbnail_manager.activate_context(context_id);
+    if state.thumbnail_manager.activate_context(context_id) {
+        // The previous folder's fill was dropped: hide its counter.
+        let mut fill = state.thumbnail_manager.folder_fill.lock().unwrap();
+        emit_folder_thumbnail_progress(&mut fill, &app_handle);
+    }
 
     let mut queue = state.thumbnail_manager.queue.lock().unwrap();
 

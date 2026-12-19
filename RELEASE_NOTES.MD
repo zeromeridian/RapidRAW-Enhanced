@@ -5,6 +5,22 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.15.0-dev-thumbnail-prefetch — 2026-12-19
+
+### Library
+
+- When a folder opens, its missing thumbnails are now made in the
+  background, top to bottom in grid order, so scrolling shows them at
+  once. The Library header shows "Preparing thumbnails n/m" while this
+  runs. Thumbnails on screen still come first, and Develop, exports and
+  AI masks stay smooth: the background work pauses while they run.
+  Switching folders stops the previous folder's work.
+- New setting "Prepare All Thumbnails When a Folder Opens" (Settings →
+  Library, on by default).
+- An edited RAW photo whose thumbnail is still being made now shows the
+  camera's own preview first, marked with a small hourglass, until the
+  edited thumbnail is ready.
+
 ## 2.14.1-dev-thumbnail-prefetch — 2026-12-19
 
 ### Library

@@ -4,7 +4,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { invoke } from '@tauri-apps/api/core';
 import { AlbumPublished, AlbumUploadProgress, ImportReport, Status } from '../components/ui/ExportImportProperties';
 import { Invokes, LibraryViewMode } from '../components/ui/AppProperties';
-import type { ImageEditState, ImageFile, XmpStackMetadata } from '../components/ui/AppProperties';
+import type { ImageEditState, ImageFile, Progress, XmpStackMetadata } from '../components/ui/AppProperties';
 import { useProcessStore } from '../store/useProcessStore';
 import { useEditorStore } from '../store/useEditorStore';
 import { useUIStore } from '../store/useUIStore';
@@ -128,9 +128,12 @@ export function useTauriListeners({
       metadataBuffer.current = {};
 
       if (Object.keys(pendingThumbs).length > 0) {
-        useProcessStore.getState().setProcess((state) => ({
-          thumbnails: { ...state.thumbnails, ...pendingThumbs },
-        }));
+        useProcessStore.getState().setProcess((state) => {
+          // A thumbnail replaces the camera preview its cell showed meanwhile.
+          const cameraPreviewPaths = { ...state.cameraPreviewPaths };
+          Object.keys(pendingThumbs).forEach((path) => delete cameraPreviewPaths[path]);
+          return { thumbnails: { ...state.thumbnails, ...pendingThumbs }, cameraPreviewPaths };
+        });
       }
 
       const metadataPaths = Object.keys(pendingMetadata);
@@ -279,6 +282,9 @@ export function useTauriListeners({
             .getState()
             .setProcess({ thumbnailProgress: { current: event.payload.current, total: event.payload.total } });
       }),
+      listen<Progress>('folder-thumbnail-progress', (event) => {
+        if (isEffectActive) useProcessStore.getState().setProcess({ folderThumbnailProgress: event.payload });
+      }),
       listen('thumbnail-generation-complete', () => {
         if (isEffectActive) useProcessStore.getState().setProcess({ thumbnailProgress: { current: 0, total: 0 } });
       }),
@@ -306,12 +312,22 @@ export function useTauriListeners({
           scheduleFlush();
         }
       }),
+      listen<{ path: string; data: string }>('thumbnail-camera-preview', (event) => {
+        if (!isEffectActive) return;
+        const { path, data } = event.payload;
+        // Only an empty cell takes it: an older thumbnail is closer to the edit.
+        if (thumbnailBuffer.current[path] || useProcessStore.getState().thumbnails[path]) return;
+        useProcessStore.getState().setProcess((state) => ({
+          thumbnails: { ...state.thumbnails, [path]: data },
+          cameraPreviewPaths: { ...state.cameraPreviewPaths, [path]: true },
+        }));
+      }),
       listen<{ cleared: boolean }>('thumbnails-invalidated', (event) => {
         if (!isEffectActive) return;
         if (event.payload.cleared) {
           // The cache files are gone: show empty cells until the new thumbnails arrive.
           thumbnailBuffer.current = {};
-          useProcessStore.getState().setProcess({ thumbnails: {} });
+          useProcessStore.getState().setProcess({ thumbnails: {}, cameraPreviewPaths: {} });
         }
         refs.current.resetGenerated();
       }),

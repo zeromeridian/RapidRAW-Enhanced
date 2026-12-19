@@ -521,10 +521,20 @@ details are in `RELEASE_NOTES.MD`.
   thumbnail entry points reuse the Develop GPU pipeline and refuse to publish
   an inaccurate unprocessed fallback; renderer-version changes invalidate
   incompatible cached thumbnails once. Folder navigation replaces obsolete
-  visible-thumbnail work with the new active folder's requests. Full-folder
-  thumbnail generation occurs only through explicit **Refresh folders** and
-  uses one separate low-priority worker; direct/recursive scope follows the
-  current Library mode.
+  visible-thumbnail work with the new active folder's requests. **Refresh
+  folders** re-renders a folder's thumbnails on one separate low-priority
+  worker; direct/recursive scope follows the current Library mode.
+- **Thumbnail folder prefetch** (setting "Prepare All Thumbnails When a
+  Folder Opens", Settings → Library, on by default): an opened folder's
+  missing thumbnails are made in the background in grid order (collapsed
+  stack members and, in the recursive view, subfolders included), with a
+  quiet "Preparing thumbnails n/m" counter in the Library header. On-screen
+  thumbnails go first, the fill uses all but one worker at background
+  priority, pauses while Develop, export or AI-mask work runs, and stops
+  when the folder changes. Settings that change thumbnails, Refresh and
+  Clear Thumbnail Cache restart it.
+- An on-screen RAW thumbnail that needs a full render shows the camera's
+  embedded preview first, with an hourglass mark, until it is ready.
 
 ## Develop
 

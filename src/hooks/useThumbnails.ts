@@ -9,10 +9,12 @@ export const CLOUD_THUMBNAIL_RETRY_MS = 5000;
 // below the cloud retry interval so placeholders, which produce no result, still retry.
 const REQUEST_RETRY_MS = 3000;
 
+/** The folder or view the backend's thumbnail queues belong to; changing it drops the old queues. */
+export const selectThumbnailContext = (state: ReturnType<typeof useLibraryStore.getState>) =>
+  state.pendingFolderPath ?? state.currentFolderPath ?? '__no-folder__';
+
 export function useThumbnails() {
-  const thumbnailContext = useLibraryStore(
-    (state) => state.pendingFolderPath ?? state.currentFolderPath ?? '__no-folder__',
-  );
+  const thumbnailContext = useLibraryStore(selectThumbnailContext);
   const generatedRef = useRef<Set<string>>(new Set());
   const pendingQueueRef = useRef<Set<string>>(new Set());
   const requestedAtRef = useRef<Map<string, number>>(new Map());
