@@ -40,6 +40,7 @@ interface TauriListenerProps {
   refreshPreviousImportView: (rereadShown: boolean) => Promise<void>;
   refreshImageList: () => void;
   markGenerated: (path: string) => void;
+  resetGenerated: () => void;
 }
 
 const EVENT_BATCH_INTERVAL_MS = 200;
@@ -77,6 +78,7 @@ export function useTauriListeners({
   refreshPreviousImportView,
   refreshImageList,
   markGenerated,
+  resetGenerated,
 }: TauriListenerProps) {
   const refs = useRef({
     refreshAllFolderTrees,
@@ -85,6 +87,7 @@ export function useTauriListeners({
     refreshPreviousImportView,
     refreshImageList,
     markGenerated,
+    resetGenerated,
   });
 
   useEffect(() => {
@@ -95,6 +98,7 @@ export function useTauriListeners({
       refreshPreviousImportView,
       refreshImageList,
       markGenerated,
+      resetGenerated,
     };
   });
 
@@ -280,10 +284,13 @@ export function useTauriListeners({
       }),
       listen('thumbnail-generated', (event: any) => {
         if (!isEffectActive) return;
-        const { path, thumbnailPath, rating, is_edited, is_upscaled, lut, data } = event.payload;
+        const { path, thumbnailPath, version, rating, is_edited, is_upscaled, lut, data } = event.payload;
 
         if (thumbnailPath) {
-          thumbnailBuffer.current[path] = convertFileSrc(thumbnailPath.replace(/\\/g, '/'));
+          const url = convertFileSrc(thumbnailPath.replace(/\\/g, '/'));
+          // A thumbnail rendered again under the same file name needs a new URL, or the
+          // webview keeps showing the image it already loaded for it.
+          thumbnailBuffer.current[path] = version ? `${url}?v=${version}` : url;
           refs.current.markGenerated(path);
         } else if (data) {
           thumbnailBuffer.current[path] = data;
@@ -298,6 +305,15 @@ export function useTauriListeners({
         if (thumbnailPath || data || rating !== undefined || is_edited !== undefined) {
           scheduleFlush();
         }
+      }),
+      listen<{ cleared: boolean }>('thumbnails-invalidated', (event) => {
+        if (!isEffectActive) return;
+        if (event.payload.cleared) {
+          // The cache files are gone: show empty cells until the new thumbnails arrive.
+          thumbnailBuffer.current = {};
+          useProcessStore.getState().setProcess({ thumbnails: {} });
+        }
+        refs.current.resetGenerated();
       }),
       listen('preset-batch-image-applied', (event: any) => {
         if (isEffectActive && event.payload?.path) {

@@ -10,7 +10,7 @@ use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 
 use anyhow::Result;
@@ -82,6 +82,54 @@ fn emit_thumbnail_cache_setup_error(app_handle: &AppHandle, path: &str, reason: 
     );
 }
 
+/// The settings a thumbnail's pixels depend on, as part of its cache key.
+fn thumbnail_settings_key(settings: &AppSettings, is_raw: bool) -> String {
+    format!(
+        "{}|{}|{:?}|{:?}|{}|{}",
+        crate::cache_utils::raw_decode_settings_key(settings),
+        settings.removes_hot_pixels(),
+        crate::image_processing::resolve_tonemapper_override(settings, is_raw),
+        settings.always_decode_raw_thumbnails,
+        settings.auto_apply_lens_profile,
+        settings.thumbnail_resolution(),
+    )
+}
+
+/// Whether going from `previous` to `next` changes the key of any thumbnail, RAW or not.
+fn thumbnail_settings_changed(previous: &AppSettings, next: &AppSettings) -> bool {
+    [true, false].into_iter().any(|is_raw| {
+        thumbnail_settings_key(previous, is_raw) != thumbnail_settings_key(next, is_raw)
+    })
+}
+
+/// Tells the Library its thumbnails are out of date, so it asks for them again; `cleared`:
+/// their cache files are gone, so it stops showing them meanwhile.
+fn emit_thumbnails_invalidated(app_handle: &AppHandle, cleared: bool) {
+    let _ = app_handle.emit(
+        "thumbnails-invalidated",
+        serde_json::json!({ "cleared": cleared }),
+    );
+}
+
+/// After settings were saved: when the change alters thumbnails, drops the decoded thumbnail
+/// bases (made with the old decode settings) and has the Library ask again.
+pub fn invalidate_thumbnails_for_settings(
+    previous: &AppSettings,
+    next: &AppSettings,
+    app_handle: &AppHandle,
+) {
+    if !thumbnail_settings_changed(previous, next) {
+        return;
+    }
+    app_handle
+        .state::<AppState>()
+        .thumbnail_base_cache
+        .lock()
+        .unwrap()
+        .clear();
+    emit_thumbnails_invalidated(app_handle, false);
+}
+
 fn compute_thumbnail_cache_hash(
     path_str: &str,
     adjustments_bytes: &[u8],
@@ -102,14 +150,7 @@ fn compute_thumbnail_cache_hash(
     hasher.update(path_str.as_bytes());
     hasher.update(&img_mod_time.to_le_bytes());
     hasher.update(adjustments_bytes);
-    let render_key = format!(
-        "{}|{:?}|{:?}|{}",
-        crate::cache_utils::raw_decode_settings_key(settings),
-        crate::image_processing::resolve_tonemapper_override(settings, is_raw_file(path_str)),
-        settings.always_decode_raw_thumbnails,
-        settings.auto_apply_lens_profile,
-    );
-    hasher.update(render_key.as_bytes());
+    hasher.update(thumbnail_settings_key(settings, is_raw_file(path_str)).as_bytes());
     if !is_raw_file(path_str) {
         hasher.update(NON_RAW_THUMBNAIL_VERSION.as_bytes());
     }
@@ -644,7 +685,7 @@ mod output_naming_tests {
         import_rapidraw_sidecars_blocking, is_sidecar_of, names_by_folder, parse_sidecar_filename,
         parse_virtual_path, photo_sidecars, read_xmp_from_folder_blocking,
         sanitize_filename_suffix, set_app_xmp_value, sync_metadata_from_xmp, sync_metadata_to_xmp,
-        update_exif_fields_for_path,
+        thumbnail_settings_changed, update_exif_fields_for_path,
     };
     use crate::app_settings::AppSettings;
     use crate::image_processing::ImageMetadata;
@@ -694,6 +735,53 @@ mod output_naming_tests {
             compute_thumbnail_cache_hash(&image_path, br#"{"brightness":0.5}"#, &settings).unwrap();
 
         assert_ne!(original, edited);
+    }
+
+    #[test]
+    fn thumbnail_cache_hash_changes_with_resolution_and_hot_pixels() {
+        let folder = tempfile::tempdir().unwrap();
+        let image = folder.path().join("image.jpg");
+        fs::write(&image, b"image bytes").unwrap();
+        let image_path = image.to_string_lossy();
+        let hash = |settings: &AppSettings| {
+            compute_thumbnail_cache_hash(&image_path, b"{}", settings).unwrap()
+        };
+
+        let settings = AppSettings::default();
+        let larger = AppSettings {
+            thumbnail_resolution: Some(1080),
+            ..AppSettings::default()
+        };
+        let hot_pixels_kept = AppSettings {
+            remove_hot_pixels: Some(false),
+            ..AppSettings::default()
+        };
+
+        assert_ne!(hash(&settings), hash(&larger));
+        assert_ne!(hash(&settings), hash(&hot_pixels_kept));
+        // An unset resolution is the 720 default, not a different key.
+        let unset = AppSettings {
+            thumbnail_resolution: None,
+            ..AppSettings::default()
+        };
+        assert_eq!(hash(&settings), hash(&unset));
+    }
+
+    #[test]
+    fn thumbnail_settings_change_only_for_settings_in_the_key() {
+        let settings = AppSettings::default();
+        let other_panel = AppSettings {
+            left_panel_width: Some(400),
+            ..AppSettings::default()
+        };
+        let non_raw_tone_mapper = AppSettings {
+            tonemapper_override_enabled: Some(true),
+            default_non_raw_tonemapper: Some(crate::tone_mapping::TONE_MAPPER_NATURAL.to_string()),
+            ..AppSettings::default()
+        };
+
+        assert!(!thumbnail_settings_changed(&settings, &other_panel));
+        assert!(thumbnail_settings_changed(&settings, &non_raw_tone_mapper));
     }
 
     #[test]
@@ -2260,7 +2348,14 @@ fn render_next_edit_refresh(app_handle: &AppHandle) {
                     &settings,
                 ) && manager.is_latest_live_update(&path, generation)
                 {
-                    emit_thumbnail_generated(app_handle, &path, &thumbnail_path, rating, &edit);
+                    emit_thumbnail_generated(
+                        app_handle,
+                        &path,
+                        &thumbnail_path,
+                        rating,
+                        &edit,
+                        true,
+                    );
                 }
             }
             Err(error) => {
@@ -4059,37 +4154,46 @@ pub fn generate_thumbnail_data(
     preloaded_image: Option<&DynamicImage>,
     app_handle: &AppHandle,
 ) -> anyhow::Result<DynamicImage> {
-    generate_thumbnail_data_with(path_str, gpu_context, preloaded_image, app_handle, || {})
+    let settings = crate::app_settings::settings_snapshot(app_handle).unwrap_or_default();
+    generate_thumbnail_data_with(
+        path_str,
+        gpu_context,
+        preloaded_image,
+        app_handle,
+        &settings,
+        read_thumbnail_metadata(path_str, app_handle),
+        || {},
+    )
 }
 
-/// As `generate_thumbnail_data`, running `before_decode` just before the source file is
-/// read for a full decode (not for an embedded RAW preview or a cached base image).
+/// A photo's sidecar for its thumbnail: `None` when there is none or it does not parse, and
+/// for a sidecar still in the cloud, which the metadata workers fetch.
+fn read_thumbnail_metadata(path_str: &str, app_handle: &AppHandle) -> Option<ImageMetadata> {
+    let (source_path, sidecar_path) = parse_virtual_path(path_str);
+    if is_cloud_placeholder(&sidecar_path) {
+        enqueue_metadata(app_handle, path_str.to_string(), source_path, sidecar_path);
+        return None;
+    }
+    fs::read_to_string(&sidecar_path)
+        .ok()
+        .and_then(|content| serde_json::from_str(&content).ok())
+}
+
+/// As `generate_thumbnail_data`, with the settings and sidecar the caller already has (so
+/// the cache key and the render agree), running `before_decode` just before the source file
+/// is read for a full decode (not for an embedded RAW preview or a cached base image).
 fn generate_thumbnail_data_with(
     path_str: &str,
     gpu_context: Option<&GpuContext>,
     preloaded_image: Option<&DynamicImage>,
     app_handle: &AppHandle,
+    settings: &AppSettings,
+    mut metadata: Option<ImageMetadata>,
     before_decode: impl FnOnce(),
 ) -> anyhow::Result<DynamicImage> {
-    let (source_path, sidecar_path) = parse_virtual_path(path_str);
+    let (source_path, _) = parse_virtual_path(path_str);
     let source_path_str = source_path.to_string_lossy().to_string();
     let is_raw = is_raw_file(&source_path_str);
-
-    let settings = load_settings(app_handle.clone()).unwrap_or_default();
-
-    let mut metadata: Option<ImageMetadata> = if is_cloud_placeholder(&sidecar_path) {
-        enqueue_metadata(
-            app_handle,
-            path_str.to_string(),
-            source_path.clone(),
-            sidecar_path.clone(),
-        );
-        None
-    } else {
-        fs::read_to_string(&sidecar_path)
-            .ok()
-            .and_then(|content| serde_json::from_str(&content).ok())
-    };
 
     if let Some(meta) = metadata.as_mut() {
         // Metadata alone (a rating read from XMP) is not an edit: render it like a
@@ -4102,7 +4206,7 @@ fn generate_thumbnail_data_with(
     if let Some(meta) = metadata.as_mut()
         && !meta.adjustments.is_null()
     {
-        apply_default_lens_profile(&mut meta.adjustments, &meta.exif, &source_path, &settings);
+        apply_default_lens_profile(&mut meta.adjustments, &meta.exif, &source_path, settings);
         // Rendered only, never saved from here.
         crate::lens_correction::insert_lens_profile(&source_path_str, &mut meta.adjustments);
     }
@@ -4119,18 +4223,21 @@ fn generate_thumbnail_data_with(
 
     let always_decode_raw = settings.always_decode_raw_thumbnails.unwrap_or(false);
 
-    if is_raw && adjustments.is_null() && preloaded_image.is_none() && !always_decode_raw {
-        let target_res = settings.thumbnail_resolution.unwrap_or(720);
-        if let Some(preview) = try_load_embedded_raw_preview(&source_path, target_res) {
-            return Ok(preview);
-        }
+    if is_raw
+        && adjustments.is_null()
+        && preloaded_image.is_none()
+        && !always_decode_raw
+        && let Some(preview) =
+            try_load_embedded_raw_preview(&source_path, settings.thumbnail_resolution())
+    {
+        return Ok(preview);
     }
 
     if let (Some(context), Some(meta)) = (gpu_context, metadata)
         && !meta.adjustments.is_null()
     {
         let state = app_handle.state::<AppState>();
-        let target_res = settings.thumbnail_resolution.unwrap_or(720);
+        let target_res = settings.thumbnail_resolution();
 
         let base_cache_hash = crate::cache_utils::calculate_patch_hash(&meta.adjustments);
 
@@ -4208,7 +4315,7 @@ fn generate_thumbnail_data_with(
                     &source_path_str,
                     &adjustments,
                     true,
-                    &settings,
+                    settings,
                     None,
                 )?;
 
@@ -4321,7 +4428,7 @@ fn generate_thumbnail_data_with(
             })
             .collect();
 
-        let tm_override = crate::image_processing::resolve_tonemapper_override(&settings, is_raw);
+        let tm_override = crate::image_processing::resolve_tonemapper_override(settings, is_raw);
         let gpu_adjustments =
             get_adjustments_for_file(&meta.adjustments, is_raw, tm_override, path_str);
         let lut = crate::lut_processing::lut_for_adjustments(&state, &meta.adjustments);
@@ -4370,7 +4477,7 @@ fn generate_thumbnail_data_with(
                 &source_path_str,
                 &adjustments,
                 true,
-                &settings,
+                settings,
                 None,
             )?,
             Err(e) => {
@@ -4381,7 +4488,7 @@ fn generate_thumbnail_data_with(
                     &source_path_str,
                     &adjustments,
                     true,
-                    &settings,
+                    settings,
                     None,
                 )?
             }
@@ -4390,7 +4497,7 @@ fn generate_thumbnail_data_with(
 
     if adjustments.is_null() {
         let tone_mapper_mode = crate::image_processing::resolve_tonemapper_override(
-            &settings, is_raw,
+            settings, is_raw,
         )
         .unwrap_or_else(|| {
             crate::tone_mapping::tone_mapper_mode(crate::tone_mapping::default_tone_mapper(is_raw))
@@ -4484,31 +4591,20 @@ fn generate_single_thumbnail_and_cache_with(
     settings: &AppSettings,
     before_decode: impl FnOnce(),
 ) -> Option<(String, u8, EditState)> {
-    let (source_path, sidecar_path) = parse_virtual_path(path_str);
+    let (source_path, _) = parse_virtual_path(path_str);
 
-    let (rating, edit, adjustments_bytes) = if is_cloud_placeholder(&sidecar_path) {
-        enqueue_metadata(
-            app_handle,
-            path_str.to_string(),
-            source_path.clone(),
-            sidecar_path.clone(),
-        );
-        (0, EditState::default(), Vec::new())
-    } else if let Ok(content) = fs::read_to_string(&sidecar_path) {
-        if let Ok(meta) = serde_json::from_str::<ImageMetadata>(&content) {
+    let metadata = read_thumbnail_metadata(path_str, app_handle);
+    let (rating, edit, adjustments_bytes) = match &metadata {
+        Some(meta) => {
             let is_raw = crate::formats::is_raw_file(path_str);
             let tm = crate::image_processing::resolve_tonemapper_override(settings, is_raw);
-
             (
                 meta.rating,
                 EditState::of(&meta.adjustments, is_raw, tm),
                 serde_json::to_vec(&meta.adjustments).unwrap_or_default(),
             )
-        } else {
-            (0, EditState::default(), Vec::new())
         }
-    } else {
-        (0, EditState::default(), Vec::new())
+        None => (0, EditState::default(), Vec::new()),
     };
 
     let cache_hash = compute_thumbnail_cache_hash(path_str, &adjustments_bytes, settings)?;
@@ -4524,7 +4620,7 @@ fn generate_single_thumbnail_and_cache_with(
         return None;
     }
 
-    let target_width = settings.thumbnail_resolution.unwrap_or(720);
+    let target_width = settings.thumbnail_resolution();
 
     // Every adjusted thumbnail must use the same GPU adjustment pipeline as
     // Develop. Callers may pass a context to reuse it across a batch; otherwise
@@ -4543,6 +4639,8 @@ fn generate_single_thumbnail_and_cache_with(
         gpu_context,
         preloaded_image,
         app_handle,
+        settings,
+        metadata,
         before_decode,
     ) {
         Ok(thumb_image) => match encode_thumbnail(&thumb_image, target_width) {
@@ -4593,7 +4691,6 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
     for worker_index in 0..thread_count {
         let app_clone = app_handle.clone();
         let manager_clone = manager.clone();
-        let worker_settings = settings.clone();
 
         std::thread::spawn(move || {
             loop {
@@ -4643,14 +4740,20 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
                             prefetch_source_file(&path_to_process);
                         }
                     };
+                    // Read per job, so a changed setting takes effect at once and the
+                    // cache key and the render use the same settings.
+                    let settings =
+                        crate::app_settings::settings_snapshot(&app_clone).unwrap_or_default();
+                    // Refresh thumbnails renders again even when the key still matches.
+                    let rerender = foreground_generation.is_none();
                     let result = generate_single_thumbnail_and_cache_with(
                         &path_to_process,
                         &cache_dir,
                         gpu_context.as_ref(),
                         None,
-                        false,
+                        rerender,
                         &app_clone,
-                        &worker_settings,
+                        &settings,
                         prefetch_before_decode,
                     );
 
@@ -4665,6 +4768,7 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
                             &thumbnail_path,
                             rating,
                             &edit,
+                            rerender,
                         );
                     } else if let Some((thumbnail_path, _, _)) = result
                         && let Err(error) = crate::library_catalog::record_thumbnail(
@@ -4849,21 +4953,28 @@ pub fn increment_thumbnail_progress(state: &AppState, app_handle: &AppHandle) {
     }
 }
 
+/// `rerendered`: the thumbnail was rendered on purpose, possibly over a cache file of the same
+/// name. Its event then carries a new `version`, which the Library adds to the URL so the
+/// webview does not show the old image it holds for that URL.
 fn emit_thumbnail_generated(
     app_handle: &AppHandle,
     path: &str,
     thumbnail_path: &str,
     rating: u8,
     edit: &EditState,
+    rerendered: bool,
 ) {
+    static THUMBNAIL_VERSION: AtomicU64 = AtomicU64::new(0);
     if let Err(error) = crate::library_catalog::record_thumbnail(app_handle, path, thumbnail_path) {
         eprintln!("Failed to update thumbnail catalog for {path}: {error}");
     }
+    let version = rerendered.then(|| THUMBNAIL_VERSION.fetch_add(1, Ordering::Relaxed) + 1);
     let _ = app_handle.emit(
         "thumbnail-generated",
         serde_json::json!({
             "path": path,
             "thumbnailPath": thumbnail_path,
+            "version": version,
             "rating": rating,
             "is_edited": edit.is_edited,
             "is_upscaled": edit.is_upscaled,
@@ -4896,7 +5007,7 @@ pub async fn regenerate_thumbnails(
                 &app_handle,
                 &settings,
             ) {
-                emit_thumbnail_generated(&app_handle, &path, &thumbnail_path, rating, &edit);
+                emit_thumbnail_generated(&app_handle, &path, &thumbnail_path, rating, &edit, true);
                 generated += 1;
             } else {
                 log::warn!("Failed to regenerate thumbnail for '{path}'");
@@ -5788,6 +5899,7 @@ fn save_metadata_and_update_thumbnail_blocking(
                 &thumbnail_path,
                 rating,
                 &edit,
+                true,
             );
         }
 
@@ -6264,6 +6376,7 @@ pub async fn apply_preset_batch(
                             &thumbnail_path,
                             rating,
                             &edit,
+                            true,
                         );
                     }
                 }
@@ -6694,7 +6807,14 @@ fn edit_decoded_paths(
                 );
 
                 if let Some((thumbnail_path, rating, edit)) = result {
-                    emit_thumbnail_generated(&app_handle, path, &thumbnail_path, rating, &edit);
+                    emit_thumbnail_generated(
+                        &app_handle,
+                        path,
+                        &thumbnail_path,
+                        rating,
+                        &edit,
+                        true,
+                    );
                 }
 
                 increment_thumbnail_progress(&state, &app_handle);
@@ -7370,6 +7490,7 @@ fn clear_thumbnail_cache_blocking(app_handle: AppHandle) -> Result<(), String> {
         .map_err(|e| format!("Failed to recreate thumbnail cache directory: {}", e))?;
 
     crate::library_catalog::clear_thumbnail_index(&app_handle)?;
+    emit_thumbnails_invalidated(&app_handle, true);
 
     Ok(())
 }

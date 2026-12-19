@@ -1189,6 +1189,11 @@ impl AppSettings {
     pub fn removes_hot_pixels(&self) -> bool {
         self.remove_hot_pixels.unwrap_or(true)
     }
+
+    /// The long side of Library thumbnails in pixels (`thumbnail_resolution`, 720 when unset).
+    pub fn thumbnail_resolution(&self) -> u32 {
+        self.thumbnail_resolution.unwrap_or(720)
+    }
 }
 
 impl Default for AppSettings {
@@ -1558,9 +1563,7 @@ pub fn apply_ai_cache_limits(settings: &AppSettings) {
 
 #[tauri::command]
 pub fn save_settings(mut settings: AppSettings, app_handle: AppHandle) -> Result<(), String> {
-    let previous_gpu_acceleration = settings_snapshot(&app_handle)
-        .map(|previous| previous.ai_gpu_acceleration)
-        .ok();
+    let previous = settings_snapshot(&app_handle).ok();
     // Saved settings used to be migrated by the next read from disk; the cache skips that read.
     migrate_settings(&mut settings);
     let path = get_settings_path(&app_handle)?;
@@ -1575,11 +1578,24 @@ pub fn save_settings(mut settings: AppSettings, app_handle: AppHandle) -> Result
         .unwrap()
         .set_capacity(cache_size);
 
-    if previous_gpu_acceleration != Some(settings.ai_gpu_acceleration) {
+    if previous
+        .as_ref()
+        .map(|previous| previous.ai_gpu_acceleration)
+        != Some(settings.ai_gpu_acceleration)
+    {
         crate::ai_processing::reset_ai_sessions(&state.ai_state);
     }
     apply_ai_cache_limits(&settings);
-    *state.settings.lock().unwrap() = Some(Arc::new(settings));
+    let settings = Arc::new(settings);
+    *state.settings.lock().unwrap() = Some(Arc::clone(&settings));
+    // After the new settings are in place, so the thumbnails asked for again use them.
+    if let Some(previous) = previous {
+        crate::file_management::invalidate_thumbnails_for_settings(
+            &previous,
+            &settings,
+            &app_handle,
+        );
+    }
     Ok(())
 }
 

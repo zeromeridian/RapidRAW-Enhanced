@@ -288,7 +288,7 @@ function App() {
   const [thumbnailSize, setThumbnailSize] = useState(defaultThumbnailSize);
   const [thumbnailAspectRatio, setThumbnailAspectRatio] = useState(ThumbnailAspectRatio.Cover);
 
-  const { requestThumbnails, markGenerated } = useThumbnails();
+  const { requestThumbnails, markGenerated, resetGenerated } = useThumbnails();
 
   const transformWrapperRef = useRef<any>(null);
   const preloadedDataRef = useRef<{
@@ -595,6 +595,7 @@ function App() {
     refreshPreviousImportView,
     refreshImageList: handleLibraryRefresh,
     markGenerated,
+    resetGenerated,
   });
 
   useAndroidBackHandler();

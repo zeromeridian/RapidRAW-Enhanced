@@ -213,7 +213,7 @@ fn engine_benchmark() {
     let renderer = ReferenceRenderer::new().expect("the benchmark needs a GPU");
     let settings = renderer.settings().clone();
     let preview_dim = settings.editor_preview_resolution.unwrap_or(1920);
-    let thumbnail_dim = settings.thumbnail_resolution.unwrap_or(720);
+    let thumbnail_dim = settings.thumbnail_resolution();
     let photos_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../images");
     let mut memory = MemoryProbe::new();
 

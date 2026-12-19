@@ -1,4 +1,4 @@
-import { useRef, useCallback, useMemo, useEffect } from 'react';
+import { useRef, useCallback, useMemo, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import debounce from 'lodash.debounce';
 import { useLibraryStore } from '../store/useLibraryStore';
@@ -17,6 +17,9 @@ export function useThumbnails() {
   const pendingQueueRef = useRef<Set<string>>(new Set());
   const requestedAtRef = useRef<Map<string, number>>(new Map());
   const contextRef = useRef(thumbnailContext);
+  // Counts `resetGenerated` calls. A new `requestThumbnails` makes every mounted grid row and
+  // culling cell ask for its thumbnail again, since they request when the callback changes.
+  const [resetCount, setResetCount] = useState(0);
 
   const flushQueueToBackend = useMemo(
     () =>
@@ -56,13 +59,20 @@ export function useThumbnails() {
         flushQueueToBackend();
       }
     },
-    [flushQueueToBackend],
+    [flushQueueToBackend, resetCount],
   );
 
   const markGenerated = useCallback((path: string) => {
     generatedRef.current.add(path);
     pendingQueueRef.current.delete(path);
     requestedAtRef.current.delete(path);
+  }, []);
+
+  /** Forgets every received thumbnail after the cache was cleared or its settings changed. */
+  const resetGenerated = useCallback(() => {
+    generatedRef.current.clear();
+    requestedAtRef.current.clear();
+    setResetCount((count) => count + 1);
   }, []);
 
   useEffect(() => {
@@ -80,5 +90,5 @@ export function useThumbnails() {
     return () => flushQueueToBackend.cancel();
   }, [flushQueueToBackend]);
 
-  return { requestThumbnails, markGenerated };
+  return { requestThumbnails, markGenerated, resetGenerated };
 }

@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.14.1-dev-thumbnail-prefetch — 2026-12-19
+
+### Library
+
+- Changing Thumbnail Resolution now makes thumbnails at the new size.
+- Changing a setting that affects thumbnails (for example Always Decode
+  RAW Thumbnails, the default tone mapper, RAW decoding or hot pixel
+  removal) now updates the thumbnails already shown, also in folders
+  opened before the change.
+- Refresh Thumbnails now makes every thumbnail of the folder again, even
+  when nothing about the photo changed, and shows the new ones at once.
+- After Clear Thumbnail Cache, thumbnails come back without restarting
+  the app.
+- Thumbnails rendered again (after AI Denoise or Super Resolution, a
+  preset or an automatic adjustment) now always show the new image.
+- All thumbnails are made once more after this update, as you browse.
+
 ## 2.14.0-dev-stack-tweaks — 2026-12-19
 
 ### Bottom toolbar
