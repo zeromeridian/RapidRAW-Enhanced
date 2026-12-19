@@ -85,16 +85,25 @@ pub enum Group {
     Relight,
     Fog,
     LensBlur,
+    Denoise,
 }
 
 impl Group {
-    const ALL: [Group; 5] = [
+    const ALL: [Group; 6] = [
         Group::Common,
         Group::Transform,
         Group::Relight,
         Group::Fog,
         Group::LensBlur,
+        Group::Denoise,
     ];
+
+    /// Whether the driver zeroes workgroup memory before each workgroup. The denoise stages
+    /// fill every workgroup array they read first, and zeroing their large arrays costs time
+    /// on every dispatch (upstream `85536c5b`).
+    fn zeroes_workgroup_memory(self) -> bool {
+        !matches!(self, Group::Denoise)
+    }
 
     fn source(self) -> (&'static str, &'static [&'static str]) {
         match self {
@@ -133,6 +142,34 @@ impl Group {
                     "lb_final",
                 ],
             ),
+            Group::Denoise => (
+                include_str!("shaders/denoise.wgsl"),
+                &[
+                    "dn_hard",
+                    "dn_wiener",
+                    "dn_hard3",
+                    "dn_wiener3",
+                    "dn_single",
+                    "dn_hard4",
+                    "dn_wiener4",
+                    "dn_guided",
+                    "dn_stab",
+                    "dn_down",
+                    "dn_strength",
+                    "dn_resid",
+                    "dn_fuse",
+                    "dn_final",
+                    "dn_floor",
+                    "dn_activity",
+                    "dn_coefs",
+                    "dn_select",
+                    "dn_opaque",
+                    "dn_guide0",
+                    "dn_da3d",
+                    "dn_da3d_pick",
+                    "dn_refine",
+                ],
+            ),
         }
     }
 }
@@ -149,6 +186,9 @@ pub struct ComputePipelines {
     dummy_scratch: wgpu::Buffer,
     dummy_data: wgpu::Buffer,
     pool: Mutex<Vec<Slot>>,
+    /// Scratch buffers (`ComputeEncoder::scratch`) kept between renders, each with the encode
+    /// that last used it; kept by the same rules as the texture pool.
+    buffers: Mutex<Vec<(wgpu::Buffer, u64)>>,
     /// Uploaded effect maps by `cached_map` key, least recently used first.
     maps: Mutex<Vec<(u64, Slot)>>,
     encodes: AtomicU64,
@@ -250,6 +290,7 @@ impl ComputePipelines {
             dummy_scratch: dummy_buffer(),
             dummy_data: dummy_buffer(),
             pool: Mutex::new(Vec::new()),
+            buffers: Mutex::new(Vec::new()),
             maps: Mutex::new(Vec::new()),
             encodes: AtomicU64::new(0),
         }
@@ -286,7 +327,10 @@ impl ComputePipelines {
                             layout: Some(&self.layout),
                             module: &shader,
                             entry_point: Some(name),
-                            compilation_options: Default::default(),
+                            compilation_options: wgpu::PipelineCompilationOptions {
+                                zero_initialize_workgroup_memory: group.zeroes_workgroup_memory(),
+                                ..Default::default()
+                            },
                             cache: None,
                         });
                     (name, pipeline)
@@ -427,6 +471,14 @@ impl<'a> Bind<'a> {
         }
     }
 
+    /// With `layers`, an array view from outside the pool (the render's mask layers).
+    pub fn with_layer_view(self, layers: &'a wgpu::TextureView) -> Self {
+        Self {
+            layers: Some(layers),
+            ..self
+        }
+    }
+
     /// Runs `groups` workgroups, for a stage that is not one invocation per pixel.
     pub fn with_groups(self, groups: (u32, u32)) -> Self {
         Self {
@@ -454,6 +506,8 @@ pub struct ComputeEncoder<'a> {
     encode_index: u64,
     pub encoder: wgpu::CommandEncoder,
     free: Rc<RefCell<Vec<Slot>>>,
+    /// Scratch buffers from the pool, and those this encode created or reused.
+    buffers: Vec<(wgpu::Buffer, u64)>,
 }
 
 /// Records the stages `build` adds into one submission and waits for its errors, so a GPU
@@ -468,6 +522,7 @@ pub fn encode<T>(
     let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
 
     let free = std::mem::take(&mut *pipelines.pool.lock().unwrap_or_else(|e| e.into_inner()));
+    let buffers = std::mem::take(&mut *pipelines.buffers.lock().unwrap_or_else(|e| e.into_inner()));
     let encode_index = pipelines.encodes.fetch_add(1, Ordering::Relaxed) + 1;
     let mut enc = ComputeEncoder {
         device,
@@ -478,9 +533,15 @@ pub fn encode<T>(
             label: Some("Compute Encoder"),
         }),
         free: Rc::new(RefCell::new(free)),
+        buffers,
     };
     let output = build(&mut enc);
-    let ComputeEncoder { encoder, free, .. } = enc;
+    let ComputeEncoder {
+        encoder,
+        free,
+        buffers,
+        ..
+    } = enc;
     context.queue.submit(Some(encoder.finish()));
 
     let invalid = pollster::block_on(invalid.pop());
@@ -499,19 +560,96 @@ pub fn encode<T>(
         .unwrap_or_default();
     let mut pool = pipelines.pool.lock().unwrap_or_else(|e| e.into_inner());
     pool.extend(free);
-    pool.retain(|slot| encode_index - slot.last_encode.min(encode_index) < POOL_KEEP_ENCODES);
+    keep_recent(
+        &mut pool,
+        encode_index,
+        |slot| slot.last_encode,
+        Slot::bytes,
+    );
+    drop(pool);
+    let mut pool = pipelines.buffers.lock().unwrap_or_else(|e| e.into_inner());
+    pool.extend(buffers);
+    keep_recent(
+        &mut pool,
+        encode_index,
+        |(_, last)| *last,
+        |(buffer, _)| buffer.size(),
+    );
+    Ok(output)
+}
+
+/// Drops from `pool` (newest last) what no encode used within `POOL_KEEP_ENCODES`, then the
+/// oldest entries beyond `POOL_KEEP_BYTES`.
+fn keep_recent<T>(
+    pool: &mut Vec<T>,
+    encode_index: u64,
+    last_encode: impl Fn(&T) -> u64,
+    bytes: impl Fn(&T) -> u64,
+) {
+    pool.retain(|entry| encode_index - last_encode(entry).min(encode_index) < POOL_KEEP_ENCODES);
     let mut kept = 0u64;
     let mut index = pool.len();
     while index > 0 {
         index -= 1;
-        let bytes = pool[index].bytes();
-        if kept + bytes > POOL_KEEP_BYTES {
+        let size = bytes(&pool[index]);
+        if kept + size > POOL_KEEP_BYTES {
             pool.remove(index);
         } else {
-            kept += bytes;
+            kept += size;
         }
     }
-    Ok(output)
+}
+
+/// Runs the stages `build` adds, which write their results into the `len`-value storage
+/// buffer it is given (zeroed; bind it with `Bind::with_scratch`), and reads that buffer back.
+pub fn encode_read<T: bytemuck::Pod>(
+    context: &GpuContext,
+    label: &'static str,
+    len: usize,
+    build: impl FnOnce(&mut ComputeEncoder, &wgpu::Buffer),
+) -> Result<Vec<T>, String> {
+    let bytes = (len * std::mem::size_of::<T>()) as u64;
+    let buffer = |usage| {
+        context.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: bytes,
+            usage,
+            mapped_at_creation: false,
+        })
+    };
+    let readback = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+    let results = buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+    encode(context, |enc| {
+        build(enc, &results);
+        enc.encoder
+            .copy_buffer_to_buffer(&results, 0, &readback, 0, bytes);
+    })?;
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    readback
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |result| {
+            let _ = tx.send(result);
+        });
+    context
+        .device
+        .poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(std::time::Duration::from_secs(10)),
+        })
+        .map_err(|e| e.to_string())?;
+    rx.recv()
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    let values = bytemuck::cast_slice(
+        &readback
+            .slice(..)
+            .get_mapped_range()
+            .map_err(|e| e.to_string())?,
+    )
+    .to_vec();
+    readback.unmap();
+    Ok(values)
 }
 
 /// `image` as RGBA half floats (alpha 1 when it has none), the layout of `IMAGE_FORMAT`.
@@ -721,6 +859,37 @@ impl<'a> ComputeEncoder<'a> {
             })
     }
 
+    /// A zeroed storage buffer of at least `bytes` for this encode's stages to work in
+    /// (`Bind::with_scratch`), reused from earlier encodes when one is large enough.
+    pub fn scratch(&mut self, label: &'static str, bytes: u64) -> wgpu::Buffer {
+        let reused = self
+            .buffers
+            .iter()
+            .enumerate()
+            .filter(|(_, (buffer, last))| *last != self.encode_index && buffer.size() >= bytes)
+            .min_by_key(|(_, (buffer, _))| buffer.size())
+            .map(|(index, _)| index);
+        let buffer = match reused {
+            Some(index) => self.buffers.swap_remove(index).0,
+            None => self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: bytes,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            }),
+        };
+        self.encoder.clear_buffer(&buffer, 0, Some(bytes));
+        self.buffers.push((buffer.clone(), self.encode_index));
+        buffer
+    }
+
+    /// The device's limits, for stages that size their buffers by them.
+    pub fn limits(&self) -> wgpu::Limits {
+        self.device.limits()
+    }
+
     /// Runs `entry` of `group` over `dst` (one invocation per pixel or block).
     pub fn run<P: bytemuck::Pod>(
         &mut self,
@@ -894,6 +1063,29 @@ pub(crate) fn group_module(group: Group) -> wgpu::naga::Module {
     let (source, _) = group.source();
     wgpu::naga::front::wgsl::parse_str(&format!("{}\n{}", source, COMMON_SOURCE))
         .expect("compute WGSL should parse")
+}
+
+/// The RGBA half floats of `slot` (an `IMAGE_FORMAT` texture), for tests.
+#[cfg(test)]
+pub(crate) fn read_halves(context: &GpuContext, slot: &Slot) -> Vec<f32> {
+    let (w, h) = slot.size;
+    let bytes = crate::gpu_processing::read_texture_data_roi(
+        &context.device,
+        &context.queue,
+        &slot.texture,
+        wgpu::Origin3d::ZERO,
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        8,
+    )
+    .expect("read back");
+    bytemuck::cast_slice::<u8, f16>(&bytes)
+        .iter()
+        .map(|v| v.to_f32())
+        .collect()
 }
 
 /// The byte size of the WGSL struct `name` in `module`.

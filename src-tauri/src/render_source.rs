@@ -445,6 +445,14 @@ impl<'a> RenderSource<'a> {
             .unwrap_or(framed)
     }
 
+    /// How many texels of `image` one texel of the main shader's input spans along the long
+    /// edge (upstream `1e7b784b`): noise reduction filters a shrunk preview's coarser noise.
+    pub fn texel_scale(&self) -> f32 {
+        let long = |size: (u32, u32)| size.0.max(size.1).max(1) as f32;
+        long(self.image.dimensions()) / long(self.working_size()) * long(self.framed_size())
+            / long(self.size())
+    }
+
     /// Identifies the rendered input: the image and every stage on it.
     pub fn key(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
@@ -820,28 +828,6 @@ mod tests {
         adjustments
     }
 
-    /// The RGBA half floats of `slot`.
-    fn read_back(context: &GpuContext, slot: &Slot) -> Vec<f32> {
-        let (w, h) = slot.size;
-        let bytes = crate::gpu_processing::read_texture_data_roi(
-            &context.device,
-            &context.queue,
-            &slot.texture,
-            wgpu::Origin3d::ZERO,
-            wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            8,
-        )
-        .expect("read back");
-        bytemuck::cast_slice::<u8, half::f16>(&bytes)
-            .iter()
-            .map(|v| v.to_f32())
-            .collect()
-    }
-
     /// How the GPU render of a source differs from the CPU one, per value and relative to it
     /// where it is above 1: the largest difference, the mean one, and the mean signed one
     /// (`bias`, negative when the GPU comes out lower). `flips` counts the pixels black on one
@@ -855,7 +841,8 @@ mod tests {
     }
 
     fn gpu_cpu_difference(context: &GpuContext, source: &RenderSource) -> Difference {
-        let gpu = read_back(context, &source.render(context).expect("GPU stages"));
+        let gpu =
+            crate::gpu_compute::read_halves(context, &source.render(context).expect("GPU stages"));
         let cpu = crate::gpu_compute::rgba_halves(&source.render_on_cpu());
         assert_eq!(gpu.len(), cpu.len());
         let is_black = |rgb: [f32; 3]| rgb == [0.0; 3];

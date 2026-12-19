@@ -88,6 +88,19 @@ pub struct RenderRequest<'a> {
     pub roi: Option<Roi>,
     pub motion_blur: crate::motion_blur::MotionBlurs,
     pub probe: Option<SampleProbe>,
+    pub on_noise_reduction_failure: NoiseReductionFailure<'a>,
+}
+
+/// What a render does when its noise reduction fails on the GPU (out of memory on a very
+/// large photo, for example), which has no CPU fallback (owner decision, Plan item 127).
+#[derive(Clone, Copy)]
+pub enum NoiseReductionFailure<'a> {
+    /// The render fails: an export never writes a file without the noise reduction set.
+    Fail,
+    /// The render carries on without noise reduction.
+    Skip,
+    /// The render carries on without it and sets the flag, so the editor can say so.
+    Report(&'a std::sync::atomic::AtomicBool),
 }
 
 fn flare_generation_amount(adjustments: &AllAdjustments) -> f32 {
@@ -808,19 +821,28 @@ static NEXT_INPUT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::
 /// Motion blurred inputs and mask results kept per processor (an interactive and a final input).
 const MOTION_CACHE_ENTRIES: usize = 2;
 
+/// Noise-reduced inputs kept per processor, for the same two inputs.
+const DENOISE_CACHE_ENTRIES: usize = 2;
+
 /// Guided filter textures kept per processor, one set per input texture its lane holds.
 const GUIDED_CACHE_ENTRIES: usize = GPU_SOURCE_SLOTS;
 
 /// An input texture's generation and whether it is read as RAW (linear) data.
 type GuidedCacheKey = (u64, u32);
 
-/// The texture the main shader reads: the uploaded input, or its motion-blurred copy.
+/// The texture the main shader reads: the uploaded input, its noise-reduced copy, or the
+/// motion-blurred copy of either.
+#[derive(Clone, Copy)]
 struct RenderInput<'a> {
     texture_view: &'a wgpu::TextureView,
     width: u32,
     height: u32,
     /// Identifies the texture's contents for the blur cache.
     generation: u64,
+    /// The texture the guided filter is built from, and its generation: the input before
+    /// noise reduction, so moving a noise reduction slider does not rebuild it (as upstream).
+    guide_view: &'a wgpu::TextureView,
+    guide_generation: u64,
 }
 
 impl<'a> RenderInput<'a> {
@@ -830,8 +852,38 @@ impl<'a> RenderInput<'a> {
             width: cache.width,
             height: cache.height,
             generation: cache.generation,
+            guide_view: &cache.texture_view,
+            guide_generation: cache.generation,
         }
     }
+
+    /// `view` of `generation` in place of this input, guiding the filter itself too.
+    fn replaced(self, view: &'a wgpu::TextureView, generation: u64) -> Self {
+        Self {
+            texture_view: view,
+            generation,
+            guide_view: view,
+            guide_generation: generation,
+            ..self
+        }
+    }
+}
+
+/// Identifies the contents of `mask_bitmaps`, for caches of results that read the masks.
+fn mask_key(mask_bitmaps: &[ImageBuffer<Luma<u8>, Vec<u8>>]) -> u64 {
+    let mut hasher = blake3::Hasher::new();
+    for mask in mask_bitmaps {
+        hasher.update(&mask.width().to_le_bytes());
+        hasher.update(&mask.height().to_le_bytes());
+        hasher.update(mask.as_raw());
+    }
+    u64::from_le_bytes(hasher.finalize().as_bytes()[..8].try_into().unwrap())
+}
+
+/// A noise-reduced input.
+struct Denoised {
+    slot: crate::gpu_compute::Slot,
+    generation: u64,
 }
 
 /// A motion-blurred input; `mask_view` holds the masks blurred along with it, when any are.
@@ -954,6 +1006,10 @@ pub struct GpuProcessor {
     motion_cache: std::sync::Mutex<Vec<(u64, Arc<MotionBlurred>)>>,
     /// The grain level of each input texture (by generation), measured once per upload.
     motion_grain: std::sync::Mutex<Vec<(u64, f32)>>,
+    /// The noise profile of each input texture (by generation), measured once per upload.
+    noise_profiles: std::sync::Mutex<Vec<(u64, Arc<crate::noise_reduction::NoiseProfile>)>>,
+    /// Noise-reduced inputs by `noise_reduction::Denoise::cache_key`, newest last.
+    denoise_cache: std::sync::Mutex<Vec<(u64, Arc<Denoised>)>>,
     /// The guided filter's textures of each input texture, newest last.
     guided_cache: std::sync::Mutex<Vec<(GuidedCacheKey, Arc<GuidedTextures>)>>,
 
@@ -1670,6 +1726,8 @@ impl GpuProcessor {
             blur_cache: std::sync::Mutex::new(None),
             motion_cache: std::sync::Mutex::new(Vec::new()),
             motion_grain: std::sync::Mutex::new(Vec::new()),
+            noise_profiles: std::sync::Mutex::new(Vec::new()),
+            denoise_cache: std::sync::Mutex::new(Vec::new()),
             guided_cache: std::sync::Mutex::new(Vec::new()),
             tile_output_texture,
             tile_output_texture_view,
@@ -1729,7 +1787,7 @@ impl GpuProcessor {
     /// settings), or `None` when there is nothing to blur.
     fn motion_blurred(
         &self,
-        input: &GpuImageCache,
+        input: &RenderInput,
         request: &RenderRequest,
         mask_view: &wgpu::TextureView,
     ) -> Result<Option<Arc<MotionBlurred>>, String> {
@@ -1738,18 +1796,9 @@ impl GpuProcessor {
             return Ok(None);
         }
 
-        let mask_key = {
-            let mut hasher = blake3::Hasher::new();
-            for mask in request.mask_bitmaps {
-                hasher.update(&mask.width().to_le_bytes());
-                hasher.update(&mask.height().to_le_bytes());
-                hasher.update(mask.as_raw());
-            }
-            u64::from_le_bytes(hasher.finalize().as_bytes()[..8].try_into().unwrap())
-        };
         let key = crate::motion_blur::cache_key(
             input.generation,
-            mask_key,
+            mask_key(request.mask_bitmaps),
             motion.depth.as_deref(),
             &motion.blurs,
         );
@@ -1769,7 +1818,7 @@ impl GpuProcessor {
                 None => {
                     let grain = crate::motion_blur::estimate_grain(
                         &self.context,
-                        &input.texture_view,
+                        input.texture_view,
                         (input.width, input.height),
                         is_raw == 1,
                     )
@@ -1800,7 +1849,7 @@ impl GpuProcessor {
         let Some(output) = crate::motion_blur::render(
             &self.context,
             pipelines,
-            &input.texture_view,
+            input.texture_view,
             (input.width, input.height),
             is_raw,
             grain,
@@ -1825,15 +1874,98 @@ impl GpuProcessor {
         Ok(Some(blurred))
     }
 
-    /// The guided filter's textures of `input`, built on its first render that needs them
-    /// and rebuilt in full when a later render needs more than Sharpening's band.
+    /// The noise profile of `input`'s guide (the input before noise reduction), measured on
+    /// its first render with noise reduction.
+    fn noise_profile(
+        &self,
+        input: &RenderInput,
+        is_raw: bool,
+    ) -> Result<Arc<crate::noise_reduction::NoiseProfile>, String> {
+        let mut profiles = self
+            .noise_profiles
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some((_, profile)) = profiles
+            .iter()
+            .find(|(generation, _)| *generation == input.guide_generation)
+        {
+            return Ok(Arc::clone(profile));
+        }
+        let profile = Arc::new(crate::noise_reduction::estimate(
+            &self.context,
+            input.guide_view,
+            (input.width, input.height),
+            is_raw,
+        )?);
+        if profiles.len() >= GUIDED_CACHE_ENTRIES {
+            profiles.remove(0);
+        }
+        profiles.push((input.guide_generation, Arc::clone(&profile)));
+        Ok(profile)
+    }
+
+    /// The request's noise reduction of `input` (cached per input, masks and amounts), or
+    /// `None` when it sets none or the photo is too small to measure its noise. `texel_scale`
+    /// is `RenderSource::texel_scale`.
+    fn denoised(
+        &self,
+        input: &RenderInput,
+        request: &RenderRequest,
+        mask_view: &wgpu::TextureView,
+        texel_scale: f32,
+    ) -> Result<Option<Arc<Denoised>>, String> {
+        let layers = request.mask_bitmaps.len().min(MAX_MASKS) as u32;
+        let Some(denoise) = crate::noise_reduction::Denoise::new(&request.adjustments, layers)
+        else {
+            return Ok(None);
+        };
+        let masks = if denoise.masked() {
+            mask_key(request.mask_bitmaps)
+        } else {
+            0
+        };
+        let key = denoise.cache_key(input.generation, masks);
+        let mut cache = self.denoise_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, denoised)) = cache.iter().find(|(k, _)| *k == key) {
+            return Ok(Some(Arc::clone(denoised)));
+        }
+        let is_raw = request.adjustments.global.is_raw_image == 1;
+        let profile = self.noise_profile(input, is_raw)?;
+        if !profile.usable() {
+            return Ok(None);
+        }
+        let size = (input.width, input.height);
+        let slot = crate::gpu_compute::encode(&self.context, |enc| {
+            denoise.encode(
+                enc,
+                input.texture_view,
+                size,
+                texel_scale,
+                is_raw,
+                mask_view,
+                &profile,
+            )
+        })?;
+        let denoised = Arc::new(Denoised {
+            slot,
+            generation: NEXT_INPUT_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        });
+        if cache.len() >= DENOISE_CACHE_ENTRIES {
+            cache.remove(0);
+        }
+        cache.push((key, Arc::clone(&denoised)));
+        Ok(Some(denoised))
+    }
+
+    /// The guided filter's textures of `input`'s guide, built on its first render that needs
+    /// them and rebuilt in full when a later render needs more than Sharpening's band.
     fn guided_textures(
         &self,
         input: &RenderInput,
         is_raw: u32,
         need: GuidedNeed,
     ) -> Arc<GuidedTextures> {
-        let key = (input.generation, is_raw);
+        let key = (input.guide_generation, is_raw);
         let mut cache = self.guided_cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(index) = cache.iter().position(|(k, _)| *k == key) {
             if cache[index].1.covers(need) {
@@ -1844,7 +1976,7 @@ impl GpuProcessor {
         let textures = Arc::new(crate::guided_filter::build(
             &self.context,
             &self.pipelines.guided,
-            input.texture_view,
+            input.guide_view,
             (input.width, input.height),
             is_raw,
             need,
@@ -2786,19 +2918,41 @@ fn render_on_lane(
 
     let mask_view = processor.mask_texture_view(request.mask_bitmaps, width, height);
     profile_mark(device, "mask upload");
-    let motion = processor.motion_blurred(cache, &request, &mask_view)?;
+    let source_input = RenderInput::from_cache(cache);
+    let denoised = processor
+        .denoised(&source_input, &request, &mask_view, source.texel_scale())
+        .or_else(|error| match request.on_noise_reduction_failure {
+            NoiseReductionFailure::Fail => Err(format!("Noise reduction failed: {}", error)),
+            NoiseReductionFailure::Skip | NoiseReductionFailure::Report(_) => {
+                log::warn!(
+                    "Noise reduction failed for {} ({}); rendering without it",
+                    caller_id,
+                    error
+                );
+                if let NoiseReductionFailure::Report(failed) = request.on_noise_reduction_failure {
+                    failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                Ok(None)
+            }
+        })?;
+    profile_mark(device, "noise reduction");
+    // The guided filter keeps reading the input before noise reduction.
+    let input = match &denoised {
+        Some(denoised) => RenderInput {
+            texture_view: &denoised.slot.view,
+            generation: denoised.generation,
+            ..source_input
+        },
+        None => source_input,
+    };
+    let motion = processor.motion_blurred(&input, &request, &mask_view)?;
     profile_mark(device, "motion blur");
     let (input, mask_view) = match &motion {
         Some(blurred) => (
-            RenderInput {
-                texture_view: &blurred.view,
-                width,
-                height,
-                generation: blurred.generation,
-            },
+            input.replaced(&blurred.view, blurred.generation),
             blurred.mask_view.as_ref().unwrap_or(&mask_view),
         ),
-        None => (RenderInput::from_cache(cache), &mask_view),
+        None => (input, &mask_view),
     };
 
     let skip_readback = output_to_display;
@@ -3241,6 +3395,7 @@ mod tests {
                 profile: None,
                 roi: None,
                 probe: Some(probe),
+                on_noise_reduction_failure: super::NoiseReductionFailure::Fail,
                 motion_blur: Default::default(),
             };
             match processor
@@ -3357,6 +3512,7 @@ mod tests {
                 profile: None,
                 roi: None,
                 probe,
+                on_noise_reduction_failure: super::NoiseReductionFailure::Fail,
                 motion_blur: Default::default(),
             };
             match processor
@@ -3504,6 +3660,7 @@ mod tests {
                     profile: Some(profile.clone()),
                     roi: None,
                     probe,
+                    on_noise_reduction_failure: super::NoiseReductionFailure::Fail,
                     motion_blur: Default::default(),
                 };
                 match processor
@@ -3773,6 +3930,7 @@ void main() {
                 profile: None,
                 roi,
                 probe: None,
+                on_noise_reduction_failure: super::NoiseReductionFailure::Fail,
                 motion_blur: Default::default(),
             };
             match processor
@@ -3839,6 +3997,7 @@ void main() {
             profile: None,
             roi: None,
             probe: None,
+            on_noise_reduction_failure: super::NoiseReductionFailure::Fail,
             motion_blur: Default::default(),
         };
         let super::RenderedPixels::U16(pixels) = processor
@@ -3905,6 +4064,7 @@ void main() {
                 profile: None,
                 roi: None,
                 probe: None,
+                on_noise_reduction_failure: super::NoiseReductionFailure::Fail,
                 motion_blur: Default::default(),
             };
             match processor

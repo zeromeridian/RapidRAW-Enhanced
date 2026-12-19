@@ -357,6 +357,13 @@ export function useTauriListeners({
           toastId: `unreadable-${path}`,
         });
       }),
+      listen<{ path: string }>('noise-reduction-failed', (event) => {
+        if (!isEffectActive) return;
+        // Every preview render reports it: one toast per photo.
+        toast.warning(i18n.t('adjustments.details.noiseReductionFailed'), {
+          toastId: `noise-reduction-failed-${event.payload.path}`,
+        });
+      }),
       listen('indexing-started', (event: any) => {
         if (isEffectActive)
           useProcessStore.getState().setProcess({

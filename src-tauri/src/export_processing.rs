@@ -34,10 +34,10 @@ use crate::formats::is_raw_file;
 use crate::gpu_processing::{SampleProbe, process_on_lane};
 use crate::image_loader::{BaseSize, load_base_image_from_bytes, prepare_base_image};
 use crate::image_processing::{
-    AllAdjustments, Crop, GeometryParams, GpuContext, RenderOutputPrecision, RenderRequest,
-    get_adjustments_for_file, get_all_adjustments_from_json, get_or_init_gpu_context,
-    process_and_get_dynamic_image, process_and_get_dynamic_image_with_precision,
-    resolve_tonemapper_override_from_handle,
+    AllAdjustments, Crop, GeometryParams, GpuContext, NoiseReductionFailure, RenderOutputPrecision,
+    RenderRequest, get_adjustments_for_file, get_all_adjustments_from_json,
+    get_or_init_gpu_context, process_and_get_dynamic_image,
+    process_and_get_dynamic_image_with_precision, resolve_tonemapper_override_from_handle,
 };
 use crate::lut_processing::{
     Lut, convert_image_to_cube_lut, generate_identity_lut_image, lut_for_adjustments,
@@ -1341,6 +1341,7 @@ impl FullSizeJob<'_> {
                 profile: self.profile.clone(),
                 roi: None,
                 probe,
+                on_noise_reduction_failure: NoiseReductionFailure::Fail,
                 motion_blur: self.motion_blur.clone(),
             },
             debug_tag,
@@ -1773,6 +1774,7 @@ fn export_masks_for_image(
                     profile: crate::custom_profile::table_for_adjustments(js_adjustments),
                     roi: None,
                     probe: None,
+                    on_noise_reduction_failure: NoiseReductionFailure::Fail,
                     motion_blur: Default::default(),
                 },
                 "export_mask_image",
@@ -1898,6 +1900,7 @@ pub(crate) fn export_adjustments_as_lut(
             profile: crate::custom_profile::table_for_adjustments(js_adjustments),
             roi: None,
             probe: None,
+            on_noise_reduction_failure: NoiseReductionFailure::Fail,
             motion_blur: Default::default(),
         },
         "export_lut",
@@ -2967,6 +2970,7 @@ pub async fn estimate_export_sizes(
                 profile: crate::custom_profile::table_for_adjustments(&adjustments_clone),
                 roi: None,
                 probe: None,
+                on_noise_reduction_failure: NoiseReductionFailure::Skip,
                 motion_blur: crate::motion_blur::MotionBlurs::new(
                     &adjustments_clone,
                     (img_w, img_h),
@@ -3109,6 +3113,7 @@ pub async fn estimate_export_sizes(
                 profile: crate::custom_profile::table_for_adjustments(&js_adjustments),
                 roi: None,
                 probe: None,
+                on_noise_reduction_failure: NoiseReductionFailure::Skip,
                 motion_blur: crate::motion_blur::MotionBlurs::new(
                     &js_adjustments,
                     (preview_w, preview_h),

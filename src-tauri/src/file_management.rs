@@ -4444,6 +4444,7 @@ fn generate_thumbnail_data_with(
                 profile: crate::custom_profile::table_for_adjustments(&meta.adjustments),
                 roi: None,
                 probe: None,
+                on_noise_reduction_failure: gpu_processing::NoiseReductionFailure::Skip,
                 motion_blur: crate::motion_blur::MotionBlurs::new(
                     &meta.adjustments,
                     (preview_w, preview_h),

@@ -158,6 +158,7 @@
       "dehaze": "Dehaze",
       "luminance": "Luminance",
       "noiseReduction": "Noise Reduction",
+      "noiseReductionFailed": "Noise Reduction could not run on this photo, so the preview shows it without noise reduction. Exporting it will fail until this is fixed.",
       "presence": "Presence",
       "redCyan": "Red/Cyan",
       "sharpening": "Sharpening",

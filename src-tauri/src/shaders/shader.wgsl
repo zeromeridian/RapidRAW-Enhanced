@@ -1407,194 +1407,6 @@ fn apply_dehaze(color: vec3<f32>, abs_coord: vec2<u32>, local_luma: f32, amount:
     return dehazed * (lift / (1.0 + (lift - 1.0) * rolloff));
 }
 
-fn apply_noise_reduction(
-    center_linear: vec3<f32>,
-    coords_i: vec2<i32>,
-    luma_amount: f32,
-    color_amount: f32,
-    scale: f32,
-    is_raw: u32
-) -> vec3<f32> {
-    let luma_a  = clamp(luma_amount,  0.0, 1.0);
-    let color_a = clamp(color_amount, 0.0, 1.0);
-    if (luma_a < 0.001 && color_a < 0.001) {
-        return center_linear;
-    }
-
-    let dims = vec2<i32>(textureDimensions(input_texture));
-    let max_idx = dims - vec2<i32>(1);
-    let center_safe   = max(center_linear, vec3<f32>(0.0));
-    let center_luma   = get_luma(center_safe);
-    let center_chroma = center_linear - vec3<f32>(center_luma);
-
-    let res_factor = clamp(sqrt(scale), 0.5, 2.0);
-
-    var new_luma   = center_luma;
-    var new_chroma = center_chroma;
-
-    // --- LUMA NOISE REDUCTION ---
-    if (luma_a > 0.001) {
-        let l_curve = sqrt(luma_a);
-
-        let stride_f = mix(1.0, 2.0, smoothstep(0.45, 0.95, luma_a)) * res_factor;
-        let extra    = clamp(stride_f - 1.0, 0.0, 1.0);
-
-        let l_spatial = mix(1.0, 1.5, l_curve);
-        let l_spat_n  = -1.0 / max(2.0 * l_spatial * l_spatial, 1e-6);
-
-        let h1 = hash(vec2<f32>(coords_i));
-        let h2 = hash(vec2<f32>(coords_i) + vec2<f32>(17.31, 71.13));
-
-        var samp_luma: array<f32, 25>;
-        var samp_spat: array<f32, 25>;
-        var lmin: f32 = center_luma;
-        var lmax: f32 = center_luma;
-
-        samp_luma[0] = center_luma;
-        samp_spat[0] = 1.0;
-
-        var idx: u32 = 1u;
-        for (var dy: i32 = -2; dy <= 2; dy = dy + 1) {
-            for (var dx: i32 = -2; dx <= 2; dx = dx + 1) {
-                if (dx == 0 && dy == 0) { continue; }
-
-                let ring = max(abs(dx), abs(dy));
-                let ring_factor = select(0.5, 1.0, ring == 2);
-                let grow = 1.0 + extra * ring_factor;
-
-                let jx = (h1 - 0.5) * 2.0 * extra;
-                let jy = (h2 - 0.5) * 2.0 * extra;
-
-                let off_f = vec2<f32>(f32(dx) * grow + jx, f32(dy) * grow + jy);
-                let off   = vec2<i32>(i32(round(off_f.x)), i32(round(off_f.y)));
-                let coord = clamp(coords_i + off, vec2<i32>(0), max_idx);
-
-                var s = textureLoad(input_texture, vec2<u32>(coord), 0).rgb;
-                if (is_raw == 0u) { s = srgb_to_linear(s); }
-                let s_luma = get_luma(max(s, vec3<f32>(0.0)));
-                samp_luma[idx] = s_luma;
-                samp_spat[idx] = exp(f32(dx * dx + dy * dy) * l_spat_n);
-                lmin = min(lmin, s_luma);
-                lmax = max(lmax, s_luma);
-                idx = idx + 1u;
-            }
-        }
-
-        let luma_range    = lmax - lmin;
-        let edge_strength = smoothstep(0.04, 0.20, luma_range);
-        let edge_midpoint = (lmin + lmax) * 0.5;
-        let center_side   = center_luma > edge_midpoint;
-
-        let l_range_tol = mix(
-            mix(0.025, 0.075, l_curve),
-            mix(0.010, 0.025, l_curve),
-            edge_strength
-        );
-
-        var samp_gate: array<f32, 25>;
-        var sum_a: f32 = 0.0;
-        var w_a:   f32 = 0.0;
-        for (var k: u32 = 0u; k < 25u; k = k + 1u) {
-            let diff = abs(samp_luma[k] - center_luma);
-            let g_range = 1.0 - smoothstep(l_range_tol * 0.6, l_range_tol, diff);
-            let s_side  = samp_luma[k] > edge_midpoint;
-            let g_side  = select(0.0, 1.0, s_side == center_side);
-            let g_edge  = mix(1.0, g_side, edge_strength);
-            let w = samp_spat[k] * g_range * g_edge;
-            samp_gate[k] = w;
-            sum_a += samp_luma[k] * w;
-            w_a   += w;
-        }
-        let initial_mean = sum_a / max(w_a, 1e-4);
-
-        let outlier_tol = mix(0.07, 0.025, edge_strength);
-        var sum_b: f32 = 0.0;
-        var w_b:   f32 = 0.0;
-        for (var k: u32 = 0u; k < 25u; k = k + 1u) {
-            let init_w = samp_gate[k];
-            if (init_w > 0.0001) {
-                let d = samp_luma[k] - initial_mean;
-                let r = abs(d) / outlier_tol;
-                let bisq = max(0.0, 1.0 - r * r);
-                let outlier_w = bisq * bisq;
-                let w = init_w * outlier_w;
-                sum_b += samp_luma[k] * w;
-                w_b   += w;
-            }
-        }
-        let robust_luma = select(initial_mean, sum_b / max(w_b, 1e-6), w_b > 0.01);
-
-        let strength = luma_a * mix(1.0, 0.6, edge_strength);
-        new_luma = mix(center_luma, robust_luma, strength);
-    }
-
-    if (color_a > 0.001) {
-        let center_r_y = center_linear.r - center_luma;
-        let center_b_y = center_linear.b - center_luma;
-        let c_curve = sqrt(color_a);
-        let stride_f = mix(2.0, 3.5, c_curve) * res_factor;
-
-        let c_spatial = mix(2.0, 3.5, c_curve);
-        let c_spat_n  = -1.0 / max(2.0 * c_spatial * c_spatial, 1e-6);
-
-        let luma_tol = mix(0.12, 0.04, c_curve);
-        let luma_n   = -1.0 / max(2.0 * luma_tol * luma_tol, 1e-6);
-
-        let chroma_tol = mix(0.20, 0.08, c_curve);
-        let chroma_n   = -1.0 / max(2.0 * chroma_tol * chroma_tol, 1e-6);
-
-        let jh1 = hash(vec2<f32>(coords_i) + vec2<f32>(43.7, 91.1));
-        let jh2 = hash(vec2<f32>(coords_i) + vec2<f32>(73.3, 17.9));
-        let jx  = (jh1 - 0.5) * stride_f * 0.5;
-        let jy  = (jh2 - 0.5) * stride_f * 0.5;
-
-        var sum_r: f32 = center_r_y;
-        var sum_b: f32 = center_b_y;
-        var w_sum: f32 = 1.0;
-
-        for (var dy: i32 = -2; dy <= 2; dy = dy + 1) {
-            for (var dx: i32 = -2; dx <= 2; dx = dx + 1) {
-                if (dx == 0 && dy == 0) { continue; }
-                let off_f = vec2<f32>(f32(dx) * stride_f + jx, f32(dy) * stride_f + jy);
-                let off   = vec2<i32>(i32(round(off_f.x)), i32(round(off_f.y)));
-                let coord = clamp(coords_i + off, vec2<i32>(0), max_idx);
-                var s = textureLoad(input_texture, vec2<u32>(coord), 0).rgb;
-
-                if (is_raw == 0u) { s = srgb_to_linear(s); }
-
-                let s_safe = max(s, vec3<f32>(0.0));
-                let s_luma = get_luma(s_safe);
-                let s_r_y  = s.r - s_luma;
-                let s_b_y  = s.b - s_luma;
-
-                let r2  = f32(dx * dx + dy * dy);
-                let w_s = exp(r2 * c_spat_n);
-                let dl  = s_luma - center_luma;
-                let w_l = exp(dl * dl * luma_n);
-                let dr  = s_r_y - center_r_y;
-                let db  = s_b_y - center_b_y;
-                let dc2 = dr * dr + db * db;
-                let w_c = exp(dc2 * chroma_n);
-                let w = w_s * w_l * w_c;
-
-                sum_r += s_r_y * w;
-                sum_b += s_b_y * w;
-                w_sum += w;
-            }
-        }
-        let filtered_r_y = sum_r / max(w_sum, 1e-6);
-        let filtered_b_y = sum_b / max(w_sum, 1e-6);
-
-        let new_r_y = mix(center_r_y, filtered_r_y, color_a);
-        let new_b_y = mix(center_b_y, filtered_b_y, color_a);
-        let new_g_y = -(LUMA_COEFF.r * new_r_y + LUMA_COEFF.b * new_b_y) / LUMA_COEFF.g;
-
-        new_chroma = vec3<f32>(new_r_y, new_g_y, new_b_y);
-    }
-
-    return vec3<f32>(new_luma) + new_chroma;
-}
-
 // The input at a subpixel position, bilinear between its four pixels (upstream `68504f7f`).
 // The fork interpolates the input as stored (display-encoded for non-RAW files), as its CA
 // correction always worked; upstream interpolates in its linear working space.
@@ -2077,8 +1889,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     var t_temperature = adjustments.global.temperature;
     var t_tint = adjustments.global.tint;
     var t_vibrance = adjustments.global.vibrance;
+    // Noise reduction itself runs before this shader (`noise_reduction.rs`); sharpening
+    // reads its luminance level here.
     var t_luma_nr = adjustments.global.luma_noise_reduction;
-    var t_color_nr = adjustments.global.color_noise_reduction;
     var t_clarity = adjustments.global.clarity;
     var t_dehaze = adjustments.global.dehaze;
     var t_structure = adjustments.global.structure;
@@ -2122,7 +1935,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             t_vibrance += m.vibrance * influence;
 
             t_luma_nr += m.luma_noise_reduction * influence;
-            t_color_nr += m.color_noise_reduction * influence;
             t_clarity += m.clarity * influence;
             t_dehaze += m.dehaze * influence;
             t_structure += m.structure * influence;
@@ -2161,11 +1973,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         HslColor(h2_h, h2_s, h2_l, 0.0), HslColor(h3_h, h3_s, h3_l, 0.0),
         HslColor(h4_h, h4_s, h4_l, 0.0), HslColor(h5_h, h5_s, h5_l, 0.0),
         HslColor(h6_h, h6_s, h6_l, 0.0), HslColor(h7_h, h7_s, h7_l, 0.0)
-    );
-
-    initial_linear_rgb = apply_noise_reduction(
-        initial_linear_rgb, absolute_coord_i,
-        t_luma_nr, t_color_nr, scale, is_raw
     );
 
     let sharpness_blurred = textureLoad(sharpness_blur_texture, absolute_coord, 0).rgb;

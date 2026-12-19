@@ -72,6 +72,7 @@ mod motion_blur;
 mod multi_exposure;
 mod naming;
 mod negative_conversion;
+mod noise_reduction;
 mod panorama_stitching;
 mod panorama_utils;
 mod photo_import;
@@ -142,10 +143,11 @@ use crate::gpu_processing::DisplayLayer;
 use crate::hdr_deghosting::{align_hdr_frames, assert_uniform_dimensions, load_hdr_frames};
 use crate::image_loader::{BaseSize, load_and_composite, prepare_base_image};
 use crate::image_processing::{
-    Crop, GeometryParams, GpuContext, RenderRequest, apply_coarse_rotation, apply_flip,
-    apply_geometry_warp, apply_linear_to_srgb, build_full_source_image, downscale_f32_image,
-    get_adjustments_for_file, get_or_init_gpu_context, process_and_get_dynamic_image,
-    resolve_tonemapper_override, resolve_tonemapper_override_from_handle, warp_image_geometry,
+    Crop, GeometryParams, GpuContext, NoiseReductionFailure, RenderRequest, apply_coarse_rotation,
+    apply_flip, apply_geometry_warp, apply_linear_to_srgb, build_full_source_image,
+    downscale_f32_image, get_adjustments_for_file, get_or_init_gpu_context,
+    process_and_get_dynamic_image, resolve_tonemapper_override,
+    resolve_tonemapper_override_from_handle, warp_image_geometry,
 };
 use crate::mask_generation::{
     MaskDefinition, MaskPhotoSource, generate_mask_bitmap, get_cached_or_generate_mask,
@@ -650,11 +652,12 @@ impl EditorRender {
         }
     }
 
-    fn request(
-        &self,
+    fn request<'a>(
+        &'a self,
         roi: Option<crate::gpu_processing::Roi>,
         probe: Option<crate::gpu_processing::SampleProbe>,
-    ) -> RenderRequest<'_> {
+        on_noise_reduction_failure: NoiseReductionFailure<'a>,
+    ) -> RenderRequest<'a> {
         RenderRequest {
             adjustments: self.adjustments,
             mask_bitmaps: &self.mask_bitmaps,
@@ -663,6 +666,7 @@ impl EditorRender {
             roi,
             motion_blur: self.motion_blur.clone(),
             probe,
+            on_noise_reduction_failure,
         }
     }
 }
@@ -894,7 +898,11 @@ fn render_adjustment_probe(
         &context,
         &state,
         &source,
-        editor_render.request(Some(region(width, height)), Some(probe)),
+        editor_render.request(
+            Some(region(width, height)),
+            Some(probe),
+            NoiseReductionFailure::Skip,
+        ),
         "sample_adjustment_probe",
     )
 }
@@ -1058,16 +1066,27 @@ fn process_preview_job(
         None
     };
 
+    let noise_reduction_failed = std::sync::atomic::AtomicBool::new(false);
     let final_processed_image_result =
         crate::image_processing::process_and_get_dynamic_image_with_analytics(
             &context,
             &state,
             &processing_source,
-            editor_render.request(pixel_roi, None),
+            editor_render.request(
+                pixel_roi,
+                None,
+                NoiseReductionFailure::Report(&noise_reduction_failed),
+            ),
             "apply_adjustments",
             use_wgpu_renderer.then_some(layer),
             analytics_config,
         );
+    if noise_reduction_failed.into_inner() {
+        let _ = app_handle.emit(
+            "noise-reduction-failed",
+            serde_json::json!({ "path": loaded_image.path }),
+        );
+    }
 
     if let Ok(final_processed_image) = final_processed_image_result {
         if use_wgpu_renderer {
@@ -1451,6 +1470,7 @@ fn render_uncropped_preview(app_handle: &tauri::AppHandle, job: UncroppedPreview
             profile: custom_profile::table_for_adjustments(&adjustments_clone),
             roi: None,
             probe: None,
+            on_noise_reduction_failure: NoiseReductionFailure::Skip,
             motion_blur: crate::motion_blur::MotionBlurs::new(
                 &adjustments_clone,
                 (preview_width, preview_height),
@@ -1583,6 +1603,7 @@ async fn preview_geometry_transform(
                     profile: custom_profile::table_for_adjustments(&temp_adjustments),
                     roi: None,
                     probe: None,
+                    on_noise_reduction_failure: NoiseReductionFailure::Skip,
                     motion_blur: Default::default(),
                 },
                 "preview_geometry_transform_base_gen",
@@ -1791,6 +1812,7 @@ fn generate_preset_preview_blocking(
             profile: custom_profile::table_for_adjustments(&js_adjustments),
             roi: None,
             probe: None,
+            on_noise_reduction_failure: NoiseReductionFailure::Skip,
             motion_blur: crate::motion_blur::MotionBlurs::new(
                 &js_adjustments,
                 (img_w, img_h),
@@ -1937,6 +1959,7 @@ async fn generate_all_community_previews(
                     profile: custom_profile::table_for_adjustments(js_adjustments),
                     roi: None,
                     probe: None,
+                    on_noise_reduction_failure: NoiseReductionFailure::Skip,
                     motion_blur: crate::motion_blur::MotionBlurs::new(
                         &scaled_adjustments,
                         (img_w, img_h),
@@ -2230,6 +2253,7 @@ async fn generate_preview_for_path(
                 profile: custom_profile::table_for_adjustments(&js_adjustments),
                 roi: None,
                 probe: None,
+                on_noise_reduction_failure: NoiseReductionFailure::Skip,
                 motion_blur: crate::motion_blur::MotionBlurs::new(
                     &js_adjustments,
                     (img_w, img_h),

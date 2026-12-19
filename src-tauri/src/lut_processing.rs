@@ -18,8 +18,8 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::AppState;
 use crate::image_processing::{
-    RenderRequest, get_all_adjustments_from_json, process_and_get_dynamic_image,
-    resolve_tonemapper_override_from_handle,
+    NoiseReductionFailure, RenderRequest, get_all_adjustments_from_json,
+    process_and_get_dynamic_image, resolve_tonemapper_override_from_handle,
 };
 
 #[derive(Debug, Clone)]
@@ -1021,6 +1021,7 @@ pub(crate) fn render_swatch(
             profile,
             roi: None,
             probe: None,
+            on_noise_reduction_failure: NoiseReductionFailure::Skip,
             motion_blur: Default::default(),
         },
         caller_id,

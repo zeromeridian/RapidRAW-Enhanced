@@ -289,51 +289,21 @@ pub fn estimate_grain(
         (w - block - 2).div_ceil(stride),
         (h - block - 2).div_ceil(stride),
     );
-    let bytes = blocks.0 as u64 * blocks.1 as u64 * 4;
-    let readback = context.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("Grain Readback"),
-        size: bytes,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    crate::gpu_compute::encode(context, |enc| {
-        let energies = enc.buffer("Grain Blocks", &vec![0u8; bytes as usize]);
-        enc.run(
-            crate::gpu_compute::Group::Transform,
-            "tf_grain",
-            &crate::render_source::TransformParams::grain(stride, blocks, is_raw),
-            blocks,
-            crate::gpu_compute::Out::None,
-            crate::gpu_compute::Bind::reading(&[image]).with_scratch(&energies),
-        );
-        enc.encoder
-            .copy_buffer_to_buffer(&energies, 0, &readback, 0, bytes);
-    })?;
-
-    let (tx, rx) = std::sync::mpsc::channel();
-    readback
-        .slice(..)
-        .map_async(wgpu::MapMode::Read, move |result| {
-            let _ = tx.send(result);
-        });
-    context
-        .device
-        .poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: Some(std::time::Duration::from_secs(10)),
-        })
-        .map_err(|e| e.to_string())?;
-    rx.recv()
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
-    let mut energies: Vec<f32> = bytemuck::cast_slice(
-        &readback
-            .slice(..)
-            .get_mapped_range()
-            .map_err(|e| e.to_string())?,
-    )
-    .to_vec();
-    readback.unmap();
+    let mut energies: Vec<f32> = crate::gpu_compute::encode_read(
+        context,
+        "Grain Blocks",
+        blocks.0 as usize * blocks.1 as usize,
+        |enc, energies| {
+            enc.run(
+                crate::gpu_compute::Group::Transform,
+                "tf_grain",
+                &crate::render_source::TransformParams::grain(stride, blocks, is_raw),
+                blocks,
+                crate::gpu_compute::Out::None,
+                crate::gpu_compute::Bind::reading(&[image]).with_scratch(energies),
+            );
+        },
+    )?;
     Ok(grain_from_blocks(&mut energies))
 }
 
