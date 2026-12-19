@@ -18,9 +18,10 @@ import {
   RejectedDim,
   StackBand,
   StackCornerMark,
-  StackOutline,
+  StackFrame,
   ThumbnailBadges,
   isInExpandedStack,
+  thumbnailPaddingClass,
   thumbnailStateClass,
 } from '../ui/ThumbnailCell';
 import { useCtrlClickMenuGuard } from '../../hooks/useCtrlClickMenuGuard';
@@ -172,7 +173,7 @@ const FilmstripThumbnail = memo(
         className={clsx(
           'h-full w-full rounded-md cursor-pointer shrink-0 group relative transition-all duration-150',
           // The active photo's frame is twice as wide, so it reads as a clear border (owner, 2026-12-15).
-          isActive ? 'p-2' : 'p-1',
+          thumbnailPaddingClass(isActive ? 'filmstripActive' : 'filmstrip', stackBadge?.stackVisual),
           thumbnailStateClass(
             { isActive, isSelected, isInStack: isInExpandedStack(stackBadge?.stackVisual) },
             'shaded',
@@ -187,7 +188,7 @@ const FilmstripThumbnail = memo(
         data-tooltip={truncatedTitle}
       >
         <div className="relative w-full h-full overflow-hidden">
-          <StackOutline info={stackBadge?.stackVisual} />
+          <StackFrame info={stackBadge?.stackVisual} compact />
           <CameraPreviewMark path={path} compact />
           <ImageFlagBadge flag={imageFlag} className="absolute bottom-1 left-2 z-30 pointer-events-none" />
           {layers.length > 0 ? (

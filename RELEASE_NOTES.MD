@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.16.1-dev-stack-frame — 2026-12-19
+
+### Library
+
+- In an opened stack, only the top photo keeps the light frame; the
+  other photos are framed by the stack's shading. Closed stacks keep
+  the frame.
+
+## 2.16.0-dev-stack-frame — 2026-12-19
+
+### Library
+
+- Stacked photos now stand out in the grid and the filmstrip: each one
+  is drawn a little smaller inside a light frame, in closed and opened
+  stacks alike. Opened stacks keep the shading that joins their photos;
+  the thin outline on the top photo is gone, as the frame replaces it.
+
 ## 2.15.0-dev-thumbnail-prefetch — 2026-12-19
 
 ### Library

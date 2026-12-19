@@ -343,26 +343,48 @@ export const CameraPreviewMark = ({ path, compact = false }: { path: string; com
   );
 };
 
-/** The thin accent outline on the top photo of an expanded stack. Place it in the `relative` image area. */
-export const StackOutline = ({ info }: { info?: StackVisualInfo }) =>
-  info?.isCover && !info.collapsed ? (
-    <div className="absolute inset-0 z-20 ring-1 ring-inset ring-accent/80 pointer-events-none" />
+/**
+ * The frame of a stack's top photo, collapsed or expanded (Plan item 160): an inset line in
+ * `--app-cell-stack-frame` around the image area, 2 px (`compact`, the filmstrip's: 1 px). The other
+ * photos of an expanded stack get none (owner, 2026-12-19): drawn smaller by
+ * `thumbnailPaddingClass`, the stack band around them is their frame. A collapsed stack has no band,
+ * so its tile always gets the frame, also when a filter makes another photo stand in for the top.
+ * Grid and filmstrip only (not the list). Place it in the `relative` image area.
+ */
+export const StackFrame = ({ info, compact = false }: { info?: StackVisualInfo; compact?: boolean }) =>
+  info && (info.isCover || info.collapsed) ? (
+    <div
+      className={clsx(
+        'absolute inset-0 z-20 ring-inset ring-cell-stack-frame pointer-events-none',
+        compact ? 'ring-1' : 'ring-2',
+      )}
+    />
   ) : null;
 
-/**
- * The stack marks on a photo itself: `StackCornerMark` in the top left corner and `StackOutline`.
- * Place it in the `relative` image area.
- */
+/** `StackCornerMark` in a photo's top left corner. Place it in the `relative` image area. */
 export const StackMarks = (props: StackMarkProps) => {
   if (!props.info) return null;
   return (
-    <>
-      <StackOutline info={props.info} />
-      <div
-        className={clsx('absolute z-20 pointer-events-none', props.compact ? 'top-0.5 left-0.5' : 'top-1.5 left-1.5')}
-      >
-        <StackCornerMark {...props} />
-      </div>
-    </>
+    <div className={clsx('absolute z-20 pointer-events-none', props.compact ? 'top-0.5 left-0.5' : 'top-1.5 left-1.5')}>
+      <StackCornerMark {...props} />
+    </div>
   );
 };
+
+/** A `shaded` cell's padding: the grid's, the filmstrip's, and the active filmstrip photo's wider one. */
+export type ThumbnailPadding = 'grid' | 'filmstrip' | 'filmstripActive';
+
+/** Each padding, and the same grown by 4 % of the cell on every side for a stacked photo. */
+const PADDING_CLASSES: Record<ThumbnailPadding, { plain: string; stacked: string }> = {
+  grid: { plain: 'p-1.5', stacked: 'p-[calc(0.375rem_+_4%)]' },
+  filmstrip: { plain: 'p-1', stacked: 'p-[calc(0.25rem_+_4%)]' },
+  filmstripActive: { plain: 'p-2', stacked: 'p-[calc(0.5rem_+_4%)]' },
+};
+
+/**
+ * The padding of a `shaded` cell (grid, filmstrip): every stacked photo is drawn about 8 % smaller
+ * (Plan item 160), so the top photo's `StackFrame`, or the stack band around the others, reads as a
+ * frame set in from the cell.
+ */
+export const thumbnailPaddingClass = (padding: ThumbnailPadding, stackVisual?: StackVisualInfo): string =>
+  stackVisual ? PADDING_CLASSES[padding].stacked : PADDING_CLASSES[padding].plain;

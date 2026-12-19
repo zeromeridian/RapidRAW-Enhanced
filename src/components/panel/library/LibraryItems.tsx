@@ -26,10 +26,12 @@ import ImageFlagBadge from '../../ui/ImageFlagBadge';
 import {
   RejectedDim,
   StackBand,
+  StackFrame,
   StackMarks,
   CameraPreviewMark,
   ThumbnailBadges,
   isInExpandedStack,
+  thumbnailPaddingClass,
   thumbnailStateClass,
 } from '../../ui/ThumbnailCell';
 import { writeLibraryDragPayload } from '../../../utils/libraryDragDrop';
@@ -186,7 +188,8 @@ const ThumbnailComponent = ({
       className={clsx(
         // Exactly its grid slot (`itemWidth` square): `aspect-square` let content stretch the cell over
         // the row gap, so rows touched and the stack band stopped short of the cells.
-        'w-full h-full rounded-md p-1.5 cursor-pointer group relative transition-all duration-150',
+        'w-full h-full rounded-md cursor-pointer group relative transition-all duration-150',
+        thumbnailPaddingClass('grid', stackVisual),
         thumbnailStateClass(
           { isActive, isSelected, isForcedHover, isInStack: isInExpandedStack(stackVisual) },
           'shaded',
@@ -244,6 +247,7 @@ const ThumbnailComponent = ({
               {number}
             </span>
           )}
+          <StackFrame info={stackVisual} />
           <StackMarks info={stackVisual} count={groupBadgeCount} label={groupBadgeLabel} path={path} />
           <CameraPreviewMark path={path} />
           {layers.length > 0 && (

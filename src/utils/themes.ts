@@ -17,7 +17,9 @@ export interface ThemeProps {
  * cells (`--app-cell-stack`), `STACK_CELL_STEP` levels from its cell towards its text, so a stack
  * reads as one unit equally clearly in every theme (Plan item 106). The selected cell is
  * `selectedCell`, midway between the stack cell and the active cell (owner, 2026-12-16: LrC's
- * selected grey was barely visible beside the stack shading).
+ * selected grey was barely visible beside the stack shading). A stacked photo's frame
+ * (`--app-cell-stack-frame`, Plan item 160) is `STACK_FRAME_STEP` levels from the cell towards the
+ * text, clearly apart from the stack shading yet below the selected and active cells.
  */
 const CELL_COLORS = {
   '--app-cell-ground': 'var(--app-bg-secondary)',
@@ -30,6 +32,8 @@ const CELL_COLORS = {
  * clearly visible).
  */
 const STACK_CELL_STEP = 24;
+/** Grey levels between a theme's cell and the frame of its stacked photos (owner, 2026-12-19). */
+const STACK_FRAME_STEP = 60;
 const grey = (level: number) => `rgb(${level}, ${level}, ${level})`;
 
 /**
@@ -49,6 +53,7 @@ export const THEMES: Array<ThemeProps> = [
       '--app-cell-active': grey(235),
       '--app-cell-selected': selectedCell(28 + STACK_CELL_STEP, 235),
       '--app-cell-stack': grey(28 + STACK_CELL_STEP), // from the cell, `--app-surface` 28
+      '--app-cell-stack-frame': grey(28 + STACK_FRAME_STEP),
       '--app-bg-primary': 'rgb(24, 24, 24)',
       '--app-bg-secondary': 'rgb(35, 35, 35)',
       '--app-surface': 'rgb(28, 28, 28)',
@@ -76,6 +81,7 @@ export const THEMES: Array<ThemeProps> = [
       '--app-cell-ground': 'rgb(95, 95, 95)',
       '--app-cell': grey(103),
       '--app-cell-stack': grey(103 + STACK_CELL_STEP),
+      '--app-cell-stack-frame': grey(103 + STACK_FRAME_STEP),
       '--app-cell-active': grey(235),
       '--app-cell-selected': selectedCell(103 + STACK_CELL_STEP, 235),
       '--app-bg-primary': 'rgb(22, 22, 22)',
@@ -104,6 +110,7 @@ export const THEMES: Array<ThemeProps> = [
       '--app-cell-active': grey(115),
       '--app-cell-selected': selectedCell(241 - STACK_CELL_STEP, 115),
       '--app-cell-stack': grey(241 - STACK_CELL_STEP), // from the cell, `--app-surface` 241
+      '--app-cell-stack-frame': grey(241 - STACK_FRAME_STEP),
       '--app-bg-primary': 'rgb(245, 245, 245)',
       '--app-bg-secondary': 'rgb(255, 255, 255)',
       '--app-surface': 'rgb(241, 241, 241)',
@@ -128,6 +135,7 @@ export const THEMES: Array<ThemeProps> = [
       '--app-cell-active': grey(245),
       '--app-cell-selected': selectedCell(108 + STACK_CELL_STEP, 245),
       '--app-cell-stack': grey(108 + STACK_CELL_STEP), // from the cell, `--app-surface` 108
+      '--app-cell-stack-frame': grey(108 + STACK_FRAME_STEP),
       '--app-bg-primary': 'rgb(112, 112, 112)',
       '--app-bg-secondary': 'rgb(118, 118, 118)',
       '--app-surface': 'rgb(108, 108, 108)',
