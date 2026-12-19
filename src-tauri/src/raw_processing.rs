@@ -227,10 +227,14 @@ fn develop_internal(
             });
         }
         Intermediate::ThreeColor(pixels) => {
+            // Values below black stay (upstream `798e846a`): the read noise around black
+            // averages out to black only with its negative half, which noise reduction, the
+            // preview's downscale and the photo's averages need; clipping it lifts and tints
+            // the shadows.
             pixels.data.iter_mut().for_each(|p| {
-                let mut r = (p[0] * rescale_factor).max(0.0);
-                let mut g = (p[1] * rescale_factor).max(0.0);
-                let mut b = (p[2] * rescale_factor).max(0.0);
+                let mut r = p[0] * rescale_factor;
+                let mut g = p[1] * rescale_factor;
+                let mut b = p[2] * rescale_factor;
 
                 if is_linear_format && apply_ungamma {
                     r = srgb_to_linear(r.clamp(0.0, 1.0));
@@ -263,9 +267,9 @@ fn develop_internal(
                     (r, g, b)
                 };
 
-                p[0] = final_r.clamp(0.0, clamp_limit);
-                p[1] = final_g.clamp(0.0, clamp_limit);
-                p[2] = final_b.clamp(0.0, clamp_limit);
+                p[0] = final_r.min(clamp_limit);
+                p[1] = final_g.min(clamp_limit);
+                p[2] = final_b.min(clamp_limit);
             });
         }
         Intermediate::FourColor(pixels) => {
@@ -389,7 +393,7 @@ fn demosaic_calibrated(raw_image: &RawImage) -> Option<(RgbF32, Capture)> {
     if let Some(cam2rgb) = cam2rgb {
         rgb.par_iter_mut().for_each(|p| {
             let [r, g, b] = *p;
-            *p = cam2rgb.map(|row| (row[0] * r + row[1] * g + row[2] * b).max(0.0));
+            *p = cam2rgb.map(|row| row[0] * r + row[1] * g + row[2] * b);
         });
     } else {
         log::warn!("No colour matrix for this camera, keeping camera RGB.");

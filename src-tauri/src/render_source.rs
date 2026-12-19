@@ -307,7 +307,12 @@ impl Effects {
         }
     }
 
-    fn encode(&self, enc: &mut crate::gpu_compute::ComputeEncoder, src: Slot) -> Slot {
+    fn encode(
+        &self,
+        enc: &mut crate::gpu_compute::ComputeEncoder,
+        src: Slot,
+        lens_blur: bool,
+    ) -> Slot {
         let relit = self.relight.as_ref().map(|job| {
             let relit = enc.texture("Relight Output", src.size, IMAGE_FORMAT);
             crate::relight::encode(enc, job, &src, &relit);
@@ -319,7 +324,7 @@ impl Effects {
             crate::fog::encode(enc, job, input, &fogged);
             fogged
         });
-        let Some(job) = &self.lens_blur else {
+        let Some(job) = self.lens_blur.as_ref().filter(|_| lens_blur) else {
             // The relight output returns to the pool when fog follows it.
             return match (fogged, relit) {
                 (Some(fogged), _) => fogged.detach(),
@@ -470,6 +475,20 @@ impl<'a> RenderSource<'a> {
 
     /// Uploads `image` and runs the stages on the GPU.
     pub fn render(&self, context: &GpuContext) -> Result<Slot, String> {
+        self.render_stages(context, true)
+    }
+
+    /// `render` without lens blur, or `None` when the edit has none. Noise reduction measures
+    /// the photo's noise on it (upstream `46aed6bd`): the blur smooths the noise away in the
+    /// out-of-focus parts and would make the photo look cleaner than it is.
+    pub fn render_without_lens_blur(&self, context: &GpuContext) -> Option<Result<Slot, String>> {
+        self.effects
+            .lens_blur
+            .is_some()
+            .then(|| self.render_stages(context, false))
+    }
+
+    fn render_stages(&self, context: &GpuContext, lens_blur: bool) -> Result<Slot, String> {
         let working_size = self.working_size();
         let framed_size = self.framed_size();
         let output_size = self.size();
@@ -490,7 +509,7 @@ impl<'a> RenderSource<'a> {
                 downscale(enc, &warped, &working);
                 working.detach()
             };
-            let effected = self.effects.encode(enc, working);
+            let effected = self.effects.encode(enc, working, lens_blur);
             let framed = if self.frame.is_identity(working_size) {
                 effected
             } else {
@@ -983,6 +1002,42 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// The render noise reduction measures on leaves out only the lens blur: fog before it
+    /// and the frame after it stay. Without lens blur there is no such render.
+    #[test]
+    fn rendering_without_lens_blur_keeps_every_other_stage() {
+        let Some(context) = crate::gpu_processing::headless_gpu_context() else {
+            eprintln!("No GPU adapter; skipping the render without lens blur.");
+            return;
+        };
+        let image = scene(320, 210);
+        let framed = json!({ "rotation": 3.0,
+                             "crop": { "x": 10.0, "y": 20.0, "width": 250.0, "height": 150.0 } });
+        let unblurred = fog(framed);
+        let plain = RenderSource::edited(&image, 0, &unblurred);
+        assert!(plain.render_without_lens_blur(&context).is_none());
+
+        let blurred = RenderSource::edited(&image, 0, &lens_blur(unblurred.clone()));
+        let without = blurred
+            .render_without_lens_blur(&context)
+            .expect("lens blur on")
+            .expect("GPU stages");
+        let expected = plain.render(&context).expect("GPU stages");
+        assert_eq!(without.size, expected.size);
+        assert_eq!(
+            crate::gpu_compute::read_halves(&context, &without),
+            crate::gpu_compute::read_halves(&context, &expected)
+        );
+        assert_ne!(
+            crate::gpu_compute::read_halves(&context, &without),
+            crate::gpu_compute::read_halves(
+                &context,
+                &blurred.render(&context).expect("GPU stages")
+            ),
+            "the lens blur changes the photo"
+        );
     }
 
     /// Fog on the GPU renders what the CPU version does: Fog Feather (the fork's, not in

@@ -575,10 +575,25 @@ details are in `RELEASE_NOTES.MD`.
   fine detail plus a slightly wider edge-aware band, the same at any
   Exposure, held within each pixel's neighbourhood so it draws no halos;
   Threshold cores faint detail, Luminance NR raises it so noise stays
-  removed, and negative Sharpening softens without wormy edges. Masks
+  removed, and negative Sharpening softens without wormy edges. A micro
+  band (RapidRAW `de37aa47`, item 127) brings out fine texture away from
+  clean edges, so the slider keeps adding punch up to 100. Masks
   keep their own Sharpening and Threshold. Manual Chromatic Aberration
   shifts red and blue by fractions of a pixel. Existing edits render with
   the new sharpening.
+- **Noise Reduction engine (RapidRAW, item 127)**: Luminance and Color
+  run as their own GPU pass before the other adjustments. The noise is
+  measured from each photo (before Lens Blur); luminance gets DCT
+  thresholding and Wiener filtering per pyramid level plus a DA3D
+  refinement, colour a single pass with a guided filter. Same result in
+  preview and export, per-mask amounts. If it fails, the editor warns
+  and shows the photo without it, and an export fails. Existing edits
+  use the new engine.
+- **Read noise below black kept (RapidRAW `798e846a`, item 127)**: the
+  demosaic measures the sensor's read noise and keeps the noise below
+  black, so deep shadows of RAWs such as high-ISO Canon CR3 files are
+  neither lifted nor tinted magenta. Previews and thumbnails shrink the
+  photo with a plain area average.
 - **GPU demosaicing (RapidRAW "Furka" engine, ported in wave 5)**: Bayer
   RAWs use RCD with residual interpolation (no maze patterns, no green
   checkerboard in bright flat areas), Fujifilm X-Trans RAWs three-pass
@@ -1050,7 +1065,8 @@ details are in `RELEASE_NOTES.MD`.
   masks' sliders: Whites, Exposure and Highlights show the clipped
   highlights on black (each clipped channel in its colour), Blacks and
   Shadows the crushed shadows on white, Sharpening Amount the photo in
-  grey, and Sharpening Threshold a map (white where sharpening applies).
+  grey, and Sharpening Threshold a map (white where sharpening applies,
+  fine texture included).
   Never saved or exported; the histogram keeps showing the photo. Holding
   Alt/Option lights up these sliders' labels in the accent colour. Shift
   alone moves sliders finely.

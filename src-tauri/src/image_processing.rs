@@ -360,6 +360,9 @@ pub fn fitted_size(
     (new_w > 0 && new_h > 0).then_some((new_w, new_h))
 }
 
+/// `image` shrunk to fit inside `nwidth`×`nheight`: each output pixel is the area-weighted
+/// mean of the input pixels it covers (the standard box downscale, values below black
+/// included so noise around black averages to black; `tf_downscale` matches it).
 pub fn downscale_f32_image(image: &DynamicImage, nwidth: u32, nheight: u32) -> DynamicImage {
     let start = std::time::Instant::now();
 
@@ -485,21 +488,16 @@ pub fn downscale_f32_image(image: &DynamicImage, nwidth: u32, nheight: u32) -> D
 
                     for (&w_x, chunk) in x_wts.iter().zip(src_slice.chunks_exact(3)) {
                         let w = w_x * w_y;
-
-                        let r = chunk[0].max(0.0);
-                        let g = chunk[1].max(0.0);
-                        let b = chunk[2].max(0.0);
-
-                        r_sum += r * r * w;
-                        g_sum += g * g * w;
-                        b_sum += b * b * w;
+                        r_sum += chunk[0] * w;
+                        g_sum += chunk[1] * w;
+                        b_sum += chunk[2] * w;
                     }
                 }
 
                 let out_idx = x_out * 3;
-                row[out_idx] = r_sum.sqrt();
-                row[out_idx + 1] = g_sum.sqrt();
-                row[out_idx + 2] = b_sum.sqrt();
+                row[out_idx] = r_sum;
+                row[out_idx + 1] = g_sum;
+                row[out_idx + 2] = b_sum;
             }
         });
 
@@ -1774,9 +1772,10 @@ fn cpu_default_raw_processed(image: &DynamicImage) -> DynamicImage {
     const CONTRAST: f32 = 1.28;
 
     f32_image.par_chunks_mut(3).for_each(|pixel_chunk| {
-        let r_gamma = pixel_chunk[0].powf(INV_GAMMA);
-        let g_gamma = pixel_chunk[1].powf(INV_GAMMA);
-        let b_gamma = pixel_chunk[2].powf(INV_GAMMA);
+        // Values below black (read noise, upstream `798e846a`) have no gamma.
+        let r_gamma = pixel_chunk[0].max(0.0).powf(INV_GAMMA);
+        let g_gamma = pixel_chunk[1].max(0.0).powf(INV_GAMMA);
+        let b_gamma = pixel_chunk[2].max(0.0).powf(INV_GAMMA);
 
         let r_contrast = (r_gamma - 0.5) * CONTRAST + 0.5;
         let g_contrast = (g_gamma - 0.5) * CONTRAST + 0.5;
@@ -2164,7 +2163,8 @@ pub struct GlobalAdjustments {
     pub white_balance_on: u32,
     _pad_cg2: f32,
     _pad_cg3: f32,
-    _pad_cg4: f32,
+    /// `RenderSource::texel_scale`, set per render: Sharpening's micro band shrinks with it.
+    pub texel_scale: f32,
     pub color_grading_shadows: ColorGradeSettings,
     pub color_grading_midtones: ColorGradeSettings,
     pub color_grading_highlights: ColorGradeSettings,
@@ -3202,7 +3202,7 @@ fn get_global_adjustments_from_json(
         white_balance_on: 0,
         _pad_cg2: 0.0,
         _pad_cg3: 0.0,
-        _pad_cg4: 0.0,
+        texel_scale: 1.0,
         color_grading_shadows: if is_visible("colorGrading") {
             parse_color_grade_settings(&cg_obj["shadows"])
         } else {

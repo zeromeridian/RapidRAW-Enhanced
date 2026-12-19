@@ -205,10 +205,12 @@ fn run_model(
             .map_err(|e| e.to_string())?
             .into_rgb32f();
 
+    // The highlights above 1 the model cannot see come back; the noise below black is what it
+    // removed (upstream `798e846a`), and the black level returns with the low frequencies.
     output
         .par_iter_mut()
         .zip(source.as_raw().par_iter())
-        .for_each(|(dn, &src)| *dn += src - src.clamp(0.0, 1.0));
+        .for_each(|(dn, &src)| *dn += (src - 1.0).max(0.0));
 
     restore_low_frequencies(&mut output, &source);
     Ok(output)

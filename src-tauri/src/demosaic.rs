@@ -40,6 +40,14 @@ const GPU_TIMEOUT: Duration = Duration::from_secs(60);
 const BLUR_FLOOR: f32 = 1000.0 / 65535.0;
 const BLUR_CLIP: f32 = 0.98;
 const BLUR_LONE_RATIO: f32 = 4.0;
+/// `read_noise`/`lift` (upstream `798e846a`): the pedestal in read-noise sigmas, the fewest
+/// samples below black worth measuring, and the histogram of how far below black they lie
+/// (bins over 0–5% of white). The median of a half-normal is 0.6745 sigma.
+const PEDESTAL_SIGMAS: f32 = 6.0;
+const MIN_SHADOW_SAMPLES: u64 = 4096;
+const NOISE_BINS: usize = 4096;
+const NOISE_RANGE: f32 = 0.05;
+const HALF_NORMAL_MEDIAN: f32 = 0.6745;
 
 const BAYER_STAGES: &[&str] = &[
     "unpack",
@@ -136,7 +144,7 @@ impl Pattern {
 type Hexagons = [[[[i32; 2]; 8]; 3]; 3];
 
 /// A colour filter array image ready to demosaic: its samples, sensor area, pattern, black
-/// levels, scale to 0–1 (white level, no clipping above) and white balance.
+/// levels, scale to 0–1 (white level, no clipping above), white balance and read noise.
 pub struct Mosaic<'a> {
     data: &'a RawImageData,
     stride: usize,
@@ -148,6 +156,8 @@ pub struct Mosaic<'a> {
     black: [f32; 4],
     scale: f32,
     wb: [f32; 3],
+    /// The sensor's read noise in 0–1 units (`read_noise`), 0 when it cannot be measured.
+    noise: f32,
 }
 
 #[repr(C)]
@@ -160,6 +170,7 @@ struct Params {
     pattern: [i32; 4],
     black: [f32; 4],
     wb: [f32; 4],
+    lift: [f32; 4],
     colors: [[u32; 4]; 9],
     hex: [[i32; 4]; 36],
 }
@@ -508,7 +519,7 @@ impl<'a> Mosaic<'a> {
         let black = black_levels(raw_image)?;
         let white = white_level(raw_image);
 
-        Some(Self {
+        let mut mosaic = Self {
             data: &raw_image.data,
             stride: raw_image.width,
             domain,
@@ -519,7 +530,69 @@ impl<'a> Mosaic<'a> {
             black,
             scale: 1.0 / (white - black[0]).max(1.0),
             wb,
-        })
+            noise: 0.0,
+        };
+        mosaic.noise = mosaic.read_noise();
+        Some(mosaic)
+    }
+
+    /// The read noise (upstream `798e846a`): photosites below black are noise around a black
+    /// signal, a half-normal whose median gives sigma. Every other row pair is enough. 0 when
+    /// too few photosites lie below black (a camera that clips at black, or no shadows).
+    fn read_noise(&self) -> f32 {
+        let Rect { p, d } = self.domain;
+        let unit = NOISE_BINS as f32 / NOISE_RANGE;
+        let hist = (p.y..p.y + d.h)
+            .into_par_iter()
+            .filter(|y| y & 2 == 0)
+            .fold(
+                || vec![0u64; NOISE_BINS],
+                |mut hist, y| {
+                    let line = y * self.stride;
+                    let black = &self.black[(y & 1) * 2..(y & 1) * 2 + 2];
+                    for x in p.x..p.x + d.w {
+                        let below = (black[x & 1] - self.sample(line + x)) * self.scale;
+                        if below > 0.0 {
+                            hist[((below * unit) as usize).min(NOISE_BINS - 1)] += 1;
+                        }
+                    }
+                    hist
+                },
+            )
+            .reduce(
+                || vec![0u64; NOISE_BINS],
+                |mut a, b| {
+                    a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+                    a
+                },
+            );
+        let total: u64 = hist.iter().sum();
+        if total < MIN_SHADOW_SAMPLES {
+            return 0.0;
+        }
+        let mut seen = 0;
+        let median = hist
+            .iter()
+            .position(|&n| {
+                seen += n;
+                2 * seen >= total
+            })
+            .unwrap_or(0);
+        (median as f32 + 0.5) / unit / HALF_NORMAL_MEDIAN
+    }
+
+    /// The pedestal added before demosaicing so the noise below black survives its clamps,
+    /// and taken off after it (upstream `798e846a`): per white-balanced channel, then
+    /// unbalanced (`w`). Without it the clamps keep only the noise above black, which lifts
+    /// and tints the shadows (magenta on Canon CR3 files).
+    fn lift(&self) -> [f32; 4] {
+        let pedestal = PEDESTAL_SIGMAS * self.noise;
+        [
+            pedestal * self.wb[0],
+            pedestal * self.wb[1],
+            pedestal * self.wb[2],
+            pedestal,
+        ]
     }
 
     #[inline]
@@ -660,6 +733,7 @@ impl<'a> Mosaic<'a> {
             ],
             black: self.black,
             wb: [self.wb[0], self.wb[1], self.wb[2], self.scale],
+            lift: self.lift(),
             colors,
             hex,
         }
@@ -886,7 +960,7 @@ mod tests {
             Pattern::Bayer => Default::default(),
             Pattern::XTrans => markesteijn_hexagons(&colors).expect("X-Trans hexagons"),
         };
-        Mosaic {
+        let mut mosaic = Mosaic {
             data,
             stride: WIDTH,
             domain: Rect::new(Point::new(4, 2), Dim2::new(WIDTH - 8, HEIGHT - 4)),
@@ -897,7 +971,10 @@ mod tests {
             black: BLACK,
             scale: 1.0 / (WHITE - BLACK[0]),
             wb: WB,
-        }
+            noise: 0.0,
+        };
+        mosaic.noise = mosaic.read_noise();
+        mosaic
     }
 
     /// An odd offset inside the domain, so pattern phases and tile origins are exercised.
@@ -953,6 +1030,61 @@ mod tests {
                 radius,
                 expected
             );
+        }
+    }
+
+    /// A black frame with read noise: the noise is measured from the photosites below black,
+    /// and the demosaiced black stays at 0 on average. Without the pedestal the clamps keep
+    /// only the noise above black, which lifts every channel (the magenta shadow tint).
+    #[test]
+    fn noise_below_black_is_measured_and_keeps_black_at_zero() {
+        const SIGMA: f32 = 8.0;
+        let mut state = 12345u32;
+        let mut gaussian = move || {
+            let mut sum = 0.0;
+            for _ in 0..12 {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                sum += (state >> 8) as f32 / (1u32 << 24) as f32;
+            }
+            sum - 6.0
+        };
+        for pattern in [Pattern::Bayer, Pattern::XTrans] {
+            let data = RawImageData::Integer(
+                (0..WIDTH * HEIGHT)
+                    .map(|i| {
+                        let black = BLACK[((i / WIDTH) & 1) * 2 + ((i % WIDTH) & 1)];
+                        (black + SIGMA * gaussian()).round() as u16
+                    })
+                    .collect(),
+            );
+            let mut mosaic = mosaic(&data, pattern);
+            let expected = SIGMA * mosaic.scale;
+            assert!(
+                (mosaic.noise - expected).abs() < 0.15 * expected,
+                "{:?}: noise {} instead of {}",
+                pattern as u8,
+                mosaic.noise,
+                expected
+            );
+            let means = |rgb: Vec<[f32; 3]>| {
+                let n = rgb.len() as f32;
+                [0, 1, 2].map(|c| rgb.iter().map(|p| p[c]).sum::<f32>() / n)
+            };
+            for (c, mean) in means(mosaic.demosaic(crop())).into_iter().enumerate() {
+                assert!(
+                    mean.abs() < 0.1 * expected * WB[c],
+                    "{:?}: channel {c} black at {mean}",
+                    pattern as u8
+                );
+            }
+            mosaic.noise = 0.0;
+            for (c, mean) in means(mosaic.demosaic(crop())).into_iter().enumerate() {
+                assert!(
+                    mean > 0.1 * expected * WB[c],
+                    "{:?}: channel {c} not lifted without the pedestal ({mean})",
+                    pattern as u8
+                );
+            }
         }
     }
 

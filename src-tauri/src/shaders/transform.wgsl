@@ -2,7 +2,7 @@
 // (`render_source.rs`), plus the motion-blur grain estimate. Each stage matches the CPU code it
 // replaces, which stays as the fallback: `tf_warp` `image_processing::warp_image_geometry`;
 // `tf_frame` the image crate's rotate/flip, imageproc's `rotate_about_center` and `apply_crop`;
-// `tf_downscale` the fork's root-mean-square `downscale_f32_image`; `tf_grain`
+// `tf_downscale` the area-weighted mean of `downscale_f32_image`; `tf_grain`
 // `motion_blur::estimate_grain`'s blocks.
 
 struct Params {
@@ -238,8 +238,8 @@ fn tf_frame(@builtin(global_invocation_id) id: vec3<u32>) {
     store_half(id.xy, upper * (1.0 - w.y) + lower * w.y);
 }
 
-// Area-weighted root mean square of the source pixels the output pixel covers (negative
-// values count as 0), as `downscale_f32_image`.
+// Area-weighted mean of the source pixels the output pixel covers, values below black
+// included, as `downscale_f32_image`.
 @compute @workgroup_size(8, 8, 1)
 fn tf_downscale(@builtin(global_invocation_id) id: vec3<u32>) {
     if (outside(id)) { return; }
@@ -265,12 +265,11 @@ fn tf_downscale(@builtin(global_invocation_id) id: vec3<u32>) {
             for (var x = lo.x; x < hi.x; x++) {
                 let wx = max(min(end.x, f32(x + 1u)) - max(start.x, f32(x)), 0.0) * inv.x;
                 if (wx <= 0.0) { continue; }
-                let c = max(textureLoad(t0, vec2<u32>(x, y), 0).rgb, vec3<f32>(0.0));
-                acc += c * c * (wx * wy);
+                acc += textureLoad(t0, vec2<u32>(x, y), 0).rgb * (wx * wy);
             }
         }
     }
-    store_half(id.xy, vec4<f32>(sqrt(acc), 1.0));
+    store_half(id.xy, vec4<f32>(acc, 1.0));
 }
 
 fn grain_luma(p: vec2<u32>) -> f32 {

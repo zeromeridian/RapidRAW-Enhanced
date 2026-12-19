@@ -5,6 +5,32 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.17.0-dev-noise-reduction — 2026-12-19
+
+### Develop
+
+- Noise Reduction is rebuilt on a new engine. It first measures the
+  noise in each photo, then removes luminance noise in several passes
+  at different scales and colour noise with an edge-aware filter. Fine
+  detail is kept, and the blotchy patches and halos of the old filter
+  are gone. It works the same in the preview, in exports and inside
+  masks.
+- Existing edits with Noise Reduction use the new engine, so the same
+  slider value now cleans noticeably more.
+- If Noise Reduction cannot run on a photo, the editor shows the photo
+  without it and a warning, and exporting that photo fails instead of
+  quietly saving it without noise reduction.
+- Lens Blur no longer makes Noise Reduction too weak: the noise is
+  measured on the photo before the blur.
+- Sharpening now also brings out fine texture away from strong edges,
+  so higher values keep adding punch up to 100. The Alt/Option map of
+  Sharpening Threshold shows this texture too.
+- Fixed a magenta or purple tint and lifted blacks in the deep shadows
+  of some RAW files (for example Canon CR3 at high ISO).
+- Previews and thumbnails now average pixels the standard way when
+  shrinking the photo, so their deep shadows match the full-size image
+  instead of looking slightly brighter in noisy areas.
+
 ## 2.16.1-dev-stack-frame — 2026-12-19
 
 ### Library

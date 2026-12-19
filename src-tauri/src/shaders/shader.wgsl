@@ -91,7 +91,8 @@ struct GlobalAdjustments {
     white_balance_on: u32,
     _pad_cg2: f32,
     _pad_cg3: f32,
-    _pad_cg4: f32,
+    // `RenderSource::texel_scale`: how many photo pixels one input pixel spans.
+    texel_scale: f32,
     color_grading_shadows: ColorGradeSettings,
     color_grading_midtones: ColorGradeSettings,
     color_grading_highlights: ColorGradeSettings,
@@ -1141,13 +1142,25 @@ fn apply_color_grading(color: vec3<f32>, shadows: ColorGradeSettings, midtones: 
     return graded_color;
 }
 
-// Sharpening, upstream's as of `30cbd32d` (`93d60247`: halo-free and independent of
+// Sharpening, upstream's as of `de37aa47` (`93d60247`: halo-free and independent of
 // Exposure): on the sqrt of linear luminance, the fine detail against the sharpness blur
 // plus the guided wide band (`sh_band`), cored by Threshold, held within the 3×3
-// neighbourhood's range and kept off deep shadows and near-white. Negative amounts soften
-// toward the sharpness blur.
+// neighbourhood's range and kept off deep shadows and near-white. A micro band (the pixel
+// against its 3×3 blur, under a lower threshold) brings out fine texture away from clean
+// edges, so the slider keeps adding punch up to 100; it shrinks with `texel_scale`.
+// Negative amounts soften toward the sharpness blur.
 const SH_NR_FINE: f32 = 0.5;
 const SH_WIDE_SPAN: f32 = 2.0;
+const SH_MICRO_SIDE: f32 = 0.3604;
+const SH_MICRO_CORNER: f32 = 0.1299;
+const SH_MICRO_GAIN: f32 = 1.4;
+const SH_MICRO_CORE: f32 = 0.35;
+const SH_MICRO_ROOM: f32 = 1.0;
+const SH_MICRO_FLOOR: f32 = 0.1;
+const SH_EDGE_LO: f32 = 0.03;
+const SH_EDGE_HI: f32 = 0.12;
+const SH_COHERENT_LO: f32 = 0.35;
+const SH_COHERENT_HI: f32 = 0.75;
 
 fn sharpen_tap(coords: vec2<i32>, max_idx: vec2<i32>, is_raw: u32) -> f32 {
     var s = textureLoad(input_texture, vec2<u32>(clamp(coords, vec2<i32>(0), max_idx)), 0).rgb;
@@ -1155,9 +1168,80 @@ fn sharpen_tap(coords: vec2<i32>, max_idx: vec2<i32>, is_raw: u32) -> f32 {
     return sqrt(max(get_luma(s), 0.0));
 }
 
-// Upstream's luma noise reduction strength as a noise level (`luma_nr_sigma`, upstream's
-// NR rework, not ported): raises the fine detail's threshold with Luminance NR, so
-// sharpening does not bring back the noise it removed.
+// The input's 3×3 neighbourhood around a pixel, as `sharpen_tap` reads it.
+struct SharpenRing {
+    sides: vec4<f32>,
+    corners: vec4<f32>,
+}
+
+fn sharpen_ring(coords_i: vec2<i32>, is_raw: u32) -> SharpenRing {
+    let max_idx = vec2<i32>(textureDimensions(input_texture)) - vec2<i32>(1);
+    return SharpenRing(
+        vec4<f32>(
+            sharpen_tap(coords_i + vec2<i32>(0, -1), max_idx, is_raw),
+            sharpen_tap(coords_i + vec2<i32>(-1, 0), max_idx, is_raw),
+            sharpen_tap(coords_i + vec2<i32>(1, 0), max_idx, is_raw),
+            sharpen_tap(coords_i + vec2<i32>(0, 1), max_idx, is_raw)
+        ),
+        vec4<f32>(
+            sharpen_tap(coords_i + vec2<i32>(-1, -1), max_idx, is_raw),
+            sharpen_tap(coords_i + vec2<i32>(1, -1), max_idx, is_raw),
+            sharpen_tap(coords_i + vec2<i32>(-1, 1), max_idx, is_raw),
+            sharpen_tap(coords_i + vec2<i32>(1, 1), max_idx, is_raw)
+        )
+    );
+}
+
+// The lowest and highest of `l` and its ring.
+fn sharpen_bounds(l: f32, ring: SharpenRing) -> vec2<f32> {
+    let ring_lo = min(ring.sides, ring.corners);
+    let ring_hi = max(ring.sides, ring.corners);
+    return vec2<f32>(
+        min(l, min(min(ring_lo.x, ring_lo.y), min(ring_lo.z, ring_lo.w))),
+        max(l, max(max(ring_hi.x, ring_hi.y), max(ring_hi.z, ring_hi.w)))
+    );
+}
+
+// How much the gradients around the pixel point one way: 1 along a clean edge, near 0 in
+// texture or noise (the structure tensor's coherence over the four 2×2 cells).
+fn sharpen_coherence(centre: f32, ring: SharpenRing) -> f32 {
+    let sides = ring.sides;
+    let corners = ring.corners;
+    let tl = vec4<f32>(corners.x, sides.x, sides.y, centre);
+    let tr = vec4<f32>(sides.x, corners.y, centre, sides.z);
+    let bl = vec4<f32>(sides.y, centre, corners.z, sides.w);
+    let br = vec4<f32>(centre, sides.z, sides.w, corners.w);
+    let gx = (tr - tl + br - bl) * 0.5;
+    let gy = (bl - tl + br - tr) * 0.5;
+    let jxx = dot(gx, gx);
+    let jyy = dot(gy, gy);
+    let jxy = dot(gx, gy);
+    return sqrt((jxx - jyy) * (jxx - jyy) + 4.0 * jxy * jxy) / max(jxx + jyy, 1e-10);
+}
+
+// How far a clean, strong edge holds the micro band back (0–1); `range` is the ring's.
+fn sharpen_edge(l: f32, ring: SharpenRing, range: f32) -> f32 {
+    return smoothstep(SH_EDGE_LO, SH_EDGE_HI, range)
+        * smoothstep(SH_COHERENT_LO, SH_COHERENT_HI, sharpen_coherence(l, ring));
+}
+
+// The micro band's detail: the pixel against its 3×3 blur.
+fn sharpen_micro_detail(l: f32, ring: SharpenRing) -> f32 {
+    let around = SH_MICRO_SIDE * dot(ring.sides, vec4<f32>(1.0))
+        + SH_MICRO_CORNER * dot(ring.corners, vec4<f32>(1.0));
+    return l - (l + around) / (1.0 + 4.0 * (SH_MICRO_SIDE + SH_MICRO_CORNER));
+}
+
+// The micro band's strength per unit of amount: weaker where a shrunk preview's pixel
+// spans several of the photo's.
+fn sharpen_micro_scale() -> f32 {
+    let texel = max(adjustments.global.texel_scale, 1.0);
+    return SH_MICRO_GAIN / (texel * texel);
+}
+
+// Luminance noise reduction's strength as a noise level (upstream's `luma_nr_sigma`):
+// raises the fine detail's threshold with Luminance NR, so sharpening does not bring back
+// the noise it removed.
 fn luma_nr_sigma(amount: f32) -> f32 {
     return 0.002 + 0.06 * pow(amount, 1.3);
 }
@@ -1179,6 +1263,11 @@ fn sharpen_threshold(threshold: f32) -> f32 {
 // The fine detail's Threshold, raised with Luminance NR (`slider_preview.wgsl` maps it).
 fn sharpen_fine_threshold(threshold: f32, luma_nr: f32) -> f32 {
     return max(sharpen_threshold(threshold), SH_NR_FINE * sharpen_nr_sigma(luma_nr));
+}
+
+// The micro band's Threshold: lower than the fine detail's, raised with Luminance NR alike.
+fn sharpen_micro_threshold(threshold: f32, luma_nr: f32) -> f32 {
+    return max(sharpen_threshold(threshold) * SH_MICRO_CORE, SH_NR_FINE * sharpen_nr_sigma(luma_nr));
 }
 
 fn apply_sharpen(
@@ -1207,16 +1296,10 @@ fn apply_sharpen(
     let band = sample_gf_tex(gf_coeffs_texture, abs_coord).zw;
     let wide = band.x * min(l, SH_WIDE_SPAN * band.y);
 
-    let max_idx = vec2<i32>(textureDimensions(input_texture)) - vec2<i32>(1);
-    var lo = l;
-    var hi = l;
-    for (var dy = -1; dy <= 1; dy = dy + 1) {
-        for (var dx = -1; dx <= 1; dx = dx + 1) {
-            let s = sharpen_tap(coords_i + vec2<i32>(dx, dy), max_idx, is_raw);
-            lo = min(lo, s);
-            hi = max(hi, s);
-        }
-    }
+    let ring = sharpen_ring(coords_i, is_raw);
+    let bounds = sharpen_bounds(l, ring);
+    let lo = bounds.x;
+    let hi = bounds.y;
 
     let t = sharpen_threshold(threshold);
     let t_fine = sharpen_fine_threshold(threshold, luma_nr);
@@ -1228,7 +1311,14 @@ fn apply_sharpen(
     let down_room = (l - lo + range * 0.05 + 0.002) * 0.7;
     let up = max(delta, 0.0);
     let down = max(-delta, 0.0) * 0.7;
-    var l_new = l + up * up_room / (up_room + up) - down * down_room / (down_room + down);
+
+    let edge = sharpen_edge(l, ring, range);
+    let micro = sharpen_core(sharpen_micro_detail(l, ring), sharpen_micro_threshold(threshold, luma_nr))
+        * amount * sharpen_micro_scale() * (1.0 - edge);
+    let micro_room = range * ((1.0 - edge) * SH_MICRO_ROOM + SH_MICRO_FLOOR) + 0.002;
+
+    var l_new = l + up * up_room / (up_room + up) - down * down_room / (down_room + down)
+        + micro * micro_room / (micro_room + abs(micro));
 
     let shadow_floor = select(0.03, 0.10, is_raw == 1u);
     let prot = smoothstep(0.0, shadow_floor, l) * (1.0 - smoothstep(0.92, 1.0, l));
@@ -2025,7 +2115,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     locally_contrasted_rgb += sharpness_delta;
     var sharpening_preview = 0.0;
     if (adjustments.global.slider_preview == SLIDER_PREVIEW_SHARPENING_MAP) {
-        sharpening_preview = sharpening_map(initial_linear_rgb, sharpness_blurred, absolute_coord, t_luma_nr, is_raw);
+        sharpening_preview = sharpening_map(initial_linear_rgb, sharpness_blurred, absolute_coord_i, absolute_coord, t_luma_nr, is_raw);
     }
 
     // Negative Sharpening also softens the detail the sliders below keep or boost, measured

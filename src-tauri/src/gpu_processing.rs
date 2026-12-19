@@ -1875,11 +1875,13 @@ impl GpuProcessor {
     }
 
     /// The noise profile of `input`'s guide (the input before noise reduction), measured on
-    /// its first render with noise reduction.
+    /// its first render with noise reduction. `unblurred` gives the guide without lens blur
+    /// (`RenderSource::render_without_lens_blur`), which is measured in its place.
     fn noise_profile(
         &self,
         input: &RenderInput,
         is_raw: bool,
+        unblurred: impl FnOnce() -> Option<Result<crate::gpu_compute::Slot, String>>,
     ) -> Result<Arc<crate::noise_reduction::NoiseProfile>, String> {
         let mut profiles = self
             .noise_profiles
@@ -1891,9 +1893,12 @@ impl GpuProcessor {
         {
             return Ok(Arc::clone(profile));
         }
+        let unblurred = unblurred().transpose()?;
         let profile = Arc::new(crate::noise_reduction::estimate(
             &self.context,
-            input.guide_view,
+            unblurred
+                .as_ref()
+                .map_or(input.guide_view, |slot| &slot.view),
             (input.width, input.height),
             is_raw,
         )?);
@@ -1906,13 +1911,14 @@ impl GpuProcessor {
 
     /// The request's noise reduction of `input` (cached per input, masks and amounts), or
     /// `None` when it sets none or the photo is too small to measure its noise. `texel_scale`
-    /// is `RenderSource::texel_scale`.
+    /// is `RenderSource::texel_scale`; `unblurred` is `noise_profile`'s.
     fn denoised(
         &self,
         input: &RenderInput,
         request: &RenderRequest,
         mask_view: &wgpu::TextureView,
         texel_scale: f32,
+        unblurred: impl FnOnce() -> Option<Result<crate::gpu_compute::Slot, String>>,
     ) -> Result<Option<Arc<Denoised>>, String> {
         let layers = request.mask_bitmaps.len().min(MAX_MASKS) as u32;
         let Some(denoise) = crate::noise_reduction::Denoise::new(&request.adjustments, layers)
@@ -1930,7 +1936,7 @@ impl GpuProcessor {
             return Ok(Some(Arc::clone(denoised)));
         }
         let is_raw = request.adjustments.global.is_raw_image == 1;
-        let profile = self.noise_profile(input, is_raw)?;
+        let profile = self.noise_profile(input, is_raw, unblurred)?;
         if !profile.usable() {
             return Ok(None);
         }
@@ -2798,7 +2804,7 @@ fn render_on_lane(
     context: &GpuContext,
     lane: &GpuLane,
     source: &RenderSource,
-    request: RenderRequest,
+    mut request: RenderRequest,
     caller_id: &str,
     output_precision: RenderOutputPrecision,
     display_layer: Option<DisplayLayer>,
@@ -2919,8 +2925,12 @@ fn render_on_lane(
     let mask_view = processor.mask_texture_view(request.mask_bitmaps, width, height);
     profile_mark(device, "mask upload");
     let source_input = RenderInput::from_cache(cache);
+    let texel_scale = source.texel_scale();
+    request.adjustments.global.texel_scale = texel_scale;
     let denoised = processor
-        .denoised(&source_input, &request, &mask_view, source.texel_scale())
+        .denoised(&source_input, &request, &mask_view, texel_scale, || {
+            source.render_without_lens_blur(context)
+        })
         .or_else(|error| match request.on_noise_reduction_failure {
             NoiseReductionFailure::Fail => Err(format!("Noise reduction failed: {}", error)),
             NoiseReductionFailure::Skip | NoiseReductionFailure::Report(_) => {
@@ -3961,6 +3971,82 @@ void main() {
         let fresh_roi = render(roi);
         assert_eq!(render(roi), fresh_roi, "reused blurs, region");
         assert_eq!(render(None), fresh_full, "blurs refreshed after the region");
+    }
+
+    /// RAW values below black (read noise, kept since upstream `798e846a`) go through the
+    /// main shader without bright specks: a noisy black frame, half of it negative, stays
+    /// dark under strong tone, detail and colour sliders.
+    #[test]
+    fn noise_below_black_renders_without_specks() {
+        let Some(context) = headless_gpu_context() else {
+            eprintln!("No GPU adapter; skipping the below-black render test.");
+            return;
+        };
+        let (width, height) = (256, 192);
+        let mut state = 7u32;
+        let mut gaussian = move || {
+            let mut sum = 0.0;
+            for _ in 0..12 {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                sum += (state >> 8) as f32 / (1u32 << 24) as f32;
+            }
+            sum - 6.0
+        };
+        let image =
+            image::DynamicImage::ImageRgb32F(image::ImageBuffer::from_fn(width, height, |_, _| {
+                image::Rgb([0.02 * gaussian(), 0.02 * gaussian(), 0.02 * gaussian()])
+            }));
+        let input = upload_test_image(&context, &image);
+        let processor = super::GpuProcessor::new(context, 256, 256).expect("processor");
+        let mut adjustments = AllAdjustments::default();
+        adjustments.global.is_raw_image = 1;
+        adjustments.global.exposure = 0.5;
+        adjustments.global.shadows = 60.0;
+        adjustments.global.blacks = 30.0;
+        adjustments.global.contrast = 30.0;
+        adjustments.global.clarity = 40.0;
+        adjustments.global.structure = 40.0;
+        adjustments.global.dehaze = 30.0;
+        adjustments.global.sharpness = 80.0;
+        adjustments.global.saturation = 30.0;
+        adjustments.global.vibrance = 40.0;
+        let mask_view = processor.mask_texture_view(&[], width, height);
+        let request = super::RenderRequest {
+            adjustments,
+            mask_bitmaps: &[],
+            lut: None,
+            profile: None,
+            roi: None,
+            probe: None,
+            on_noise_reduction_failure: super::NoiseReductionFailure::Fail,
+            motion_blur: Default::default(),
+        };
+        let pixels = match processor
+            .run(
+                super::RenderInput::from_cache(&input),
+                &mask_view,
+                request,
+                false,
+                false,
+                super::RenderOutputPrecision::SixteenBit,
+            )
+            .expect("render")
+            .0
+        {
+            super::RenderedPixels::U16(pixels) => pixels,
+            super::RenderedPixels::U8(_) => unreachable!("16-bit render"),
+        };
+        let brightest = pixels
+            .chunks_exact(4)
+            .flat_map(|pixel| &pixel[..3])
+            .max()
+            .copied()
+            .unwrap_or(0);
+        assert!(
+            (brightest as f32) < 0.9 * u16::MAX as f32,
+            "a speck at {brightest} of {}",
+            u16::MAX
+        );
     }
 
     /// OKLab of a display sRGB pixel, for checking the shader's Zone Tint.
