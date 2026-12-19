@@ -20,6 +20,54 @@ import {
 
 const DEFAULT_ROOT_CHARACTERS = 8;
 const MAX_ROOT_CHARACTERS = 64;
+const MAX_ROOT_SEPARATOR = 9;
+
+interface CountFieldProps {
+  decreaseLabel: string;
+  increaseLabel: string;
+  label: string;
+  max: number;
+  onChange(count: number): void;
+  value: number;
+}
+
+/** A labelled whole number from 1 to `max`, typed or stepped with the arrows. */
+function CountField({ decreaseLabel, increaseLabel, label, max, onChange, value }: CountFieldProps) {
+  const setClamped = (count: number) => onChange(Math.min(max, Math.max(1, count)));
+  return (
+    <div className="flex items-center justify-between gap-4 mb-3">
+      <Text>{label}</Text>
+      <div className="flex items-stretch bg-bg-primary rounded-md focus-within:ring-1 focus-within:ring-accent">
+        <input
+          aria-label={label}
+          className="w-14 bg-transparent px-2 py-1.5 text-sm text-text-primary text-right focus:outline-hidden [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          max={max}
+          min={1}
+          onChange={(event) => setClamped(Number(event.target.value) || 1)}
+          type="number"
+          value={value}
+        />
+        <div className="flex flex-col justify-center pr-1">
+          {[
+            { icon: ChevronUp, step: 1, label: increaseLabel },
+            { icon: ChevronDown, step: -1, label: decreaseLabel },
+          ].map(({ icon: Icon, step, label: stepLabel }) => (
+            <button
+              aria-label={stepLabel}
+              className="text-text-secondary hover:text-text-primary disabled:opacity-40 leading-none"
+              disabled={value + step < 1 || value + step > max}
+              key={step}
+              onClick={() => setClamped(value + step)}
+              type="button"
+            >
+              <Icon size={14} />
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 interface StackByNameModalProps {
   isOpen: boolean;
@@ -34,8 +82,8 @@ export default function StackByNameModal({ isOpen, onClose, targetPaths }: Stack
   const [show, setShow] = useState(false);
   const [rootRule, setRootRule] = useState<NameRootRule>('firstNumber');
   const [rootCharacters, setRootCharacters] = useState(DEFAULT_ROOT_CHARACTERS);
-  const setClampedRootCharacters = (count: number) =>
-    setRootCharacters(Math.min(MAX_ROOT_CHARACTERS, Math.max(1, count)));
+  const [rootSeparator, setRootSeparator] = useState(1);
+  const rootCount = rootRule === 'separator' ? rootSeparator : rootCharacters;
   const imageList = useLibraryStore((state) => state.imageList);
   const imageStacks = useSettingsStore((state) => state.appSettings?.imageStacks);
   const defaultTopRule = useSettingsStore((state) => state.appSettings?.stackTopRule ?? 'order');
@@ -65,8 +113,8 @@ export default function StackByNameModal({ isOpen, onClose, targetPaths }: Stack
   // Grid order, without photos that left the view since the dialog opened.
   const paths = useMemo(() => targetPaths.filter((path) => imagesByPath.has(path)), [imagesByPath, targetPaths]);
   const { groups, replacedCount } = useMemo(
-    () => planNameStacks(paths, imageStacks || [], rootRule, rootCharacters),
-    [imageStacks, paths, rootCharacters, rootRule],
+    () => planNameStacks(paths, imageStacks || [], rootRule, rootCount),
+    [imageStacks, paths, rootCount, rootRule],
   );
   const stackedPhotoCount = groups.reduce((total, group) => total + group.paths.length, 0);
 
@@ -75,12 +123,12 @@ export default function StackByNameModal({ isOpen, onClose, targetPaths }: Stack
     saveImageStacks((stacks) =>
       addNameStacks(
         stacks,
-        planNameStacks(paths, stacks, rootRule, rootCharacters).groups.map((group) => group.paths),
+        planNameStacks(paths, stacks, rootRule, rootCount).groups.map((group) => group.paths),
         (groupPaths) => selectStackTopPath(groupPaths, imagesByPath, topRule),
       ),
     );
     onClose();
-  }, [groups.length, imagesByPath, onClose, paths, rootCharacters, rootRule, topRule]);
+  }, [groups.length, imagesByPath, onClose, paths, rootCount, rootRule, topRule]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -135,37 +183,24 @@ export default function StackByNameModal({ isOpen, onClose, targetPaths }: Stack
           />
         </div>
         {rootRule === 'characters' && (
-          <div className="flex items-center justify-between gap-4 mb-3">
-            <Text>{t('modals.stackByName.characters')}</Text>
-            <div className="flex items-stretch bg-bg-primary rounded-md focus-within:ring-1 focus-within:ring-accent">
-              <input
-                aria-label={t('modals.stackByName.characters')}
-                className="w-14 bg-transparent px-2 py-1.5 text-sm text-text-primary text-right focus:outline-hidden [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                max={MAX_ROOT_CHARACTERS}
-                min={1}
-                onChange={(event) => setClampedRootCharacters(Number(event.target.value) || 1)}
-                type="number"
-                value={rootCharacters}
-              />
-              <div className="flex flex-col justify-center pr-1">
-                {[
-                  { icon: ChevronUp, step: 1, label: t('modals.stackByName.moreCharacters') },
-                  { icon: ChevronDown, step: -1, label: t('modals.stackByName.fewerCharacters') },
-                ].map(({ icon: Icon, step, label }) => (
-                  <button
-                    aria-label={label}
-                    className="text-text-secondary hover:text-text-primary disabled:opacity-40 leading-none"
-                    disabled={rootCharacters + step < 1 || rootCharacters + step > MAX_ROOT_CHARACTERS}
-                    key={step}
-                    onClick={() => setClampedRootCharacters(rootCharacters + step)}
-                    type="button"
-                  >
-                    <Icon size={14} />
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
+          <CountField
+            decreaseLabel={t('modals.stackByName.fewerCharacters')}
+            increaseLabel={t('modals.stackByName.moreCharacters')}
+            label={t('modals.stackByName.characters')}
+            max={MAX_ROOT_CHARACTERS}
+            onChange={setRootCharacters}
+            value={rootCharacters}
+          />
+        )}
+        {rootRule === 'separator' && (
+          <CountField
+            decreaseLabel={t('modals.stackByName.earlierSeparator')}
+            increaseLabel={t('modals.stackByName.laterSeparator')}
+            label={t('modals.stackByName.separatorNumber')}
+            max={MAX_ROOT_SEPARATOR}
+            onChange={setRootSeparator}
+            value={rootSeparator}
+          />
         )}
         <div className="flex items-center justify-between gap-4 mb-4">
           <Text>{t('modals.stackTop.label')}</Text>

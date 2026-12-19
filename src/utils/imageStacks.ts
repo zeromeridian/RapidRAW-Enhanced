@@ -1,6 +1,7 @@
-import { ImageFile, ImageStack, StackTopRule } from '../components/ui/AppProperties';
+import { ImageFile, ImageFileType, ImageStack, StackTopRule } from '../components/ui/AppProperties';
 import type { GroupBadgeInfo, GroupId, StackMemberPosition } from './imageGrouping';
 import { getImageDimensions } from './imageDimensions';
+import { getImageFileType } from './imageFileTypes';
 
 export interface AutoStackPair {
   sourcePath: string;
@@ -281,8 +282,13 @@ export const addCaptureTimeStacks = (
   getTopPath: (paths: string[]) => string,
 ): ImageStack[] => [...stacks, ...groups.map((paths) => createNewStack(paths, getTopPath(paths)))];
 
+const isFileType = (type: ImageFileType) => (image: ImageFile) => (getImageFileType(image) === type ? 1 : 0);
+
 const STACK_TOP_SCORES: Record<Exclude<StackTopRule, 'order'>, (image: ImageFile) => number> = {
   raw: (image) => (image.is_raw ? 1 : 0),
+  jpeg: isFileType(ImageFileType.Jpeg),
+  heif: isFileType(ImageFileType.Heif),
+  tiff: isFileType(ImageFileType.Tiff),
   rating: (image) => image.rating,
   fileSize: (image) => image.size ?? 0,
   imageSize: (image) => {
@@ -306,13 +312,20 @@ export const selectStackTopPath = (paths: string[], images: Map<string, ImageFil
 };
 
 /** How Stack by Name finds a photo's name root (Plan item 103). */
-export const NAME_ROOT_RULES = ['firstNumber', 'firstSeparator', 'characters'] as const;
+export const NAME_ROOT_RULES = ['firstNumber', 'separator', 'characters'] as const;
 export type NameRootRule = (typeof NAME_ROOT_RULES)[number];
 
-const NAME_ROOT_PATTERNS: Record<Exclude<NameRootRule, 'characters'>, RegExp> = {
-  // IMG_1234-Edit, IMG_1234_HDR and IMG_1234 v2 → IMG_1234.
-  firstNumber: /^\D*\d+/,
-  firstSeparator: /^[^-_ ]+/,
+// IMG_1234-Edit, IMG_1234_HDR and IMG_1234 v2 → IMG_1234.
+const FIRST_NUMBER_PATTERN = /^\D*\d+/;
+const NAME_SEPARATORS = new Set(['-', '_', ' ']);
+
+/** `stem` up to its `count`th -, _ or space, all three counted alike (IMG_1234-Edit_v2, 2 → IMG_1234). */
+const rootBeforeSeparator = (stem: string, count: number): string => {
+  let seen = 0;
+  for (let index = 0; index < stem.length; index += 1) {
+    if (NAME_SEPARATORS.has(stem[index]) && ++seen === count) return stem.slice(0, index) || stem;
+  }
+  return stem;
 };
 
 /** A photo's folder and its file name without extension; a virtual copy has its file's. */
@@ -327,9 +340,20 @@ export const splitPhotoPath = (path: string) => {
   };
 };
 
-/** The name root `rule` finds in `stem`; a name the rule does not fit is its own root. */
-export const getNameRoot = (stem: string, rule: NameRootRule, characters: number): string =>
-  rule === 'characters' ? stem.slice(0, characters) : (stem.match(NAME_ROOT_PATTERNS[rule])?.[0] ?? stem);
+/**
+ * The name root `rule` finds in `stem`; `count` is the number of characters or which separator ends the
+ * root. A name the rule does not fit is its own root.
+ */
+export const getNameRoot = (stem: string, rule: NameRootRule, count: number): string => {
+  switch (rule) {
+    case 'characters':
+      return stem.slice(0, count);
+    case 'separator':
+      return rootBeforeSeparator(stem, count);
+    case 'firstNumber':
+      return stem.match(FIRST_NUMBER_PATTERN)?.[0] ?? stem;
+  }
+};
 
 export interface NameStackGroup {
   root: string;
@@ -350,20 +374,20 @@ const isReplaceableByName = (stack: ImageStack) => stack.origin === 'name' || st
 
 /**
  * Stack by Name (Plan item 103): `paths` sharing a name root in the same folder, in the order of
- * `paths`. Photos in a stack it leaves alone are left out.
+ * `paths`. Photos in a stack it leaves alone are left out. `count` as in `getNameRoot`.
  */
 export function planNameStacks(
   paths: string[],
   stacks: ImageStack[],
   rule: NameRootRule,
-  characters: number,
+  count: number,
 ): NameStackPlan {
   const keptPaths = new Set(stacks.filter((stack) => !isReplaceableByName(stack)).flatMap((stack) => stack.paths));
   const groupsByKey = new Map<string, NameStackGroup>();
   for (const path of paths) {
     if (keptPaths.has(path)) continue;
     const { folder, stem } = splitPhotoPath(path);
-    const root = getNameRoot(stem, rule, characters);
+    const root = getNameRoot(stem, rule, count);
     const key = `${folder}\u0000${root}`;
     const group = groupsByKey.get(key);
     if (group) group.paths.push(path);

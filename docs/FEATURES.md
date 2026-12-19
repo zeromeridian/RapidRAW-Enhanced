@@ -134,13 +134,15 @@ details are in `RELEASE_NOTES.MD`.
   stacks; photos already in a stack are left unchanged.
 - **Stack by Name** for the selection or the current view: photos of one
   folder sharing a name root (up to the end of the first number, up to
-  the first `-`, `_` or space, or the first N characters) are stacked
+  the Nth `-`, `_` or space (all counted alike), or the first N
+  characters) are stacked
   after a preview. New name stacks replace older name stacks and
   automatic edit/export stacks where they overlap; time, manual and
   older stacks are left alone and their photos skipped. Menus, menu bar
   and a bindable shortcut.
-- **Top of New Stacks** setting (current order, RAW, highest rating,
-  biggest file, biggest image) for the stacks of both dialogs, changeable
+- **Top of New Stacks** setting (current order, RAW, JPEG, HEIF or TIFF
+  file, highest rating, biggest file, biggest image) for the stacks of
+  both dialogs, changeable
   per run; ties keep the grid order. Group into Stack keeps the active
   photo on top and created images keep their RAW on top.
 - Automatic stacking of physical copies, virtual copies, and exported images,

@@ -3183,7 +3183,9 @@
     },
     "stackByName": {
       "characters": "Characters",
+      "earlierSeparator": "One separator earlier",
       "fewerCharacters": "One character fewer",
+      "laterSeparator": "One separator later",
       "moreCharacters": "One character more",
       "nameRoot": "Name root",
       "noStacks": "No photos share a name root.",
@@ -3196,19 +3198,23 @@
       "rules": {
         "characters": "First characters",
         "firstNumber": "Up to the end of the first number",
-        "firstSeparator": "Up to the first -, _ or space"
+        "separator": "Up to a -, _ or space"
       },
       "scope_one": "Checks {{count}} photo. Photos of one folder whose names share a root are stacked, replacing name and edit stacks; time and manual stacks stay as they are.",
       "scope_other": "Checks {{count}} photos. Photos of one folder whose names share a root are stacked, replacing name and edit stacks; time and manual stacks stay as they are.",
+      "separatorNumber": "Which -, _ or space (1 = first)",
       "title": "Stack by Name"
     },
     "stackTop": {
       "fileSize": "Biggest file",
+      "heif": "HEIF file",
       "imageSize": "Biggest image (pixels)",
+      "jpeg": "JPEG file",
       "label": "Top of stack",
       "order": "Current order",
       "rating": "Highest rating",
-      "raw": "RAW file"
+      "raw": "RAW file",
+      "tiff": "TIFF file"
     }
   },
   "pairs": {

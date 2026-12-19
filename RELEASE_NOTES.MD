@@ -5,6 +5,18 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.13.0-dev-stack-tweaks — 2026-12-19
+
+### Library
+
+- "Top of stack" can now put a JPEG, HEIF or TIFF file on top, as well as
+  the RAW file, in Stack by Name, Auto-Stack by Capture Time and the
+  "Top of New Stacks" setting. A stack without such a file keeps the
+  current order.
+- Stack by Name can now cut the name at the first, second, third or a
+  later -, _ or space: choose "Up to a -, _ or space" and set which one.
+  For IMG_1234-Edit_v2, the second gives IMG_1234.
+
 ## 2.12.0-dev-pair-culling — 2026-12-18
 
 ### Library

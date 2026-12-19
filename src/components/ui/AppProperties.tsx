@@ -401,7 +401,7 @@ export type GroupPreference = 'jpeg' | 'raw';
 export type GroupingMode = 'off' | GroupPreference;
 
 /** Which photo tops a stack the stacking dialogs make (Plan item 103); `order` keeps the grid's order. */
-export const STACK_TOP_RULES = ['order', 'raw', 'rating', 'fileSize', 'imageSize'] as const;
+export const STACK_TOP_RULES = ['order', 'raw', 'jpeg', 'heif', 'tiff', 'rating', 'fileSize', 'imageSize'] as const;
 export type StackTopRule = (typeof STACK_TOP_RULES)[number];
 
 /** Develop's Compare layouts (Plan item 19a): Before beside After, or split by a movable line. */
