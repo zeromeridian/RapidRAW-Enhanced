@@ -1,8 +1,9 @@
 //! Files of named tool presets (the Orbit Blend Pad's, Zone Color Grading's, file-name
-//! templates, Library filter presets, export presets). The frontend builds and cleans the
-//! presets (`utils/blendPad.ts`, `utils/zoneTint.ts`, `utils/filenameTemplates.ts`,
-//! `utils/libraryFilterPresets.ts`, `store/useExportStore.ts`); this only wraps them with a
-//! file's format and version, and reads them back.
+//! templates, Library filter presets, export presets, colour label sets). The frontend builds
+//! and cleans the presets (`utils/blendPad.ts`, `utils/zoneTint.ts`,
+//! `utils/filenameTemplates.ts`, `utils/libraryFilterPresets.ts`, `store/useExportStore.ts`,
+//! `utils/colorLabels.ts`); this only wraps them with a file's format and version, and reads
+//! them back.
 
 use serde_json::Value;
 
@@ -13,6 +14,7 @@ pub const VERSION: u32 = 1;
 
 const LIBRARY_FILTER_PRESET_FORMAT: &str = "ThisIsRAW Library filter presets";
 const EXPORT_PRESET_FORMAT: &str = "ThisIsRAW export presets";
+const COLOR_LABEL_SET_FORMAT: &str = "ThisIsRAW colour label sets";
 
 /// Writes Library filter presets (Plan item 70) to a JSON file.
 #[tauri::command]
@@ -23,6 +25,18 @@ pub fn export_library_filter_presets(presets: Vec<Value>, file_path: String) -> 
 /// Reads the presets of a Library filter preset file; the Library cleans every one.
 #[tauri::command]
 pub fn import_library_filter_presets(file_path: String) -> Result<Vec<Value>, String> {
+    read(&file_path)
+}
+
+/// Writes colour label sets (Plan item 155) to a JSON file.
+#[tauri::command]
+pub fn export_color_label_sets(presets: Vec<Value>, file_path: String) -> Result<(), String> {
+    write(COLOR_LABEL_SET_FORMAT, presets, &file_path)
+}
+
+/// Reads the sets of a colour label set file; the Label Sets dialog cleans every one.
+#[tauri::command]
+pub fn import_color_label_sets(file_path: String) -> Result<Vec<Value>, String> {
     read(&file_path)
 }
 

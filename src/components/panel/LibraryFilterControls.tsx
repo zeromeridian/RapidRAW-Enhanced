@@ -17,7 +17,8 @@ import { useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useUIStore } from '../../store/useUIStore';
 import { useLibraryActions } from '../../hooks/useLibraryActions';
-import { COLOR_LABELS } from '../../utils/adjustments';
+import { COLOR_LABELS, isColorLabelSlot } from '../../utils/colorLabels';
+import { useColorLabels } from '../../hooks/useColorLabels';
 import { IMAGE_FLAG_FILTER_OPTIONS } from '../../utils/imageFlags';
 import { ImageFlagIcon } from '../ui/ImageFlagBadge';
 import { TOOLBAR_ICON_SIZE } from '../ui/Toolbar';
@@ -77,17 +78,14 @@ function useExpandedWidth(onExpandedWidthChange?: (width: number) => void) {
   return contentRef;
 }
 
-/** Localized name of a color label, or of the "no label" choice. */
+/** The active label set's name of a colour label slot, or the "no label" choice's name. */
 function useColorLabel() {
   const { t } = useTranslation();
+  const { slotName } = useColorLabels();
   return useCallback(
     (name: string) =>
-      name === 'none'
-        ? t('library.header.viewOptions.noLabel')
-        : t(`contextMenus.colors.${name}`, {
-            defaultValue: name.charAt(0).toUpperCase() + name.slice(1),
-          }),
-    [t],
+      name === 'none' ? t('library.header.viewOptions.noLabel') : isColorLabelSlot(name) ? slotName(name) : name,
+    [slotName, t],
   );
 }
 

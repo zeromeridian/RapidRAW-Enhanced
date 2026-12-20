@@ -60,6 +60,8 @@ interface NamedPresetBarProps<P extends NamedPreset> {
   isDirty: boolean;
   /** False until the presets can be read (they are cleaned against data still loading). */
   isReady?: boolean;
+  /** False while the current setup has a problem that keeps it from being saved (Save as New and Update). */
+  canSave?: boolean;
   /** Keeps a new list of presets (in the app settings). */
   onPresetsChange(presets: Array<P>): void;
   onLoad(preset: P): void;
@@ -93,6 +95,7 @@ export default function NamedPresetBar<P extends NamedPreset>({
   selected,
   isDirty,
   isReady = true,
+  canSave = true,
   onPresetsChange,
   onLoad,
   onSaved,
@@ -184,6 +187,7 @@ export default function NamedPresetBar<P extends NamedPreset>({
       {
         label: t('editor.blendPad.presets.saveAsNew'),
         icon: Save,
+        disabled: !canSave,
         onClick: () => setNameModal({ kind: 'save' }),
       },
       {
@@ -249,7 +253,7 @@ export default function NamedPresetBar<P extends NamedPreset>({
       <button
         className={buttonClass}
         data-tooltip={canUpdate ? t('editor.blendPad.presets.update') : labels.save}
-        disabled={!isReady}
+        disabled={!isReady || !canSave}
         onClick={() => (canUpdate ? handleUpdate() : setNameModal({ kind: 'save' }))}
         type="button"
       >

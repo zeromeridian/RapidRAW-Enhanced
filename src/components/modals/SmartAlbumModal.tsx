@@ -14,7 +14,7 @@ import { useLibraryStore } from '../../store/useLibraryStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import type { SmartAlbumEditorState } from '../../store/useUIStore';
 import { useMetadataFilterLabels } from '../panel/library/MetadataFilterBar';
-import { COLOR_LABELS } from '../../utils/adjustments';
+import { COLOR_LABELS } from '../../utils/colorLabels';
 import { formatShutter, parseShutter } from '../../utils/exifValues';
 import { IMAGE_FLAG_FILTER_OPTIONS, ImageFlag } from '../../utils/imageFlags';
 import { isAiTag } from '../../utils/keywords';

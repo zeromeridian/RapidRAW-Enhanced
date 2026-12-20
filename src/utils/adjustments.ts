@@ -570,11 +570,6 @@ export interface AiPatch {
   visible: boolean;
 }
 
-export interface Color {
-  color: string;
-  name: string;
-}
-
 interface ColorGradingProps {
   [index: string]: number | HueSatLum;
   balance: number;
@@ -920,14 +915,6 @@ export interface SectionVisibility {
   /** Zone Color Grading's own panel, not an Adjustments section; Rust checks it as `is_visible("zoneTint")`. */
   zoneTint: boolean;
 }
-
-export const COLOR_LABELS: Array<Color> = [
-  { name: 'red', color: '#ef4444' },
-  { name: 'yellow', color: '#facc15' },
-  { name: 'green', color: '#4ade80' },
-  { name: 'blue', color: '#60a5fa' },
-  { name: 'purple', color: '#a78bfa' },
-];
 
 const INITIAL_COLOR_GRADING: ColorGradingProps = {
   balance: 0,

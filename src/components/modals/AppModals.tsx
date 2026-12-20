@@ -8,6 +8,7 @@ import { useSettingsStore } from '../../store/useSettingsStore';
 import { useProcessStore } from '../../store/useProcessStore';
 import { useEditorStore } from '../../store/useEditorStore';
 import CopyPasteSettingsModal from './CopyPasteSettingsModal';
+import LabelSetsModal from './LabelSetsModal';
 import PanoramaModal from './PanoramaModal';
 import HdrModal from './HdrModal';
 import NegativeConversionModal from './NegativeConversionModal';
@@ -70,6 +71,7 @@ export default function AppModals(props: AppModalsProps) {
     isRenameFileModalOpen,
     isImportModalOpen,
     isCopyPasteSettingsModalOpen,
+    isLabelSetsModalOpen,
     folderActionTarget,
     renameTargetPaths,
     importSourcePaths,
@@ -98,6 +100,7 @@ export default function AppModals(props: AppModalsProps) {
       isRenameFileModalOpen: state.isRenameFileModalOpen,
       isImportModalOpen: state.isImportModalOpen,
       isCopyPasteSettingsModalOpen: state.isCopyPasteSettingsModalOpen,
+      isLabelSetsModalOpen: state.isLabelSetsModalOpen,
       folderActionTarget: state.folderActionTarget,
       renameTargetPaths: state.renameTargetPaths,
       importSourcePaths: state.importSourcePaths,
@@ -200,6 +203,7 @@ export default function AppModals(props: AppModalsProps) {
           handleSettingsChange({ ...appSettings, copyPasteSettings: newSettings } as AppSettings)
         }
       />
+      <LabelSetsModal isOpen={isLabelSetsModalOpen} onClose={() => setUI({ isLabelSetsModalOpen: false })} />
       <PanoramaModal
         error={panoramaModalState.error}
         finalImageBase64={panoramaModalState.finalImageBase64}

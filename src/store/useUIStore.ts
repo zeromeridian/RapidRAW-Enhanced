@@ -219,6 +219,8 @@ interface UIState {
   renameTargetPaths: Array<string>;
   isImportModalOpen: boolean;
   isCopyPasteSettingsModalOpen: boolean;
+  /** Metadata → Label Sets… (Plan item 155). */
+  isLabelSetsModalOpen: boolean;
   importTargetFolder: string | null;
   importSourcePaths: Array<string>;
   folderActionTarget: string | null;
@@ -279,6 +281,7 @@ export const isModalOpen = (ui: UIState) =>
   ui.isRenameFileModalOpen ||
   ui.isImportModalOpen ||
   ui.isCopyPasteSettingsModalOpen ||
+  ui.isLabelSetsModalOpen ||
   ui.confirmModalState.isOpen ||
   ui.panoramaModalState.isOpen ||
   ui.cullingModalState.isOpen ||
@@ -333,6 +336,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   renameTargetPaths: [],
   isImportModalOpen: false,
   isCopyPasteSettingsModalOpen: false,
+  isLabelSetsModalOpen: false,
   importTargetFolder: null,
   importSourcePaths: [],
   folderActionTarget: null,

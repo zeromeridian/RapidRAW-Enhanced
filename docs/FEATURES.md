@@ -463,6 +463,13 @@ details are in `RELEASE_NOTES.MD`.
   and subfolders, File Naming with taken names, Metadata), and the
   example path with Start Import in a bottom bar.
 - Caps Lock auto-advance after applying ratings, color labels, or flags.
+- Color label sets: the five label colours get names from a set (built
+  in: Default, Review Status, Bridge Default; user sets saved, renamed,
+  exported and imported in Metadata → Label Sets…, switched from the
+  Library header). Unlike Lightroom Classic, a photo stores its colour,
+  so switching sets changes only the names shown and the name written to
+  `xmp:Label`. A label matching no colour is a Custom label, shown as a
+  white chip with its text.
 - Main Settings access from both Library and Develop. The Settings window
   has ten pages listed down the left (Interface, Library, Editor, Tagging,
   Processing, AI, Export, Storage, Shortcuts, About), one line per setting
@@ -1314,9 +1321,11 @@ details are in `RELEASE_NOTES.MD`.
   Keywords are written and read in Lightroom Classic's format, including the
   keyword hierarchy; keywords from other applications become user keywords,
   and AI keywords stay distinguishable between ThisIsRAW installations.
-  Colour label names in other languages (Rot, Lila, 赤 …) are read as their
-  colour and written back in English; any other label text is kept exactly
-  as written.
+  Colour labels are written as the active label set's name in `xmp:Label`
+  plus the colour itself in ThisIsRAW's namespace, which wins when read
+  back. Names from any label set and colour names in other languages
+  (Rot, Lila, 赤 …) are read as their colour; a text found on two colours
+  is marked for review; any other label text is kept exactly as written.
   XMP that Lightroom Classic embeds in JPEG, TIFF, DNG, and PNG files is read
   too (never written): when a folder opens it is imported again only after
   the file changes, and it wins over an older sidecar. As in Lightroom

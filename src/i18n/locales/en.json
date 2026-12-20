@@ -316,6 +316,32 @@
       "zones": "Zones {{zones}}"
     }
   },
+  "colorLabels": {
+    "custom": "Custom: {{text}}",
+    "dialog": {
+      "deleteMessage": "Delete the label set \"{{name}}\"? Photos keep their labels.",
+      "deleteTitle": "Delete Label Set",
+      "description": "A label set names the five color labels. Switching sets changes only the names shown and the name written to the XMP; every photo keeps its color.",
+      "done": "Done",
+      "duplicate": "\"{{name}}\" names more than one color. Give each color its own name to save the set.",
+      "fileName": "Label Sets",
+      "imported": "Imported {{count}} label sets.",
+      "importNone": "The file has no label sets.",
+      "misnamed": "\"{{name}}\" is the name of {{other}}, but it labels {{color}}. Other apps may read it as {{other}}.",
+      "nameConflict": "A label set with this name already exists.",
+      "placeholder": "Label set",
+      "renameTitle": "Rename Label Set",
+      "save": "Save as Label Set",
+      "saveTitle": "Save Label Set",
+      "title": "Label Sets"
+    },
+    "sets": {
+      "bridgeDefault": "Bridge Default",
+      "default": "Default",
+      "reviewStatus": "Review Status"
+    },
+    "switcher": "Color label set"
+  },
   "contextMenus": {
     "album": {
       "emptyGroup": "(Empty Group)"
@@ -2568,6 +2594,7 @@
       "keyboardShortcuts": "Keyboard Shortcuts…",
       "keyword": "Keyword {{number}}",
       "keywords": "Keyword Set",
+      "labelSets": "Label Sets…",
       "leftPanel": "Left Panel",
       "libraryModule": "Library",
       "lightsOut": "Lights Out",

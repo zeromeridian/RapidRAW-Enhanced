@@ -5,6 +5,28 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.18.0-dev-label-sets — 2026-12-20
+
+### Library
+
+- Color label sets: name the five color labels your way. Pick a set in
+  the new switcher in the Library header, or open Metadata → Label
+  Sets… to create, edit, rename, delete, export and import sets.
+  Default, Review Status (Lightroom Classic) and Bridge Default are
+  built in.
+- Switching sets never changes a photo's label: every photo keeps its
+  color, and only the names shown and the name written to the XMP
+  change. Lightroom Classic changes the labels when you switch sets;
+  ThisIsRAW does not.
+- Labels show the set's names in tooltips, menus, the Metadata panel,
+  the bottom toolbar, the culling view and the list view.
+- Labels written by Lightroom Classic's Review Status set or by Bridge
+  now read as their colors instead of white custom labels.
+- A label that matches no color is kept exactly as written and shows as
+  a white chip with its text.
+- ThisIsRAW also saves the color itself in the XMP, so a label keeps its
+  color even if another app renames it.
+
 ## 2.17.0-dev-noise-reduction — 2026-12-19
 
 ### Develop

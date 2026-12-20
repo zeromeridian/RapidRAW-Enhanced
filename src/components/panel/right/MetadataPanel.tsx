@@ -5,8 +5,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Invokes, SelectedImage } from '../../ui/AppProperties';
-import { COLOR_LABELS, Color } from '../../../utils/adjustments';
 import Text from '../../ui/Text';
+import CustomLabelChip from '../../ui/CustomLabelChip';
 import PanelHeader from '../../ui/PanelHeader';
 import KeywordChipLabel from '../../ui/KeywordChipLabel';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
@@ -16,6 +16,7 @@ import { useLibraryStore } from '../../../store/useLibraryStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useProcessStore } from '../../../store/useProcessStore';
 import { useLibraryActions } from '../../../hooks/useLibraryActions';
+import { useColorLabels } from '../../../hooks/useColorLabels';
 import { isLutNotSaved, useLutFingerprints } from '../../../hooks/useLuts';
 import { getDisplayFilename } from '../../../utils/outputNaming';
 import { getImageDimensions } from '../../../utils/imageDimensions';
@@ -392,9 +393,8 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
     return { cameraGridSettings, cameraName, lensSetting, gpsData, otherExifEntries };
   }, [selectedImage?.exif, t]);
 
-  const currentColor = useMemo(() => {
-    return tags.find((tag: string) => tag.startsWith('color:'))?.substring(6) || null;
-  }, [tags]);
+  const colorLabels = useColorLabels();
+  const colorLabel = colorLabels.labelOf(tags);
 
   const currentTags = useMemo(() => {
     return tags
@@ -715,7 +715,7 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
                               onClick={() => handleSetColorLabel(null, targetPaths)}
                               className={clsx(
                                 'w-5 h-5 rounded-full flex items-center justify-center transition-all hover:scale-110',
-                                currentColor === null
+                                colorLabel === null
                                   ? 'ring-2 ring-text-secondary ring-offset-1 ring-offset-bg-primary'
                                   : 'opacity-50 hover:opacity-100 hover:ring-2 hover:ring-text-secondary/20',
                               )}
@@ -723,22 +723,28 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
                             >
                               <X size={12} className="text-text-tertiary" />
                             </button>
-                            {COLOR_LABELS.map((color: Color) => (
+                            {colorLabels.slots.map(({ slot, color, name }) => (
                               <button
-                                key={color.name}
-                                onClick={() => handleSetColorLabel(color.name, targetPaths)}
+                                key={slot}
+                                onClick={() => handleSetColorLabel(slot, targetPaths)}
                                 className={clsx(
                                   'w-5 h-5 rounded-full transition-all hover:scale-110',
-                                  currentColor === color.name
+                                  colorLabel?.slot === slot
                                     ? 'ring-2 ring-white ring-offset-1 ring-offset-bg-primary'
                                     : 'hover:ring-2 hover:ring-white/20',
                                 )}
-                                style={{ backgroundColor: color.color }}
-                                data-tooltip={color.name}
+                                style={{ backgroundColor: color }}
+                                data-tooltip={name}
                               >
-                                {currentColor === color.name && <Check size={12} className="text-black/50 mx-auto" />}
+                                {colorLabel?.slot === slot && <Check size={12} className="text-black/50 mx-auto" />}
                               </button>
                             ))}
+                            {colorLabel && colorLabel.slot === null && (
+                              <CustomLabelChip
+                                label={colorLabel}
+                                className="w-5 h-5 ring-2 ring-white ring-offset-1 ring-offset-bg-primary"
+                              />
+                            )}
                           </div>
                         </div>
                         <div>

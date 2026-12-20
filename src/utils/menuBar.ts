@@ -1,6 +1,7 @@
 import type { PhotoCommand } from '../hooks/usePhotoCommands';
 import { KEYBIND_DEFINITIONS, getEffectiveCombo } from './keyboardUtils';
 import { KEYWORD_SET_SIZE } from './keywords';
+import { COLOR_LABEL_SLOTS, type ColorLabelSlot } from './colorLabels';
 
 /**
  * The menu bar (Plan item 69, `docs/MENU_BAR_PLAN.md`): Lightroom Classic-style menus that run the
@@ -26,6 +27,7 @@ export type MenuCommand =
   | 'filmstrip'
   | 'focusPoint'
   | 'keyboardShortcuts'
+  | 'labelSets'
   | 'leftPanel'
   | 'lensGeometry'
   | 'lutStudioAddPhotos'
@@ -92,7 +94,14 @@ export const IN_APP_NATIVE_ITEMS: ReadonlySet<NativeMenuItem> = new Set([
 ]);
 
 type MenuEntryKind =
-  | { kind: 'action'; action: string; label: string; labelOptions?: Record<string, unknown> }
+  | {
+      kind: 'action';
+      action: string;
+      label: string;
+      labelOptions?: Record<string, unknown>;
+      /** A colour label entry: named by the active label set instead of `label` (Plan item 155). */
+      colorLabelSlot?: ColorLabelSlot;
+    }
   | { kind: 'command'; command: MenuCommand; label: string }
   | { kind: 'native'; item: NativeMenuItem }
   | { kind: 'options'; source: MenuOptionSource }
@@ -127,7 +136,12 @@ const onOtherPlatforms = (...entries: MenuEntry[]): MenuEntry[] =>
   entries.map((entry) => ({ ...entry, otherPlatformsOnly: true }));
 const submenu = (label: string, entries: MenuEntry[]): MenuEntry => ({ kind: 'submenu', label, entries });
 
-const COLOR_LABEL_ACTIONS = ['red', 'yellow', 'green', 'blue', 'purple'] as const;
+const colorLabelAction = (slot: ColorLabelSlot): MenuEntry => ({
+  kind: 'action',
+  action: `color_label_${slot}`,
+  label: `contextMenus.colors.${slot}`,
+  colorLabelSlot: slot,
+});
 
 export const MENU_BAR: MenuDefinition[] = [
   {
@@ -298,7 +312,7 @@ export const MENU_BAR: MenuDefinition[] = [
       ]),
       submenu('contextMenus.editor.colorLabel', [
         action('color_label_none', 'contextMenus.editor.noLabel'),
-        ...COLOR_LABEL_ACTIONS.map((color) => action(`color_label_${color}`, `contextMenus.colors.${color}`)),
+        ...COLOR_LABEL_SLOTS.map(colorLabelAction),
       ]),
       submenu('menuBar.items.keywords', [
         ...Array.from({ length: KEYWORD_SET_SIZE }, (_, index) =>
@@ -342,6 +356,7 @@ export const MENU_BAR: MenuDefinition[] = [
     entries: [
       action('toggle_metadata', 'menuBar.items.metadataPanel'),
       command('taggingPanel', 'menuBar.items.taggingPanel'),
+      command('labelSets', 'menuBar.items.labelSets'),
       SEPARATOR,
       command('readXmp', 'menuBar.items.readXmp'),
     ],

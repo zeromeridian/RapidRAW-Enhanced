@@ -3189,6 +3189,8 @@ pub fn run() {
             preset_file::import_library_filter_presets,
             preset_file::export_export_presets,
             preset_file::import_export_presets,
+            preset_file::export_color_label_sets,
+            preset_file::import_color_label_sets,
             file_management::read_exif_for_paths,
             file_management::read_xmp_from_folder,
             lightroom_xmp::preview_lightroom_xmp_edits,

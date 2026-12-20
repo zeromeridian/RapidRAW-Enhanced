@@ -38,6 +38,10 @@ export function useAndroidBackHandler() {
         ui.setUI({ isCopyPasteSettingsModalOpen: false });
         return;
       }
+      if (ui.isLabelSetsModalOpen) {
+        ui.setUI({ isLabelSetsModalOpen: false });
+        return;
+      }
       if (ui.isCreateAlbumModalOpen) {
         ui.setUI({ isCreateAlbumModalOpen: false });
         return;

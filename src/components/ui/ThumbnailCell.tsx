@@ -1,9 +1,9 @@
 import { Blend, Hourglass, Layers, Maximize2, SlidersHorizontal, Star } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { COLOR_LABELS, Color } from '../../utils/adjustments';
 import { ImageFlag } from '../../utils/imageFlags';
 import { PairBadgePart, StackMemberPosition, StackVisualInfo } from '../../utils/imageGrouping';
+import { useColorLabels } from '../../hooks/useColorLabels';
 import { toggleStacksOfPaths } from '../../hooks/useLibraryActions';
 import { useProcessStore } from '../../store/useProcessStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
@@ -124,8 +124,7 @@ export function ThumbnailBadges({
   const { t } = useTranslation();
   const displayEditIcon = useSettingsStore((s) => s.appSettings?.displayEditIcon ?? true);
 
-  const colorTag = tags?.find((tag) => tag.startsWith('color:'))?.substring(6);
-  const colorLabel = COLOR_LABELS.find((c: Color) => c.name === colorTag);
+  const colorLabel = useColorLabels().labelOf(tags);
 
   const hasEditIcon = isEdited && displayEditIcon;
   const hasLutIcon = unsavedLutName !== undefined;
@@ -176,7 +175,10 @@ export function ThumbnailBadges({
             <Blend size={12} />
           </div>
 
-          <div className={clsx('justify-center shrink-0', badgeSlotClass(hasColorLabel, 'max-w-3', hasIconBefore))}>
+          <div
+            className={clsx('justify-center shrink-0', badgeSlotClass(hasColorLabel, 'max-w-3', hasIconBefore))}
+            data-tooltip={colorLabel?.name}
+          >
             <div
               className="w-3 h-3 rounded-full transition-colors duration-200"
               style={{ backgroundColor: colorLabel ? colorLabel.color : 'transparent' }}

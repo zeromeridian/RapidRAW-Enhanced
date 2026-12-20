@@ -53,7 +53,9 @@ import { getZoomPixelSize, useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useUIStore } from '../../store/useUIStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
-import { COLOR_LABELS } from '../../utils/adjustments';
+import { storedColorLabel } from '../../utils/colorLabels';
+import { useColorLabels } from '../../hooks/useColorLabels';
+import CustomLabelChip from '../ui/CustomLabelChip';
 import { applyBatchEditToPaths } from '../../hooks/useEditorActions';
 import { runShortcutAction } from '../../hooks/useKeyboardShortcuts';
 import { findImageStack, findToggleTargetStack, unstackImagePaths } from '../../utils/imageStacks';
@@ -79,6 +81,7 @@ import { SidePanelToggles } from './SidePanelToggles';
 import { useIsTitleBarShown } from '../../window/TitleBar';
 import {
   COLOR_TOOLBAR_IDS,
+  COLOR_TOOLBAR_ID_OF_SLOT,
   CONTEXT_LAYOUTS,
   COPY_TOOLBAR_IDS,
   FILTER_TOOLBAR_IDS,
@@ -226,6 +229,7 @@ export default function BottomBar({
   groupBadgeInfo,
 }: BottomBarProps) {
   const { t } = useTranslation();
+  const colorLabels = useColorLabels();
   const { displaySize, zoomPixelWidth } = useEditorStore(
     useShallow((state) => ({
       displaySize: state.displaySize,
@@ -376,12 +380,14 @@ export default function BottomBar({
     const image =
       imageList.find((candidate) => candidate.path === path) ||
       allLibraryImages.find((candidate) => candidate.path === path);
-    return image?.tags?.find((tag) => tag.startsWith('color:'))?.slice(6) || null;
+    return storedColorLabel(image?.tags);
   });
   const activeColor: string | null | undefined =
     selectedColors.length > 0 && selectedColors.every((color) => color === selectedColors[0])
       ? selectedColors[0]
       : undefined;
+  // A Custom label every selected photo shares shows as a white chip beside the colours.
+  const activeCustomLabel = activeColor ? colorLabels.labelOf(firstProductivityImage?.tags) : null;
   const activeFlag = getImageFlag(firstProductivityImage?.tags);
   const rejectedInCurrentFolder = getRejectedPathsForLoadedFolder(allLibraryImages, currentFolderPath);
   const imageStacks = appSettings?.imageStacks || [];
@@ -427,10 +433,7 @@ export default function BottomBar({
     isToolbarGroupVisible(SETTINGS_TOOLBAR_IDS) || (!!onReset && isToolbarItemVisible('resetSettings'));
   const toolbarItems = [
     { id: 'rating', label: t('contextMenus.editor.rating') },
-    ...COLOR_LABELS.map((color) => ({
-      id: `color${color.name.charAt(0).toUpperCase()}${color.name.slice(1)}`,
-      label: String(t(`contextMenus.colors.${color.name}` as never)),
-    })),
+    ...colorLabels.slots.map(({ slot, name }) => ({ id: COLOR_TOOLBAR_ID_OF_SLOT[slot], label: name })),
     { id: 'colorNone', label: t('editor.metadata.organization.none') },
     { id: 'flagRejected', label: t('flags.rejected') },
     { id: 'flagSelected', label: t('flags.selected') },
@@ -685,23 +688,29 @@ export default function BottomBar({
       id: 'colors',
       node: (
         <div className="flex items-center gap-1.5">
-          {COLOR_LABELS.map((color) => {
-            const itemId = `color${color.name.charAt(0).toUpperCase()}${color.name.slice(1)}`;
+          {colorLabels.slots.map(({ slot, color, name }) => {
+            const itemId = COLOR_TOOLBAR_ID_OF_SLOT[slot];
             if (!isToolbarItemVisible(itemId)) return null;
             return (
               <button
-                key={color.name}
+                key={slot}
                 className={clsx(
                   'w-4 h-4 rounded-full transition-transform hover:scale-110 disabled:cursor-not-allowed disabled:opacity-40',
-                  activeColor === color.name && 'ring-2 ring-white ring-offset-1 ring-offset-bg-primary',
+                  activeColor === slot && 'ring-2 ring-white ring-offset-1 ring-offset-bg-primary',
                 )}
                 disabled={unavailableItems[itemId]}
-                onClick={() => void onSetColorLabel(color.name, productivityPaths)}
-                style={{ backgroundColor: color.color }}
-                data-tooltip={String(t(`contextMenus.colors.${color.name}` as never))}
+                onClick={() => void onSetColorLabel(slot, productivityPaths)}
+                style={{ backgroundColor: color }}
+                data-tooltip={name}
               />
             );
           })}
+          {activeCustomLabel?.slot === null && (
+            <CustomLabelChip
+              label={activeCustomLabel}
+              className="w-4 h-4 ring-2 ring-white ring-offset-1 ring-offset-bg-primary"
+            />
+          )}
           {isToolbarItemVisible('colorNone') && (
             <button
               className={clsx(

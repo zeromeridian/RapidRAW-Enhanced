@@ -29,10 +29,11 @@ import { useProcessStore } from '../../../store/useProcessStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useLibraryStore } from '../../../store/useLibraryStore';
 import { useLibraryActions } from '../../../hooks/useLibraryActions';
+import { useColorLabels } from '../../../hooks/useColorLabels';
 import { setCullingCommands } from '../../../hooks/useKeyboardShortcuts';
 import { TOOLBAR_ICON_SIZE, ToolbarDivider, toolbarButtonClass } from '../../ui/Toolbar';
 import { UI_STATE_RANGES, clampUiState, currentUiState, rememberUiState } from '../../../utils/uiState';
-import { COLOR_LABELS, Color } from '../../../utils/adjustments';
+import CustomLabelChip from '../../ui/CustomLabelChip';
 import { getImageFlag, isImageFlagTag } from '../../../utils/imageFlags';
 import { RejectedDim, thumbnailStateClass } from '../../ui/ThumbnailCell';
 import { USER_TAG_PREFIX, isSameKeyword, parseKeywordPath } from '../../../utils/keywords';
@@ -187,13 +188,9 @@ function CullingPreview({
   const [fitScale, setFitScale] = useState<number | null>(null);
   const { handleRate, handleSetColorLabel, handleTagsChanged } = useLibraryActions();
 
-  const currentColor = useMemo(() => {
-    return image.tags?.find((t) => t.startsWith('color:'))?.substring(6) || null;
-  }, [image.tags]);
-
-  const colorLabel = useMemo(() => {
-    return COLOR_LABELS.find((c: Color) => c.name === currentColor) || null;
-  }, [currentColor]);
+  const colorLabels = useColorLabels();
+  const colorLabel = colorLabels.labelOf(image.tags);
+  const currentColor = colorLabel?.slot ?? null;
 
   const displayEditIcon = useSettingsStore((s) => s.appSettings?.displayEditIcon ?? true);
   const showEditIcon = image.is_edited && displayEditIcon;
@@ -762,7 +759,7 @@ function CullingPreview({
                   onClick={() => handleSetColorLabel(null, [image.path])}
                   className={clsx(
                     'w-5 h-5 rounded-full flex items-center justify-center transition-all hover:scale-110',
-                    currentColor === null
+                    colorLabel === null
                       ? 'ring-2 ring-white/50 ring-offset-1 ring-offset-bg-primary'
                       : 'opacity-50 hover:opacity-100 hover:ring-2 hover:ring-white/30',
                   )}
@@ -770,22 +767,28 @@ function CullingPreview({
                 >
                   <X size={12} className="text-white/50" />
                 </button>
-                {COLOR_LABELS.map((color: Color) => (
+                {colorLabels.slots.map(({ slot, color, name }) => (
                   <button
-                    key={color.name}
-                    onClick={() => handleSetColorLabel(color.name, [image.path])}
+                    key={slot}
+                    onClick={() => handleSetColorLabel(slot, [image.path])}
                     className={clsx(
                       'w-5 h-5 rounded-full transition-all hover:scale-110',
-                      currentColor === color.name
+                      currentColor === slot
                         ? 'ring-2 ring-white ring-offset-1 ring-offset-bg-primary'
                         : 'hover:ring-2 hover:ring-white/30',
                     )}
-                    style={{ backgroundColor: color.color }}
-                    data-tooltip={color.name}
+                    style={{ backgroundColor: color }}
+                    data-tooltip={name}
                   >
-                    {currentColor === color.name && <Check size={12} className="text-black/50 mx-auto" />}
+                    {currentColor === slot && <Check size={12} className="text-black/50 mx-auto" />}
                   </button>
                 ))}
+                {colorLabel && colorLabel.slot === null && (
+                  <CustomLabelChip
+                    label={colorLabel}
+                    className="w-5 h-5 ring-2 ring-white ring-offset-1 ring-offset-bg-primary"
+                  />
+                )}
               </div>
             </div>
 
@@ -889,7 +892,10 @@ function CullingPreview({
             )}
 
             {colorLabel && (
-              <div className={clsx('flex items-center justify-center shrink-0', showEditIcon && 'ml-1.5')}>
+              <div
+                className={clsx('flex items-center justify-center shrink-0', showEditIcon && 'ml-1.5')}
+                data-tooltip={colorLabel.name}
+              >
                 <div
                   className="w-3 h-3 rounded-full transition-colors duration-200"
                   style={{ backgroundColor: colorLabel.color }}

@@ -52,6 +52,7 @@ import {
   runShortcutAction,
   setMenuCommandSource,
 } from './useKeyboardShortcuts';
+import { useColorLabels } from './useColorLabels';
 import { getActionPaths } from './useLibraryActions';
 import type { PathCommand, PhotoCommand } from './usePhotoCommands';
 
@@ -185,6 +186,12 @@ export function useMenuBar({
   const isDevelop = useEditorStore((state) => Boolean(state.selectedImage));
   const isLutStudio = useUIStore((state) => state.activeView === 'lutStudio');
   const view: MenuView = isLutStudio ? 'lutStudio' : isDevelop ? 'develop' : 'library';
+  // The Color Label items show the active label set's names (Plan item 155).
+  const { slotName } = useColorLabels();
+  const actionLabel = (entry: Extract<MenuEntry, { kind: 'action' }>) =>
+    entry.colorLabelSlot
+      ? slotName(entry.colorLabelSlot)
+      : String(t(entry.label as ParseKeys, entry.labelOptions as never));
 
   // The right-click menus' photo commands act on the selection, as the keys do.
   const photoMenuCommands = Object.fromEntries(
@@ -307,6 +314,10 @@ export function useMenuBar({
       () => true,
       (albumId) => void stopPublishing(albumId),
     ),
+    labelSets: {
+      canRun: () => true,
+      run: () => useUIStore.getState().setUI({ isLabelSetsModalOpen: true }),
+    },
     taggingPanel: {
       canRun: () => true,
       run: () => {
@@ -458,7 +469,7 @@ export function useMenuBar({
           break;
         case 'action':
           item = await addToggle(
-            String(t(entry.label as ParseKeys, entry.labelOptions as never)),
+            actionLabel(entry),
             () => canRunShortcutAction(entry.action),
             () => runAction(entry.action),
             { accelerator: getMenuAccelerator(entry.action, keybinds, osPlatform) },
@@ -554,7 +565,7 @@ export function useMenuBar({
       // The next menu bar replaces this one in the system; only the handles are freed here.
       [...created, ...optionMenus.flatMap((entry) => entry.resources)].forEach((resource) => void resource.close());
     };
-  }, [osPlatform, view, keybinds, i18n.language, t]);
+  }, [osPlatform, view, keybinds, i18n.language, t, slotName]);
 
   // Windows and Linux: the title bar's menus, their entries built from the app's state when one opens.
   const hasInAppMenus = osPlatform === 'linux' || osPlatform === 'windows';
@@ -577,7 +588,7 @@ export function useMenuBar({
         return { label: t(entry.label as ParseKeys), submenu: toOptions(entry.entries) };
       case 'action':
         return {
-          label: String(t(entry.label as ParseKeys, entry.labelOptions as never)),
+          label: actionLabel(entry),
           disabled: !canRunShortcutAction(entry.action),
           shortcut: formatActionCombo(entry.action, keybinds, osPlatform) || undefined,
           onClick: () => runShortcutAction(entry.action),

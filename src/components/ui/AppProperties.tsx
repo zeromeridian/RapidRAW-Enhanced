@@ -2,6 +2,7 @@ import { ExportPreset } from './ExportImportProperties';
 import { Adjustments, CopyPasteSettings } from '../../utils/adjustments';
 import { ToneCurvePreset } from '../../utils/toneCurvePresets';
 import { KeywordSet } from '../../utils/keywords';
+import type { ColorLabelSet } from '../../utils/colorLabels';
 import type { MetadataField, MetadataPicks } from '../../utils/metadataFilter';
 import type { LibraryRuleSet } from '../../utils/libraryRules';
 import { ToolType } from '../panel/right/Masks';
@@ -179,6 +180,8 @@ export enum Invokes {
   ImportLibraryFilterPresets = 'import_library_filter_presets',
   ExportExportPresets = 'export_export_presets',
   ImportExportPresets = 'import_export_presets',
+  ExportColorLabelSets = 'export_color_label_sets',
+  ImportColorLabelSets = 'import_color_label_sets',
   ExportFilenameTemplates = 'export_filename_templates',
   ImportFilenameTemplates = 'import_filename_templates',
   ExportImportPresets = 'export_import_presets',
@@ -556,6 +559,10 @@ export interface AppSettings {
   folderTreeSort?: FolderTreeSort;
   keywordSets?: KeywordSet[];
   activeKeywordSet?: string | null;
+  /** The user's colour label sets (Plan item 155); the built-in ones are not stored. `utils/colorLabels.ts`. */
+  colorLabelSets?: ColorLabelSet[];
+  /** The id of the colour label set in use; unset or unknown is the default set. */
+  activeColorLabelSet?: string | null;
   libraryDisplayMode?: LibraryDisplayMode;
   /** The metadata filter bar's columns, left to right; absent gives `DEFAULT_METADATA_COLUMNS`. */
   libraryFilterColumns?: MetadataField[];

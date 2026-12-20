@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { COLOR_LABELS, Color } from '../../../utils/adjustments';
+import { useColorLabels } from '../../../hooks/useColorLabels';
 import { ThumbnailAspectRatio, ImageFile, ExifOverlay } from '../../ui/AppProperties';
 import Text from '../../ui/Text';
 import { TextColors, TextVariants, TextWeights, TEXT_COLOR_KEYS } from '../../../types/typography';
@@ -634,8 +634,7 @@ const ListItemComponent = ({
     });
   }, []);
 
-  const colorTag = tags?.find((t: string) => t.startsWith('color:'))?.substring(6);
-  const colorLabel = COLOR_LABELS.find((c: Color) => c.name === colorTag);
+  const colorLabel = useColorLabels().labelOf(tags);
   const imageFlag = getImageFlag(tags);
 
   const dateObj = new Date(modified > 1e11 ? modified : modified * 1000);
@@ -822,9 +821,7 @@ const ListItemComponent = ({
               style={{ backgroundColor: colorLabel.color }}
             />
             <Text variant={TextVariants.small} color={TextColors.secondary} className="truncate">
-              {t(`contextMenus.colors.${colorLabel.name}`, {
-                defaultValue: colorLabel.name.charAt(0).toUpperCase() + colorLabel.name.slice(1),
-              })}
+              {colorLabel.name}
             </Text>
           </div>
         )}

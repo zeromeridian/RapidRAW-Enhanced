@@ -1,5 +1,6 @@
 import type { CompareView } from '../components/ui/AppProperties';
 import { LibraryDisplayMode, Panel } from '../components/ui/AppProperties';
+import type { ColorLabelSlot } from './colorLabels';
 
 /**
  * The context-aware bottom toolbar (Plan item 158, `CONTEXT_TOOLBAR_PLAN.md`): with the setting on, each
@@ -38,6 +39,14 @@ export const COLOR_TOOLBAR_IDS = [
   'colorPurple',
   'colorNone',
 ] as const;
+/** The toolbar button of each colour label slot. */
+export const COLOR_TOOLBAR_ID_OF_SLOT: Record<ColorLabelSlot, (typeof COLOR_TOOLBAR_IDS)[number]> = {
+  red: 'colorRed',
+  yellow: 'colorYellow',
+  green: 'colorGreen',
+  blue: 'colorBlue',
+  purple: 'colorPurple',
+};
 export const SETTINGS_TOOLBAR_IDS = ['copySettings', 'pasteSettings', 'copyPasteSettings'] as const;
 export const FILTER_TOOLBAR_IDS = ['quickFilter', 'selectBy'] as const;
 const SIDE_PANEL_TOOLBAR_IDS = ['library', 'develop', 'lutStudio', 'metadata', 'tagging', 'export'] as const;

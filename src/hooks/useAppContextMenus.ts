@@ -90,7 +90,7 @@ import { getActiveFilterCriteria } from '../utils/libraryFilters';
 import { filterCriteriaToRules } from '../utils/libraryRules';
 import { AlbumTreeItem, getSmartAlbumPaths, saveSmartAlbums, smartAlbumParentId } from '../utils/smartAlbums';
 import { Status } from '../components/ui/ExportImportProperties';
-import { Color, COLOR_LABELS } from '../utils/adjustments';
+import { useColorLabels } from './useColorLabels';
 import TaggingSubMenu from '../context/TaggingSubMenu';
 import { useEditorActions } from './useEditorActions';
 import {
@@ -163,6 +163,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
     [photoCommands],
   );
   const { handleRate, handleRefinePhotos, handleSetColorLabel, handleTagsChanged } = useLibraryActions();
+  const colorLabels = useColorLabels();
 
   // The bottom bar's Delete Rejected Files, offered in the Library and Develop menus too (Plan item 68).
   const buildDeleteRejectedOption = useCallback((): Option => {
@@ -544,10 +545,10 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
           icon: Palette,
           submenu: [
             { label: t('contextMenus.editor.noLabel'), onClick: () => handleSetColorLabel(null) },
-            ...COLOR_LABELS.map((label: Color) => ({
-              label: t(`contextMenus.colors.${label.name}`),
-              color: label.color,
-              onClick: () => handleSetColorLabel(label.name),
+            ...colorLabels.slots.map(({ slot, color, name }) => ({
+              label: name,
+              color,
+              onClick: () => handleSetColorLabel(slot),
             })),
           ],
         },
@@ -584,6 +585,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       handleRate,
       handleSetColorLabel,
       handleTagsChanged,
+      colorLabels,
       showContextMenu,
       t,
     ],
@@ -877,10 +879,10 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
           icon: Palette,
           submenu: [
             { label: t('contextMenus.editor.noLabel'), onClick: () => handleSetColorLabel(null, finalSelection) },
-            ...COLOR_LABELS.map((label: Color) => ({
-              label: t(`contextMenus.colors.${label.name}`),
-              color: label.color,
-              onClick: () => handleSetColorLabel(label.name, finalSelection),
+            ...colorLabels.slots.map(({ slot, color, name }) => ({
+              label: name,
+              color,
+              onClick: () => handleSetColorLabel(slot, finalSelection),
             })),
           ],
         },
@@ -980,6 +982,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       handleRate,
       handleSetColorLabel,
       handleTagsChanged,
+      colorLabels,
       handleResetAdjustments,
       showContextMenu,
       props,
