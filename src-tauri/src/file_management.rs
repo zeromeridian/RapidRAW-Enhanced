@@ -678,10 +678,11 @@ mod output_naming_tests {
 
     use super::{
         DC_CREATOR, DC_RIGHTS, DC_SUBJECT, LOCAL_ONLY_ADJUSTMENT_KEYS, LR_HIERARCHICAL_SUBJECT,
-        XmpFolderRead, apply_preset_adjustments_to_path, collect_preset_batch_folder_paths,
-        compute_thumbnail_cache_hash, delete_files_from_disk_blocking, deletion_stem_for,
-        ensure_transfer_destination_free, extract_app_xmp_value, extract_xmp_array,
-        extract_xmp_stack, find_all_associated_files, generate_filename_from_template,
+        XmpFolderRead, apply_preset_adjustments_to_path, apply_xmp_label,
+        collect_preset_batch_folder_paths, compute_thumbnail_cache_hash,
+        delete_files_from_disk_blocking, deletion_stem_for, ensure_transfer_destination_free,
+        extract_app_xmp_value, extract_xmp_array, extract_xmp_label, extract_xmp_stack,
+        find_all_associated_files, generate_filename_from_template,
         import_rapidraw_sidecars_blocking, is_sidecar_of, names_by_folder, parse_sidecar_filename,
         parse_virtual_path, photo_sidecars, read_xmp_from_folder_blocking,
         sanitize_filename_suffix, set_app_xmp_value, sync_metadata_from_xmp, sync_metadata_to_xmp,
@@ -1149,6 +1150,109 @@ mod output_naming_tests {
         let xmp = fs::read_to_string(image.with_extension("xmp")).unwrap();
         assert!(!xmp.contains("<dc:subject"));
         assert!(!xmp.contains("<lr:hierarchicalSubject"));
+    }
+
+    /// Plan item 155: a slot travels as the set's name plus the ThisIsRAW slot, a Custom label
+    /// exactly as stored; neither becomes a keyword.
+    #[test]
+    fn colour_labels_round_trip_with_their_slot_and_custom_labels_exactly() {
+        let folder = tempfile::tempdir().unwrap();
+        let image = folder.path().join("image.jpg");
+        fs::write(&image, []).unwrap();
+        let written = |tags: &[&str]| {
+            let metadata = ImageMetadata {
+                tags: Some(tags.iter().map(|tag| tag.to_string()).collect()),
+                ..ImageMetadata::default()
+            };
+            let digests = sync_metadata_to_xmp(&image, &metadata, true).unwrap();
+            let xmp = fs::read_to_string(image.with_extension("xmp")).unwrap();
+            (digests.label, xmp)
+        };
+
+        let (label, xmp) = written(&["color:blue"]);
+        assert_eq!(label.as_deref(), Some("Blue"));
+        assert_eq!(extract_xmp_label(&xmp).as_deref(), Some("Blue"));
+        assert_eq!(
+            extract_app_xmp_value(&xmp, "Label").as_deref(),
+            Some("blue")
+        );
+        assert!(!xmp.contains("<dc:subject"));
+
+        let (label, xmp) = written(&["color:Client Pick"]);
+        assert_eq!(label.as_deref(), Some("Client Pick"));
+        assert_eq!(extract_xmp_label(&xmp).as_deref(), Some("Client Pick"));
+        assert_eq!(extract_app_xmp_value(&xmp, "Label"), None);
+        let mut imported = ImageMetadata::default();
+        sync_metadata_from_xmp(&image, &mut imported, true);
+        assert_eq!(imported.tags.unwrap(), ["color:Client Pick"]);
+        assert_eq!(imported.xmp_label.as_deref(), Some("Client Pick"));
+
+        let (label, xmp) = written(&[]);
+        assert_eq!(label, None);
+        assert_eq!(extract_xmp_label(&xmp), None);
+        assert_eq!(extract_app_xmp_value(&xmp, "Label"), None);
+    }
+
+    /// Plan item 155, decision 12: TIR's saved slot wins over a label another app changed.
+    #[test]
+    fn thisisraws_slot_wins_over_a_label_changed_elsewhere() {
+        let labels = crate::color_labels::ColorLabels::default();
+        let xmp = r#"<rdf:Description>
+ <xmp:Label>Red</xmp:Label>
+ <rr:Label xmlns:rr="https://colrbent.com/ns/this-is-raw/1.0/">blue</rr:Label>
+</rdf:Description>"#;
+        let mut tags = vec!["color:blue".to_string()];
+        let mut metadata = ImageMetadata::default();
+        assert!(apply_xmp_label(xmp, &mut tags, &mut metadata, &labels));
+        assert_eq!(tags, ["color:blue"]);
+        assert_eq!(metadata.xmp_label.as_deref(), Some("Red"));
+
+        // Without the slot, the text goes through the sets.
+        let xmp = "<rdf:Description><xmp:Label>to print</xmp:Label></rdf:Description>";
+        apply_xmp_label(xmp, &mut tags, &mut metadata, &labels);
+        assert_eq!(tags, ["color:purple"]);
+    }
+
+    /// Plan item 155, decision 11: a text two sets give different colours gets the fixed
+    /// order's colour and a marker, which a later different label drops.
+    #[test]
+    fn an_ambiguous_label_is_marked_until_the_label_changes() {
+        let mine = crate::color_labels::LabelSet {
+            id: "mine".to_string(),
+            name: "Mine".to_string(),
+            names: ["", "", "", "Select", ""].map(str::to_string).to_vec(),
+        };
+        let labels = crate::color_labels::ColorLabels::new(None, &[mine]);
+        let xmp = "<rdf:Description><xmp:Label>Select</xmp:Label></rdf:Description>";
+        let mut tags = Vec::new();
+        let mut metadata = ImageMetadata::default();
+        apply_xmp_label(xmp, &mut tags, &mut metadata, &labels);
+        assert_eq!(tags, ["color:blue"]);
+        let marker = crate::color_labels::AmbiguousLabel {
+            text: "Select".to_string(),
+            slot: "blue".to_string(),
+        };
+        assert_eq!(metadata.ambiguous_label.as_ref(), Some(&marker));
+
+        metadata.tags = Some(tags);
+        crate::color_labels::drop_stale_marker(&mut metadata);
+        assert_eq!(metadata.ambiguous_label.as_ref(), Some(&marker));
+        metadata.tags = Some(vec!["color:green".to_string()]);
+        crate::color_labels::drop_stale_marker(&mut metadata);
+        assert_eq!(metadata.ambiguous_label, None);
+    }
+
+    /// Plan item 155, decision 16: a Custom label stored in lowercase before item 145 gets its
+    /// exact text back from the XMP; one stored with its case is kept.
+    #[test]
+    fn an_old_lowercase_custom_label_takes_its_case_from_the_xmp() {
+        let labels = crate::color_labels::ColorLabels::default();
+        let xmp = "<rdf:Description><xmp:Label>Client Pick</xmp:Label></rdf:Description>";
+        for stored in ["color:client pick", "color:Client Pick"] {
+            let mut tags = vec!["user:berlin".to_string(), stored.to_string()];
+            apply_xmp_label(xmp, &mut tags, &mut ImageMetadata::default(), &labels);
+            assert_eq!(tags, ["user:berlin", "color:Client Pick"]);
+        }
     }
 
     #[test]
@@ -8417,6 +8521,62 @@ pub fn extract_xmp_label(content: &str) -> Option<String> {
     extract_xmp_text(content, "xmp:Label")
 }
 
+/// Reads a photo's label from its XMP into `tags` (its `color:` tag) and `metadata` (the
+/// ambiguous-label marker and the `xmp:Label` text read); `true` when `metadata` changed.
+/// The slot in the ThisIsRAW payload (`rr:Label`) wins, even when another app changed
+/// `xmp:Label` later (decision 12); otherwise `xmp:Label` goes through the label sets
+/// (`LABELS_PLAN.md`, read rules). An XMP without a label leaves the tags as they are.
+fn apply_xmp_label(
+    content: &str,
+    tags: &mut Vec<String>,
+    metadata: &mut ImageMetadata,
+    labels: &crate::color_labels::ColorLabels,
+) -> bool {
+    use crate::color_labels::{AmbiguousLabel, LabelRead, slot_of};
+
+    let xmp_label = extract_xmp_label(content);
+    let label = match extract_app_xmp_value(content, "Label")
+        .as_deref()
+        .and_then(slot_of)
+    {
+        Some(slot) => Some(LabelRead::Slot {
+            slot,
+            ambiguous: false,
+        }),
+        None => xmp_label.as_deref().and_then(|text| labels.read(text)),
+    };
+    let mut changed = false;
+    if let Some(label) = &label {
+        let label_tag = format!("{COLOR_TAG_PREFIX}{}", label.stored());
+        if !tags.contains(&label_tag) {
+            tags.retain(|t| !t.starts_with(COLOR_TAG_PREFIX));
+            tags.push(label_tag);
+            let ambiguous = match (label, &xmp_label) {
+                (
+                    LabelRead::Slot {
+                        slot,
+                        ambiguous: true,
+                    },
+                    Some(text),
+                ) => Some(AmbiguousLabel {
+                    text: text.trim().to_string(),
+                    slot: slot.to_string(),
+                }),
+                _ => None,
+            };
+            if metadata.ambiguous_label != ambiguous {
+                metadata.ambiguous_label = ambiguous;
+                changed = true;
+            }
+        }
+    }
+    if metadata.xmp_label != xmp_label {
+        metadata.xmp_label = xmp_label;
+        changed = true;
+    }
+    changed
+}
+
 /// A simple XMP property, written as an attribute or an element (`xmp:Label`), the element
 /// possibly with attributes of its own (an inline namespace).
 fn extract_xmp_text(content: &str, name: &str) -> Option<String> {
@@ -9016,7 +9176,6 @@ fn apply_xmp(content: &str, metadata: &mut ImageMetadata, force: bool) -> XmpApp
         changed = true;
     }
 
-    let xmp_label = extract_xmp_label(content);
     let (xmp_tags, xmp_subject) = extract_xmp_keyword_tags(content);
     let xmp_flag = extract_app_xmp_value(content, "Flag");
 
@@ -9030,13 +9189,12 @@ fn apply_xmp(content: &str, metadata: &mut ImageMetadata, force: bool) -> XmpApp
 
     merge_xmp_keyword_tags(&mut current_tags, &xmp_subject, &xmp_tags);
 
-    if let Some(label) = xmp_label {
-        let label_tag = crate::tagging::color_tag_from_xmp_label(&label);
-        if !current_tags.contains(&label_tag) {
-            current_tags.retain(|t| !t.starts_with(COLOR_TAG_PREFIX));
-            current_tags.push(label_tag);
-        }
-    }
+    changed |= apply_xmp_label(
+        content,
+        &mut current_tags,
+        metadata,
+        &crate::color_labels::current(),
+    );
 
     if let Some(flag) = xmp_flag
         && matches!(
@@ -9301,10 +9459,12 @@ fn xmp_value_digest(encoded: &str) -> String {
 }
 
 /// The digests of the edit and snapshots `sync_metadata_to_xmp` wrote (`xmp_value_digest`);
-/// `snapshots` is `None` when the photo has none.
+/// `snapshots` is `None` when the photo has none. `label` is the `xmp:Label` text written,
+/// `None` for no label.
 pub struct XmpDigests {
     pub adjustments: String,
     pub snapshots: Option<String>,
+    pub label: Option<String>,
 }
 
 /// Writes an image's metadata to its XMP and returns the digests of the edit and snapshots
@@ -9367,22 +9527,28 @@ pub fn sync_metadata_to_xmp(
         }
 
         let current_tags = metadata.tags.clone().unwrap_or_default();
-        let mut label = None;
+        let stored_label = crate::color_labels::stored_label(Some(&current_tags));
+        let label = stored_label.map(|stored| crate::color_labels::current().xmp_text(stored));
+        // The slot travels in the ThisIsRAW payload, so TIR reads its own label back whatever
+        // set named it (decision 1); a Custom label has none.
+        set_app_xmp_value(
+            &mut content,
+            "Label",
+            stored_label.and_then(crate::color_labels::slot_of),
+        );
         let mut flag = None;
         let mut normal_tags = Vec::new();
 
-        for t in current_tags {
-            if let Some(color) = t.strip_prefix(COLOR_TAG_PREFIX) {
-                label = Some(crate::tagging::xmp_label_text(color).to_string());
-            } else if let Some(value) = t.strip_prefix(FLAG_TAG_PREFIX) {
+        for t in current_tags.iter() {
+            if let Some(value) = t.strip_prefix(FLAG_TAG_PREFIX) {
                 flag = Some(value.to_string());
-            } else {
-                normal_tags.push(t);
+            } else if !t.starts_with(COLOR_TAG_PREFIX) {
+                normal_tags.push(t.clone());
             }
         }
 
-        if let Some(lbl) = label {
-            let lbl = escape_xmp_text(&lbl);
+        if let Some(lbl) = &label {
+            let lbl = escape_xmp_text(lbl);
             let re_label_attr = Regex::new(r#"xmp:Label\s*=\s*"[^"]*""#).unwrap();
             let re_label_tag = Regex::new(r#"<xmp:Label\s*>[^<]*</xmp:Label>"#).unwrap();
 
@@ -9523,6 +9689,7 @@ pub fn sync_metadata_to_xmp(
             .map(|()| XmpDigests {
                 adjustments: digest,
                 snapshots: snapshots_digest,
+                label,
             })
     } else {
         None

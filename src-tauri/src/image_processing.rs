@@ -100,6 +100,15 @@ pub struct ImageMetadata {
     /// The images `history` and `snapshots` refer to by hash, each stored once (`edit_history`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub mask_bitmaps: std::collections::BTreeMap<String, Value>,
+    /// The `xmp:Label` text the image's XMP got when ThisIsRAW last wrote or read it, so Update
+    /// XMP labels can tell from the library which photos carry another set's name (Plan item
+    /// 155, decision 12). Library-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xmp_label: Option<String>,
+    /// An `xmp:Label` text that named more than one colour, with the slot the fixed order
+    /// picked, until the user confirms it (Plan item 155, decision 11). Library-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ambiguous_label: Option<crate::color_labels::AmbiguousLabel>,
     /// Top-level fields this version does not know (written by a newer ThisIsRAW), kept as they
     /// are when the sidecar is rewritten.
     #[serde(flatten)]
@@ -123,6 +132,8 @@ impl Default for ImageMetadata {
             snapshots: Vec::new(),
             xmp_snapshots_digest: None,
             mask_bitmaps: std::collections::BTreeMap::new(),
+            xmp_label: None,
+            ambiguous_label: None,
             unknown_fields: serde_json::Map::new(),
         }
     }

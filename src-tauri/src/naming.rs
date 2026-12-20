@@ -21,7 +21,6 @@ use serde::Serialize;
 use crate::exif_processing;
 use crate::file_management::parse_virtual_path;
 use crate::image_processing::ImageMetadata;
-use crate::tagging::{COLOR_TAG_PREFIX, xmp_label_text};
 
 /// Longest file stem a template produces, in bytes. File systems allow 255
 /// bytes per name; the rest is left for the extension, export suffixes,
@@ -670,13 +669,9 @@ impl NamingSource {
                 let rating = self.metadata().rating;
                 (rating > 0).then(|| rating.to_string())
             }
-            Token::Label => self
-                .metadata()
-                .tags
-                .iter()
-                .flatten()
-                .find_map(|tag| tag.strip_prefix(COLOR_TAG_PREFIX))
-                .map(|label| xmp_label_text(label).to_string()),
+            // The active set's name, or a Custom label's text (decision 5).
+            Token::Label => crate::color_labels::stored_label(self.metadata().tags.as_deref())
+                .map(|stored| crate::color_labels::current().xmp_text(stored)),
             Token::Text(slot) => self.texts.get(slot).cloned(),
         }
     }

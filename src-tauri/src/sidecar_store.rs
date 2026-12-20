@@ -196,12 +196,14 @@ fn write(
     metadata: &mut ImageMetadata,
     xmp: Option<bool>,
 ) -> Result<(), String> {
+    crate::color_labels::drop_stale_marker(metadata);
     if let Some(create_if_missing) = xmp
         && owns_stem_xmp(source_path)
         && let Some(digests) = sync_metadata_to_xmp(source_path, metadata, create_if_missing)
     {
         metadata.xmp_adjustments_digest = Some(digests.adjustments);
         metadata.xmp_snapshots_digest = digests.snapshots;
+        metadata.xmp_label = digests.label;
     }
     let json = serde_json::to_string_pretty(metadata).map_err(|error| error.to_string())?;
     write_metadata_file(sidecar_path, &json)

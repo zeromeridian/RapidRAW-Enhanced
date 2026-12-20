@@ -25,6 +25,7 @@ mod cache_codec;
 mod cache_utils;
 mod camera_import;
 mod capture_sharpening;
+mod color_labels;
 mod colour_profile;
 mod culling;
 mod custom_profile;
@@ -2697,7 +2698,6 @@ pub fn run() {
 
             let app_handle = app.handle().clone();
             keyword_index::follow_sidecar_writes(&app_handle);
-            sidecar_store::repair_shared_xmps_once(&app_handle);
             #[cfg(target_os = "macos")]
             lut_studio::quit::install(&app_handle);
 
@@ -2706,8 +2706,10 @@ pub fn run() {
                 crate::ai_upscale::initialize_cache_dir(&cache_dir);
             }
             if let Ok(settings) = app_settings::settings_snapshot(&app_handle) {
-                app_settings::apply_ai_cache_limits(&settings);
+                app_settings::apply_module_settings(&settings);
             }
+            // After the label sets are applied: the repair writes `xmp:Label`.
+            sidecar_store::repair_shared_xmps_once(&app_handle);
 
             {
                 let disks_app_handle = app_handle.clone();

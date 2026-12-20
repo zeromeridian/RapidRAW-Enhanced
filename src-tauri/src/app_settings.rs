@@ -865,6 +865,12 @@ pub struct AppSettings {
     pub keyword_sets: Option<Vec<KeywordSet>>,
     #[serde(default)]
     pub active_keyword_set: Option<String>,
+    /// The user's colour label sets; the built-in ones are not stored (`color_labels`).
+    #[serde(default)]
+    pub color_label_sets: Option<Vec<crate::color_labels::LabelSet>>,
+    /// The id of the colour label set in use; unset or unknown is the default set.
+    #[serde(default)]
+    pub active_color_label_set: Option<String>,
     #[serde(default)]
     pub custom_ai_tags: Option<Vec<String>>,
     #[serde(default)]
@@ -1230,6 +1236,8 @@ impl Default for AppSettings {
             tagging_shortcuts: default_tagging_shortcuts_option(),
             keyword_sets: None,
             active_keyword_set: None,
+            color_label_sets: None,
+            active_color_label_set: None,
             custom_ai_tags: Some(Vec::new()),
             ai_tag_count: Some(10),
             #[cfg(target_os = "android")]
@@ -1560,10 +1568,12 @@ fn migrate_ui_state(settings: &mut AppSettings) -> bool {
     modified
 }
 
-/// Gives the AI Denoise and Super Resolution caches the sizes of Settings → Storage.
-pub fn apply_ai_cache_limits(settings: &AppSettings) {
+/// Gives the modules that keep a setting outside `AppState` their values: the AI Denoise and
+/// Super Resolution cache sizes of Settings → Storage and the colour label sets.
+pub fn apply_module_settings(settings: &AppSettings) {
     crate::ai_denoise::set_cache_limit_gb(settings.ai_denoise_cache_gb);
     crate::ai_upscale::set_cache_limit_gb(settings.ai_upscale_cache_gb);
+    crate::color_labels::apply_settings(settings);
 }
 
 #[tauri::command]
@@ -1590,7 +1600,7 @@ pub fn save_settings(mut settings: AppSettings, app_handle: AppHandle) -> Result
     {
         crate::ai_processing::reset_ai_sessions(&state.ai_state);
     }
-    apply_ai_cache_limits(&settings);
+    apply_module_settings(&settings);
     let settings = Arc::new(settings);
     *state.settings.lock().unwrap() = Some(Arc::clone(&settings));
     // After the new settings are in place, so the thumbnails asked for again use them.
