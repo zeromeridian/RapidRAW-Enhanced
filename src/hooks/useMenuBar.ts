@@ -30,6 +30,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { SettingsPageId, useUIStore } from '../store/useUIStore';
 import { isPublishBusy, markPhotosUpToDate, publishAlbum, stopPublishing } from '../utils/albumPublish';
 import { getModifiedPublishedPaths, getOpenAlbum, getOpenAlbumPublishStatus, openAlbumExport } from '../utils/albums';
+import { isBuiltInColorLabelSet } from '../utils/colorLabels';
 import { getRejectedPathsForLoadedFolder } from '../utils/imageFlags';
 import { findCommandKeybind, formatActionCombo } from '../utils/keyboardUtils';
 import { isCollectionView } from '../utils/libraryViews';
@@ -44,6 +45,7 @@ import {
   getMenuAccelerator,
   menusForView,
 } from '../utils/menuBar';
+import { presetDropdownOptions, sortPresetsByName } from '../utils/namedPresets';
 import { backUpSettings, confirmWithAppModal, restoreSettings } from '../utils/settingsBackup';
 import {
   MenuCommandHandler,
@@ -52,7 +54,7 @@ import {
   runShortcutAction,
   setMenuCommandSource,
 } from './useKeyboardShortcuts';
-import { useColorLabels } from './useColorLabels';
+import { saveColorLabelSettings, useColorLabels } from './useColorLabels';
 import { getActionPaths } from './useLibraryActions';
 import type { PathCommand, PhotoCommand } from './usePhotoCommands';
 
@@ -165,7 +167,7 @@ const compareModeCommand = (mode: CompareMode): MenuCommandHandler => ({
 
 /** What a right-click submenu shows; it is rebuilt only when this changes. */
 const optionSignature = (option: Option) =>
-  `${JSON.stringify(option, ['label', 'disabled', 'type', 'submenu'])}\n${getActionPaths().join('\n')}`;
+  `${JSON.stringify(option, ['label', 'disabled', 'checked', 'type', 'submenu'])}\n${getActionPaths().join('\n')}`;
 
 /**
  * The menu bar from the shared list (`utils/menuBar.ts`), rebuilt per view: native menus on macOS, and
@@ -187,7 +189,8 @@ export function useMenuBar({
   const isLutStudio = useUIStore((state) => state.activeView === 'lutStudio');
   const view: MenuView = isLutStudio ? 'lutStudio' : isDevelop ? 'develop' : 'library';
   // The Color Label items show the active label set's names (Plan item 155).
-  const { slotName } = useColorLabels();
+  const colorLabels = useColorLabels();
+  const { slotName } = colorLabels;
   const actionLabel = (entry: Extract<MenuEntry, { kind: 'action' }>) =>
     entry.colorLabelSlot
       ? slotName(entry.colorLabelSlot)
@@ -314,10 +317,6 @@ export function useMenuBar({
       () => true,
       (albumId) => void stopPublishing(albumId),
     ),
-    labelSets: {
-      canRun: () => true,
-      run: () => useUIStore.getState().setUI({ isLabelSetsModalOpen: true }),
-    },
     taggingPanel: {
       canRun: () => true,
       run: () => {
@@ -344,6 +343,28 @@ export function useMenuBar({
         submenu: recent.map((path) => ({ label: path, onClick: () => openLutProject(path) })),
       };
     },
+    // Metadata › Color Label Set: one click makes a set the one in use (decision 8 as revised 2026-12-20).
+    colorLabelSet: () => ({
+      label: t('menuBar.items.colorLabelSet'),
+      submenu: [
+        ...presetDropdownOptions(
+          sortPresetsByName(colorLabels.sets, isBuiltInColorLabelSet),
+          isBuiltInColorLabelSet,
+        ).flatMap(({ value, label, dividerAbove }): Option[] => [
+          ...(dividerAbove ? [{ type: OPTION_SEPARATOR }] : []),
+          {
+            label,
+            checked: value === colorLabels.active.id,
+            onClick: () => saveColorLabelSettings({ activeColorLabelSet: value }),
+          },
+        ]),
+        { type: OPTION_SEPARATOR },
+        {
+          label: t('menuBar.items.editLabelSets'),
+          onClick: () => useUIStore.getState().setUI({ isLabelSetsModalOpen: true }),
+        },
+      ],
+    }),
   };
   const menuOptionsRef = useRef(allMenuOptions);
   menuOptionsRef.current = allMenuOptions;
@@ -410,11 +431,18 @@ export function useMenuBar({
                 enabled: !option.disabled,
                 items: await buildOptions(option.submenu, resources),
               })
-            : await MenuItem.new({
-                text: option.label ?? '',
-                enabled: !option.disabled && !!option.onClick,
-                action: () => option.onClick?.(),
-              });
+            : option.checked !== undefined
+              ? await CheckMenuItem.new({
+                  text: option.label ?? '',
+                  enabled: !option.disabled && !!option.onClick,
+                  checked: option.checked,
+                  action: () => option.onClick?.(),
+                })
+              : await MenuItem.new({
+                  text: option.label ?? '',
+                  enabled: !option.disabled && !!option.onClick,
+                  action: () => option.onClick?.(),
+                });
       resources.push(item);
       return item;
     };

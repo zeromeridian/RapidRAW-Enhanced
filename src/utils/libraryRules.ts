@@ -1,4 +1,5 @@
 import { EditedStatus, FilterCriteria, ImageFile } from '../components/ui/AppProperties';
+import { customLabelText } from './colorLabels';
 import { hasKeywordOrChild, isAiTag, isSameKeyword } from './keywords';
 import { isPathWithin } from './libraryViews';
 import { getMetadataValues, isExifField, matchesPick, MetadataField, UNKNOWN_VALUE } from './metadataFilter';
@@ -13,9 +14,13 @@ import { getDisplayFilename } from './outputNaming';
 
 export const LIBRARY_RULES_VERSION = 1;
 
-/** The rule fields: the metadata bar's fields and six more. Keyword is user keywords only, as in the bar. */
+/**
+ * The rule fields: the metadata bar's fields and seven more. Keyword is user keywords only, as in the bar. Label Text
+ * reads Custom labels only (decision 14 of Plan item 155), so a label set switch never changes what a rule finds.
+ */
 export const RuleField = {
   ...MetadataField,
+  LabelText: 'labelText',
   AiTag: 'aiTag',
   FileName: 'fileName',
   Edited: 'edited',
@@ -35,7 +40,7 @@ export const RuleOperator = {
   /** Between two values, both included. */
   InRange: 'inRange',
   /**
-   * File name, folder or camera/lens text containing the value; keywords: has one of the values or a child of it.
+   * File name, folder, Custom label or camera/lens text containing the value; keywords: has one of the values or a child of it.
    */
   Contains: 'contains',
   ContainsAll: 'containsAll',
@@ -92,6 +97,7 @@ export const RULE_FIELD_OPERATORS: Record<RuleField, RuleOperator[]> = {
   [RuleField.Rating]: [Is, IsNot, AtLeast, AtMost],
   [RuleField.Flag]: [Is, IsNot],
   [RuleField.Label]: [Is, IsNot, IsEmpty],
+  [RuleField.LabelText]: [Contains, Is],
   [RuleField.Keyword]: [Contains, ContainsAll, DoesNotContain, IsEmpty],
   [RuleField.AiTag]: [Contains, ContainsAll, DoesNotContain, IsEmpty],
   [RuleField.FileName]: [Contains, StartsWith, EndsWith, Is],
@@ -191,8 +197,9 @@ function matchesMetadataRule(image: ImageFile, rule: LibraryRule, field: Metadat
   }
 }
 
-function matchesFileName(image: ImageFile, operator: RuleOperator, values: string[]) {
-  const name = lower(getDisplayFilename(image.path).baseName);
+/** A text (a file name, a Custom label) against typed values, apart from case; an empty value matches nothing. */
+function matchesText(text: string, operator: RuleOperator, values: string[]) {
+  const name = lower(text);
   return values.some((value) => {
     const part = lower(value);
     if (!part) return false;
@@ -239,7 +246,11 @@ export function matchesRule(image: ImageFile, rule: LibraryRule, context: RuleCo
     case RuleField.AiTag:
       return matchesAiTags(image, operator, values);
     case RuleField.FileName:
-      return matchesFileName(image, operator, values);
+      return matchesText(getDisplayFilename(image.path).baseName, operator, values);
+    case RuleField.LabelText: {
+      const text = customLabelText(image.tags);
+      return text !== null && matchesText(text, operator, values);
+    }
     case RuleField.Edited:
       return values.includes(String(Boolean(image.is_edited)));
     case RuleField.Stacked:

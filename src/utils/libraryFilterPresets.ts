@@ -6,7 +6,7 @@ import {
   RATING_COMPARISONS,
   RatingComparison,
 } from '../components/ui/AppProperties';
-import { COLOR_LABEL_SLOTS } from './colorLabels';
+import { COLOR_LABEL_SLOTS, CUSTOM_LABEL_VALUE } from './colorLabels';
 import { IMAGE_FLAG_FILTER_OPTIONS, ImageFlag } from './imageFlags';
 import {
   DEFAULT_METADATA_COLUMNS,
@@ -43,7 +43,7 @@ export const NO_LIBRARY_FILTER: FilterCriteria = {
 };
 
 const EDITED_STATUSES: string[] = Object.values(EditedStatus);
-const COLOR_FILTER_NAMES = [...COLOR_LABEL_SLOTS, 'none'];
+const COLOR_FILTER_NAMES = [...COLOR_LABEL_SLOTS, CUSTOM_LABEL_VALUE, 'none'];
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 

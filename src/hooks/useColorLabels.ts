@@ -7,6 +7,7 @@ import {
   COLOR_LABEL_SLOTS,
   COLOR_LABELS,
   CUSTOM_LABEL_COLOR,
+  CUSTOM_LABEL_VALUE,
   ColorLabelSlot,
   DEFAULT_COLOR_LABEL_SET_ID,
   activeColorLabelSet,
@@ -52,7 +53,14 @@ export function useColorLabels() {
       }
       return { slot: null, color: CUSTOM_LABEL_COLOR, name: t('colorLabels.custom', { text: stored }) };
     };
-    return { sets, active, slots, colorName, slotName, labelOf };
+    /** A label value in filters and rules: a slot, any Custom label, or one Custom label's text. */
+    const valueName = (value: string) =>
+      isColorLabelSlot(value)
+        ? slotName(value)
+        : value === CUSTOM_LABEL_VALUE
+          ? t('colorLabels.anyCustom')
+          : t('colorLabels.custom', { text: value });
+    return { sets, active, slots, colorName, slotName, labelOf, valueName };
   }, [userSets, activeId, t]);
 }
 

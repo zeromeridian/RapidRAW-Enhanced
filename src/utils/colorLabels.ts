@@ -30,6 +30,12 @@ export const COLOR_LABELS: Array<Color & { name: ColorLabelSlot }> = [
 /** The swatch of a Custom label: white, as in Lightroom Classic. */
 export const CUSTOM_LABEL_COLOR = '#f5f5f5';
 
+/**
+ * "Any Custom label" in filters, presets and smart album rules, next to the slots (and the Quick Filter's `none`). A
+ * Custom label whose text is "custom" falls under it too, which is right: it is a Custom label.
+ */
+export const CUSTOM_LABEL_VALUE = 'custom';
+
 /** A label set: a name for each slot in `COLOR_LABEL_SLOTS` order; an empty name shows the colour's own name. */
 export interface ColorLabelSet extends NamedPreset {
   names: string[];
@@ -96,6 +102,12 @@ export const isColorLabelSlot = (value: string): value is ColorLabelSlot =>
 /** The stored text of a photo's label: its first `color:` tag without the prefix. */
 export const storedColorLabel = (tags?: string[] | null) =>
   tags?.find((tag) => tag.startsWith(COLOR_LABEL_PREFIX))?.slice(COLOR_LABEL_PREFIX.length) || null;
+
+/** The text of a photo's Custom label, or null when it has a colour label or none. */
+export const customLabelText = (tags?: string[] | null) => {
+  const label = storedColorLabel(tags);
+  return label && !isColorLabelSlot(label) ? label : null;
+};
 
 /**
  * Problems with a set's names (decision 15): a name used twice (case ignored) blocks saving; a slot named after

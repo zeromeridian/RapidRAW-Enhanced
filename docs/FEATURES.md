@@ -464,12 +464,15 @@ details are in `RELEASE_NOTES.MD`.
   example path with Start Import in a bottom bar.
 - Caps Lock auto-advance after applying ratings, color labels, or flags.
 - Color label sets: the five label colours get names from a set (built
-  in: Default, Review Status, Bridge Default; user sets saved, renamed,
-  exported and imported in Metadata → Label Sets…, switched from the
-  Library header). Unlike Lightroom Classic, a photo stores its colour,
-  so switching sets changes only the names shown and the name written to
-  `xmp:Label`. A label matching no colour is a Custom label, shown as a
-  white chip with its text.
+  in: Default, Review Status, Bridge Default; switched with one click in
+  Metadata → Color Label Set; user sets saved, renamed, exported and
+  imported in Edit Label Sets…). Unlike Lightroom Classic, a photo
+  stores its colour, so switching sets changes only the names shown and
+  the name written to `xmp:Label`. A label matching no colour is a
+  Custom label, shown as a white chip with its text. Filters, the
+  metadata bar's Label column and smart albums offer Custom (any Custom
+  label) and each Custom text; the smart album rule Custom Label Text
+  matches Custom labels only, so a set switch never changes an album.
 - Main Settings access from both Library and Develop. The Settings window
   has ten pages listed down the left (Interface, Library, Editor, Tagging,
   Processing, AI, Export, Storage, Shortcuts, About), one line per setting

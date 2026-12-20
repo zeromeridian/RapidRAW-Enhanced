@@ -10,6 +10,7 @@ import { TextColors, TextVariants } from '../../../types/typography';
 import { useLibraryStore } from '../../../store/useLibraryStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useContextMenu } from '../../../context/ContextMenuContext';
+import { useColorLabels } from '../../../hooks/useColorLabels';
 import { createSearchMatcher } from '../../../hooks/useSortedLibrary';
 import { createLibraryFilter, libraryFilterContext } from '../../../utils/libraryFilters';
 import { formatShutter } from '../../../utils/exifValues';
@@ -46,6 +47,7 @@ export const withFieldPicks = (picks: MetadataPicks | undefined, field: Metadata
 /** Names of the bar's fields and values, also used by the header's active-filter chips. */
 export function useMetadataFilterLabels() {
   const { t, i18n } = useTranslation();
+  const { valueName: labelValueName } = useColorLabels();
 
   const fieldLabel = useCallback(
     (field: MetadataField) => t(`library.metadataFilter.fields.${field}` as ParseKeys),
@@ -89,9 +91,7 @@ export function useMetadataFilterLabels() {
         case MetadataField.Keyword:
           return formatKeyword(value);
         case MetadataField.Label:
-          return t(`contextMenus.colors.${value}` as ParseKeys, {
-            defaultValue: value.charAt(0).toUpperCase() + value.slice(1),
-          });
+          return labelValueName(value);
         case MetadataField.Flag:
           return t(`flags.${value}` as ParseKeys);
         case MetadataField.Rating:
@@ -102,7 +102,7 @@ export function useMetadataFilterLabels() {
           return value;
       }
     },
-    [i18n.language, t],
+    [i18n.language, labelValueName, t],
   );
 
   return { fieldLabel, valueLabel };

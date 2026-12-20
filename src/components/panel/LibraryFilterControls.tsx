@@ -17,7 +17,7 @@ import { useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useUIStore } from '../../store/useUIStore';
 import { useLibraryActions } from '../../hooks/useLibraryActions';
-import { COLOR_LABELS, isColorLabelSlot } from '../../utils/colorLabels';
+import { COLOR_LABELS, CUSTOM_LABEL_COLOR, CUSTOM_LABEL_VALUE } from '../../utils/colorLabels';
 import { useColorLabels } from '../../hooks/useColorLabels';
 import { IMAGE_FLAG_FILTER_OPTIONS } from '../../utils/imageFlags';
 import { ImageFlagIcon } from '../ui/ImageFlagBadge';
@@ -25,7 +25,11 @@ import { TOOLBAR_ICON_SIZE } from '../ui/Toolbar';
 import { createLibraryFilter, getActiveFilterCriteria } from '../../utils/libraryFilters';
 import { hasMetadataPicks } from '../../utils/metadataFilter';
 
-const ALL_COLOR_OPTIONS = [...COLOR_LABELS, { name: 'none', color: '#9ca3af' }];
+const ALL_COLOR_OPTIONS = [
+  ...COLOR_LABELS,
+  { name: CUSTOM_LABEL_VALUE, color: CUSTOM_LABEL_COLOR },
+  { name: 'none', color: '#9ca3af' },
+];
 
 /**
  * Stars show the chosen rating as solid stars 1 to `rating`, as in Lightroom Classic; the ≥ / = / ≤
@@ -78,14 +82,13 @@ function useExpandedWidth(onExpandedWidthChange?: (width: number) => void) {
   return contentRef;
 }
 
-/** The active label set's name of a colour label slot, or the "no label" choice's name. */
+/** The name of a Quick Filter label choice: a slot by the active label set, Custom, or "no label". */
 function useColorLabel() {
   const { t } = useTranslation();
-  const { slotName } = useColorLabels();
+  const { valueName } = useColorLabels();
   return useCallback(
-    (name: string) =>
-      name === 'none' ? t('library.header.viewOptions.noLabel') : isColorLabelSlot(name) ? slotName(name) : name,
-    [slotName, t],
+    (name: string) => (name === 'none' ? t('library.header.viewOptions.noLabel') : valueName(name)),
+    [valueName, t],
   );
 }
 
@@ -359,7 +362,12 @@ export function QuickFilterControl({ forceExpanded = false, onExpandedWidthChang
                   style={{ backgroundColor: color.color }}
                   data-tooltip={getColorLabel(color.name)}
                 >
-                  {isSelected && <Check size={10} className="text-white drop-shadow-md" />}
+                  {isSelected && (
+                    <Check
+                      size={10}
+                      className={color.name === CUSTOM_LABEL_VALUE ? 'text-black' : 'text-white drop-shadow-md'}
+                    />
+                  )}
                 </button>
               );
             })}

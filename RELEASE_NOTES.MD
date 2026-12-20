@@ -5,6 +5,24 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.19.0-dev-label-sets — 2026-12-20
+
+### Library
+
+- Pick the color label set from Metadata → Color Label Set: one click
+  switches sets, and Edit Label Sets… opens the dialog. The switcher in
+  the Library header is gone.
+- The Quick Filter and Select By have a white Custom chip that finds
+  every photo with a custom label.
+- The Label column of the metadata filter bar lists the colors with the
+  active set's names, then Custom, then each custom label's text, then
+  No Label. Saved filters keep working when you rename or switch sets.
+- Smart albums can pick Custom in the Label rule, and a new Custom
+  Label Text rule finds custom labels that contain or match a text.
+  Color labels are left out of it, so switching sets never changes what
+  a smart album shows.
+- Filter chips above the grid show labels with the active set's names.
+
 ## 2.18.2-dev-label-sets — 2026-12-20
 
 ### Library

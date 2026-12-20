@@ -1,4 +1,5 @@
 import type { ImageFile } from '../components/ui/AppProperties';
+import { COLOR_LABEL_SLOTS, CUSTOM_LABEL_VALUE, isColorLabelSlot, storedColorLabel } from './colorLabels';
 import { exifText, formatCameraName, getIso, parseAperture, parseFocalLength, parseShutter } from './exifValues';
 import { getImageDimensions } from './imageDimensions';
 import { getImageFileType } from './imageFileTypes';
@@ -110,7 +111,13 @@ export function rangeUpperEnd(field: MetadataField, range: string): number | nul
 
 const positive = (value: number) => (value > 0 ? String(value) : UNKNOWN_VALUE);
 
-/** A photo's values for one field: one each, except Keyword (every keyword it has). */
+/** Label values in label order: the slots, any Custom label, then each Custom text. */
+const labelRank = (value: string) =>
+  isColorLabelSlot(value)
+    ? COLOR_LABEL_SLOTS.indexOf(value)
+    : COLOR_LABEL_SLOTS.length + (value === CUSTOM_LABEL_VALUE ? 0 : 1);
+
+/** A photo's values for one field: one each, except Keyword (every keyword it has) and a Custom label (two). */
 export function getMetadataValues(
   image: ImageFile,
   field: MetadataField,
@@ -146,8 +153,12 @@ export function getMetadataValues(
       const keywords = userKeywords(image);
       return keywords.length > 0 ? keywords : [UNKNOWN_VALUE];
     }
-    case MetadataField.Label:
-      return [(image.tags || []).find((tag) => tag.startsWith('color:'))?.substring(6) ?? UNKNOWN_VALUE];
+    case MetadataField.Label: {
+      // A Custom label is both "any Custom label" and its own text (decision 18).
+      const label = storedColorLabel(image.tags);
+      if (!label) return [UNKNOWN_VALUE];
+      return isColorLabelSlot(label) ? [label] : [CUSTOM_LABEL_VALUE, label];
+    }
     case MetadataField.Flag:
       return [getImageFlag(image.tags)];
     case MetadataField.Rating:
@@ -190,7 +201,7 @@ export interface MetadataValueCount {
 
 /**
  * The values of one column with how many `images` have each, in display order: dates newest
- * first, numbers ascending, text alphabetically; the unknown value last. Camera, lens and keyword
+ * first, numbers ascending, labels in label order, text alphabetically; the unknown value last. Camera, lens and keyword
  * values differing only in case or spacing are one row, shown in their most common spelling. Ranged fields list their
  * ranges. Photos still being scanned are left out of EXIF columns.
  */
@@ -220,6 +231,7 @@ export function listMetadataValues(
     if (a === UNKNOWN_VALUE || b === UNKNOWN_VALUE) return a === UNKNOWN_VALUE ? 1 : -1;
     if (field === MetadataField.Date) return b.localeCompare(a);
     if (NUMERIC_FIELDS.has(field)) return parseFloat(a) - parseFloat(b);
+    if (field === MetadataField.Label && labelRank(a) !== labelRank(b)) return labelRank(a) - labelRank(b);
     return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   };
   return [...counts]

@@ -27,7 +27,6 @@ export type MenuCommand =
   | 'filmstrip'
   | 'focusPoint'
   | 'keyboardShortcuts'
-  | 'labelSets'
   | 'leftPanel'
   | 'lensGeometry'
   | 'lutStudioAddPhotos'
@@ -58,11 +57,11 @@ export type MenuCommand =
 
 /**
  * Submenus built when shown, because they list the user's editors and albums (the right-click menus'
- * entries) or LUT Studio's recent projects.
+ * entries), LUT Studio's recent projects or the colour label sets.
  */
 /** The submenus built for the photos the menus act on (`useAppContextMenus`). */
 export type PhotoMenuOptionSource = 'addToAlbum' | 'openIn';
-export type MenuOptionSource = PhotoMenuOptionSource | 'lutStudioRecent';
+export type MenuOptionSource = PhotoMenuOptionSource | 'lutStudioRecent' | 'colorLabelSet';
 
 /** OS-provided items (`PredefinedMenuItem`): text editing and the macOS app and window items. */
 export type NativeMenuItem =
@@ -356,7 +355,7 @@ export const MENU_BAR: MenuDefinition[] = [
     entries: [
       action('toggle_metadata', 'menuBar.items.metadataPanel'),
       command('taggingPanel', 'menuBar.items.taggingPanel'),
-      command('labelSets', 'menuBar.items.labelSets'),
+      options('colorLabelSet'),
       SEPARATOR,
       command('readXmp', 'menuBar.items.readXmp'),
     ],

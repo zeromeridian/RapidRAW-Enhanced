@@ -56,8 +56,6 @@ interface DropdownProps<T extends React.Key> {
   value: T | null;
   disabled?: boolean;
   triggerClassName?: string;
-  /** Shown before the selected option's label in the trigger (the label set switcher's "Labels" tag). */
-  selectedPrefix?: React.ReactNode;
   selectedSuffix?: React.ReactNode;
   /** Long labels (folder paths) wrap onto more lines instead of being cut off. */
   wrapLabels?: boolean;
@@ -72,7 +70,6 @@ const Dropdown = <T extends React.Key>({
   value,
   disabled = false,
   triggerClassName = '',
-  selectedPrefix,
   selectedSuffix,
   wrapLabels = false,
 }: DropdownProps<T>) => {
@@ -189,7 +186,6 @@ const Dropdown = <T extends React.Key>({
         type="button"
       >
         <span className="flex min-w-0 items-center gap-1">
-          {selectedOption && selectedPrefix}
           <Text
             as="span"
             variant={TextVariants.label}

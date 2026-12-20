@@ -317,6 +317,7 @@
     }
   },
   "colorLabels": {
+    "anyCustom": "Custom",
     "custom": "Custom: {{text}}",
     "dialog": {
       "deleteMessage": "Delete the label set \"{{name}}\"? Photos keep their labels.",
@@ -343,9 +344,7 @@
       "bridgeDefault": "Bridge Default",
       "default": "Default",
       "reviewStatus": "Review Status"
-    },
-    "switcher": "Color label set",
-    "switcherTag": "Labels"
+    }
   },
   "contextMenus": {
     "album": {
@@ -2570,6 +2569,7 @@
       "brushSizeUp": "Increase Brush Size",
       "closeWindow": "Close Window",
       "collage": "Frame / Collage…",
+      "colorLabelSet": "Color Label Set",
       "convertNegative": "Convert Negative…",
       "copyFiles": "Copy Files",
       "copyImagePath": "Copy Image Path",
@@ -2582,6 +2582,7 @@
       "denoise": "Denoise…",
       "developModule": "Develop",
       "duplicateFile": "Duplicate File",
+      "editLabelSets": "Edit Label Sets…",
       "enhance": "Enhance",
       "exifOverlay": "Show EXIF on Thumbnails",
       "exit": "Exit",
@@ -2599,7 +2600,6 @@
       "keyboardShortcuts": "Keyboard Shortcuts…",
       "keyword": "Keyword {{number}}",
       "keywords": "Keyword Set",
-      "labelSets": "Label Sets…",
       "leftPanel": "Left Panel",
       "libraryModule": "Library",
       "lightsOut": "Lights Out",
@@ -3126,6 +3126,7 @@
         "edited": "Has Edits",
         "fileName": "File Name",
         "folder": "Folder",
+        "labelText": "Custom Label Text",
         "stacked": "In a Stack"
       },
       "folderPlaceholder": "Part of the folder path",

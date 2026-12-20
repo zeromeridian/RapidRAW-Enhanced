@@ -14,7 +14,7 @@ import { useLibraryStore } from '../../store/useLibraryStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import type { SmartAlbumEditorState } from '../../store/useUIStore';
 import { useMetadataFilterLabels } from '../panel/library/MetadataFilterBar';
-import { COLOR_LABELS } from '../../utils/colorLabels';
+import { COLOR_LABEL_SLOTS, CUSTOM_LABEL_VALUE, isColorLabelSlot } from '../../utils/colorLabels';
 import { formatShutter, parseShutter } from '../../utils/exifValues';
 import { IMAGE_FLAG_FILTER_OPTIONS, ImageFlag } from '../../utils/imageFlags';
 import { isAiTag } from '../../utils/keywords';
@@ -69,7 +69,7 @@ const CHOICE_FIELDS: RuleField[] = [RuleField.Rating, RuleField.Flag, RuleField.
 const isRangeRow = (field: RuleField, operator: RuleOperator) =>
   operator === Is && isMetadataField(field) && isRangedField(field);
 /** Fields whose typed rows hold one text, not a list (a comma may be part of a file or folder name). */
-const SINGLE_TEXT_FIELDS: RuleField[] = [RuleField.FileName, RuleField.Folder];
+const SINGLE_TEXT_FIELDS: RuleField[] = [RuleField.FileName, RuleField.Folder, RuleField.LabelText];
 const DEFAULT_IN_LAST = ['30', 'days'];
 
 const today = () => toDay(new Date());
@@ -96,7 +96,7 @@ function defaultValues(field: RuleField, operator: RuleOperator): string[] {
     case RuleField.Flag:
       return [ImageFlag.Selected];
     case RuleField.Label:
-      return [COLOR_LABELS[0].name];
+      return [COLOR_LABEL_SLOTS[0]];
     case RuleField.FileType:
       return [IMAGE_FILE_TYPES[0]];
     case RuleField.Edited:
@@ -249,6 +249,9 @@ export default function SmartAlbumModal({ editor, onClose }: SmartAlbumModalProp
         [RuleField.Camera]: known(MetadataField.Camera),
         [RuleField.Lens]: known(MetadataField.Lens),
         [RuleField.Keyword]: known(MetadataField.Keyword),
+        [RuleField.LabelText]: known(MetadataField.Label).filter(
+          (value) => value !== CUSTOM_LABEL_VALUE && !isColorLabelSlot(value),
+        ),
         [RuleField.AiTag]: [...aiTags].sort((left, right) => left.localeCompare(right)),
       },
       albums: listAlbums(albumTree),
@@ -521,7 +524,7 @@ function RuleValues({
         : field === RuleField.Flag
           ? IMAGE_FLAG_FILTER_OPTIONS
           : field === RuleField.Label
-            ? [...COLOR_LABELS.map((color) => color.name), UNKNOWN_VALUE]
+            ? [...COLOR_LABEL_SLOTS, CUSTOM_LABEL_VALUE, UNKNOWN_VALUE]
             : field === RuleField.FileType
               ? IMAGE_FILE_TYPES
               : listRanges(metadataField);
