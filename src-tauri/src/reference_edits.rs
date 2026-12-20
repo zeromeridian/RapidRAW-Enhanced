@@ -240,6 +240,16 @@ fn base(tone_mapper: &str) -> Value {
     })
 }
 
+/// [`base`] for the photo `file`: RAW files render with Natural, the default for unedited RAWs
+/// and the one matched to Adobe Standard; other files with Basic.
+pub(crate) fn base_for(file: &str) -> Value {
+    base(if crate::formats::is_raw_file(file) {
+        "natural"
+    } else {
+        "basic"
+    })
+}
+
 /// The photos of `images/` item 19b's phase (c) compares with Lightroom Classic: one each from
 /// Fujifilm, Canon and OM, chosen by the owner for their bright and deep tones, and a dark dusk
 /// scene (OM) where an early Blacks fit crushed the middle tones (2026-12-05).
@@ -272,20 +282,14 @@ pub(crate) const TONE_SWEEP_VALUES: [i32; 2] = [-100, 100];
 
 /// The tone sweep of the photo `file`: its plain render, then each slider of
 /// `TONE_SWEEP_SLIDERS` alone at each of `TONE_SWEEP_VALUES`, each with a label for its file
-/// name (`plain`, `whites+100`). RAW files render with Natural, the default for unedited RAWs
-/// and the one matched to Adobe Standard; other files with Basic.
+/// name (`plain`, `whites+100`), each from [`base_for`] the photo.
 pub(crate) fn tone_sweep(file: &str) -> Vec<(String, Value)> {
-    let tone_mapper = if crate::formats::is_raw_file(file) {
-        "natural"
-    } else {
-        "basic"
-    };
-    let plain = base(tone_mapper);
+    let plain = base_for(file);
     let swept = TONE_SWEEP_SLIDERS.iter().flat_map(|slider| {
         TONE_SWEEP_VALUES.iter().map(move |value| {
             (
                 format!("{slider}{value:+04}"),
-                with(base(tone_mapper), json!({ *slider: value })),
+                with(base_for(file), json!({ *slider: value })),
             )
         })
     });
@@ -297,14 +301,9 @@ pub(crate) fn tone_sweep(file: &str) -> Vec<(String, Value)> {
 /// The Orbit Blend Pad's engine limits on the photo `file` (Plan item 104): for each pad tool
 /// whose engine limit passes its slider's end, the slider alone at that end (`contrast+100`)
 /// and the same with a pad at its anchor taking it to the limit (`contrast+150`), so the owner
-/// can see the limit renders cleanly. Same tone mapper as [`tone_sweep`].
+/// can see the limit renders cleanly. Each from [`base_for`] the photo.
 pub(crate) fn pad_limit_sweep(file: &str) -> Vec<(String, Value)> {
-    let tone_mapper = if crate::formats::is_raw_file(file) {
-        "natural"
-    } else {
-        "basic"
-    };
-    let mut sweep = vec![("plain".to_string(), base(tone_mapper))];
+    let mut sweep = vec![("plain".to_string(), base_for(file))];
     for parameter in crate::blend_pad::PARAMETERS.iter().filter(|p| !p.wraps) {
         for (end, limit) in [
             (parameter.min, parameter.engine_min),
@@ -314,7 +313,7 @@ pub(crate) fn pad_limit_sweep(file: &str) -> Vec<(String, Value)> {
                 continue;
             }
             let id = parameter.id;
-            let at_end = with(base(tone_mapper), json!({ id: end }));
+            let at_end = with(base_for(file), json!({ id: end }));
             let pad = json!({
                 "version": 1,
                 "enabled": true,

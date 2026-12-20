@@ -497,7 +497,9 @@ details are in `RELEASE_NOTES.MD`.
   Standard), shown as its own reviewed change, and Lightroom Exposure is
   converted to the same number of stops. A RAW's white balance imports in
   Kelvin one to one (mode, Temperature, Tint), a JPEG's as the relative
-  sliders; Lightroom presets import the same way. Each image's detailed proposed mappings and confidence are
+  sliders. Lightroom presets (`.xmp`, `.lrtemplate`) go through the same
+  translation, so a preset and an imported edit with the same settings
+  render alike. Each image's detailed proposed mappings and confidence are
   available from a collapsed review disclosure,
   leaves `.tirdata` and Lightroom XMP untouched until explicit approval, then
   merges only approved supported fields while preserving ThisIsRAW-only edits.
@@ -1361,13 +1363,12 @@ details are in `RELEASE_NOTES.MD`.
   a newer edit; the message counts the photos that kept their own edit.
 - **Refresh Folders** shows a progress bar until the folders' thumbnails are
   rendered again.
-- Initial Lightroom Classic translation covers global tone, presence, HSL,
-  sharpening/noise reduction, color calibration, point curves, monochrome
-  (including black-and-white profiles such as Adobe Monochrome), grain, and
-  post-crop vignette settings. Only the user's own settings are translated; a
-  profile's built-in tone curve and settings are reported, not imported.
-  Absolute Lightroom temperature and tint are translated approximately to
-  ThisIsRAW's relative white-balance controls. The review identifies
+- Lightroom Classic translation covers global tone, presence, HSL,
+  sharpening/noise reduction, color calibration, color grading, manual
+  chromatic aberration, point curves, monochrome (including black-and-white
+  profiles such as Adobe Monochrome), grain, and post-crop vignette
+  settings. Only the user's own settings are translated; a profile's
+  built-in tone curve and settings are reported, not imported. The review identifies
   approximate mappings and warns about camera profiles, lens corrections,
   crop/geometry, masks, and retouching that cannot be reproduced safely.
 

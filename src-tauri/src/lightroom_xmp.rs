@@ -366,7 +366,19 @@ fn add_curve(
     );
 }
 
-fn translate(parsed: &ParsedXmp, current: &Value, is_raw: bool) -> Translation {
+/// What a Lightroom edit is translated into: the one mapping serves Import Lightroom Edits and
+/// Lightroom preset import (Plan item 161).
+#[derive(Clone, Copy)]
+enum ImportTarget {
+    Photo {
+        is_raw: bool,
+    },
+    /// A preset, applied later to any photo: it leaves the tone mapper to the photo's edit, and
+    /// keeps a white in Kelvin when Lightroom saved one (applied to RAW files only).
+    Preset,
+}
+
+fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Translation {
     let mut translation = Translation {
         patch: json!({}),
         ..Translation::default()
@@ -375,7 +387,8 @@ fn translate(parsed: &ParsedXmp, current: &Value, is_raw: bool) -> Translation {
     // Lightroom's settings are made on top of a profile's rendering; on RAW
     // files Natural is the tone mapper that approximates Adobe Standard.
     // Non-RAW images render the same in Natural and Basic, so they keep theirs.
-    let renders_natural = is_raw && parsed.settings.scalars.contains_key("ProcessVersion");
+    let renders_natural = matches!(target, ImportTarget::Photo { is_raw: true })
+        && parsed.settings.scalars.contains_key("ProcessVersion");
     if renders_natural {
         add_change(
             &mut translation,
@@ -473,6 +486,22 @@ fn translate(parsed: &ParsedXmp, current: &Value, is_raw: bool) -> Translation {
             1.0,
             "approximate",
         ),
+        (
+            "ChromaticAberrationRedCyan",
+            "chromaticAberrationRedCyan",
+            -100.0,
+            100.0,
+            1.0,
+            "approximate",
+        ),
+        (
+            "ChromaticAberrationBlueYellow",
+            "chromaticAberrationBlueYellow",
+            -100.0,
+            100.0,
+            1.0,
+            "approximate",
+        ),
     ] {
         let target_path = [target];
         add_number(
@@ -492,7 +521,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, is_raw: bool) -> Translation {
 
     // A RAW's white is in Kelvin, one to one (close, not identical: one colour matrix per
     // camera); JPEG and TIFF files carry Lightroom's relative sliders.
-    let kelvin_white = is_raw
+    let kelvin_white = (!matches!(target, ImportTarget::Photo { is_raw: false }))
         .then(|| {
             white_balance::from_lightroom(
                 parsed
@@ -597,6 +626,92 @@ fn translate(parsed: &ParsedXmp, current: &Value, is_raw: bool) -> Translation {
         );
     }
 
+    // Colour Grading has Lightroom's model, so its values carry over one to one; the
+    // shadow and highlight hue and saturation keep their Split Toning names.
+    for (source, target, min, max) in [
+        ("SplitToningShadowHue", ["shadows", "hue"], 0.0, 360.0),
+        (
+            "SplitToningShadowSaturation",
+            ["shadows", "saturation"],
+            0.0,
+            100.0,
+        ),
+        (
+            "ColorGradeShadowLum",
+            ["shadows", "luminance"],
+            -100.0,
+            100.0,
+        ),
+        ("ColorGradeMidtoneHue", ["midtones", "hue"], 0.0, 360.0),
+        (
+            "ColorGradeMidtoneSat",
+            ["midtones", "saturation"],
+            0.0,
+            100.0,
+        ),
+        (
+            "ColorGradeMidtoneLum",
+            ["midtones", "luminance"],
+            -100.0,
+            100.0,
+        ),
+        ("SplitToningHighlightHue", ["highlights", "hue"], 0.0, 360.0),
+        (
+            "SplitToningHighlightSaturation",
+            ["highlights", "saturation"],
+            0.0,
+            100.0,
+        ),
+        (
+            "ColorGradeHighlightLum",
+            ["highlights", "luminance"],
+            -100.0,
+            100.0,
+        ),
+        ("ColorGradeGlobalHue", ["global", "hue"], 0.0, 360.0),
+        ("ColorGradeGlobalSat", ["global", "saturation"], 0.0, 100.0),
+        (
+            "ColorGradeGlobalLum",
+            ["global", "luminance"],
+            -100.0,
+            100.0,
+        ),
+    ] {
+        let target_path = ["colorGrading", target[0], target[1]];
+        add_number(
+            &mut translation,
+            parsed,
+            current,
+            NumberMapping {
+                source,
+                target: &target_path,
+                min,
+                max,
+                scale: 1.0,
+                confidence: "close",
+            },
+        );
+    }
+    for (source, target, min) in [
+        ("ColorGradeBlending", "blending", 0.0),
+        ("SplitToningBalance", "balance", -100.0),
+    ] {
+        let target_path = ["colorGrading", target];
+        add_number(
+            &mut translation,
+            parsed,
+            current,
+            NumberMapping {
+                source,
+                target: &target_path,
+                min,
+                max: 100.0,
+                scale: 1.0,
+                confidence: "close",
+            },
+        );
+    }
+
     add_curve(&mut translation, parsed, current, "ToneCurvePV2012", "luma");
     add_curve(
         &mut translation,
@@ -676,6 +791,61 @@ fn translate(parsed: &ParsedXmp, current: &Value, is_raw: bool) -> Translation {
     }
 
     translation
+}
+
+/// The adjustments of the Lightroom preset `xmp` (a preset `.xmp`, or the XMP of an
+/// `.lrtemplate`), translated as Import Lightroom Edits translates an edit, and the preset's
+/// name if it has one.
+pub(crate) fn preset_adjustments(xmp: &str) -> Result<(Option<String>, Value), String> {
+    let parsed = parse_xmp(xmp)?;
+    let translation = translate(&parsed, &Value::Null, ImportTarget::Preset);
+    let name = parsed
+        .settings
+        .lists
+        .get("Name")
+        .and_then(|names| names.first())
+        .or_else(|| parsed.settings.scalars.get("Name"))
+        .cloned();
+    Ok((name, translation.patch))
+}
+
+/// A Lightroom edit as Import Lightroom Edits saves it, with what the accuracy test needs to
+/// compare it with Lightroom's export (Plan item 161).
+#[cfg(test)]
+pub(crate) struct ImportedEdit {
+    pub adjustments: Value,
+    pub warnings: Vec<String>,
+    /// The XMP's own settings by name (`CropLeft`, `Orientation`, …), as written.
+    pub settings: HashMap<String, String>,
+    /// The profile's name: the applied look, else the camera profile.
+    pub profile: Option<String>,
+    pub masked: bool,
+}
+
+/// `current` with the Lightroom edit of `xmp` merged over it, as approving its import does.
+#[cfg(test)]
+pub(crate) fn imported_edit(
+    xmp: &str,
+    current: &Value,
+    is_raw: bool,
+) -> Result<ImportedEdit, String> {
+    let parsed = parse_xmp(xmp)?;
+    let translation = translate(&parsed, current, ImportTarget::Photo { is_raw });
+    let mut adjustments = current.clone();
+    merge_patch(&mut adjustments, &translation.patch);
+    let profile = parsed
+        .profile
+        .scalars
+        .get("Name")
+        .or_else(|| parsed.settings.scalars.get("CameraProfile"))
+        .cloned();
+    Ok(ImportedEdit {
+        adjustments,
+        warnings: translation.warnings,
+        masked: parsed.settings.contains("MaskGroupBasedCorrections"),
+        settings: parsed.settings.scalars,
+        profile,
+    })
 }
 
 fn read_metadata_without_writing(path: &Path) -> Result<(ImageMetadata, String), String> {
@@ -766,7 +936,10 @@ fn build_preview(path: String) -> LightroomImportPreview {
             };
         }
     };
-    let translation = translate(&parsed, &metadata.adjustments, is_raw_file(&source_path));
+    let target = ImportTarget::Photo {
+        is_raw: is_raw_file(&source_path),
+    };
+    let translation = translate(&parsed, &metadata.adjustments, target);
     let process_version = parsed.settings.scalars.get("ProcessVersion").cloned();
     let error = if translation.changes.is_empty() {
         Some(
@@ -836,7 +1009,10 @@ pub fn apply_approved_lightroom_xmp_edits(
                     approval.path
                 ));
             }
-            let translation = translate(&parsed, &metadata.adjustments, is_raw_file(&source_path));
+            let target = ImportTarget::Photo {
+                is_raw: is_raw_file(&source_path),
+            };
+            let translation = translate(&parsed, &metadata.adjustments, target);
             if translation.changes.is_empty() {
                 return Ok(false);
             }
@@ -867,12 +1043,15 @@ pub fn apply_approved_lightroom_xmp_edits(
 #[cfg(test)]
 mod tests {
     use super::{
-        LightroomImportApproval, apply_approved_lightroom_xmp_edits, merge_patch, parse_xmp,
-        preview_lightroom_xmp_edits, translate,
+        ImportTarget, LightroomImportApproval, apply_approved_lightroom_xmp_edits, merge_patch,
+        parse_xmp, preset_adjustments, preview_lightroom_xmp_edits, translate,
     };
     use crate::image_processing::ImageMetadata;
     use serde_json::{Value, json};
     use std::fs;
+
+    const RAW: ImportTarget = ImportTarget::Photo { is_raw: true };
+    const JPEG: ImportTarget = ImportTarget::Photo { is_raw: false };
 
     const SAMPLE_XMP: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
@@ -903,7 +1082,7 @@ mod tests {
             "masks": [{"id": "keep-me"}],
             "hsl": {"reds": {"hue": 0, "saturation": 7, "luminance": 0}}
         });
-        let translation = translate(&parsed, &current, false);
+        let translation = translate(&parsed, &current, JPEG);
         let mut merged = current.clone();
         merge_patch(&mut merged, &translation.patch);
 
@@ -925,7 +1104,7 @@ mod tests {
     #[test]
     fn a_raw_white_imports_in_kelvin_one_to_one() {
         let parsed = parse_xmp(SAMPLE_XMP).unwrap();
-        let translation = translate(&parsed, &json!({ "temperature": 20 }), true);
+        let translation = translate(&parsed, &json!({ "temperature": 20 }), RAW);
         assert_eq!(translation.patch["whiteBalanceVersion"], json!(2));
         assert_eq!(translation.patch["whiteBalanceMode"], json!("custom"));
         assert_eq!(translation.patch["whiteBalanceTemperature"], json!(5350.0));
@@ -938,7 +1117,7 @@ mod tests {
             "crs:WhiteBalance=\"As Shot\" crs:Temperature=\"5350\" crs:Tint=\"+4\"",
         ))
         .unwrap();
-        let translation = translate(&as_shot, &json!({ "temperature": 20 }), true);
+        let translation = translate(&as_shot, &json!({ "temperature": 20 }), RAW);
         assert_eq!(translation.patch["whiteBalanceMode"], json!("asShot"));
         assert_eq!(translation.patch["temperature"], json!(0));
         assert!(translation.patch.get("whiteBalanceTemperature").is_none());
@@ -951,7 +1130,7 @@ mod tests {
             "crs:IncrementalTemperature=\"+12\" crs:IncrementalTint=\"-3\"",
         ))
         .unwrap();
-        let translation = translate(&parsed, &json!({}), false);
+        let translation = translate(&parsed, &json!({}), JPEG);
         assert_eq!(translation.patch["temperature"], json!(12.0));
         assert_eq!(translation.patch["tint"], json!(-3.0));
         assert!(translation.patch.get("whiteBalanceVersion").is_none());
@@ -986,7 +1165,7 @@ mod tests {
     #[test]
     fn profile_parameters_do_not_override_user_settings() {
         let parsed = parse_xmp(PROFILE_XMP).unwrap();
-        let translation = translate(&parsed, &json!({}), false);
+        let translation = translate(&parsed, &json!({}), JPEG);
         let mut merged = json!({});
         merge_patch(&mut merged, &translation.patch);
 
@@ -1011,10 +1190,10 @@ mod tests {
     fn raw_imports_switch_to_natural_and_non_raw_keep_their_tone_mapper() {
         let parsed = parse_xmp(SAMPLE_XMP).unwrap();
 
-        let unedited_raw = translate(&parsed, &Value::Null, true);
+        let unedited_raw = translate(&parsed, &Value::Null, RAW);
         assert_eq!(unedited_raw.patch["toneMapper"], json!("natural"));
 
-        let agx_raw = translate(&parsed, &json!({"toneMapper": "agx"}), true);
+        let agx_raw = translate(&parsed, &json!({"toneMapper": "agx"}), RAW);
         let change = agx_raw
             .changes
             .iter()
@@ -1023,17 +1202,90 @@ mod tests {
         assert_eq!(change.previous, json!("agx"));
         assert_eq!(change.proposed, json!("natural"));
 
-        let natural_raw = translate(&parsed, &json!({"toneMapper": "natural"}), true);
+        let natural_raw = translate(&parsed, &json!({"toneMapper": "natural"}), RAW);
         assert!(natural_raw.patch.get("toneMapper").is_none());
 
-        let jpeg = translate(&parsed, &Value::Null, false);
+        let jpeg = translate(&parsed, &Value::Null, JPEG);
         assert!(jpeg.patch.get("toneMapper").is_none());
+    }
+
+    /// A Lightroom preset with a name, colour grading and a look, as Lightroom Classic saves
+    /// it; the look's own name must not become the preset's.
+    const PRESET_XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   crs:ProcessVersion="15.4" crs:Exposure2012="+1.25" crs:Shadows2012="+20"
+   crs:HueAdjustmentBlue="-20" crs:WhiteBalance="Custom" crs:Temperature="6000" crs:Tint="+5"
+   crs:SplitToningShadowHue="220" crs:SplitToningShadowSaturation="12"
+   crs:ColorGradeMidtoneLum="-8" crs:ColorGradeBlending="40" crs:SplitToningBalance="+10"
+   crs:SharpenRadius="+1.0">
+   <crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Warm Matte</rdf:li></rdf:Alt></crs:Name>
+   <crs:Look>
+    <rdf:Description crs:Name="Adobe Color" crs:Amount="1"/>
+   </crs:Look>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>"#;
+
+    #[test]
+    fn presets_translate_as_edits_do() {
+        let (name, preset) = preset_adjustments(PRESET_XMP).unwrap();
+        assert_eq!(name.as_deref(), Some("Warm Matte"));
+
+        let parsed = parse_xmp(PRESET_XMP).unwrap();
+        let edit = translate(&parsed, &Value::Null, RAW).patch;
+        for key in [
+            "exposure",
+            "shadows",
+            "hsl",
+            "colorGrading",
+            "whiteBalanceTemperature",
+        ] {
+            assert_eq!(preset[key], edit[key], "{key}");
+        }
+        assert_eq!(preset["exposure"], json!(1.0));
+        assert_eq!(preset["shadows"], json!(20.0));
+        assert_eq!(preset["hsl"]["blues"]["hue"], json!(-20.0));
+        assert_eq!(
+            preset["colorGrading"],
+            json!({
+                "shadows": { "hue": 220.0, "saturation": 12.0 },
+                "midtones": { "luminance": -8.0 },
+                "blending": 40.0,
+                "balance": 10.0,
+            })
+        );
+        // The photo's tone mapper is its own; settings ThisIsRAW has no control for are left out.
+        assert!(preset.get("toneMapper").is_none());
+        assert!(preset.get("sharpenRadius").is_none());
+    }
+
+    #[test]
+    fn a_preset_keeps_its_kelvin_white_and_falls_back_to_relative_sliders() {
+        let (_, kelvin) = preset_adjustments(PRESET_XMP).unwrap();
+        assert_eq!(kelvin["whiteBalanceTemperature"], json!(6000.0));
+        assert!(kelvin.get("temperature").is_none());
+
+        let relative = PRESET_XMP.replace(
+            r#"crs:WhiteBalance="Custom" crs:Temperature="6000" crs:Tint="+5""#,
+            r#"crs:IncrementalTemperature="+12""#,
+        );
+        let (_, relative) = preset_adjustments(&relative).unwrap();
+        assert_eq!(relative["temperature"], json!(12.0));
+        assert!(relative.get("whiteBalanceTemperature").is_none());
+    }
+
+    #[test]
+    fn text_without_xmp_is_an_empty_preset() {
+        let (name, preset) = preset_adjustments("s = { title = \"Old\" }").unwrap();
+        assert_eq!(name, None);
+        assert_eq!(preset, json!({}));
     }
 
     #[test]
     fn curve_points_are_sorted_and_unique() {
         let parsed = parse_xmp(PROFILE_XMP).unwrap();
-        let translation = translate(&parsed, &json!({}), false);
+        let translation = translate(&parsed, &json!({}), JPEG);
 
         assert_eq!(
             translation.patch["curves"]["red"],

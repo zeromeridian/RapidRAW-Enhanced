@@ -5,6 +5,21 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.21.0-dev-lightroom-import — 2026-12-20
+
+### Lightroom
+
+- Lightroom presets now import with the same translation as Import
+  Lightroom Edits, so a preset and an imported edit with the same
+  settings look alike. For presets this changes Exposure (now the same
+  number of stops), Shadows and HSL Hue, which were scaled differently
+  before; presets also gain Color Calibration, black-and-white profiles
+  and settings written in Lightroom's longer XMP form.
+- Import Lightroom Edits now brings over Color Grading and manual
+  Chromatic Aberration, as preset import already did.
+- A preset's name is now always its own, never the name of the profile
+  it uses.
+
 ## 2.20.0-dev-label-sets — 2026-12-20
 
 ### Library

@@ -123,8 +123,9 @@ mod tests {
     };
     use image::codecs::jpeg::JpegEncoder;
     use image::imageops::FilterType;
-    use image::{GenericImageView, GrayImage, RgbImage};
+    use image::{GenericImageView, GrayImage, Rgb32FImage, RgbImage};
     use serde_json::json;
+    use std::collections::HashMap;
     use std::path::{Path, PathBuf};
     use std::time::Instant;
 
@@ -396,8 +397,8 @@ mod tests {
         ("near white", 255),
     ];
 
-    fn luma(pixel: &image::Rgb<u8>) -> f64 {
-        let [r, g, b] = pixel.0.map(f64::from);
+    /// The luma of sRGB values given in any scale (8-bit levels here), in the same scale.
+    fn luma([r, g, b]: [f64; 3]) -> f64 {
         0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
@@ -406,13 +407,13 @@ mod tests {
     fn tone_response(plain: &RgbImage, edited: &RgbImage) -> [(f64, Option<f64>); 5] {
         let (mut counts, mut sums) = ([0u64; 5], [0f64; 5]);
         for (before, after) in plain.pixels().zip(edited.pixels()) {
-            let level = luma(before);
+            let level = luma(before.0.map(f64::from));
             let band = TONE_BANDS
                 .iter()
                 .position(|(_, upper)| level <= f64::from(*upper) + 0.5)
                 .unwrap_or(TONE_BANDS.len() - 1);
             counts[band] += 1;
-            sums[band] += luma(after) - level;
+            sums[band] += luma(after.0.map(f64::from)) - level;
         }
         let total = counts.iter().sum::<u64>().max(1) as f64;
         std::array::from_fn(|band| {
@@ -871,6 +872,397 @@ mod tests {
         assert!((mean - 3.0 / 300.0).abs() < 1e-12);
         assert!((changed - 2.0 / 300.0).abs() < 1e-12);
         assert_eq!(difference_image(&reference, &render).get_pixel(3, 3)[0], 32);
+    }
+
+    /// Plan item 161's corpus: photos the owner edited in Lightroom Classic, each as its RAW,
+    /// `<stem>.xmp` and Lightroom's export `<stem>.tif` (16-bit sRGB, full size, no output
+    /// sharpening).
+    fn lightroom_corpus_dir() -> PathBuf {
+        photos_dir().join("lrc-corpus")
+    }
+
+    /// The corpus's photos with an XMP and an export, by name: the stem and the photo's path.
+    fn lightroom_corpus() -> Vec<(String, PathBuf)> {
+        let corpus = lightroom_corpus_dir();
+        let files: Vec<PathBuf> = std::fs::read_dir(&corpus)
+            .unwrap_or_else(|error| panic!("{}: {error}", corpus.display()))
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        let mut photos: Vec<(String, PathBuf)> = files
+            .iter()
+            .filter(|file| is_raw_file(file))
+            .filter_map(|file| {
+                let stem = file.file_stem()?.to_string_lossy().into_owned();
+                let complete = ["xmp", "tif"]
+                    .iter()
+                    .all(|extension| file.with_extension(extension).is_file());
+                complete.then(|| (stem, file.clone()))
+            })
+            .collect();
+        photos.sort();
+        photos
+    }
+
+    /// Lightroom's crop in the XMP `settings` (fractions of the photo as the sensor holds it)
+    /// in the frame the photo is shown in: left, top, right and bottom fractions.
+    fn lightroom_crop(settings: &HashMap<String, String>) -> Option<[f64; 4]> {
+        let number =
+            |key: &str| -> Option<f64> { settings.get(key)?.trim_start_matches('+').parse().ok() };
+        if !settings
+            .get("HasCrop")
+            .is_some_and(|value| value.eq_ignore_ascii_case("true"))
+        {
+            return None;
+        }
+        let [l, t, r, b] = [
+            number("CropLeft")?,
+            number("CropTop")?,
+            number("CropRight")?,
+            number("CropBottom")?,
+        ];
+        // EXIF orientations: 3 turns the picture half round, 6 a quarter clockwise, 8 a
+        // quarter anticlockwise.
+        Some(match number("Orientation").unwrap_or(1.0) as u8 {
+            3 => [1.0 - r, 1.0 - b, 1.0 - l, 1.0 - t],
+            6 => [1.0 - b, l, 1.0 - t, r],
+            8 => [t, 1.0 - r, b, 1.0 - l],
+            _ => [l, t, r, b],
+        })
+    }
+
+    /// The picture at `file`, past the decoder's default memory limit, which full-size 16-bit
+    /// exports of 33 MP and larger exceed.
+    fn open_without_limits(file: &Path) -> image::ImageResult<DynamicImage> {
+        let mut reader = image::ImageReader::open(file)?.with_guessed_format()?;
+        reader.no_limits();
+        reader.decode()
+    }
+
+    /// The long edge both pictures are reduced to before they are compared, so the test
+    /// measures tone and colour, not detail or a pixel's shift.
+    const ACCURACY_LONG_EDGE: u32 = 1600;
+    /// How far the two pictures' aspect ratios may differ before they are not compared.
+    const ACCURACY_MAX_ASPECT_DIFFERENCE: f64 = 0.01;
+
+    /// An sRGB colour (encoded, 0–1) in CIE L*a*b* (D65 white).
+    fn srgb_to_lab(rgb: [f32; 3]) -> [f64; 3] {
+        let [r, g, b] = rgb.map(|value| {
+            let v = f64::from(value.clamp(0.0, 1.0));
+            if v <= 0.040_45 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        let xyz = [
+            (0.412_456_4 * r + 0.357_576_1 * g + 0.180_437_5 * b) / 0.950_47,
+            0.212_672_9 * r + 0.715_152_2 * g + 0.072_175_0 * b,
+            (0.019_333_9 * r + 0.119_192_0 * g + 0.950_304_1 * b) / 1.088_83,
+        ];
+        let [fx, fy, fz] = xyz.map(|t| {
+            let edge = 6.0f64 / 29.0;
+            if t > edge.powi(3) {
+                t.cbrt()
+            } else {
+                t / (3.0 * edge * edge) + 4.0 / 29.0
+            }
+        });
+        [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
+    }
+
+    /// The CIEDE2000 difference of two L*a*b* colours (Sharma, Wu and Dalal, 2005).
+    fn delta_e_2000([l1, a1, b1]: [f64; 3], [l2, a2, b2]: [f64; 3]) -> f64 {
+        let pow7 = |c: f64| c.powi(7);
+        let c_mean = (a1.hypot(b1) + a2.hypot(b2)) / 2.0;
+        let g = 0.5 * (1.0 - (pow7(c_mean) / (pow7(c_mean) + pow7(25.0))).sqrt());
+        let (a1, a2) = (a1 * (1.0 + g), a2 * (1.0 + g));
+        let (c1, c2) = (a1.hypot(b1), a2.hypot(b2));
+        let hue = |b: f64, a: f64| {
+            if a == 0.0 && b == 0.0 {
+                0.0
+            } else {
+                b.atan2(a).to_degrees().rem_euclid(360.0)
+            }
+        };
+        let (h1, h2) = (hue(b1, a1), hue(b2, a2));
+        let chromatic = c1 * c2 != 0.0;
+        let dh = match h2 - h1 {
+            _ if !chromatic => 0.0,
+            d if d > 180.0 => d - 360.0,
+            d if d < -180.0 => d + 360.0,
+            d => d,
+        };
+        let (dl, dc) = (l2 - l1, c2 - c1);
+        let dh = 2.0 * (c1 * c2).sqrt() * (dh / 2.0).to_radians().sin();
+        let l_mean = (l1 + l2) / 2.0;
+        let c_mean = (c1 + c2) / 2.0;
+        let h_mean = if !chromatic {
+            h1 + h2
+        } else if (h1 - h2).abs() <= 180.0 {
+            (h1 + h2) / 2.0
+        } else if h1 + h2 < 360.0 {
+            (h1 + h2 + 360.0) / 2.0
+        } else {
+            (h1 + h2 - 360.0) / 2.0
+        };
+        let cos = |degrees: f64| degrees.to_radians().cos();
+        let t = 1.0 - 0.17 * cos(h_mean - 30.0)
+            + 0.24 * cos(2.0 * h_mean)
+            + 0.32 * cos(3.0 * h_mean + 6.0)
+            - 0.20 * cos(4.0 * h_mean - 63.0);
+        let rotation = 30.0 * (-((h_mean - 275.0) / 25.0).powi(2)).exp();
+        let rc = 2.0 * (pow7(c_mean) / (pow7(c_mean) + pow7(25.0))).sqrt();
+        let sl = 1.0 + 0.015 * (l_mean - 50.0).powi(2) / (20.0 + (l_mean - 50.0).powi(2)).sqrt();
+        let sc = 1.0 + 0.045 * c_mean;
+        let sh = 1.0 + 0.015 * c_mean * t;
+        let rt = -(2.0 * rotation).to_radians().sin() * rc;
+        ((dl / sl).powi(2) + (dc / sc).powi(2) + (dh / sh).powi(2) + rt * (dc / sc) * (dh / sh))
+            .sqrt()
+    }
+
+    /// How far a render is from Lightroom's export of the same edit.
+    struct Accuracy {
+        /// Mean CIEDE2000 difference.
+        delta_e: f64,
+        /// Mean luma difference, render minus Lightroom, in 8-bit levels.
+        luma: f64,
+        /// The luma difference at the 5, 50 and 95 % quantiles, in 8-bit levels.
+        quantiles: [f64; 3],
+    }
+
+    /// `render` against `lightroom`, two sRGB pictures of the same size.
+    fn accuracy(lightroom: &Rgb32FImage, render: &Rgb32FImage) -> Accuracy {
+        let levels = |pixel: &image::Rgb<f32>| pixel.0.map(|value| f64::from(value) * 255.0);
+        let (mut delta_e, mut luma_sum) = (0.0, 0.0);
+        let (mut lightroom_lumas, mut render_lumas) = (Vec::new(), Vec::new());
+        for (expected, actual) in lightroom.pixels().zip(render.pixels()) {
+            delta_e += delta_e_2000(srgb_to_lab(expected.0), srgb_to_lab(actual.0));
+            let (expected, actual) = (luma(levels(expected)), luma(levels(actual)));
+            luma_sum += actual - expected;
+            lightroom_lumas.push(expected);
+            render_lumas.push(actual);
+        }
+        lightroom_lumas.sort_by(f64::total_cmp);
+        render_lumas.sort_by(f64::total_cmp);
+        let count = lightroom_lumas.len().max(1);
+        let at = |lumas: &[f64], rank: f64| lumas[((rank * count as f64) as usize).min(count - 1)];
+        Accuracy {
+            delta_e: delta_e / count as f64,
+            luma: luma_sum / count as f64,
+            quantiles: [0.05, 0.5, 0.95]
+                .map(|rank| at(&render_lumas, rank) - at(&lightroom_lumas, rank)),
+        }
+    }
+
+    /// Plan item 161: how close Import Lightroom Edits comes to Lightroom Classic. Each photo
+    /// of the corpus gets its XMP imported over a new edit, renders as export renders it, and
+    /// is compared with Lightroom's export, both reduced to `ACCURACY_LONG_EDGE`. Lightroom's
+    /// crop is applied to the render while the import leaves it out. Prints a table per photo
+    /// and the means with and without the masked photos (item 162's baseline), and saves each
+    /// reduced render to `images/lrc-corpus/tir/` to look at beside the export.
+    /// Run on the Mac: `cargo test lightroom_import_accuracy -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the Lightroom Classic corpus in images/lrc-corpus/ and a GPU (HANDOFF.md)"]
+    fn lightroom_import_accuracy() {
+        let renderer = ReferenceRenderer::new().expect("the accuracy test needs a GPU");
+        let saved = lightroom_corpus_dir().join("tir");
+        std::fs::create_dir_all(&saved).unwrap();
+        let photos = lightroom_corpus();
+        assert!(!photos.is_empty(), "no photos in the corpus");
+        let (mut rows, mut failures, mut notes) = (Vec::new(), Vec::new(), Vec::new());
+        let mut results: Vec<(bool, Accuracy)> = Vec::new();
+
+        for (stem, file) in &photos {
+            let path = file.to_string_lossy().into_owned();
+            let xmp = std::fs::read_to_string(file.with_extension("xmp")).unwrap();
+            let imported = match crate::lightroom_xmp::imported_edit(
+                &xmp,
+                &crate::reference_edits::base_for(&path),
+                is_raw_file(&path),
+            ) {
+                Ok(imported) => imported,
+                Err(error) => {
+                    failures.push(format!("{stem}: cannot import the XMP: {error}"));
+                    continue;
+                }
+            };
+            let render = renderer.load(&path).and_then(|decoded| {
+                renderer.render(
+                    &path,
+                    &decoded,
+                    &imported.adjustments,
+                    RenderOutputPrecision::SixteenBit,
+                )
+            });
+            renderer.forget_sources();
+            let mut render = match render {
+                Ok(render) => render.to_rgb32f(),
+                Err(error) => {
+                    failures.push(format!("{stem}: render failed: {error}"));
+                    continue;
+                }
+            };
+            if imported.adjustments["crop"].is_null()
+                && let Some([left, top, right, bottom]) = lightroom_crop(&imported.settings)
+            {
+                let (width, height) = (f64::from(render.width()), f64::from(render.height()));
+                let x = (left * width).round() as u32;
+                let y = (top * height).round() as u32;
+                let w = ((right - left) * width).round() as u32;
+                let h = ((bottom - top) * height).round() as u32;
+                render = image::imageops::crop_imm(&render, x, y, w, h).to_image();
+                let angle = imported.settings.get("CropAngle").map(String::as_str);
+                if angle.and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0) != 0.0 {
+                    notes.push(format!("{stem}: Lightroom's crop angle is not applied"));
+                }
+            }
+
+            let export = file.with_extension("tif");
+            let lightroom = match open_without_limits(&export) {
+                Ok(lightroom) => lightroom.to_rgb32f(),
+                Err(error) => {
+                    failures.push(format!("{}: {error}", export.display()));
+                    continue;
+                }
+            };
+            let aspect = |image: &Rgb32FImage| f64::from(image.width()) / f64::from(image.height());
+            if (aspect(&render) / aspect(&lightroom) - 1.0).abs() > ACCURACY_MAX_ASPECT_DIFFERENCE {
+                failures.push(format!(
+                    "{stem}: render {:?} and export {:?} differ in shape",
+                    render.dimensions(),
+                    lightroom.dimensions()
+                ));
+                continue;
+            }
+            if render.dimensions() != lightroom.dimensions() {
+                notes.push(format!(
+                    "{stem}: render {:?}, export {:?} (both reduced to one size)",
+                    render.dimensions(),
+                    lightroom.dimensions()
+                ));
+            }
+            let scale = f64::from(ACCURACY_LONG_EDGE)
+                / f64::from(lightroom.width().max(lightroom.height()));
+            let width = (f64::from(lightroom.width()) * scale).round() as u32;
+            let height = (f64::from(lightroom.height()) * scale).round() as u32;
+            let reduce = |image: &Rgb32FImage| {
+                image::imageops::resize(image, width, height, FilterType::Triangle)
+            };
+            let (lightroom, render) = (reduce(&lightroom), reduce(&render));
+            DynamicImage::ImageRgb32F(render.clone())
+                .to_rgb8()
+                .save(saved.join(format!("{stem}.jpg")))
+                .unwrap();
+
+            let result = accuracy(&lightroom, &render);
+            let [q5, q50, q95] = result.quantiles;
+            rows.push(format!(
+                "| {stem} | {} | {} | {:.1} | {:+.1} | {q5:+.1} | {q50:+.1} | {q95:+.1} | {} |",
+                imported.profile.as_deref().unwrap_or("–"),
+                if imported.masked { "yes" } else { "" },
+                result.delta_e,
+                result.luma,
+                imported.warnings.len(),
+            ));
+            results.push((imported.masked, result));
+        }
+
+        eprintln!(
+            "\nImport Lightroom Edits against Lightroom Classic (render minus Lightroom; luma in 8-bit levels)"
+        );
+        eprintln!(
+            "| Photo | Profile | Masks | Mean ΔE2000 | Mean luma | 5 % | 50 % | 95 % | Warnings |"
+        );
+        eprintln!("|---|---|---|---|---|---|---|---|---|");
+        eprintln!("{}", rows.join("\n"));
+        let mean = |include_masked: bool| {
+            let chosen: Vec<&Accuracy> = results
+                .iter()
+                .filter(|(masked, _)| include_masked || !masked)
+                .map(|(_, result)| result)
+                .collect();
+            let n = chosen.len().max(1) as f64;
+            let sum =
+                |value: fn(&Accuracy) -> f64| chosen.iter().map(|r| value(r)).sum::<f64>() / n;
+            let absolute = |value: fn(&Accuracy) -> f64| {
+                chosen.iter().map(|r| value(r).abs()).sum::<f64>() / n
+            };
+            format!(
+                "{} photos: mean ΔE2000 {:.2}, mean |luma| {:.1}, |5 %| {:.1}, |50 %| {:.1}, |95 %| {:.1}",
+                chosen.len(),
+                sum(|r| r.delta_e),
+                absolute(|r| r.luma),
+                absolute(|r| r.quantiles[0]),
+                absolute(|r| r.quantiles[1]),
+                absolute(|r| r.quantiles[2]),
+            )
+        };
+        eprintln!("\nWithout masks (item 161's score): {}", mean(false));
+        eprintln!(
+            "All (masked photos are item 162's baseline): {}",
+            mean(true)
+        );
+        if !notes.is_empty() {
+            eprintln!("\n{}", notes.join("\n"));
+        }
+        assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn delta_e_2000_matches_the_published_test_pairs() {
+        // Sharma, Wu and Dalal's test data, pairs 1, 7 and 17.
+        for (first, second, expected) in [
+            ([50.0, 2.6772, -79.7751], [50.0, 0.0, -82.7485], 2.0425),
+            ([50.0, 0.0, 0.0], [50.0, -1.0, 2.0], 2.3669),
+            ([50.0, 2.5, 0.0], [73.0, 25.0, -18.0], 27.1492),
+        ] {
+            let found = delta_e_2000(first, second);
+            assert!((found - expected).abs() < 1e-4, "{found} ≠ {expected}");
+        }
+        let white = srgb_to_lab([1.0, 1.0, 1.0]);
+        assert!((white[0] - 100.0).abs() < 1e-3 && white[1].abs() < 1e-2 && white[2].abs() < 1e-2);
+    }
+
+    #[test]
+    fn lightroom_crops_turn_with_the_photo() {
+        let settings = |orientation: &str| {
+            HashMap::from(
+                [
+                    ("HasCrop", "True"),
+                    ("CropLeft", "0.1"),
+                    ("CropTop", "0.2"),
+                    ("CropRight", "0.7"),
+                    ("CropBottom", "0.9"),
+                    ("Orientation", orientation),
+                ]
+                .map(|(key, value)| (key.to_string(), value.to_string())),
+            )
+        };
+        let close = |found: [f64; 4], expected: [f64; 4]| {
+            found
+                .iter()
+                .zip(expected)
+                .all(|(a, b)| (a - b).abs() < 1e-9)
+        };
+        assert!(close(
+            lightroom_crop(&settings("1")).unwrap(),
+            [0.1, 0.2, 0.7, 0.9]
+        ));
+        assert!(close(
+            lightroom_crop(&settings("3")).unwrap(),
+            [0.3, 0.1, 0.9, 0.8]
+        ));
+        assert!(close(
+            lightroom_crop(&settings("6")).unwrap(),
+            [0.1, 0.1, 0.8, 0.7]
+        ));
+        assert!(close(
+            lightroom_crop(&settings("8")).unwrap(),
+            [0.2, 0.3, 0.9, 0.9]
+        ));
+        let mut uncropped = settings("1");
+        uncropped.insert("HasCrop".into(), "False".into());
+        assert_eq!(lightroom_crop(&uncropped), None);
     }
 
     fn mean_luma(image: &DynamicImage) -> f64 {
