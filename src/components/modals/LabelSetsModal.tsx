@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Button from '../ui/Button';
+import ConfirmModal from './ConfirmModal';
 import Input from '../ui/Input';
 import Text from '../ui/Text';
 import NamedPresetBar from '../panel/right/NamedPresetBar';
@@ -48,11 +49,17 @@ export default function LabelSetsModal({ isOpen, onClose }: LabelSetsModalProps)
     if (isOpen) setDraft(active.names);
   }, [isOpen, active]);
 
+  const isDirty = draft.some((name, index) => name.trim() !== active.names[index]);
+  const [isDiscardOpen, setIsDiscardOpen] = useState(false);
+  // Names not yet saved to the set are never used, so closing asks before dropping them.
+  const requestClose = useCallback(() => (isDirty ? setIsDiscardOpen(true) : onClose()), [isDirty, onClose]);
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      // A dialog of its own (save name, delete, discard) handles its Escape first.
+      if (e.key === 'Escape' && !e.defaultPrevented) requestClose();
     },
-    [onClose],
+    [requestClose],
   );
 
   useEffect(() => {
@@ -72,7 +79,6 @@ export default function LabelSetsModal({ isOpen, onClose }: LabelSetsModalProps)
   };
 
   const { duplicate, misnamed } = checkColorLabelNames(draft, (slot) => [slot, colorName(slot)]);
-  const isDirty = draft.some((name, index) => name.trim() !== active.names[index]);
   const names = () => draft.map((name) => name.trim());
 
   if (!isMounted) return null;
@@ -82,7 +88,7 @@ export default function LabelSetsModal({ isOpen, onClose }: LabelSetsModalProps)
       className={`fixed inset-0 flex items-center justify-center z-50 bg-black/30 backdrop-blur-xs transition-opacity duration-300 ease-in-out ${
         show ? 'opacity-100' : 'opacity-0'
       }`}
-      onClick={onClose}
+      onClick={requestClose}
       role="dialog"
     >
       <div
@@ -153,9 +159,20 @@ export default function LabelSetsModal({ isOpen, onClose }: LabelSetsModalProps)
           </Text>
         ))}
         <div className="flex justify-end mt-6 pt-4 border-t border-surface">
-          <Button onClick={onClose}>{t('colorLabels.dialog.done')}</Button>
+          <Button onClick={requestClose}>{t('colorLabels.dialog.done')}</Button>
         </div>
       </div>
+      <ConfirmModal
+        cancelText={t('colorLabels.dialog.keepEditing')}
+        confirmOnEnter={false}
+        confirmText={t('colorLabels.dialog.discard')}
+        confirmVariant="danger"
+        isOpen={isDiscardOpen}
+        message={t('colorLabels.dialog.unsavedMessage', { name: active.name })}
+        onClose={() => setIsDiscardOpen(false)}
+        onConfirm={onClose}
+        title={t('colorLabels.dialog.unsavedTitle')}
+      />
     </div>
   );
 }

@@ -5,6 +5,25 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.18.2-dev-label-sets — 2026-12-20
+
+### Library
+
+- The label set switcher in the Library header now shows a small
+  "Labels" tag before the set's name instead of colored dots.
+
+## 2.18.1-dev-label-sets — 2026-12-20
+
+### Library
+
+- The label set switcher in the Library header shows the five label
+  colors before the set's name, so it is easy to tell apart from the
+  saved filters beside it.
+- Closing Label Sets with changed names that are not saved to the set
+  now asks first: keep editing to update the set or save it as a new
+  one, or discard the changes. Before, the changes were dropped without
+  a word.
+
 ## 2.18.0-dev-label-sets — 2026-12-20
 
 ### Library
