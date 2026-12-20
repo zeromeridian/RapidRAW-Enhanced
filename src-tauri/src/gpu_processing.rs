@@ -3974,8 +3974,9 @@ void main() {
     }
 
     /// RAW values below black (read noise, kept since upstream `798e846a`) go through the
-    /// main shader without bright specks: a noisy black frame, half of it negative, stays
-    /// dark under strong tone, detail and colour sliders.
+    /// main shader without bright specks: under strong tone, detail and colour sliders, a
+    /// noisy black frame, half of it negative, renders no brighter than the same noise
+    /// clipped at black.
     #[test]
     fn noise_below_black_renders_without_specks() {
         let Some(context) = headless_gpu_context() else {
@@ -3983,69 +3984,71 @@ void main() {
             return;
         };
         let (width, height) = (256, 192);
-        let mut state = 7u32;
-        let mut gaussian = move || {
-            let mut sum = 0.0;
-            for _ in 0..12 {
-                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-                sum += (state >> 8) as f32 / (1u32 << 24) as f32;
-            }
-            sum - 6.0
-        };
-        let image =
+        let noise = |clip: bool| {
+            let mut state = 7u32;
+            let mut sample = move || {
+                let mut sum = 0.0;
+                for _ in 0..12 {
+                    state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                    sum += (state >> 8) as f32 / (1u32 << 24) as f32;
+                }
+                let value: f32 = 0.02 * (sum - 6.0);
+                if clip { value.max(0.0) } else { value }
+            };
             image::DynamicImage::ImageRgb32F(image::ImageBuffer::from_fn(width, height, |_, _| {
-                image::Rgb([0.02 * gaussian(), 0.02 * gaussian(), 0.02 * gaussian()])
-            }));
-        let input = upload_test_image(&context, &image);
-        let processor = super::GpuProcessor::new(context, 256, 256).expect("processor");
-        let mut adjustments = AllAdjustments::default();
-        adjustments.global.is_raw_image = 1;
-        adjustments.global.exposure = 0.5;
-        adjustments.global.shadows = 60.0;
-        adjustments.global.blacks = 30.0;
-        adjustments.global.contrast = 30.0;
-        adjustments.global.clarity = 40.0;
-        adjustments.global.structure = 40.0;
-        adjustments.global.dehaze = 30.0;
-        adjustments.global.sharpness = 80.0;
-        adjustments.global.saturation = 30.0;
-        adjustments.global.vibrance = 40.0;
+                image::Rgb([sample(), sample(), sample()])
+            }))
+        };
+        let processor = super::GpuProcessor::new(context.clone(), 256, 256).expect("processor");
         let mask_view = processor.mask_texture_view(&[], width, height);
-        let request = super::RenderRequest {
-            adjustments,
-            mask_bitmaps: &[],
-            lut: None,
-            profile: None,
-            roi: None,
-            probe: None,
-            on_noise_reduction_failure: super::NoiseReductionFailure::Fail,
-            motion_blur: Default::default(),
+        let brightest = |image: &image::DynamicImage| {
+            let input = upload_test_image(&context, image);
+            let adjustments = crate::image_processing::get_all_adjustments_from_json(
+                &serde_json::json!({
+                    "exposure": 1.0, "contrast": 30, "shadows": 60, "blacks": 30,
+                    "clarity": 40, "structure": 40, "dehaze": 30, "sharpness": 80,
+                    "saturation": 30, "vibrance": 40,
+                }),
+                true,
+                None,
+            );
+            let request = super::RenderRequest {
+                adjustments,
+                mask_bitmaps: &[],
+                lut: None,
+                profile: None,
+                roi: None,
+                probe: None,
+                on_noise_reduction_failure: super::NoiseReductionFailure::Fail,
+                motion_blur: Default::default(),
+            };
+            let pixels = match processor
+                .run(
+                    super::RenderInput::from_cache(&input),
+                    &mask_view,
+                    request,
+                    false,
+                    false,
+                    super::RenderOutputPrecision::SixteenBit,
+                )
+                .expect("render")
+                .0
+            {
+                super::RenderedPixels::U16(pixels) => pixels,
+                super::RenderedPixels::U8(_) => unreachable!("16-bit render"),
+            };
+            pixels
+                .chunks_exact(4)
+                .flat_map(|pixel| &pixel[..3])
+                .max()
+                .copied()
+                .unwrap_or(0)
         };
-        let pixels = match processor
-            .run(
-                super::RenderInput::from_cache(&input),
-                &mask_view,
-                request,
-                false,
-                false,
-                super::RenderOutputPrecision::SixteenBit,
-            )
-            .expect("render")
-            .0
-        {
-            super::RenderedPixels::U16(pixels) => pixels,
-            super::RenderedPixels::U8(_) => unreachable!("16-bit render"),
-        };
-        let brightest = pixels
-            .chunks_exact(4)
-            .flat_map(|pixel| &pixel[..3])
-            .max()
-            .copied()
-            .unwrap_or(0);
+        let signed = brightest(&noise(false));
+        let clipped = brightest(&noise(true));
         assert!(
-            (brightest as f32) < 0.9 * u16::MAX as f32,
-            "a speck at {brightest} of {}",
-            u16::MAX
+            u32::from(signed) <= u32::from(clipped) + u32::from(u16::MAX) / 100,
+            "below-black noise peaks at {signed}, the same noise clipped at black at {clipped}"
         );
     }
 

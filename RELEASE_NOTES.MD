@@ -27,6 +27,9 @@ description.
   Sharpening Threshold shows this texture too.
 - Fixed a magenta or purple tint and lifted blacks in the deep shadows
   of some RAW files (for example Canon CR3 at high ISO).
+- Because of this fix, AI Denoise and Super Resolution are worked out
+  once more for RAW photos that use them, so the first time such a
+  photo is opened or exported after this update takes longer.
 - Previews and thumbnails now average pixels the standard way when
   shrinking the photo, so their deep shadows match the full-size image
   instead of looking slightly brighter in noisy areas.
