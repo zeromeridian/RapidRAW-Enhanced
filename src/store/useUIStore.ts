@@ -221,6 +221,8 @@ interface UIState {
   isCopyPasteSettingsModalOpen: boolean;
   /** Metadata → Label Sets… (Plan item 155). */
   isLabelSetsModalOpen: boolean;
+  /** Library → Map Labels… (Plan item 155). */
+  isMapLabelsModalOpen: boolean;
   importTargetFolder: string | null;
   importSourcePaths: Array<string>;
   folderActionTarget: string | null;
@@ -282,6 +284,7 @@ export const isModalOpen = (ui: UIState) =>
   ui.isImportModalOpen ||
   ui.isCopyPasteSettingsModalOpen ||
   ui.isLabelSetsModalOpen ||
+  ui.isMapLabelsModalOpen ||
   ui.confirmModalState.isOpen ||
   ui.panoramaModalState.isOpen ||
   ui.cullingModalState.isOpen ||
@@ -337,6 +340,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   isImportModalOpen: false,
   isCopyPasteSettingsModalOpen: false,
   isLabelSetsModalOpen: false,
+  isMapLabelsModalOpen: false,
   importTargetFolder: null,
   importSourcePaths: [],
   folderActionTarget: null,

@@ -239,6 +239,8 @@ export enum Invokes {
   SavePresets = 'save_presets',
   SaveSettings = 'save_settings',
   SetColorLabelForPaths = 'set_color_label_for_paths',
+  CheckColorLabels = 'check_color_labels',
+  UpdateXmpLabels = 'update_xmp_labels',
   SetFlagForPaths = 'set_flag_for_paths',
   SetLightsOutCover = 'set_lights_out_cover',
   SetRatingForPaths = 'set_rating_for_paths',
@@ -563,6 +565,8 @@ export interface AppSettings {
   colorLabelSets?: ColorLabelSet[];
   /** The id of the colour label set in use; unset or unknown is the default set. */
   activeColorLabelSet?: string | null;
+  /** The label sets a folder's "other set found" offer no longer suggests (Don't Ask Again). */
+  ignoredColorLabelSetOffers?: string[];
   libraryDisplayMode?: LibraryDisplayMode;
   /** The metadata filter bar's columns, left to right; absent gives `DEFAULT_METADATA_COLUMNS`. */
   libraryFilterColumns?: MetadataField[];

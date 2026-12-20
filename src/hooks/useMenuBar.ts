@@ -252,6 +252,10 @@ export function useMenuBar({
         if (modified && modified.paths.length > 0) void markPhotosUpToDate(modified.albumId, modified.paths);
       },
     },
+    mapLabels: {
+      canRun: () => true,
+      run: () => useUIStore.getState().setUI({ isMapLabelsModalOpen: true }),
+    },
     newFolder: {
       canRun: () => !!getOpenFolder(),
       run: () => useUIStore.getState().setUI({ folderActionTarget: getOpenFolder(), isCreateFolderModalOpen: true }),

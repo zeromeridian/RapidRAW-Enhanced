@@ -7228,6 +7228,9 @@ fn set_color_label_for_paths_blocking(
                     tags.push(format!("{}{}", COLOR_TAG_PREFIX, c));
                 }
                 metadata.tags = (!tags.is_empty()).then_some(tags);
+                // A label set by hand is the user's choice, so setting the slot an ambiguous
+                // text picked confirms it (Map Labels…).
+                metadata.ambiguous_label = None;
                 Ok(true)
             });
     });

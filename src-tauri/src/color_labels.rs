@@ -138,7 +138,7 @@ impl ColorLabels {
     }
 
     /// The active set's id: a known user or built-in set, otherwise the default set.
-    fn active_id(&self) -> &str {
+    pub fn active_id(&self) -> &str {
         self.active
             .as_deref()
             .filter(|id| {
@@ -148,9 +148,9 @@ impl ColorLabels {
             .unwrap_or(DEFAULT_SET_ID)
     }
 
-    /// Every set's slot names, in the fixed match order of decision 11: the active set, the
-    /// user's sets in list order, then the built-in sets. Empty names are left out.
-    fn sets_in_match_order(&self) -> impl Iterator<Item = [Option<&str>; 5]> {
+    /// Every set's id and slot names, in the fixed match order of decision 11: the active set,
+    /// the user's sets in list order, then the built-in sets. Empty names are left out.
+    fn sets_in_match_order(&self) -> impl Iterator<Item = (&str, [Option<&str>; 5])> {
         let user = self
             .user_sets
             .iter()
@@ -164,7 +164,45 @@ impl ColorLabels {
             .filter(move |(id, _)| *id == active_id)
             .take(1)
             .chain(all().filter(move |(id, _)| *id != active_id))
-            .map(|(_, names)| names)
+    }
+
+    /// Every set's id in decision 11's order, the active set first.
+    pub fn set_ids(&self) -> impl Iterator<Item = &str> {
+        self.sets_in_match_order().map(|(id, _)| id)
+    }
+
+    /// Every slot `text` names in a set or as a localized colour name, case ignored, each once
+    /// in decision 11's order: the first is the slot `read` picks, the rest are the other
+    /// candidates Map Labels… offers for an ambiguous text.
+    pub fn candidate_slots(&self, text: &str) -> Vec<&'static str> {
+        let wanted = text.trim().to_lowercase();
+        let wanted = wanted.as_str();
+        let mut slots = Vec::new();
+        let named = self
+            .sets_in_match_order()
+            .flat_map(|(_, names)| (0..SLOTS.len()).filter(move |&i| names_text(names[i], wanted)))
+            .chain(
+                (0..SLOTS.len())
+                    .filter(|&i| LOCALIZED_NAMES[i].split('|').any(|name| name == wanted)),
+            );
+        for index in named {
+            if !slots.contains(&SLOTS[index]) {
+                slots.push(SLOTS[index]);
+            }
+        }
+        slots
+    }
+
+    /// The ids of the sets that call `slot` `text`, case ignored, in decision 11's order.
+    pub fn sets_naming(&self, slot: &str, text: &str) -> Vec<&str> {
+        let Some(index) = SLOTS.iter().position(|known| *known == slot) else {
+            return Vec::new();
+        };
+        let wanted = text.trim().to_lowercase();
+        self.sets_in_match_order()
+            .filter(|(_, names)| names_text(names[index], &wanted))
+            .map(|(id, _)| id)
+            .collect()
     }
 
     /// The read rules 2–4 of `LABELS_PLAN.md` for an `xmp:Label` without a ThisIsRAW slot:
@@ -176,10 +214,8 @@ impl ColorLabels {
             return None;
         }
         let wanted = text.to_lowercase();
-        let named_slot = |names: [Option<&str>; 5]| {
-            names
-                .iter()
-                .position(|name| name.is_some_and(|name| name.trim().to_lowercase() == wanted))
+        let named_slot = |(_, names): (&str, [Option<&str>; 5])| {
+            names.iter().position(|name| names_text(*name, &wanted))
         };
         let mut sets = self.sets_in_match_order();
         if let Some(index) = sets.next().and_then(named_slot) {
@@ -209,7 +245,7 @@ impl ColorLabels {
         };
         self.sets_in_match_order()
             .next()
-            .and_then(|names| names[index])
+            .and_then(|(_, names)| names[index])
             .unwrap_or(BUILT_IN_SETS[0].2[index])
             .to_string()
     }
@@ -223,6 +259,11 @@ fn user_set_names(set: &LabelSet) -> [Option<&str>; 5] {
             .map(|name| name.trim())
             .filter(|name| !name.is_empty())
     })
+}
+
+/// Whether a set's slot name is `wanted` (lowercase), its case and surrounding spaces ignored.
+fn names_text(name: Option<&str>, wanted: &str) -> bool {
+    name.is_some_and(|name| name.trim().to_lowercase() == wanted)
 }
 
 /// The slot of a stored label: a slot name, or a localized colour name stored by versions
@@ -326,6 +367,30 @@ mod tests {
         let mine = user_set("mine", &["To Delete"]);
         let labels = ColorLabels::new(None, &[mine]);
         assert_eq!(labels.read("To Delete"), slot("red"));
+    }
+
+    #[test]
+    fn the_candidates_of_a_text_list_each_colour_once_in_match_order() {
+        let mine = user_set("mine", &["", "", "", "Select", "Red"]);
+        let labels = ColorLabels::new(None, &[mine]);
+        // The pick first (the user's set), then Bridge's red.
+        assert_eq!(labels.candidate_slots(" select "), ["blue", "red"]);
+        // Default's red, the user's purple; the localized "red" adds nothing new.
+        assert_eq!(labels.candidate_slots("RED"), ["red", "purple"]);
+        assert!(labels.candidate_slots("Client Pick").is_empty());
+    }
+
+    #[test]
+    fn the_sets_naming_a_colour_are_listed_in_match_order() {
+        let mine = user_set("mine", &["Select"]);
+        let labels = ColorLabels::new(Some("bridge-default"), &[mine]);
+        assert_eq!(
+            labels.sets_naming("red", "SELECT"),
+            ["bridge-default", "mine"]
+        );
+        assert_eq!(labels.sets_naming("red", "Red"), ["default"]);
+        assert!(labels.sets_naming("blue", "Select").is_empty());
+        assert!(labels.sets_naming("To Print", "To Print").is_empty());
     }
 
     #[test]

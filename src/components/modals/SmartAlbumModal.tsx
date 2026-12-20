@@ -14,7 +14,14 @@ import { useLibraryStore } from '../../store/useLibraryStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import type { SmartAlbumEditorState } from '../../store/useUIStore';
 import { useMetadataFilterLabels } from '../panel/library/MetadataFilterBar';
-import { COLOR_LABEL_SLOTS, CUSTOM_LABEL_VALUE, isColorLabelSlot } from '../../utils/colorLabels';
+import {
+  COLOR_LABELS,
+  COLOR_LABEL_SLOTS,
+  CUSTOM_LABEL_COLOR,
+  CUSTOM_LABEL_VALUE,
+  isColorLabelSlot,
+} from '../../utils/colorLabels';
+import { useColorLabels } from '../../hooks/useColorLabels';
 import { formatShutter, parseShutter } from '../../utils/exifValues';
 import { IMAGE_FLAG_FILTER_OPTIONS, ImageFlag } from '../../utils/imageFlags';
 import { isAiTag } from '../../utils/keywords';
@@ -506,6 +513,7 @@ function RuleValues({
 }) {
   const { t } = useTranslation();
   const { valueLabel } = useMetadataFilterLabels();
+  const { colorName, slotName } = useColorLabels();
   const { field, operator, values } = rule;
   const [first = '', second = ''] = values;
   const isNumber = NUMBER_FIELDS.includes(field);
@@ -535,23 +543,36 @@ function RuleValues({
       const next = values.includes(option) ? values.filter((value) => value !== option) : [...values, option];
       onChange(next.length > 0 ? next : [option]);
     };
+    // Label chips show the colour and its own name, so a rule reads the same under every set; the set's name is in
+    // the tooltip. Custom gets the white swatch; No Label stays text.
+    const isLabel = field === RuleField.Label;
     return (
       <div className="flex flex-wrap gap-1">
-        {options.map((option) => (
-          <button
-            className={clsx(
-              'rounded-md px-2 py-1 text-xs transition-colors',
-              values.includes(option)
-                ? 'bg-accent text-button-text'
-                : 'bg-bg-primary text-text-secondary hover:text-text-primary',
-            )}
-            key={option}
-            onClick={() => toggle(option)}
-            type="button"
-          >
-            {valueLabel(metadataField, option)}
-          </button>
-        ))}
+        {options.map((option) => {
+          const slot = isLabel && isColorLabelSlot(option) ? option : null;
+          const color = slot
+            ? COLOR_LABELS[COLOR_LABEL_SLOTS.indexOf(slot)].color
+            : isLabel && option === CUSTOM_LABEL_VALUE
+              ? CUSTOM_LABEL_COLOR
+              : null;
+          return (
+            <button
+              className={clsx(
+                'flex items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors',
+                values.includes(option)
+                  ? 'bg-accent text-button-text'
+                  : 'bg-bg-primary text-text-secondary hover:text-text-primary',
+              )}
+              data-tooltip={slot ? slotName(slot) : undefined}
+              key={option}
+              onClick={() => toggle(option)}
+              type="button"
+            >
+              {color && <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />}
+              {slot ? colorName(slot) : valueLabel(metadataField, option)}
+            </button>
+          );
+        })}
       </div>
     );
   }

@@ -318,6 +318,7 @@
   },
   "colorLabels": {
     "anyCustom": "Custom",
+    "checkFailed": "Could not read the photos' labels: {{error}}",
     "custom": "Custom: {{text}}",
     "dialog": {
       "deleteMessage": "Delete the label set \"{{name}}\"? Photos keep their labels.",
@@ -332,13 +333,43 @@
       "keepEditing": "Keep Editing",
       "misnamed": "\"{{name}}\" is the name of {{other}}, but it labels {{color}}. Other apps may read it as {{other}}.",
       "nameConflict": "A label set with this name already exists.",
+      "outdatedXmp_one": "1 photo has an XMP label written under another name.",
+      "outdatedXmp_other": "{{count}} photos have XMP labels written under another name.",
       "placeholder": "Label set",
       "renameTitle": "Rename Label Set",
       "save": "Save as Label Set",
       "saveTitle": "Save Label Set",
       "title": "Label Sets",
       "unsavedMessage": "The names you changed are not saved to \"{{name}}\", so photos still show the saved names. Keep editing to update the set or save it as a new one, or discard the changes.",
-      "unsavedTitle": "Unsaved Label Names"
+      "unsavedTitle": "Unsaved Label Names",
+      "updateXmp": "Update XMP Labels",
+      "xmpUpdated_one": "Updated the XMP label of 1 photo.",
+      "xmpUpdated_other": "Updated the XMP labels of {{count}} photos.",
+      "xmpUpdateFailed": "Could not update the XMP labels: {{error}}"
+    },
+    "map": {
+      "ambiguousDescription": "These labels name a different color in another label set. Confirm the color picked or choose another.",
+      "ambiguousTitle": "Labels That Match Two Colors",
+      "applied_one": "Changed the label of 1 photo.",
+      "applied_other": "Changed the labels of {{count}} photos.",
+      "apply": "Apply",
+      "applyFailed": "Could not change the labels: {{error}}",
+      "confirm": "{{name}}: Confirm",
+      "customDescription": "These labels match no color in any label set. Give a label a color, or keep it as a custom label.",
+      "customTitle": "Custom Labels",
+      "decideLater": "{{name}} for Now",
+      "keepCustom": "Keep as Custom",
+      "nothing": "Every label in the library matches one color.",
+      "photoCount_one": "1 photo",
+      "photoCount_other": "{{count}} photos",
+      "title": "Map Labels"
+    },
+    "offer": {
+      "dontAskAgain": "Don't Ask Again for This Set",
+      "message": "These photos use the {{name}} labels. Switch to {{name}}?",
+      "notNow": "Not Now",
+      "review": "Review in Map Labels…",
+      "switch": "Switch"
     },
     "sets": {
       "bridgeDefault": "Bridge Default",
@@ -2607,6 +2638,7 @@
       "list": "List",
       "looks": "Looks",
       "lutStudioModule": "LUT Studio",
+      "mapLabels": "Map Labels…",
       "markUpToDate": "Mark as Up-to-Date",
       "maskOverlay": "Mask Overlay",
       "masks": "Masks",
@@ -3699,6 +3731,10 @@
         "lut_studio_hide_markers": "Show or hide point markers"
       },
       "clearShortcut": "Clear shortcut",
+      "lrcLabelKeys": "Lightroom Classic Label Keys",
+      "lrcLabelKeysDescription": "Keys 6 to 9 set Red, Yellow, Green and Blue, as in Lightroom Classic, in place of Shift+1 to Shift+4. Purple keeps Shift+5.",
+      "lrcLabelKeysInUse": "In Use",
+      "lrcLabelKeysUse": "Use 6–9",
       "restoreDefault": "Restore default shortcut",
       "sections": {
         "editing": "Editing",

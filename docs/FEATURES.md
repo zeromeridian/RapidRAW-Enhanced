@@ -473,6 +473,13 @@ details are in `RELEASE_NOTES.MD`.
   metadata bar's Label column and smart albums offer Custom (any Custom
   label) and each Custom text; the smart album rule Custom Label Text
   matches Custom labels only, so a set switch never changes an album.
+  Library → Map Labels… gives Custom texts a colour and confirms or
+  changes the colour picked for a text two sets name differently; Edit
+  Label Sets… counts photos whose XMP label was written under another
+  name and rewrites them (Update XMP Labels); opening a folder labelled
+  with another set offers to switch (Switch, Not Now, Don't Ask Again
+  for This Set). Settings → Keyboard offers Lightroom Classic's label
+  keys (6–9) as a preset.
 - Main Settings access from both Library and Develop. The Settings window
   has ten pages listed down the left (Interface, Library, Editor, Tagging,
   Processing, AI, Export, Storage, Shortcuts, About), one line per setting

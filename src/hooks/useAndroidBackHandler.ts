@@ -42,6 +42,10 @@ export function useAndroidBackHandler() {
         ui.setUI({ isLabelSetsModalOpen: false });
         return;
       }
+      if (ui.isMapLabelsModalOpen) {
+        ui.setUI({ isMapLabelsModalOpen: false });
+        return;
+      }
       if (ui.isCreateAlbumModalOpen) {
         ui.setUI({ isCreateAlbumModalOpen: false });
         return;

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'react-toastify';
 import Button from '../ui/Button';
 import ConfirmModal from './ConfirmModal';
 import Input from '../ui/Input';
@@ -7,7 +9,7 @@ import Text from '../ui/Text';
 import NamedPresetBar from '../panel/right/NamedPresetBar';
 import { Invokes } from '../ui/AppProperties';
 import { TextVariants } from '../../types/typography';
-import { saveColorLabelSettings, useColorLabels } from '../../hooks/useColorLabels';
+import { saveColorLabelSettings, useColorLabels, useLibraryColorLabelCheck } from '../../hooks/useColorLabels';
 import {
   COLOR_LABEL_SLOTS,
   ColorLabelSet,
@@ -23,8 +25,8 @@ interface LabelSetsModalProps {
 }
 
 /**
- * Metadata → Label Sets… (Plan item 155, `LABELS_PLAN.md`): pick the set in use, edit the five names and keep them as
- * a set. The built-in sets are read-only; changes to one are saved as a new set.
+ * Metadata → Color Label Set → Edit Label Sets… (Plan item 155, `LABELS_PLAN.md`): pick the set in use, edit the five
+ * names and keep them as a set. The built-in sets are read-only; changes to one are saved as a new set.
  */
 export default function LabelSetsModal({ isOpen, onClose }: LabelSetsModalProps) {
   const { t } = useTranslation();
@@ -76,6 +78,21 @@ export default function LabelSetsModal({ isOpen, onClose }: LabelSetsModalProps)
       colorLabelSets: userSets,
       ...(isActiveKept ? {} : { activeColorLabelSet: DEFAULT_COLOR_LABEL_SET_ID }),
     });
+  };
+
+  // Update XMP labels (decision 12): the photos whose XMP was written under another name than the active set's.
+  const outdated = useLibraryColorLabelCheck(isOpen)?.outdatedXmp ?? [];
+  const [isUpdatingXmp, setIsUpdatingXmp] = useState(false);
+  const handleUpdateXmp = async () => {
+    setIsUpdatingXmp(true);
+    try {
+      await invoke(Invokes.UpdateXmpLabels, { paths: outdated });
+      toast.success(t('colorLabels.dialog.xmpUpdated', { count: outdated.length }));
+    } catch (error) {
+      toast.error(t('colorLabels.dialog.xmpUpdateFailed', { error: String(error) }));
+    } finally {
+      setIsUpdatingXmp(false);
+    }
   };
 
   const { duplicate, misnamed } = checkColorLabelNames(draft, (slot) => [slot, colorName(slot)]);
@@ -158,6 +175,14 @@ export default function LabelSetsModal({ isOpen, onClose }: LabelSetsModalProps)
             })}
           </Text>
         ))}
+        {outdated.length > 0 && (
+          <div className="flex items-center justify-between gap-3 mt-4">
+            <Text variant={TextVariants.small}>{t('colorLabels.dialog.outdatedXmp', { count: outdated.length })}</Text>
+            <Button className="shrink-0" disabled={isUpdatingXmp} onClick={() => void handleUpdateXmp()}>
+              {t('colorLabels.dialog.updateXmp')}
+            </Button>
+          </div>
+        )}
         <div className="flex justify-end mt-6 pt-4 border-t border-surface">
           <Button onClick={requestClose}>{t('colorLabels.dialog.done')}</Button>
         </div>

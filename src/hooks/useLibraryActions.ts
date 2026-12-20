@@ -20,6 +20,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { computeFilteredLibrary, computeGroupedLibrary, computeSortedLibrary } from './useSortedLibrary';
 import { expandPathsToShots, PairSide, planKeep } from '../utils/pairs';
 import { getRefineChanges, ImageFlag, IMAGE_FLAG_PREFIX } from '../utils/imageFlags';
+import { COLOR_LABEL_PREFIX, storedColorLabel } from '../utils/colorLabels';
 import { USER_TAG_PREFIX, isSameKeyword } from '../utils/keywords';
 import { refreshAlbumTree } from '../utils/albums';
 import { findSmartAlbum, saveSmartAlbums } from '../utils/smartAlbums';
@@ -179,6 +180,25 @@ const setFlagInLibrary = (flag: ImageFlag, paths: string[]) => {
   }));
 };
 
+/** Gives the loaded images at `paths` the label `color` (none for null) in the store; `SetColorLabelForPaths` saves it. */
+const setColorLabelInLibrary = (color: string | null, paths: string[]) => {
+  const updatedPaths = new Set(paths);
+  useLibraryStore.getState().setLibrary((state) => ({
+    imageList: state.imageList.map((image) => {
+      if (!updatedPaths.has(image.path)) return image;
+      const tags = (image.tags || []).filter((tag) => !tag.startsWith(COLOR_LABEL_PREFIX));
+      if (color) tags.push(`${COLOR_LABEL_PREFIX}${color}`);
+      return { ...image, tags: tags.length > 0 ? tags : null };
+    }),
+  }));
+};
+
+/** Saves the label `color` on `paths` as it is, without toggling or moving the selection (Map Labels…). */
+export const saveColorLabel = async (color: string | null, paths: string[]) => {
+  await invoke(Invokes.SetColorLabelForPaths, { paths, color });
+  setColorLabelInLibrary(color, paths);
+};
+
 /** Saves several flags at once, each on its paths, without moving the selection; false if any save failed. */
 const saveFlags = async (...changes: Array<[ImageFlag, string[]]>) => {
   const pending = changes.filter(([, paths]) => paths.length > 0);
@@ -269,7 +289,7 @@ export function useLibraryActions(handleImageSelect?: (path: string) => void) {
   }, []);
 
   const handleSetColorLabel = useCallback(async (color: string | null, paths?: string[]) => {
-    const { multiSelectedPaths, libraryActivePath, imageList, setLibrary } = useLibraryStore.getState();
+    const { multiSelectedPaths, libraryActivePath, imageList } = useLibraryStore.getState();
     const { selectedImage } = useEditorStore.getState();
 
     const pathsToUpdate =
@@ -278,32 +298,13 @@ export function useLibraryActions(handleImageSelect?: (path: string) => void) {
 
     const primaryPath = selectedImage?.path || libraryActivePath;
     const primaryImage = imageList.find((img: ImageFile) => img.path === primaryPath);
-    let currentColor = null;
-    if (primaryImage && primaryImage.tags) {
-      const colorTag = primaryImage.tags.find((tag: string) => tag.startsWith('color:'));
-      if (colorTag) currentColor = colorTag.substring(6);
-    }
+    const currentColor = storedColorLabel(primaryImage?.tags);
     const finalColor = color !== null && color === currentColor ? null : color;
     const { targets, gridBefore } = getCullingTargets(pathsToUpdate);
-    const targetSet = new Set(targets);
 
     try {
       await invoke(Invokes.SetColorLabelForPaths, { paths: targets, color: finalColor });
-      applyWithAutoAdvance(
-        targets,
-        () =>
-          setLibrary((state) => ({
-            imageList: state.imageList.map((image: ImageFile) => {
-              if (targetSet.has(image.path)) {
-                const otherTags = (image.tags || []).filter((tag: string) => !tag.startsWith('color:'));
-                const newTags = finalColor ? [...otherTags, `color:${finalColor}`] : otherTags;
-                return { ...image, tags: newTags };
-              }
-              return image;
-            }),
-          })),
-        gridBefore,
-      );
+      applyWithAutoAdvance(targets, () => setColorLabelInLibrary(finalColor, targets), gridBefore);
     } catch (err) {
       toast.error(`Failed to set color label: ${err}`);
     }

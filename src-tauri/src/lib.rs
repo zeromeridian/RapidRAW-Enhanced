@@ -25,6 +25,7 @@ mod cache_codec;
 mod cache_utils;
 mod camera_import;
 mod capture_sharpening;
+mod color_label_check;
 mod color_labels;
 mod colour_profile;
 mod culling;
@@ -3254,6 +3255,8 @@ pub fn run() {
             file_management::import_rapidraw_sidecars,
             file_management::clear_thumbnail_cache,
             file_management::set_color_label_for_paths,
+            color_label_check::check_color_labels,
+            color_label_check::update_xmp_labels,
             file_management::set_rating_for_paths,
             file_management::sync_image_stacks_to_xmp,
             photo_import::import_files,

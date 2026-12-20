@@ -1,13 +1,18 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'react-toastify';
 
-import type { AppSettings } from '../components/ui/AppProperties';
+import { Invokes, type AppSettings } from '../components/ui/AppProperties';
 import { useSettingsStore } from '../store/useSettingsStore';
+import { LIBRARY_INDEX_UPDATED_EVENT, useIndexedLibraryRoots } from './useKeywordIndex';
 import {
   COLOR_LABEL_SLOTS,
   COLOR_LABELS,
   CUSTOM_LABEL_COLOR,
   CUSTOM_LABEL_VALUE,
+  ColorLabelCheck,
   ColorLabelSlot,
   DEFAULT_COLOR_LABEL_SET_ID,
   activeColorLabelSet,
@@ -65,10 +70,43 @@ export function useColorLabels() {
 }
 
 /**
+ * The labels of the whole library (`check_color_labels`) while `isEnabled`: read again when the library index or the
+ * label sets change; null until read.
+ */
+export function useLibraryColorLabelCheck(isEnabled: boolean) {
+  const { t } = useTranslation();
+  const userSets = useSettingsStore((state) => state.appSettings?.colorLabelSets);
+  const activeId = useSettingsStore((state) => state.appSettings?.activeColorLabelSet);
+  const [check, setCheck] = useState<ColorLabelCheck | null>(null);
+
+  useIndexedLibraryRoots(isEnabled);
+
+  useEffect(() => {
+    setCheck(null);
+    if (!isEnabled) return;
+    let isActive = true;
+    const load = () =>
+      invoke<ColorLabelCheck>(Invokes.CheckColorLabels, { paths: null })
+        .then((loaded) => isActive && setCheck(loaded))
+        .catch((error) => toast.error(t('colorLabels.checkFailed', { error: String(error) })));
+    const unlisten = listen(LIBRARY_INDEX_UPDATED_EVENT, load);
+    void load();
+    return () => {
+      isActive = false;
+      void unlisten.then((stop) => stop());
+    };
+  }, [isEnabled, userSets, activeId, t]);
+
+  return check;
+}
+
+/**
  * Keeps label set changes in the settings. It reads the settings when called, so two changes in a row (a new set,
  * then making it the one in use) both stay.
  */
-export const saveColorLabelSettings = (patch: Pick<AppSettings, 'colorLabelSets' | 'activeColorLabelSet'>) => {
+export const saveColorLabelSettings = (
+  patch: Pick<AppSettings, 'colorLabelSets' | 'activeColorLabelSet' | 'ignoredColorLabelSetOffers'>,
+) => {
   const { appSettings, handleSettingsChange } = useSettingsStore.getState();
   if (appSettings) void handleSettingsChange({ ...appSettings, ...patch });
 };

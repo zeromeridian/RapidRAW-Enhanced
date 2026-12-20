@@ -30,7 +30,7 @@ export interface SearchCriteria {
   mode: 'AND' | 'OR';
 }
 
-interface LibraryState {
+export interface LibraryState {
   // Paths & Trees
   rootPaths: string[];
   currentFolderPath: string | null;

@@ -5,6 +5,40 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.20.0-dev-label-sets — 2026-12-20
+
+### Library
+
+- New Library → Map Labels… lists every custom label text in the
+  library with its photo count. Give a text one of the five colors, or
+  keep it as a custom label. Labels whose name matched a different color
+  in two label sets are listed too: confirm the color picked or choose
+  another. Applying changes the labels and their XMP, as setting a label
+  by hand does.
+- After you switch or rename a label set, Edit Label Sets… shows how
+  many photos have XMP labels written under another name. Update XMP
+  Labels rewrites just those. Virtual copies and JPEGs that share their
+  RAW's XMP are left alone.
+- When you open a folder whose photos were labelled with another label
+  set, ThisIsRAW offers to switch to it: Switch, Not Now (asks again
+  next time), or Don't Ask Again for This Set. If some labels matched
+  two colors, Review in Map Labels… opens the list.
+- Custom labels saved in lowercase by older versions get their original
+  capitals back from the photo's XMP.
+- Smart album Label rules show each color with its own name; hover a
+  color to see its name in the active label set.
+
+### Keyboard
+
+- Settings → Keyboard has Lightroom Classic Label Keys: keys 6 to 9 set
+  Red, Yellow, Green and Blue in place of Shift+1 to Shift+4. The default
+  keys are unchanged.
+
+### Notes
+
+- The library index is read once more after this update, so keywords,
+  smart albums and label counts may take a moment to fill in.
+
 ## 2.19.0-dev-label-sets — 2026-12-20
 
 ### Library

@@ -53,6 +53,7 @@ import { useAlbumPublishStatus } from './hooks/useAlbumPublishStatus';
 import { useImagePreloader } from './hooks/useImagePreloader';
 import { useAppNavigation } from './hooks/useAppNavigation';
 import { useLibraryIndex } from './hooks/useLibraryIndex';
+import { useLabelSetOffer } from './hooks/useLabelSetOffer';
 import { useExternalEditSession } from './hooks/useExternalEditSession';
 import ExternalEditBar from './components/ui/ExternalEditBar';
 import { Status } from './components/ui/ExportImportProperties';
@@ -389,6 +390,7 @@ function App() {
   });
 
   useLibraryIndex();
+  useLabelSetOffer();
   const libraryIndex = useLibraryStore((state) => state.libraryIndex);
   const smartAlbums = useLibraryStore((state) => state.smartAlbums);
   const albumTree = useLibraryStore((state) => state.albumTree);

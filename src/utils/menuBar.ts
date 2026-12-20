@@ -38,6 +38,7 @@ export type MenuCommand =
   | 'lutStudioSave'
   | 'lutStudioSaveAs'
   | 'lutStudioSplit'
+  | 'mapLabels'
   | 'markUpToDate'
   | 'newFolder'
   | 'newSmartAlbum'
@@ -282,6 +283,7 @@ export const MENU_BAR: MenuDefinition[] = [
       action('refine_photos', 'menuBar.items.refinePhotos'),
       action('cull_remove', 'menuBar.items.removeFromComparison'),
       action('rename_photos', 'menuBar.items.renamePhotos'),
+      command('mapLabels', 'menuBar.items.mapLabels'),
     ],
   },
   {

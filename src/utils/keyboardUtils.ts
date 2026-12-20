@@ -678,6 +678,17 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
 
 /** Keys of the other sections that LUT Studio runs too: its own Undo, Redo and Delete, the keys that leave it
  *  for the Library or Develop (`useKeyboardShortcuts`), and the keys every module shares. */
+/**
+ * Lightroom Classic's colour label keys, 6 red to 9 blue (purple has none): a preset in Settings → Keyboard (Plan
+ * item 155); the default keys stay Shift+1…5.
+ */
+export const LRC_COLOR_LABEL_KEYS: Record<string, string[]> = {
+  color_label_red: ['Digit6'],
+  color_label_yellow: ['Digit7'],
+  color_label_green: ['Digit8'],
+  color_label_blue: ['Digit9'],
+};
+
 export const LUT_STUDIO_REROUTED_ACTIONS = new Set([
   'undo',
   'redo',

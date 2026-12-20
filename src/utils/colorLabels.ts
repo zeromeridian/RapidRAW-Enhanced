@@ -36,6 +36,19 @@ export const CUSTOM_LABEL_COLOR = '#f5f5f5';
  */
 export const CUSTOM_LABEL_VALUE = 'custom';
 
+/** What `check_color_labels` reports of the library or a folder (`color_label_check.rs`). */
+export interface ColorLabelCheck {
+  /** Each Custom label text with its photos. */
+  custom: Array<{ text: string; paths: string[] }>;
+  /** Each text that named more than one colour: the slot picked, then the other colours it names. */
+  ambiguous: Array<{ text: string; slot: ColorLabelSlot; candidates: ColorLabelSlot[]; paths: string[] }>;
+  /** The photos whose own XMP holds another label name than the active set gives them. */
+  outdatedXmp: string[];
+  /** A set naming more of the photos' colours as their XMP does than the active set. */
+  suggestedSet: { id: string; count: number } | null;
+  isScanning: boolean;
+}
+
 /** A label set: a name for each slot in `COLOR_LABEL_SLOTS` order; an empty name shows the colour's own name. */
 export interface ColorLabelSet extends NamedPreset {
   names: string[];

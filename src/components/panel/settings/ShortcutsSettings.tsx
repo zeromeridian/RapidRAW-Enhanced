@@ -7,12 +7,14 @@ import Button from '../../ui/Button';
 import Switch from '../../ui/Switch';
 import Text from '../../ui/Text';
 import {
+  arraysEqual,
   formatKeyCode,
   getEffectiveCombo,
   KeybindDefinition,
   KEYBIND_DEFINITIONS,
   KEYBIND_SECTIONS,
   keybindModules,
+  LRC_COLOR_LABEL_KEYS,
   normalizeCombo,
 } from '../../../utils/keyboardUtils';
 import { DEFAULT_SPEED_EDIT_ADJUSTMENTS, SPEED_EDIT_ADJUSTMENTS } from '../../../utils/adjustments';
@@ -238,6 +240,10 @@ export default function ShortcutsSettings({ query }: SettingsPageProps) {
     return keys;
   }, [userKeybinds]);
 
+  const hasLrcLabelKeys = Object.entries(LRC_COLOR_LABEL_KEYS).every(([action, combo]) =>
+    arraysEqual(userKeybinds[action] ?? [], combo),
+  );
+
   const handleKeybindSave = (action: string, combo: string[]) =>
     updateSetting('keybinds', { ...userKeybinds, [action]: combo });
 
@@ -356,6 +362,20 @@ export default function ShortcutsSettings({ query }: SettingsPageProps) {
               control: (
                 <Button variant="ghost" onClick={() => updateSetting('keybinds', {})}>
                   {t('settings.controls.resetDefaults')}
+                </Button>
+              ),
+            },
+            {
+              id: 'lrc-label-keys',
+              label: t('settings.keybinds.lrcLabelKeys'),
+              description: t('settings.keybinds.lrcLabelKeysDescription'),
+              control: (
+                <Button
+                  disabled={hasLrcLabelKeys}
+                  onClick={() => updateSetting('keybinds', { ...userKeybinds, ...LRC_COLOR_LABEL_KEYS })}
+                  variant="ghost"
+                >
+                  {hasLrcLabelKeys ? t('settings.keybinds.lrcLabelKeysInUse') : t('settings.keybinds.lrcLabelKeysUse')}
                 </Button>
               ),
             },

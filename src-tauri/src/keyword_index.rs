@@ -19,6 +19,8 @@ use tauri::{AppHandle, Emitter};
 use walkdir::WalkDir;
 
 use crate::AppSettings;
+use crate::color_label_check::PhotoLabel;
+use crate::color_labels::AmbiguousLabel;
 use crate::embedded_xmp::can_embed_xmp;
 use crate::exif_processing::parse_creation_datetime;
 use crate::file_management::{
@@ -77,6 +79,12 @@ struct IndexedPhoto {
     /// renamed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     original_name: Option<String>,
+    /// The `xmp:Label` text last read or written (`ImageMetadata::xmp_label`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    xmp_label: Option<String>,
+    /// The ambiguous-label marker (`ImageMetadata::ambiguous_label`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ambiguous_label: Option<AmbiguousLabel>,
 }
 
 /// A Library photo as an import's duplicate check compares it (`indexed_originals`).
@@ -193,6 +201,8 @@ fn read_entry(
         is_virtual_copy,
         exif,
         original_name: metadata.preserved_file_name.clone(),
+        xmp_label: metadata.xmp_label.clone(),
+        ambiguous_label: metadata.ambiguous_label.clone(),
     };
     KeywordIndexEntry {
         key,
@@ -638,6 +648,24 @@ pub fn indexed_originals(app_handle: &AppHandle) -> Result<(Vec<IndexedOriginal>
         .filter_map(|json| indexed_original(serde_json::from_str(json).ok()?))
         .collect();
     Ok((originals, IS_SCANNING.load(Ordering::SeqCst)))
+}
+
+/// The labels of the indexed Library photos and virtual copies; `is_scanning` says the list may
+/// still grow.
+pub fn indexed_labels(app_handle: &AppHandle) -> Result<(Vec<PhotoLabel>, bool), String> {
+    let labels = library_catalog::library_index_photos(app_handle)?
+        .iter()
+        .filter_map(|json| serde_json::from_str::<IndexedPhoto>(json).ok())
+        .map(|photo| {
+            PhotoLabel::new(
+                photo.path,
+                &photo.tags,
+                photo.xmp_label,
+                photo.ambiguous_label,
+            )
+        })
+        .collect();
+    Ok((labels, IS_SCANNING.load(Ordering::SeqCst)))
 }
 
 fn indexed_original(photo: IndexedPhoto) -> Option<IndexedOriginal> {

@@ -871,6 +871,9 @@ pub struct AppSettings {
     /// The id of the colour label set in use; unset or unknown is the default set.
     #[serde(default)]
     pub active_color_label_set: Option<String>,
+    /// The label sets a folder's "other set found" offer no longer suggests (Don't Ask Again).
+    #[serde(default)]
+    pub ignored_color_label_set_offers: Option<Vec<String>>,
     #[serde(default)]
     pub custom_ai_tags: Option<Vec<String>>,
     #[serde(default)]
@@ -1238,6 +1241,7 @@ impl Default for AppSettings {
             active_keyword_set: None,
             color_label_sets: None,
             active_color_label_set: None,
+            ignored_color_label_set_offers: None,
             custom_ai_tags: Some(Vec::new()),
             ai_tag_count: Some(10),
             #[cfg(target_os = "android")]
