@@ -5,6 +5,19 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.22.1-dev-lightroom-import — 2026-12-21
+
+### Lightroom
+
+- Sharpening and Color Noise Reduction from Lightroom raw edits and
+  presets now count from Lightroom's own defaults (Sharpening 40, Color
+  Noise Reduction 25). An untouched raw edit no longer brings extra
+  sharpening and noise reduction into ThisIsRAW, and a raised value
+  adds only what you added in Lightroom. JPEG and TIFF edits are
+  unchanged, since Lightroom starts them at 0.
+- Vignette Midpoint, Feather and Roundness and grain Size and Roughness
+  are no longer imported when the vignette or grain Amount is 0.
+
 ## 2.22.0-dev-lightroom-import — 2026-12-20
 
 ### Lightroom

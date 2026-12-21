@@ -139,6 +139,9 @@ enum Scale {
     /// Read linearly between measured (Lightroom, ThisIsRAW) points, sorted by Lightroom value
     /// and spanning the slider's range (outside it the end segments continue).
     Measured(&'static [(f64, f64)]),
+    /// Only the part above Lightroom's own default, multiplied by `factor`, so Lightroom's
+    /// default becomes ThisIsRAW's 0 (below it is negative, for the mapping's minimum to clamp).
+    Above { default: f64, factor: f64 },
 }
 
 impl Scale {
@@ -147,6 +150,7 @@ impl Scale {
     fn apply(self, value: f64) -> f64 {
         match self {
             Self::Linear(factor) => value * factor,
+            Self::Above { default, factor } => (value - default) * factor,
             Self::Measured(points) => {
                 let upper = points
                     .partition_point(|(lightroom, _)| *lightroom < value)
@@ -196,6 +200,26 @@ const BLACKS_RESPONSE: [(f64, f64); 7] = [
     (50.0, 20.0),
     (100.0, 52.0),
 ];
+
+/// Lightroom's own Sharpening and Color Noise Reduction for a raw photo (owner 2026-12-19):
+/// they become ThisIsRAW's defaults, 0, and only the part above them is translated. JPEG and
+/// TIFF files start at 0 in Lightroom too, so theirs translate whole.
+const LIGHTROOM_RAW_SHARPENING: f64 = 40.0;
+const LIGHTROOM_RAW_COLOR_NOISE_REDUCTION: f64 = 25.0;
+/// ThisIsRAW's Sharpening per point of Lightroom's.
+const SHARPENING_SCALE: f64 = 2.0 / 3.0;
+
+/// The Lightroom Amount that `source` only shapes: while that Amount is 0 (or not written),
+/// `source` changes nothing and is not imported.
+fn shaped_by(source: &str) -> Option<&'static str> {
+    match source {
+        "PostCropVignetteMidpoint" | "PostCropVignetteFeather" | "PostCropVignetteRoundness" => {
+            Some("PostCropVignetteAmount")
+        }
+        "GrainSize" | "GrainFrequency" => Some("GrainAmount"),
+        _ => None,
+    }
+}
 
 struct NumberMapping<'a> {
     source: &'a str,
@@ -358,6 +382,11 @@ fn add_number(
     current: &Value,
     mapping: NumberMapping<'_>,
 ) {
+    if shaped_by(mapping.source)
+        .is_some_and(|amount| parse_number(parsed, amount).unwrap_or(0.0) == 0.0)
+    {
+        return;
+    }
     if let Some(value) = parse_number(parsed, mapping.source) {
         add_change(
             translation,
@@ -466,6 +495,17 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
         );
     }
 
+    // Settings made for a raw photo; a preset is taken as one, since Lightroom presets are
+    // made for raw photos and keep a raw's Kelvin white.
+    let raw_settings = !matches!(target, ImportTarget::Photo { is_raw: false });
+    let above_raw_default = |default: f64, factor: f64| {
+        if raw_settings {
+            Scale::Above { default, factor }
+        } else {
+            Scale::Linear(factor)
+        }
+    };
+
     for (source, target, min, max, scale, confidence) in [
         // Lightroom's Exposure is in stops; EV Shift is scaled.
         (
@@ -540,7 +580,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "sharpness",
             0.0,
             100.0,
-            Scale::Linear(2.0 / 3.0),
+            above_raw_default(LIGHTROOM_RAW_SHARPENING, SHARPENING_SCALE),
             "approximate",
         ),
         (
@@ -556,7 +596,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "colorNoiseReduction",
             0.0,
             100.0,
-            Scale::ONE,
+            above_raw_default(LIGHTROOM_RAW_COLOR_NOISE_REDUCTION, 1.0),
             "approximate",
         ),
         (
@@ -650,7 +690,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
 
     // A RAW's white is in Kelvin, one to one (close, not identical: one colour matrix per
     // camera); JPEG and TIFF files carry Lightroom's relative sliders.
-    let kelvin_white = (!matches!(target, ImportTarget::Photo { is_raw: false }))
+    let kelvin_white = raw_settings
         .then(|| {
             white_balance::from_lightroom(
                 parsed
@@ -1416,9 +1456,9 @@ mod tests {
     #[test]
     fn tone_sliders_follow_their_measured_responses() {
         let xmp = |value: &str| {
-            format!(
-                r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Highlights2012="{value}" crs:Whites2012="{value}" crs:Blacks2012="{value}" crs:Shadows2012="+40"/></rdf:RDF></x:xmpmeta>"#
-            )
+            settings_xmp(&format!(
+                r#"crs:Highlights2012="{value}" crs:Whites2012="{value}" crs:Blacks2012="{value}" crs:Shadows2012="+40""#
+            ))
         };
         for (lightroom, highlights, whites, blacks) in [
             ("-100", -40.0, -62.0, -73.0),
@@ -1432,6 +1472,76 @@ mod tests {
             assert_eq!(preset["blacks"], blacks, "Blacks {lightroom}");
             assert_eq!(preset["shadows"], 40.0);
         }
+    }
+
+    /// An XMP holding just `settings` (`crs:` attributes).
+    fn settings_xmp(settings: &str) -> String {
+        format!(
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {settings}/></rdf:RDF></x:xmpmeta>"#
+        )
+    }
+
+    /// On a raw photo and in a preset, Lightroom's own Sharpening 40 and Color Noise Reduction
+    /// 25 become ThisIsRAW's 0 and only the part above them is translated; a JPEG's start at 0
+    /// in Lightroom too and translate whole.
+    #[test]
+    fn lightroom_capture_defaults_become_this_is_raws() {
+        let patch = |settings: &str, target| {
+            translate(
+                &parse_xmp(&settings_xmp(settings)).unwrap(),
+                &json!({}),
+                target,
+            )
+            .patch
+        };
+        let defaults = r#"crs:Sharpness="40" crs:ColorNoiseReduction="25""#;
+        let raised = r#"crs:Sharpness="100" crs:ColorNoiseReduction="45""#;
+        for target in [RAW, ImportTarget::Preset] {
+            let at_defaults = patch(defaults, target);
+            assert_eq!(at_defaults["sharpness"], 0.0);
+            assert_eq!(at_defaults["colorNoiseReduction"], 0.0);
+            let above = patch(raised, target);
+            assert_eq!(above["sharpness"], 40.0);
+            assert_eq!(above["colorNoiseReduction"], 20.0);
+            assert_eq!(patch(r#"crs:Sharpness="10""#, target)["sharpness"], 0.0);
+        }
+        let jpeg = patch(defaults, JPEG);
+        assert!((jpeg["sharpness"].as_f64().unwrap() - 80.0 / 3.0).abs() < 1e-9);
+        assert_eq!(jpeg["colorNoiseReduction"], 25.0);
+    }
+
+    /// Vignette and grain shape sliders are left out while their Amount is 0 or not written.
+    #[test]
+    fn shape_sliders_need_their_amount() {
+        let patch = |settings: &str| {
+            translate(
+                &parse_xmp(&settings_xmp(settings)).unwrap(),
+                &json!({}),
+                RAW,
+            )
+            .patch
+        };
+        let shapes = r#"crs:PostCropVignetteMidpoint="20" crs:PostCropVignetteFeather="70" crs:PostCropVignetteRoundness="10" crs:GrainSize="40" crs:GrainFrequency="60""#;
+        for amounts in [r#"crs:PostCropVignetteAmount="0" crs:GrainAmount="0""#, ""] {
+            let without = patch(&format!("{amounts} {shapes}"));
+            for key in [
+                "vignetteMidpoint",
+                "vignetteFeather",
+                "vignetteRoundness",
+                "grainSize",
+                "grainRoughness",
+            ] {
+                assert!(without.get(key).is_none(), "{key} with {amounts:?}");
+            }
+        }
+        let with = patch(&format!(
+            r#"crs:PostCropVignetteAmount="-30" crs:GrainAmount="25" {shapes}"#
+        ));
+        assert_eq!(with["vignetteAmount"], -30.0);
+        assert_eq!(with["vignetteMidpoint"], 20.0);
+        assert_eq!(with["vignetteRoundness"], 10.0);
+        assert_eq!(with["grainSize"], 40.0);
+        assert_eq!(with["grainRoughness"], 60.0);
     }
 
     #[test]

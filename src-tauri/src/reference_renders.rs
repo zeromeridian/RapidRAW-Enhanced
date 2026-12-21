@@ -1322,6 +1322,81 @@ mod tests {
         }
     }
 
+    /// The side of the square at the middle of a full-size picture whose crispness is measured.
+    const CRISPNESS_SIDE: u32 = 1024;
+
+    /// The mean of `values` (an `n` × `n` grid, row by row) over the square of `radius` around
+    /// each value, cut at the grid's edges.
+    fn box_mean(values: &[f64], n: usize, radius: usize) -> Vec<f64> {
+        let stride = n + 1;
+        let mut sums = vec![0.0; stride * stride];
+        for y in 0..n {
+            for x in 0..n {
+                sums[(y + 1) * stride + x + 1] =
+                    values[y * n + x] + sums[y * stride + x + 1] + sums[(y + 1) * stride + x]
+                        - sums[y * stride + x];
+            }
+        }
+        (0..n * n)
+            .map(|index| {
+                let (x, y) = (index % n, index / n);
+                let (x0, y0) = (x.saturating_sub(radius), y.saturating_sub(radius));
+                let (x1, y1) = ((x + radius + 1).min(n), (y + radius + 1).min(n));
+                let sum = sums[y1 * stride + x1] - sums[y0 * stride + x1] - sums[y1 * stride + x0]
+                    + sums[y0 * stride + x0];
+                sum / ((x1 - x0) * (y1 - y0)) as f64
+            })
+            .collect()
+    }
+
+    /// How crisp `image` looks at 100 %: the finest detail of its luma (its difference from a
+    /// 3 × 3 mean) against the next coarser detail (that mean's difference from a 9 × 9 one),
+    /// over `CRISPNESS_SIDE` at its middle. Sharpening and noise raise it; brightness and
+    /// contrast scale both and drop out.
+    fn crispness(image: &Rgb32FImage) -> f64 {
+        let side = CRISPNESS_SIDE.min(image.width()).min(image.height());
+        let (left, top) = ((image.width() - side) / 2, (image.height() - side) / 2);
+        let n = side as usize;
+        let lumas: Vec<f64> = (0..n * n)
+            .map(|index| {
+                let pixel = image.get_pixel(left + (index % n) as u32, top + (index / n) as u32);
+                luma(pixel.0.map(f64::from))
+            })
+            .collect();
+        let (fine, coarse) = (box_mean(&lumas, n, 1), box_mean(&lumas, n, 4));
+        let (mut finest, mut next) = (0.0, 0.0);
+        for y in 4..n.saturating_sub(4) {
+            for x in 4..n.saturating_sub(4) {
+                let index = y * n + x;
+                finest += (lumas[index] - fine[index]).abs();
+                next += (fine[index] - coarse[index]).abs();
+            }
+        }
+        finest / next.max(f64::EPSILON)
+    }
+
+    /// Blurring lowers crispness; brightness and contrast leave it as it is.
+    #[test]
+    fn crispness_follows_detail_not_tone() {
+        let side = 96;
+        let texture = |x: u32, y: u32| ((x * 7919 + y * 104_729) % 251) as f32 / 251.0;
+        let picture = |value: &dyn Fn(u32, u32) -> f32| {
+            Rgb32FImage::from_fn(side, side, |x, y| image::Rgb([value(x, y); 3]))
+        };
+        let sharp = picture(&texture);
+        let blurred = picture(&|x, y| {
+            let (x0, y0) = (x.saturating_sub(1), y.saturating_sub(1));
+            let (x1, y1) = ((x + 1).min(side - 1), (y + 1).min(side - 1));
+            let values: Vec<f32> = (y0..=y1)
+                .flat_map(|y| (x0..=x1).map(move |x| texture(x, y)))
+                .collect();
+            values.iter().sum::<f32>() / values.len() as f32
+        });
+        let toned = picture(&|x, y| 0.2 + 0.5 * texture(x, y));
+        assert!(crispness(&blurred) < 0.8 * crispness(&sharp));
+        assert!((crispness(&toned) / crispness(&sharp) - 1.0).abs() < 1e-4);
+    }
+
     /// Plan item 161: how close Import Lightroom Edits comes to Lightroom Classic. Each photo
     /// of the corpus gets its XMP imported over a new edit, renders as export renders it, and
     /// is compared with Lightroom's export, both reduced to `ACCURACY_LONG_EDGE`. Lightroom's
@@ -1409,6 +1484,10 @@ mod tests {
                     lightroom.dimensions()
                 ));
             }
+            // Crispness compares the full-size pictures, so only when both are about one size.
+            let width_ratio = f64::from(render.width()) / f64::from(lightroom.width());
+            let crisp = ((width_ratio - 1.0).abs() <= ACCURACY_MAX_ASPECT_DIFFERENCE)
+                .then(|| crispness(&render) / crispness(&lightroom));
             let scale = f64::from(ACCURACY_LONG_EDGE)
                 / f64::from(lightroom.width().max(lightroom.height()));
             let width = (f64::from(lightroom.width()) * scale).round() as u32;
@@ -1425,11 +1504,13 @@ mod tests {
             let result = accuracy(&lightroom, &render);
             let [q5, q50, q95] = result.quantiles;
             rows.push(format!(
-                "| {stem} | {} | {} | {:.1} | {:+.1} | {q5:+.1} | {q50:+.1} | {q95:+.1} | {} |",
+                "| {stem} | {} | {} | {:.1} | {:+.1} | {q5:+.1} | {q50:+.1} | {q95:+.1} | {} | {} | {} |",
                 imported.profile.as_deref().unwrap_or("–"),
                 if imported.masked { "yes" } else { "" },
                 result.delta_e,
                 result.luma,
+                imported.settings.get("Sharpness").map_or("–", String::as_str),
+                crisp.map_or("–".to_string(), |crisp| format!("{crisp:.2}")),
                 imported.warnings.len(),
             ));
             results.push((imported.masked, result));
@@ -1439,9 +1520,9 @@ mod tests {
             "\nImport Lightroom Edits against Lightroom Classic (render minus Lightroom; luma in 8-bit levels)"
         );
         eprintln!(
-            "| Photo | Profile | Masks | Mean ΔE2000 | Mean luma | 5 % | 50 % | 95 % | Warnings |"
+            "| Photo | Profile | Masks | Mean ΔE2000 | Mean luma | 5 % | 50 % | 95 % | LrC Sharpening | Crispness (render / LrC) | Warnings |"
         );
-        eprintln!("|---|---|---|---|---|---|---|---|---|");
+        eprintln!("|---|---|---|---|---|---|---|---|---|---|---|");
         eprintln!("{}", rows.join("\n"));
         let mean = |include_masked: bool| {
             let chosen: Vec<&Accuracy> = results

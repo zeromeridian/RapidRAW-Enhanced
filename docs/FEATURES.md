@@ -1369,7 +1369,10 @@ details are in `RELEASE_NOTES.MD`.
   profiles such as Adobe Monochrome), grain, and post-crop vignette
   settings. Highlights, Whites and Blacks are converted at strengths
   measured against Lightroom Classic exports; the other tone sliders
-  match one to one. Only the user's own settings are translated; a profile's
+  match one to one. A raw edit's or preset's Sharpening and Color Noise
+  Reduction count from Lightroom's own defaults (40, 25), which become
+  ThisIsRAW's 0; vignette and grain shape sliders are skipped while
+  their Amount is 0. Only the user's own settings are translated; a profile's
   built-in tone curve and settings are reported, not imported. The review identifies
   approximate mappings and warns about camera profiles, lens corrections,
   crop/geometry, masks, and retouching that cannot be reproduced safely.
