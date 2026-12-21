@@ -273,22 +273,29 @@ pub(crate) const NATURAL_FIT_PHOTOS: [&str; 6] = [
     "om3-dusk-original.ORF",
 ];
 
-/// The tone sliders it compares, one at a time (owner 2026-12-05: Whites and Blacks, the two
-/// left open by phase (b)).
-pub(crate) const TONE_SWEEP_SLIDERS: [&str; 2] = ["whites", "blacks"];
+/// The tone sliders it compares, one at a time: Whites and Blacks (owner 2026-12-05, the two
+/// left open by phase (b)), then Highlights, Shadows and Contrast (Plan item 161 phase 4, owner
+/// 2026-12-20: the three behind the largest import misses).
+pub(crate) const TONE_SWEEP_SLIDERS: [&str; 5] =
+    ["whites", "blacks", "highlights", "shadows", "contrast"];
 
-/// The values each swept slider is rendered at; the Lightroom Classic exports use the same ones.
-pub(crate) const TONE_SWEEP_VALUES: [i32; 2] = [-100, 100];
+/// The values each swept slider is rendered at: every 10, so the fit to Lightroom Classic can
+/// read ThisIsRAW's response between them, plus ±25. The Lightroom Classic exports use ±25, ±50
+/// and ±100 (Whites and Blacks only ±100); the comparison skips values without one.
+pub(crate) const TONE_SWEEP_VALUES: [i32; 22] = [
+    -100, -90, -80, -70, -60, -50, -40, -30, -25, -20, -10, 10, 20, 25, 30, 40, 50, 60, 70, 80, 90,
+    100,
+];
 
 /// The tone sweep of the photo `file`: its plain render, then each slider of
 /// `TONE_SWEEP_SLIDERS` alone at each of `TONE_SWEEP_VALUES`, each with a label for its file
-/// name (`plain`, `whites+100`), each from [`base_for`] the photo.
+/// name (`plain`, `whites+100`, `shadows-25`), each from [`base_for`] the photo.
 pub(crate) fn tone_sweep(file: &str) -> Vec<(String, Value)> {
     let plain = base_for(file);
     let swept = TONE_SWEEP_SLIDERS.iter().flat_map(|slider| {
         TONE_SWEEP_VALUES.iter().map(move |value| {
             (
-                format!("{slider}{value:+04}"),
+                format!("{slider}{value:+}"),
                 with(base_for(file), json!({ *slider: value })),
             )
         })
@@ -834,10 +841,12 @@ mod tests {
             1 + TONE_SWEEP_SLIDERS.len() * TONE_SWEEP_VALUES.len()
         );
         assert_eq!(sweep[0], ("plain".to_string(), base("natural")));
-        let (label, whites) = &sweep[2];
-        assert_eq!(label, "whites+100");
+        let label_of = |wanted: &str| sweep.iter().find(|(label, _)| label == wanted);
+        let (_, whites) = label_of("whites+100").unwrap();
         assert_eq!(whites["whites"], 100);
         assert_eq!(whites["toneMapper"], "natural");
+        let (_, shadows) = label_of("shadows-25").unwrap();
+        assert_eq!(shadows["shadows"], -25);
         for (index, (label, edit)) in sweep.iter().enumerate() {
             assert!(sweep[..index].iter().all(|(other, _)| other != label));
             let moved = TONE_SWEEP_SLIDERS

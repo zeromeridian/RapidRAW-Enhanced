@@ -5,6 +5,17 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.22.0-dev-lightroom-import — 2026-12-20
+
+### Lightroom
+
+- Highlights, Whites and Blacks from Lightroom edits and presets now
+  import at strengths measured against Lightroom Classic, so they look
+  much closer to Lightroom. Before, they were copied one to one, which
+  made them stronger than in Lightroom: Highlights −100, for example,
+  now becomes −40. Shadows and Contrast already matched and are
+  unchanged.
+
 ## 2.21.0-dev-lightroom-import — 2026-12-20
 
 ### Lightroom

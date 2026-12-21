@@ -131,12 +131,78 @@ struct Translation {
     warnings: Vec<String>,
 }
 
+/// How a Lightroom value becomes ThisIsRAW's.
+#[derive(Clone, Copy)]
+enum Scale {
+    /// Multiplied by this.
+    Linear(f64),
+    /// Read linearly between measured (Lightroom, ThisIsRAW) points, sorted by Lightroom value
+    /// and spanning the slider's range (outside it the end segments continue).
+    Measured(&'static [(f64, f64)]),
+}
+
+impl Scale {
+    const ONE: Self = Self::Linear(1.0);
+
+    fn apply(self, value: f64) -> f64 {
+        match self {
+            Self::Linear(factor) => value * factor,
+            Self::Measured(points) => {
+                let upper = points
+                    .partition_point(|(lightroom, _)| *lightroom < value)
+                    .clamp(1, points.len() - 1);
+                let ((x0, y0), (x1, y1)) = (points[upper - 1], points[upper]);
+                y0 + (y1 - y0) * (value - x0) / (x1 - x0)
+            }
+        }
+    }
+}
+
+// Lightroom Classic's tone sliders in ThisIsRAW's, where they differ: each the best match over
+// the four tone sweep photos, measured with `tone_slider_fit`, each app against its own plain
+// render (Plan item 161 phase 4, 2026-12-20). Shadows and Contrast match one to one.
+
+/// Lightroom's Highlights is about 2.5× gentler. The photos disagree (a dark dusk scene wants
+/// nearly one to one).
+const HIGHLIGHTS_RESPONSE: [(f64, f64); 7] = [
+    (-100.0, -40.0),
+    (-50.0, -20.0),
+    (-25.0, -10.0),
+    (0.0, 0.0),
+    (25.0, 9.0),
+    (50.0, 18.0),
+    (100.0, 32.0),
+];
+
+/// Lightroom's Whites is gentler, most of all in small brightening steps; at +100 ThisIsRAW
+/// still falls short (the dusk scene wants less).
+const WHITES_RESPONSE: [(f64, f64); 7] = [
+    (-100.0, -62.0),
+    (-50.0, -36.0),
+    (-25.0, -18.0),
+    (0.0, 0.0),
+    (25.0, 9.0),
+    (50.0, 26.0),
+    (100.0, 88.0),
+];
+
+/// Lightroom's Blacks is much gentler near 0 and steepens towards −100.
+const BLACKS_RESPONSE: [(f64, f64); 7] = [
+    (-100.0, -73.0),
+    (-50.0, -18.0),
+    (-25.0, -7.0),
+    (0.0, 0.0),
+    (25.0, 7.0),
+    (50.0, 20.0),
+    (100.0, 52.0),
+];
+
 struct NumberMapping<'a> {
     source: &'a str,
     target: &'a [&'a str],
     min: f64,
     max: f64,
-    scale: f64,
+    scale: Scale,
     confidence: &'static str,
 }
 
@@ -298,7 +364,7 @@ fn add_number(
             current,
             mapping.source,
             mapping.target,
-            json!((value * mapping.scale).clamp(mapping.min, mapping.max)),
+            json!(mapping.scale.apply(value).clamp(mapping.min, mapping.max)),
             mapping.confidence,
         );
     }
@@ -407,25 +473,74 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "exposure",
             -5.0,
             5.0,
-            EV_SHIFT_SCALE,
+            Scale::Linear(EV_SHIFT_SCALE),
             "approximate",
         ),
-        ("Contrast2012", "contrast", -100.0, 100.0, 1.0, "close"),
-        ("Highlights2012", "highlights", -100.0, 100.0, 1.0, "close"),
-        ("Shadows2012", "shadows", -100.0, 100.0, 1.0, "close"),
-        ("Whites2012", "whites", -100.0, 100.0, 1.0, "close"),
-        ("Blacks2012", "blacks", -100.0, 100.0, 1.0, "close"),
-        ("Saturation", "saturation", -100.0, 100.0, 1.0, "close"),
-        ("Vibrance", "vibrance", -100.0, 100.0, 1.0, "close"),
-        ("Clarity2012", "clarity", -100.0, 100.0, 1.0, "approximate"),
-        ("Dehaze", "dehaze", -100.0, 100.0, 1.0, "approximate"),
-        ("Texture", "structure", -100.0, 100.0, 1.0, "approximate"),
+        (
+            "Contrast2012",
+            "contrast",
+            -100.0,
+            100.0,
+            Scale::ONE,
+            "close",
+        ),
+        (
+            "Highlights2012",
+            "highlights",
+            -100.0,
+            100.0,
+            Scale::Measured(&HIGHLIGHTS_RESPONSE),
+            "close",
+        ),
+        ("Shadows2012", "shadows", -100.0, 100.0, Scale::ONE, "close"),
+        (
+            "Whites2012",
+            "whites",
+            -100.0,
+            100.0,
+            Scale::Measured(&WHITES_RESPONSE),
+            "close",
+        ),
+        (
+            "Blacks2012",
+            "blacks",
+            -100.0,
+            100.0,
+            Scale::Measured(&BLACKS_RESPONSE),
+            "close",
+        ),
+        (
+            "Saturation",
+            "saturation",
+            -100.0,
+            100.0,
+            Scale::ONE,
+            "close",
+        ),
+        ("Vibrance", "vibrance", -100.0, 100.0, Scale::ONE, "close"),
+        (
+            "Clarity2012",
+            "clarity",
+            -100.0,
+            100.0,
+            Scale::ONE,
+            "approximate",
+        ),
+        ("Dehaze", "dehaze", -100.0, 100.0, Scale::ONE, "approximate"),
+        (
+            "Texture",
+            "structure",
+            -100.0,
+            100.0,
+            Scale::ONE,
+            "approximate",
+        ),
         (
             "Sharpness",
             "sharpness",
             0.0,
             100.0,
-            2.0 / 3.0,
+            Scale::Linear(2.0 / 3.0),
             "approximate",
         ),
         (
@@ -433,7 +548,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "lumaNoiseReduction",
             0.0,
             100.0,
-            1.0,
+            Scale::ONE,
             "approximate",
         ),
         (
@@ -441,7 +556,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "colorNoiseReduction",
             0.0,
             100.0,
-            1.0,
+            Scale::ONE,
             "approximate",
         ),
         (
@@ -449,7 +564,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "vignetteAmount",
             -100.0,
             100.0,
-            1.0,
+            Scale::ONE,
             "approximate",
         ),
         (
@@ -457,7 +572,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "vignetteMidpoint",
             0.0,
             100.0,
-            1.0,
+            Scale::ONE,
             "approximate",
         ),
         (
@@ -465,7 +580,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "vignetteFeather",
             0.0,
             100.0,
-            1.0,
+            Scale::ONE,
             "approximate",
         ),
         (
@@ -473,17 +588,31 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "vignetteRoundness",
             -100.0,
             100.0,
-            1.0,
+            Scale::ONE,
             "approximate",
         ),
-        ("GrainAmount", "grainAmount", 0.0, 100.0, 1.0, "approximate"),
-        ("GrainSize", "grainSize", 0.0, 100.0, 1.0, "approximate"),
+        (
+            "GrainAmount",
+            "grainAmount",
+            0.0,
+            100.0,
+            Scale::ONE,
+            "approximate",
+        ),
+        (
+            "GrainSize",
+            "grainSize",
+            0.0,
+            100.0,
+            Scale::ONE,
+            "approximate",
+        ),
         (
             "GrainFrequency",
             "grainRoughness",
             0.0,
             100.0,
-            1.0,
+            Scale::ONE,
             "approximate",
         ),
         (
@@ -491,7 +620,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "chromaticAberrationRedCyan",
             -100.0,
             100.0,
-            1.0,
+            Scale::ONE,
             "approximate",
         ),
         (
@@ -499,7 +628,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "chromaticAberrationBlueYellow",
             -100.0,
             100.0,
-            1.0,
+            Scale::ONE,
             "approximate",
         ),
     ] {
@@ -560,7 +689,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
                         target: &target_path,
                         min: -100.0,
                         max: 100.0,
-                        scale: 1.0,
+                        scale: Scale::ONE,
                         confidence: "approximate",
                     },
                 );
@@ -594,7 +723,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
                     target: &target_path,
                     min: -100.0,
                     max: 100.0,
-                    scale: 1.0,
+                    scale: Scale::ONE,
                     confidence: "close",
                 },
             );
@@ -620,7 +749,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
                 target: &target_path,
                 min: -100.0,
                 max: 100.0,
-                scale: 1.0,
+                scale: Scale::ONE,
                 confidence: "close",
             },
         );
@@ -687,7 +816,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
                 target: &target_path,
                 min,
                 max,
-                scale: 1.0,
+                scale: Scale::ONE,
                 confidence: "close",
             },
         );
@@ -706,7 +835,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
                 target: &target_path,
                 min,
                 max: 100.0,
-                scale: 1.0,
+                scale: Scale::ONE,
                 confidence: "close",
             },
         );
@@ -1280,6 +1409,29 @@ mod tests {
         let (name, preset) = preset_adjustments("s = { title = \"Old\" }").unwrap();
         assert_eq!(name, None);
         assert_eq!(preset, json!({}));
+    }
+
+    /// Lightroom's Highlights, Whites and Blacks are read through their measured responses,
+    /// between the measured points too; Shadows stays one to one.
+    #[test]
+    fn tone_sliders_follow_their_measured_responses() {
+        let xmp = |value: &str| {
+            format!(
+                r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Highlights2012="{value}" crs:Whites2012="{value}" crs:Blacks2012="{value}" crs:Shadows2012="+40"/></rdf:RDF></x:xmpmeta>"#
+            )
+        };
+        for (lightroom, highlights, whites, blacks) in [
+            ("-100", -40.0, -62.0, -73.0),
+            ("-75", -30.0, -49.0, -45.5),
+            ("+25", 9.0, 9.0, 7.0),
+            ("+75", 25.0, 57.0, 36.0),
+        ] {
+            let (_, preset) = preset_adjustments(&xmp(lightroom)).unwrap();
+            assert_eq!(preset["highlights"], highlights, "Highlights {lightroom}");
+            assert_eq!(preset["whites"], whites, "Whites {lightroom}");
+            assert_eq!(preset["blacks"], blacks, "Blacks {lightroom}");
+            assert_eq!(preset["shadows"], 40.0);
+        }
     }
 
     #[test]

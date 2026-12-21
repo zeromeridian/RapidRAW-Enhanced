@@ -119,7 +119,7 @@ mod tests {
     use super::*;
     use crate::reference_edits::{
         EDIT_SET_VERSION, Feature, Photo, REFERENCE_EDITS, Size, TONE_SWEEP_PHOTOS,
-        pad_limit_sweep, tone_sweep,
+        TONE_SWEEP_SLIDERS, TONE_SWEEP_VALUES, pad_limit_sweep, tone_sweep,
     };
     use image::codecs::jpeg::JpegEncoder;
     use image::imageops::FilterType;
@@ -425,34 +425,127 @@ mod tests {
         })
     }
 
+    /// The file stem of the photo `name`.
+    fn stem_of(name: &str) -> String {
+        Path::new(name)
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// The Lightroom Classic develop settings `file` (an export) carries in its XMP, by name;
+    /// empty when it carries none.
+    fn embedded_settings(file: &Path) -> HashMap<String, String> {
+        const END: &str = "</x:xmpmeta>";
+        let bytes =
+            std::fs::read(file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+        let text = String::from_utf8_lossy(&bytes);
+        let Some(start) = text.find("<x:xmpmeta") else {
+            return HashMap::new();
+        };
+        let end = text[start..]
+            .find(END)
+            .map_or(text.len(), |end| start + end + END.len());
+        crate::lightroom_xmp::imported_edit(&text[start..end], &json!({}), true)
+            .map(|edit| edit.settings)
+            .unwrap_or_default()
+    }
+
+    /// The Lightroom Classic exports of the tone sweep in `images/tone-sweeps-lrc/` (JPEGs),
+    /// by photo stem and sweep label (`plain`, `shadows-25`). The label comes from the develop
+    /// settings each export carries, so file names do not matter; the photo is the export's
+    /// `RawFileName` when that is one of `TONE_SWEEP_PHOTOS`, else its file name up to the first
+    /// `_` (exports of renamed copies, 2026-12-05).
+    fn lightroom_sweep_exports() -> HashMap<(String, String), PathBuf> {
+        let folder = photos_dir().join("tone-sweeps-lrc");
+        let stems: Vec<String> = TONE_SWEEP_PHOTOS.iter().map(|name| stem_of(name)).collect();
+        let mut exports = HashMap::new();
+        for entry in std::fs::read_dir(&folder)
+            .unwrap_or_else(|error| panic!("{}: {error}", folder.display()))
+        {
+            let file = entry.unwrap().path();
+            if !file
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("jpg"))
+            {
+                continue;
+            }
+            let settings = embedded_settings(&file);
+            let by_name = stem_of(&file.to_string_lossy())
+                .split('_')
+                .next()
+                .map(str::to_string);
+            let by_raw = settings.get("RawFileName").map(|name| stem_of(name));
+            let Some(stem) = [by_raw, by_name]
+                .into_iter()
+                .flatten()
+                .find(|stem| stems.contains(stem))
+            else {
+                continue;
+            };
+            let moved: Vec<String> = TONE_SWEEP_SLIDERS
+                .iter()
+                .filter_map(|slider| {
+                    let (first, rest) = slider.split_at(1);
+                    let key = format!("{}{rest}2012", first.to_uppercase());
+                    let value: i32 = settings.get(&key)?.trim_start_matches('+').parse().ok()?;
+                    (value != 0).then(|| format!("{slider}{value:+}"))
+                })
+                .collect();
+            let label = match moved.as_slice() {
+                [] => "plain".to_string(),
+                [one] => one.clone(),
+                _ => panic!("{}: moves more than one slider", file.display()),
+            };
+            if let Some(other) = exports.insert((stem, label.clone()), file.clone()) {
+                panic!(
+                    "{} and {} are both {label}",
+                    other.display(),
+                    file.display()
+                );
+            }
+        }
+        exports
+    }
+
+    fn open_rgb8(file: &Path) -> RgbImage {
+        image::open(file)
+            .unwrap_or_else(|error| panic!("{}: {error}", file.display()))
+            .to_rgb8()
+    }
+
+    /// The ThisIsRAW tone sweep's render of `label` for the photo `stem`.
+    fn tir_sweep_file(stem: &str, label: &str) -> PathBuf {
+        photos_dir()
+            .join("tone-sweeps")
+            .join(format!("{stem}_{label}.jpg"))
+    }
+
     /// Item 19b's phase (c): compares what each swept slider does in ThisIsRAW
     /// (`images/tone-sweeps/`, from `tone_slider_sweeps`) and in Lightroom Classic
-    /// (`images/tone-sweeps-lrc/`, the same file names), each against its own plain picture,
-    /// so the apps' different base renderings drop out. Prints a table per photo, skipping
-    /// settings with no Lightroom Classic export; needs no GPU.
+    /// (`lightroom_sweep_exports`), each against its own plain picture, so the apps' different
+    /// base renderings drop out. Prints a table per photo, skipping settings with no Lightroom
+    /// Classic export; needs no GPU.
     /// Run: `cargo test tone_sweep_responses -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs the tone sweeps and the Lightroom Classic exports in images/"]
     fn tone_sweep_responses() {
-        let path = |folder: &str, stem: &str, label: &str| {
-            photos_dir()
-                .join(folder)
-                .join(format!("{stem}_{label}.jpg"))
-        };
-        let open = |folder: &str, stem: &str, label: &str| {
-            let file = path(folder, stem, label);
-            image::open(&file)
-                .unwrap_or_else(|error| panic!("{}: {error}", file.display()))
-                .to_rgb8()
+        let exports = lightroom_sweep_exports();
+        let lightroom =
+            |stem: &str, label: &str| exports.get(&(stem.to_string(), label.to_string())).cloned();
+        let open = |app: &str, stem: &str, label: &str| match app {
+            "TIR" => open_rgb8(&tir_sweep_file(stem, label)),
+            _ => open_rgb8(&lightroom(stem, label).expect("a Lightroom Classic export")),
         };
         let cell = |change: Option<f64>| change.map_or("–".to_string(), |c| format!("{c:+.1}"));
         let bands: Vec<_> = TONE_BANDS.iter().map(|(name, _)| *name).collect();
 
         for name in TONE_SWEEP_PHOTOS {
-            let stem = Path::new(name).file_stem().unwrap().to_string_lossy();
+            let stem = stem_of(name);
             let plains = [
-                ("TIR", open("tone-sweeps", &stem, "plain")),
-                ("LrC", open("tone-sweeps-lrc", &stem, "plain")),
+                ("TIR", open("TIR", &stem, "plain")),
+                ("LrC", open("LrC", &stem, "plain")),
             ];
             eprintln!("\n{stem}: mean luma change in levels, by tone band of the plain picture");
             eprintln!("| Slider | App | {} |", bands.join(" | "));
@@ -466,12 +559,11 @@ mod tests {
                 eprintln!("| share of pixels | {app} | {} |", shares.join(" | "));
             }
             for (label, _) in tone_sweep(name).into_iter().skip(1) {
-                if !path("tone-sweeps-lrc", &stem, &label).exists() {
+                if lightroom(&stem, &label).is_none() {
                     continue;
                 }
-                for ((app, plain), folder) in plains.iter().zip(["tone-sweeps", "tone-sweeps-lrc"])
-                {
-                    let edited = open(folder, &stem, &label);
+                for (app, plain) in &plains {
+                    let edited = open(app, &stem, &label);
                     assert_eq!(
                         plain.dimensions(),
                         edited.dimensions(),
@@ -485,6 +577,182 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Each of `TONE_BANDS`' mean luma change, in levels (0 for an empty band).
+    type BandChanges = [f64; 5];
+
+    fn band_changes(response: [(f64, Option<f64>); 5]) -> BandChanges {
+        response.map(|(_, change)| change.unwrap_or(0.0))
+    }
+
+    /// The response at `value`, read linearly between the swept `points` (value and response,
+    /// sorted by value, holding 0 with no change).
+    fn response_at(points: &[(f64, BandChanges)], value: f64) -> BandChanges {
+        let upper = points
+            .partition_point(|(swept, _)| *swept < value)
+            .clamp(1, points.len() - 1);
+        let ((v0, c0), (v1, c1)) = (points[upper - 1], points[upper]);
+        let t = (value - v0) / (v1 - v0);
+        std::array::from_fn(|band| c0[band] + (c1[band] - c0[band]) * t)
+    }
+
+    /// One photo's part in the fit of one tone slider.
+    struct SliderResponses {
+        /// ThisIsRAW's response at each swept value, as `response_at` reads it.
+        tir: Vec<(f64, BandChanges)>,
+        /// Lightroom Classic's response at each exported value.
+        lightroom: Vec<(i32, BandChanges)>,
+        /// Each band's weight: the smaller of its shares of the two apps' plain pictures, so a
+        /// band nearly empty in either says little.
+        weights: BandChanges,
+    }
+
+    /// How far ThisIsRAW at `value` misses Lightroom Classic at `lightroom_value` over `photos`
+    /// (those with that export): the weighted root mean square of the band differences, in
+    /// levels.
+    fn tone_miss(photos: &[&SliderResponses], value: f64, lightroom_value: i32) -> f64 {
+        let (mut sum, mut weight) = (0.0, 0.0);
+        for photo in photos {
+            let Some((_, target)) = photo
+                .lightroom
+                .iter()
+                .find(|(exported, _)| *exported == lightroom_value)
+            else {
+                continue;
+            };
+            let response = response_at(&photo.tir, value);
+            for band in 0..TONE_BANDS.len() {
+                sum += photo.weights[band] * (response[band] - target[band]).powi(2);
+                weight += photo.weights[band];
+            }
+        }
+        (sum / weight.max(f64::EPSILON)).sqrt()
+    }
+
+    /// The whole ThisIsRAW slider value from −100 to 100 that misses Lightroom Classic at
+    /// `lightroom_value` least over `photos`, and that miss.
+    fn best_tone_value(photos: &[&SliderResponses], lightroom_value: i32) -> (i32, f64) {
+        (-100..=100)
+            .map(|value| (value, tone_miss(photos, f64::from(value), lightroom_value)))
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .unwrap()
+    }
+
+    /// Plan item 161 phase 4: for each Lightroom Classic value of each swept tone slider, the
+    /// ThisIsRAW value whose response (`tone_response`, each app against its own plain picture)
+    /// matches it best over all `TONE_SWEEP_PHOTOS`, read between the swept values; with the
+    /// miss there and at the same value (the translation before the fit), and each photo's own
+    /// best value, to show how far the photos agree. Needs `tone_slider_sweeps` and the
+    /// Lightroom Classic exports (`lightroom_sweep_exports`); no GPU.
+    /// Run: `cargo test tone_slider_fit -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the tone sweeps and the Lightroom Classic exports in images/"]
+    fn tone_slider_fit() {
+        let exports = lightroom_sweep_exports();
+        let shares = |plain: &RgbImage| tone_response(plain, plain).map(|(share, _)| share);
+        for slider in TONE_SWEEP_SLIDERS {
+            let mut photos = Vec::new();
+            for name in TONE_SWEEP_PHOTOS {
+                let stem = stem_of(name);
+                let Some(lightroom_plain) = exports.get(&(stem.clone(), "plain".to_string()))
+                else {
+                    continue;
+                };
+                let lightroom_plain = open_rgb8(lightroom_plain);
+                let tir_plain = open_rgb8(&tir_sweep_file(&stem, "plain"));
+                let mut tir = vec![(0.0, [0.0; 5])];
+                for value in TONE_SWEEP_VALUES {
+                    let edited = open_rgb8(&tir_sweep_file(&stem, &format!("{slider}{value:+}")));
+                    tir.push((
+                        f64::from(value),
+                        band_changes(tone_response(&tir_plain, &edited)),
+                    ));
+                }
+                tir.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+                let lightroom: Vec<_> = TONE_SWEEP_VALUES
+                    .iter()
+                    .filter_map(|value| {
+                        let file = exports.get(&(stem.clone(), format!("{slider}{value:+}")))?;
+                        let edited = open_rgb8(file);
+                        Some((
+                            *value,
+                            band_changes(tone_response(&lightroom_plain, &edited)),
+                        ))
+                    })
+                    .collect();
+                let (tir_shares, lightroom_shares) = (shares(&tir_plain), shares(&lightroom_plain));
+                let weights =
+                    std::array::from_fn(|band| tir_shares[band].min(lightroom_shares[band]));
+                photos.push((
+                    stem,
+                    SliderResponses {
+                        tir,
+                        lightroom,
+                        weights,
+                    },
+                ));
+            }
+            let mut values: Vec<i32> = photos
+                .iter()
+                .flat_map(|(_, photo)| photo.lightroom.iter().map(|(value, _)| *value))
+                .collect();
+            values.sort_unstable();
+            values.dedup();
+            if values.is_empty() {
+                continue;
+            }
+            let stems: Vec<&str> = photos.iter().map(|(stem, _)| stem.as_str()).collect();
+            let all: Vec<&SliderResponses> = photos.iter().map(|(_, photo)| photo).collect();
+            eprintln!(
+                "\n{slider}: the ThisIsRAW value matching each Lightroom Classic value; misses in levels"
+            );
+            eprintln!(
+                "| LrC | TIR | miss | miss at LrC's value | {} |",
+                stems.join(" | ")
+            );
+            eprintln!("|---|---|---|---|{}", "---|".repeat(stems.len()));
+            for value in values {
+                let (fit, miss) = best_tone_value(&all, value);
+                let same = tone_miss(&all, f64::from(value), value);
+                let own: Vec<String> = all
+                    .iter()
+                    .map(|photo| {
+                        if photo
+                            .lightroom
+                            .iter()
+                            .any(|(exported, _)| *exported == value)
+                        {
+                            best_tone_value(&[photo], value).0.to_string()
+                        } else {
+                            "–".to_string()
+                        }
+                    })
+                    .collect();
+                eprintln!(
+                    "| {value:+} | {fit:+} | {miss:.2} | {same:.2} | {} |",
+                    own.join(" | ")
+                );
+            }
+        }
+    }
+
+    /// The fit reads ThisIsRAW's response between swept values and finds the value that
+    /// matches a known Lightroom Classic response.
+    #[test]
+    fn the_tone_fit_finds_a_known_response() {
+        let line = |value: f64| [value * 0.1, value * 0.2, value * 0.3, 0.0, 0.0];
+        let photo = SliderResponses {
+            tir: [-100.0, -50.0, 0.0, 50.0, 100.0]
+                .map(|value| (value, line(value)))
+                .to_vec(),
+            lightroom: vec![(50, line(30.0)), (-100, line(-75.0))],
+            weights: [0.2, 0.3, 0.3, 0.1, 0.1],
+        };
+        assert_eq!(response_at(&photo.tir, 25.0), line(25.0));
+        assert_eq!(best_tone_value(&[&photo], 50), (30, 0.0));
+        assert_eq!(best_tone_value(&[&photo], -100).0, -75);
+        assert!(tone_miss(&[&photo], 50.0, 50) > 0.0);
     }
 
     /// Every how many pixels the curve fit reads one: enough for smooth quantiles, quick on

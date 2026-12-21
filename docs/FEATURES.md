@@ -1367,7 +1367,9 @@ details are in `RELEASE_NOTES.MD`.
   sharpening/noise reduction, color calibration, color grading, manual
   chromatic aberration, point curves, monochrome (including black-and-white
   profiles such as Adobe Monochrome), grain, and post-crop vignette
-  settings. Only the user's own settings are translated; a profile's
+  settings. Highlights, Whites and Blacks are converted at strengths
+  measured against Lightroom Classic exports; the other tone sliders
+  match one to one. Only the user's own settings are translated; a profile's
   built-in tone curve and settings are reported, not imported. The review identifies
   approximate mappings and warns about camera profiles, lens corrections,
   crop/geometry, masks, and retouching that cannot be reproduced safely.
