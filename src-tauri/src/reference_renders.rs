@@ -434,20 +434,24 @@ mod tests {
             .into_owned()
     }
 
-    /// The Lightroom Classic develop settings `file` (an export) carries in its XMP, by name;
-    /// empty when it carries none.
-    fn embedded_settings(file: &Path) -> HashMap<String, String> {
+    /// The XMP packet `file` (an export) carries, if any.
+    fn embedded_xmp(file: &Path) -> Option<String> {
         const END: &str = "</x:xmpmeta>";
         let bytes =
             std::fs::read(file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
         let text = String::from_utf8_lossy(&bytes);
-        let Some(start) = text.find("<x:xmpmeta") else {
-            return HashMap::new();
-        };
+        let start = text.find("<x:xmpmeta")?;
         let end = text[start..]
             .find(END)
             .map_or(text.len(), |end| start + end + END.len());
-        crate::lightroom_xmp::imported_edit(&text[start..end], &json!({}), true)
+        Some(text[start..end].to_string())
+    }
+
+    /// The Lightroom Classic develop settings `file` (an export) carries in its XMP, by name;
+    /// empty when it carries none.
+    fn embedded_settings(file: &Path) -> HashMap<String, String> {
+        embedded_xmp(file)
+            .and_then(|xmp| crate::lightroom_xmp::imported_edit(&xmp, &json!({}), true).ok())
             .map(|edit| edit.settings)
             .unwrap_or_default()
     }
@@ -1397,12 +1401,162 @@ mod tests {
         assert!((crispness(&toned) / crispness(&sharp) - 1.0).abs() < 1e-4);
     }
 
+    /// One import of a corpus photo measured against Lightroom's export.
+    struct Measured {
+        imported: crate::lightroom_xmp::ImportedEdit,
+        result: Accuracy,
+        /// Render / Lightroom crispness, when both are about one size.
+        crisp: Option<f64>,
+        /// The render reduced to `ACCURACY_LONG_EDGE`.
+        render: Rgb32FImage,
+        notes: Vec<String>,
+    }
+
+    /// The corpus photo `file` with `xmp` imported over a new edit, rendered as export renders
+    /// it and compared with Lightroom's export, both reduced to `ACCURACY_LONG_EDGE`.
+    /// Lightroom's crop is applied to the render while the import leaves it out.
+    fn measure_import(
+        renderer: &ReferenceRenderer,
+        stem: &str,
+        file: &Path,
+        xmp: &str,
+    ) -> Result<Measured, String> {
+        let path = file.to_string_lossy().into_owned();
+        let imported = crate::lightroom_xmp::imported_edit(
+            xmp,
+            &crate::reference_edits::base_for(&path),
+            is_raw_file(&path),
+        )
+        .map_err(|error| format!("{stem}: cannot import the XMP: {error}"))?;
+        let render = renderer.load(&path).and_then(|decoded| {
+            renderer.render(
+                &path,
+                &decoded,
+                &imported.adjustments,
+                RenderOutputPrecision::SixteenBit,
+            )
+        });
+        renderer.forget_sources();
+        let mut render = render
+            .map_err(|error| format!("{stem}: render failed: {error}"))?
+            .to_rgb32f();
+        let mut notes = Vec::new();
+        if imported.adjustments["crop"].is_null()
+            && let Some([left, top, right, bottom]) = lightroom_crop(&imported.settings)
+        {
+            let (width, height) = (f64::from(render.width()), f64::from(render.height()));
+            let x = (left * width).round() as u32;
+            let y = (top * height).round() as u32;
+            let w = ((right - left) * width).round() as u32;
+            let h = ((bottom - top) * height).round() as u32;
+            render = image::imageops::crop_imm(&render, x, y, w, h).to_image();
+            let angle = imported.settings.get("CropAngle").map(String::as_str);
+            if angle.and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0) != 0.0 {
+                notes.push(format!("{stem}: Lightroom's crop angle is not applied"));
+            }
+        }
+
+        let export = file.with_extension("tif");
+        let lightroom = open_without_limits(&export)
+            .map_err(|error| format!("{}: {error}", export.display()))?
+            .to_rgb32f();
+        let aspect = |image: &Rgb32FImage| f64::from(image.width()) / f64::from(image.height());
+        if (aspect(&render) / aspect(&lightroom) - 1.0).abs() > ACCURACY_MAX_ASPECT_DIFFERENCE {
+            return Err(format!(
+                "{stem}: render {:?} and export {:?} differ in shape",
+                render.dimensions(),
+                lightroom.dimensions()
+            ));
+        }
+        if render.dimensions() != lightroom.dimensions() {
+            notes.push(format!(
+                "{stem}: render {:?}, export {:?} (both reduced to one size)",
+                render.dimensions(),
+                lightroom.dimensions()
+            ));
+        }
+        // Crispness compares the full-size pictures, so only when both are about one size.
+        let width_ratio = f64::from(render.width()) / f64::from(lightroom.width());
+        let crisp = ((width_ratio - 1.0).abs() <= ACCURACY_MAX_ASPECT_DIFFERENCE)
+            .then(|| crispness(&render) / crispness(&lightroom));
+        let scale =
+            f64::from(ACCURACY_LONG_EDGE) / f64::from(lightroom.width().max(lightroom.height()));
+        let width = (f64::from(lightroom.width()) * scale).round() as u32;
+        let height = (f64::from(lightroom.height()) * scale).round() as u32;
+        let reduce = |image: &Rgb32FImage| {
+            image::imageops::resize(image, width, height, FilterType::Triangle)
+        };
+        let (lightroom, render) = (reduce(&lightroom), reduce(&render));
+        Ok(Measured {
+            result: accuracy(&lightroom, &render),
+            imported,
+            crisp,
+            render,
+            notes,
+        })
+    }
+
+    /// `xmp`'s look (`crs:Look`) with `remove` applied to its text alone; `None` without a look.
+    fn with_look_changed(xmp: &str, remove: impl Fn(&str) -> String) -> Option<String> {
+        const END: &str = "</crs:Look>";
+        let start = xmp.find("<crs:Look>")?;
+        let end = start + xmp[start..].find(END)? + END.len();
+        Some(format!(
+            "{}{}{}",
+            &xmp[..start],
+            remove(&xmp[start..end]),
+            &xmp[end..]
+        ))
+    }
+
+    /// `look` without its tone curves (`crs:ToneCurvePV2012…` elements).
+    fn without_look_curves(look: &str) -> String {
+        let mut look = look.to_string();
+        while let Some(start) = look.find("<crs:ToneCurvePV2012") {
+            let Some(close) = look[start..].find("</crs:ToneCurvePV2012") else {
+                break;
+            };
+            let end = start + close + look[start + close..].find('>').unwrap_or(0) + 1;
+            look.replace_range(start..end, "");
+        }
+        look
+    }
+
+    /// `look` without the sliders it adds to the user's (`LOOK_SLIDERS` attributes).
+    fn without_look_sliders(look: &str) -> String {
+        let mut look = look.to_string();
+        for slider in crate::lightroom_xmp::LOOK_SLIDERS {
+            let attribute = format!("crs:{slider}=\"");
+            if let Some(start) = look.find(&attribute) {
+                let value_end = start
+                    + attribute.len()
+                    + look[start + attribute.len()..].find('"').unwrap_or(0)
+                    + 1;
+                look.replace_range(start..value_end, "");
+            }
+        }
+        look
+    }
+
+    #[test]
+    fn look_parts_are_removed_from_the_look_alone() {
+        let xmp = r#"<a crs:Contrast2012="+5"><crs:ToneCurvePV2012><rdf:li>0, 0</rdf:li></crs:ToneCurvePV2012><crs:Look><b crs:Contrast2012="+57" crs:Clarity2012="+8" crs:Name="x"><crs:ToneCurvePV2012><rdf:li>29, 25</rdf:li></crs:ToneCurvePV2012><crs:ToneCurvePV2012Red><rdf:li>0, 0</rdf:li></crs:ToneCurvePV2012Red></b></crs:Look></a>"#;
+        let curveless = with_look_changed(xmp, without_look_curves).unwrap();
+        assert!(curveless.contains("<rdf:li>0, 0</rdf:li></crs:ToneCurvePV2012><crs:Look>"));
+        assert!(curveless.contains(r#"crs:Name="x"></b></crs:Look>"#));
+        let sliderless = with_look_changed(xmp, without_look_sliders).unwrap();
+        assert!(sliderless.starts_with(r#"<a crs:Contrast2012="+5">"#));
+        assert!(!sliderless.contains("+57") && !sliderless.contains("+8"));
+        assert!(sliderless.contains("29, 25"));
+        assert!(with_look_changed("<a/>", without_look_curves).is_none());
+    }
+
     /// Plan item 161: how close Import Lightroom Edits comes to Lightroom Classic. Each photo
-    /// of the corpus gets its XMP imported over a new edit, renders as export renders it, and
-    /// is compared with Lightroom's export, both reduced to `ACCURACY_LONG_EDGE`. Lightroom's
-    /// crop is applied to the render while the import leaves it out. Prints a table per photo
-    /// and the means with and without the masked photos (item 162's baseline), and saves each
-    /// reduced render to `images/lrc-corpus/tir/` to look at beside the export.
+    /// of the corpus is measured with `measure_import`. Prints a table per photo and the means
+    /// with and without the masked photos (item 162's baseline), saves each reduced render to
+    /// `images/lrc-corpus/tir/` to look at beside the export, and for each photo with a look
+    /// compares it without the look's curve and without the look's sliders (phase 3,
+    /// decision 2: a look's part is kept only where it brings the import closer).
     /// Run on the Mac: `cargo test lightroom_import_accuracy -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs the Lightroom Classic corpus in images/lrc-corpus/ and a GPU (HANDOFF.md)"]
@@ -1413,95 +1567,36 @@ mod tests {
         let photos = lightroom_corpus();
         assert!(!photos.is_empty(), "no photos in the corpus");
         let (mut rows, mut failures, mut notes) = (Vec::new(), Vec::new(), Vec::new());
+        let mut look_rows = Vec::new();
         let mut results: Vec<(bool, Accuracy)> = Vec::new();
+        let summary = |result: &Accuracy| {
+            format!(
+                "{:.1} / {:+.1} / {:+.1}",
+                result.delta_e, result.luma, result.quantiles[0]
+            )
+        };
 
         for (stem, file) in &photos {
-            let path = file.to_string_lossy().into_owned();
             let xmp = std::fs::read_to_string(file.with_extension("xmp")).unwrap();
-            let imported = match crate::lightroom_xmp::imported_edit(
-                &xmp,
-                &crate::reference_edits::base_for(&path),
-                is_raw_file(&path),
-            ) {
-                Ok(imported) => imported,
+            let measured = match measure_import(&renderer, stem, file, &xmp) {
+                Ok(measured) => measured,
                 Err(error) => {
-                    failures.push(format!("{stem}: cannot import the XMP: {error}"));
+                    failures.push(error);
                     continue;
                 }
             };
-            let render = renderer.load(&path).and_then(|decoded| {
-                renderer.render(
-                    &path,
-                    &decoded,
-                    &imported.adjustments,
-                    RenderOutputPrecision::SixteenBit,
-                )
-            });
-            renderer.forget_sources();
-            let mut render = match render {
-                Ok(render) => render.to_rgb32f(),
-                Err(error) => {
-                    failures.push(format!("{stem}: render failed: {error}"));
-                    continue;
-                }
-            };
-            if imported.adjustments["crop"].is_null()
-                && let Some([left, top, right, bottom]) = lightroom_crop(&imported.settings)
-            {
-                let (width, height) = (f64::from(render.width()), f64::from(render.height()));
-                let x = (left * width).round() as u32;
-                let y = (top * height).round() as u32;
-                let w = ((right - left) * width).round() as u32;
-                let h = ((bottom - top) * height).round() as u32;
-                render = image::imageops::crop_imm(&render, x, y, w, h).to_image();
-                let angle = imported.settings.get("CropAngle").map(String::as_str);
-                if angle.and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0) != 0.0 {
-                    notes.push(format!("{stem}: Lightroom's crop angle is not applied"));
-                }
-            }
-
-            let export = file.with_extension("tif");
-            let lightroom = match open_without_limits(&export) {
-                Ok(lightroom) => lightroom.to_rgb32f(),
-                Err(error) => {
-                    failures.push(format!("{}: {error}", export.display()));
-                    continue;
-                }
-            };
-            let aspect = |image: &Rgb32FImage| f64::from(image.width()) / f64::from(image.height());
-            if (aspect(&render) / aspect(&lightroom) - 1.0).abs() > ACCURACY_MAX_ASPECT_DIFFERENCE {
-                failures.push(format!(
-                    "{stem}: render {:?} and export {:?} differ in shape",
-                    render.dimensions(),
-                    lightroom.dimensions()
-                ));
-                continue;
-            }
-            if render.dimensions() != lightroom.dimensions() {
-                notes.push(format!(
-                    "{stem}: render {:?}, export {:?} (both reduced to one size)",
-                    render.dimensions(),
-                    lightroom.dimensions()
-                ));
-            }
-            // Crispness compares the full-size pictures, so only when both are about one size.
-            let width_ratio = f64::from(render.width()) / f64::from(lightroom.width());
-            let crisp = ((width_ratio - 1.0).abs() <= ACCURACY_MAX_ASPECT_DIFFERENCE)
-                .then(|| crispness(&render) / crispness(&lightroom));
-            let scale = f64::from(ACCURACY_LONG_EDGE)
-                / f64::from(lightroom.width().max(lightroom.height()));
-            let width = (f64::from(lightroom.width()) * scale).round() as u32;
-            let height = (f64::from(lightroom.height()) * scale).round() as u32;
-            let reduce = |image: &Rgb32FImage| {
-                image::imageops::resize(image, width, height, FilterType::Triangle)
-            };
-            let (lightroom, render) = (reduce(&lightroom), reduce(&render));
-            DynamicImage::ImageRgb32F(render.clone())
+            let Measured {
+                imported,
+                result,
+                crisp,
+                render,
+                notes: photo_notes,
+            } = measured;
+            notes.extend(photo_notes);
+            DynamicImage::ImageRgb32F(render)
                 .to_rgb8()
                 .save(saved.join(format!("{stem}.jpg")))
                 .unwrap();
-
-            let result = accuracy(&lightroom, &render);
             let [q5, q50, q95] = result.quantiles;
             rows.push(format!(
                 "| {stem} | {} | {} | {:.1} | {:+.1} | {q5:+.1} | {q50:+.1} | {q95:+.1} | {} | {} | {} |",
@@ -1513,6 +1608,24 @@ mod tests {
                 crisp.map_or("–".to_string(), |crisp| format!("{crisp:.2}")),
                 imported.warnings.len(),
             ));
+
+            let variant = |remove: fn(&str) -> String| {
+                let changed = with_look_changed(&xmp, remove)?;
+                Some(match measure_import(&renderer, stem, file, &changed) {
+                    Ok(measured) => summary(&measured.result),
+                    Err(error) => error,
+                })
+            };
+            if let (Some(curveless), Some(sliderless)) =
+                (variant(without_look_curves), variant(without_look_sliders))
+            {
+                look_rows.push(format!(
+                    "| {stem} | {} | {} | {} | {curveless} | {sliderless} |",
+                    imported.profile.as_deref().unwrap_or("–"),
+                    if imported.masked { "yes" } else { "" },
+                    summary(&result),
+                ));
+            }
             results.push((imported.masked, result));
         }
 
@@ -1524,6 +1637,12 @@ mod tests {
         );
         eprintln!("|---|---|---|---|---|---|---|---|---|---|---|");
         eprintln!("{}", rows.join("\n"));
+        eprintln!("\nEach look's parts (ΔE2000 / mean luma / 5 % luma)");
+        eprintln!(
+            "| Photo | Profile | Masks | As imported | Without the look's curve | Without the look's sliders |"
+        );
+        eprintln!("|---|---|---|---|---|---|");
+        eprintln!("{}", look_rows.join("\n"));
         let mean = |include_masked: bool| {
             let chosen: Vec<&Accuracy> = results
                 .iter()
@@ -1570,6 +1689,174 @@ mod tests {
         }
         let white = srgb_to_lab([1.0, 1.0, 1.0]);
         assert!((white[0] - 100.0).abs() < 1e-3 && white[1].abs() < 1e-2 && white[2].abs() < 1e-2);
+    }
+
+    /// What a Lightroom develop setting does to tone, in a form two XMPs can be compared by:
+    /// the region curve, Contrast, the luma point curve (left out while straight) and the
+    /// applied look with its Amount.
+    fn tone_fingerprint(xmp: &str) -> String {
+        let edit = crate::lightroom_xmp::imported_edit(xmp, &json!({}), false)
+            .unwrap_or_else(|error| panic!("{error}"));
+        let number = |text: &str| text.trim().trim_start_matches('+').parse::<f64>().ok();
+        let setting = |key: &str, default: f64| {
+            edit.settings
+                .get(key)
+                .and_then(|value| number(value))
+                .unwrap_or(default)
+        };
+        let mut parts: Vec<String> = [
+            ("ParametricShadows", 0.0),
+            ("ParametricDarks", 0.0),
+            ("ParametricLights", 0.0),
+            ("ParametricHighlights", 0.0),
+            ("ParametricShadowSplit", 25.0),
+            ("ParametricMidtoneSplit", 50.0),
+            ("ParametricHighlightSplit", 75.0),
+            ("Contrast2012", 0.0),
+        ]
+        .iter()
+        .map(|(key, default)| format!("{key}={}", setting(key, *default)))
+        .collect();
+        let points: Vec<(f64, f64)> = edit
+            .point_curve
+            .iter()
+            .filter_map(|point| {
+                let (x, y) = point.split_once(',')?;
+                Some((number(x)?, number(y)?))
+            })
+            .collect();
+        if points.iter().any(|(x, y)| x != y) {
+            parts.push(format!("curve={points:?}"));
+        }
+        // `profile` falls back to the camera profile ("Embedded" for a TIFF), which is no look.
+        if let Some(look) = edit
+            .profile
+            .as_ref()
+            .filter(|profile| edit.settings.get("CameraProfile") != Some(profile))
+        {
+            let amount = edit.profile_amount.as_deref().and_then(number);
+            parts.push(format!("look={look}@{}", amount.unwrap_or(1.0)));
+        }
+        parts.join(" ")
+    }
+
+    /// Plan item 161 phase 3: Lightroom Classic's tone curves measured on a neutral grey ramp
+    /// (`images/lrc-ramp/ramp.tif`, 1024 columns from black to white). Each preset of
+    /// `images/lrc-ramp/presets/` is applied in Lightroom and exported as a 16-bit sRGB TIFF
+    /// into `images/lrc-ramp/exports/`; exports are matched to presets by the settings they
+    /// carry, so file names do not matter. Prints each curve at every 16th level and writes
+    /// every column to `images/lrc-ramp/curves.csv` (a row per preset, in 8-bit levels, after
+    /// a row of the inputs); no GPU.
+    /// Run: `cargo test lightroom_ramp_curves -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the Lightroom Classic ramp exports in images/lrc-ramp/"]
+    fn lightroom_ramp_curves() {
+        let folder = photos_dir().join("lrc-ramp");
+        let files = |subfolder: &str, extension: &str| -> Vec<PathBuf> {
+            let folder = folder.join(subfolder);
+            let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
+                .unwrap_or_else(|error| panic!("{}: {error}", folder.display()))
+                .map(|entry| entry.unwrap().path())
+                .filter(|file| {
+                    file.extension()
+                        .is_some_and(|found| found.eq_ignore_ascii_case(extension))
+                })
+                .collect();
+            files.sort();
+            files
+        };
+        let presets: Vec<(String, String)> = files("presets", "xmp")
+            .iter()
+            .map(|file| {
+                let xmp = std::fs::read_to_string(file)
+                    .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+                (stem_of(&file.to_string_lossy()), tone_fingerprint(&xmp))
+            })
+            .collect();
+        for (index, (name, fingerprint)) in presets.iter().enumerate() {
+            if let Some((other, _)) = presets[..index]
+                .iter()
+                .find(|(_, found)| found == fingerprint)
+            {
+                panic!("{name} and {other} cannot be told apart ({fingerprint})");
+            }
+        }
+        let mut curves: HashMap<String, Vec<f64>> = HashMap::new();
+        for file in files("exports", "tif") {
+            let fingerprint = embedded_xmp(&file)
+                .map(|xmp| tone_fingerprint(&xmp))
+                .unwrap_or_default();
+            let Some((name, _)) = presets.iter().find(|(_, found)| *found == fingerprint) else {
+                eprintln!(
+                    "{}: no preset has its settings ({fingerprint})",
+                    file.display()
+                );
+                continue;
+            };
+            let picture = open_without_limits(&file)
+                .unwrap_or_else(|error| panic!("{}: {error}", file.display()))
+                .to_rgb32f();
+            let (width, height) = picture.dimensions();
+            let columns = (0..width)
+                .map(|x| {
+                    let sum: f64 = (0..height)
+                        .flat_map(|y| picture.get_pixel(x, y).0)
+                        .map(f64::from)
+                        .sum();
+                    sum / f64::from(height * 3) * 255.0
+                })
+                .collect();
+            if curves.insert(name.clone(), columns).is_some() {
+                eprintln!("{}: a second export of {name}", file.display());
+            }
+        }
+        let levels: Vec<u32> = (0..=256).step_by(16).map(|level| level.min(255)).collect();
+        let at = |columns: &[f64], level: u32| {
+            let last = columns.len() - 1;
+            columns[(f64::from(level) / 255.0 * last as f64).round() as usize]
+        };
+        eprintln!(
+            "\nLightroom Classic's output (8-bit levels) at each input level\n| Preset | {} |\n|---|{}",
+            levels
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(" | "),
+            "---|".repeat(levels.len())
+        );
+        let mut csv = Vec::new();
+        for (name, _) in &presets {
+            let Some(columns) = curves.get(name) else {
+                eprintln!("| {name} | no export |");
+                continue;
+            };
+            let outputs: Vec<String> = levels
+                .iter()
+                .map(|level| format!("{:.1}", at(columns, *level)))
+                .collect();
+            eprintln!("| {name} | {} |", outputs.join(" | "));
+            if csv.is_empty() {
+                let last = (columns.len() - 1) as f64;
+                let inputs = (0..columns.len()).map(|x| format!("{:.3}", x as f64 / last * 255.0));
+                csv.push(
+                    std::iter::once("input".to_string())
+                        .chain(inputs)
+                        .collect::<Vec<_>>()
+                        .join(","),
+                );
+            }
+            let outputs = columns.iter().map(|value| format!("{value:.3}"));
+            csv.push(
+                std::iter::once(name.clone())
+                    .chain(outputs)
+                    .collect::<Vec<_>>()
+                    .join(","),
+            );
+        }
+        let output = folder.join("curves.csv");
+        std::fs::write(&output, csv.join("\n") + "\n")
+            .unwrap_or_else(|error| panic!("{}: {error}", output.display()));
+        eprintln!("\nEvery column: {}", output.display());
     }
 
     #[test]

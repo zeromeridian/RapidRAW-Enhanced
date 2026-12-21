@@ -497,7 +497,9 @@ details are in `RELEASE_NOTES.MD`.
   Standard), shown as its own reviewed change, and Lightroom Exposure is
   converted to the same number of stops. A RAW's white balance imports in
   Kelvin one to one (mode, Temperature, Tint), a JPEG's as the relative
-  sliders. Lightroom presets (`.xmp`, `.lrtemplate`) go through the same
+  sliders. A creative profile's (Look's) tone curve and settings join the
+  edit's, and Lightroom's tone curves (profile, region and point curve)
+  are redrawn with Lightroom's shape. Lightroom presets (`.xmp`, `.lrtemplate`) go through the same
   translation, so a preset and an imported edit with the same settings
   render alike. Each image's detailed proposed mappings and confidence are
   available from a collapsed review disclosure,

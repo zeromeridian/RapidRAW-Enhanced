@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::file_management::{parse_virtual_path, resolve_xmp_path};
 use crate::formats::is_raw_file;
 use crate::image_processing::{EV_SHIFT_SCALE, ImageMetadata};
+use crate::lightroom_curves::{DEFAULT_REGION_SPLITS, LightroomSpline, fit_points, region_curve};
 use crate::tone_mapping::TONE_MAPPER_NATURAL;
 use crate::white_balance;
 
@@ -52,9 +53,6 @@ pub struct LightroomApplyResult {
     skipped: usize,
     applied_paths: Vec<String>,
 }
-
-/// The renderer's curves hold a fixed number of points.
-const MAX_CURVE_POINTS: usize = 16;
 
 #[derive(Default)]
 struct XmpProperties {
@@ -366,14 +364,55 @@ fn add_change(
     });
 }
 
-fn parse_number(parsed: &ParsedXmp, field: &str) -> Option<f64> {
-    parsed
-        .settings
+fn number_in(properties: &XmpProperties, field: &str) -> Option<f64> {
+    properties
         .scalars
         .get(field)?
         .trim_start_matches('+')
         .parse()
         .ok()
+}
+
+fn parse_number(parsed: &ParsedXmp, field: &str) -> Option<f64> {
+    number_in(&parsed.settings, field)
+}
+
+/// The sliders a look (`crs:Look`) also sets in its `crs:Parameters`: Lightroom adds the look's
+/// value, times its Amount, to the user's (Plan item 161 phase 3; measured for Contrast on the
+/// grey ramp, 2026-12-21: B&W 03's Contrast +57 renders as the user's +57, and at Amount 1.74
+/// about as +100).
+pub(crate) const LOOK_SLIDERS: [&str; 11] = [
+    "Exposure2012",
+    "Contrast2012",
+    "Highlights2012",
+    "Shadows2012",
+    "Whites2012",
+    "Blacks2012",
+    "Texture",
+    "Clarity2012",
+    "Dehaze",
+    "Vibrance",
+    "Saturation",
+];
+
+/// The applied look's Amount (1 when not written).
+fn look_amount(parsed: &ParsedXmp) -> f64 {
+    number_in(&parsed.profile, "Amount").unwrap_or(1.0)
+}
+
+/// The value Lightroom renders a slider at: the user's, plus the look's share for
+/// `LOOK_SLIDERS`.
+fn slider_value(parsed: &ParsedXmp, field: &str) -> Option<f64> {
+    let own = parse_number(parsed, field);
+    let look = LOOK_SLIDERS
+        .contains(&field)
+        .then(|| number_in(&parsed.profile, field))
+        .flatten()
+        .map(|value| value * look_amount(parsed));
+    match (own, look) {
+        (None, None) => None,
+        (own, look) => Some(own.unwrap_or(0.0) + look.unwrap_or(0.0)),
+    }
 }
 
 fn add_number(
@@ -387,7 +426,7 @@ fn add_number(
     {
         return;
     }
-    if let Some(value) = parse_number(parsed, mapping.source) {
+    if let Some(value) = slider_value(parsed, mapping.source) {
         add_change(
             translation,
             current,
@@ -399,16 +438,9 @@ fn add_number(
     }
 }
 
-fn add_curve(
-    translation: &mut Translation,
-    parsed: &ParsedXmp,
-    current: &Value,
-    source: &str,
-    channel: &str,
-) {
-    let Some(points) = parsed.settings.lists.get(source) else {
-        return;
-    };
+/// Lightroom's curve written as `points` (`"x, y"` items), sorted and without repeated inputs;
+/// `None` below two points.
+fn lightroom_spline(points: &[String]) -> Option<LightroomSpline> {
     let mut parsed_points: Vec<(f64, f64)> = points
         .iter()
         .filter_map(|point| {
@@ -418,47 +450,114 @@ fn add_curve(
             Some((x, y))
         })
         .collect();
-    // The editor and renderer interpolate between neighbours in order.
     parsed_points.sort_by(|a, b| a.0.total_cmp(&b.0));
     parsed_points.dedup_by(|next, previous| next.0 == previous.0);
-    if parsed_points.len() > MAX_CURVE_POINTS {
-        translation.warnings.push(format!(
-            "Lightroom {source} has {} points; ThisIsRAW curves hold at most {MAX_CURVE_POINTS}, so it was not imported.",
-            parsed_points.len()
-        ));
-        return;
+    LightroomSpline::new(&parsed_points)
+}
+
+/// Lightroom's region curve (Shadows, Darks, Lights, Highlights) when any region is moved,
+/// with a warning when its split points are not the default ones it was measured at.
+fn region_values(parsed: &ParsedXmp, warnings: &mut Vec<String>) -> Option<[f64; 4]> {
+    let values = [
+        "ParametricShadows",
+        "ParametricDarks",
+        "ParametricLights",
+        "ParametricHighlights",
+    ]
+    .map(|field| parse_number(parsed, field).unwrap_or(0.0));
+    if values.iter().all(|value| *value == 0.0) {
+        return None;
     }
-    if parsed_points.len() < 2 {
-        return;
+    let splits = [
+        "ParametricShadowSplit",
+        "ParametricMidtoneSplit",
+        "ParametricHighlightSplit",
+    ]
+    .iter()
+    .zip(DEFAULT_REGION_SPLITS)
+    .map(|(field, default)| parse_number(parsed, field).unwrap_or(default));
+    if splits
+        .zip(DEFAULT_REGION_SPLITS)
+        .any(|(split, default)| split != default)
+    {
+        warnings.push(
+            "The Lightroom region curve's split points were moved; ThisIsRAW draws it with the default ones (25, 50, 75), so it differs.".to_string(),
+        );
     }
-    let converted: Vec<Value> = parsed_points
+    Some(values)
+}
+
+/// The tone curves as Lightroom renders them, refitted into ThisIsRAW points (Plan item 161
+/// phase 3; order measured on the grey ramp, 2026-12-21): the look's curve (weakened below
+/// Amount 1, no stronger above it), then the region curve (luma only), then the user's point
+/// curve. A channel is written when the XMP holds its curve or something bends it; a curve
+/// mode change is written once.
+fn add_tone_curves(translation: &mut Translation, parsed: &ParsedXmp, current: &Value) {
+    let regions = region_values(parsed, &mut translation.warnings);
+    let look_strength = look_amount(parsed).clamp(0.0, 1.0);
+    let mut written = false;
+    for (source, channel) in [
+        ("ToneCurvePV2012", "luma"),
+        ("ToneCurvePV2012Red", "red"),
+        ("ToneCurvePV2012Green", "green"),
+        ("ToneCurvePV2012Blue", "blue"),
+    ] {
+        let user = parsed.settings.lists.get(source);
+        let look = parsed
+            .profile
+            .lists
+            .get(source)
+            .and_then(|points| lightroom_spline(points));
+        let regions = regions.filter(|_| channel == "luma");
+        if user.is_none() && look.is_none() && regions.is_none() {
+            continue;
+        }
+        let user = user.and_then(|points| lightroom_spline(points));
+        let curve = |x: f64| {
+            let mut y = x;
+            if let Some(look) = &look {
+                y += look_strength * (look.value(y) - y);
+            }
+            if let Some(regions) = regions {
+                y = region_curve(regions, y);
+            }
+            user.as_ref().map_or(y, |user| user.value(y))
+        };
+        let points: Vec<Value> = fit_points(curve)
+            .into_iter()
+            .map(|(x, y)| json!({ "x": x, "y": (y * 100.0).round() / 100.0 }))
+            .collect();
+        let sources: Vec<&str> = [
+            look.as_ref().map(|_| "Look"),
+            regions.map(|_| "Parametric"),
+            user.as_ref().map(|_| source),
+        ]
         .into_iter()
-        .map(|(x, y)| json!({ "x": x, "y": y }))
+        .flatten()
         .collect();
-    add_change(
-        translation,
-        current,
-        source,
-        &["curves", channel],
-        Value::Array(converted.clone()),
-        "close",
-    );
-    add_change(
-        translation,
-        current,
-        source,
-        &["pointCurves", channel],
-        Value::Array(converted),
-        "close",
-    );
-    add_change(
-        translation,
-        current,
-        source,
-        &["curveMode"],
-        json!("point"),
-        "close",
-    );
+        let source = sources.join(" + ");
+        for target in ["curves", "pointCurves"] {
+            add_change(
+                translation,
+                current,
+                &source,
+                &[target, channel],
+                Value::Array(points.clone()),
+                "close",
+            );
+        }
+        written = true;
+    }
+    if written {
+        add_change(
+            translation,
+            current,
+            "ToneCurvePV2012",
+            &["curveMode"],
+            json!("point"),
+            "close",
+        );
+    }
 }
 
 /// What a Lightroom edit is translated into: the one mapping serves Import Lightroom Edits and
@@ -881,28 +980,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
         );
     }
 
-    add_curve(&mut translation, parsed, current, "ToneCurvePV2012", "luma");
-    add_curve(
-        &mut translation,
-        parsed,
-        current,
-        "ToneCurvePV2012Red",
-        "red",
-    );
-    add_curve(
-        &mut translation,
-        parsed,
-        current,
-        "ToneCurvePV2012Green",
-        "green",
-    );
-    add_curve(
-        &mut translation,
-        parsed,
-        current,
-        "ToneCurvePV2012Blue",
-        "blue",
-    );
+    add_tone_curves(&mut translation, parsed, current);
 
     // Black-and-white profiles such as Adobe Monochrome may set grayscale only
     // in their own parameters; the user's setting wins when present.
@@ -955,7 +1033,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
     }
     if let Some(name) = parsed.profile.scalars.get("Name") {
         translation.warnings.push(format!(
-            "The Lightroom profile \"{name}\" was not imported; its built-in tone curve and settings are not applied."
+            "The Lightroom profile \"{name}\" was imported as its tone curve and settings; its colors cannot be reproduced."
         ));
     }
 
@@ -988,6 +1066,10 @@ pub(crate) struct ImportedEdit {
     pub settings: HashMap<String, String>,
     /// The profile's name: the applied look, else the camera profile.
     pub profile: Option<String>,
+    /// The applied look's Amount, as written.
+    pub profile_amount: Option<String>,
+    /// The XMP's own luma point curve (`ToneCurvePV2012`), its points as written.
+    pub point_curve: Vec<String>,
     pub masked: bool,
 }
 
@@ -1008,12 +1090,20 @@ pub(crate) fn imported_edit(
         .get("Name")
         .or_else(|| parsed.settings.scalars.get("CameraProfile"))
         .cloned();
+    let point_curve = parsed
+        .settings
+        .lists
+        .get("ToneCurvePV2012")
+        .cloned()
+        .unwrap_or_default();
     Ok(ImportedEdit {
         adjustments,
         warnings: translation.warnings,
         masked: parsed.settings.contains("MaskGroupBasedCorrections"),
+        profile_amount: parsed.profile.scalars.get("Amount").cloned(),
         settings: parsed.settings.scalars,
         profile,
+        point_curve,
     })
 }
 
@@ -1212,10 +1302,11 @@ pub fn apply_approved_lightroom_xmp_edits(
 #[cfg(test)]
 mod tests {
     use super::{
-        ImportTarget, LightroomImportApproval, apply_approved_lightroom_xmp_edits, merge_patch,
-        parse_xmp, preset_adjustments, preview_lightroom_xmp_edits, translate,
+        ImportTarget, LightroomImportApproval, Translation, apply_approved_lightroom_xmp_edits,
+        merge_patch, parse_xmp, preset_adjustments, preview_lightroom_xmp_edits, translate,
     };
     use crate::image_processing::ImageMetadata;
+    use crate::lightroom_curves::{LightroomSpline, region_curve, this_is_raw_curve};
     use serde_json::{Value, json};
     use std::fs;
 
@@ -1331,19 +1422,43 @@ mod tests {
  </rdf:RDF>
 </x:xmpmeta>"#;
 
+    /// The points of a curve as the edit stores them.
+    fn stored_points(curve: &Value) -> Vec<(f64, f64)> {
+        curve
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|point| (point["x"].as_f64().unwrap(), point["y"].as_f64().unwrap()))
+            .collect()
+    }
+
+    /// A look's sliders add to the user's and its curve bends beneath the user's, as Lightroom
+    /// renders them; the user's own settings stay.
     #[test]
-    fn profile_parameters_do_not_override_user_settings() {
+    fn a_look_joins_the_users_settings() {
         let parsed = parse_xmp(PROFILE_XMP).unwrap();
         let translation = translate(&parsed, &json!({}), JPEG);
         let mut merged = json!({});
         merge_patch(&mut merged, &translation.patch);
 
-        assert_eq!(
-            merged["curves"]["luma"],
-            json!([{"x": 0.0, "y": 0.0}, {"x": 253.0, "y": 245.0}])
-        );
+        // The user's Clarity −34 plus the look's +8.
+        assert_eq!(merged["clarity"], json!(-26.0));
         assert_eq!(merged["pointCurves"]["luma"], merged["curves"]["luma"]);
-        assert_eq!(merged["clarity"], json!(-34.0));
+        let points = stored_points(&merged["curves"]["luma"]);
+        let user = LightroomSpline::new(&[(0.0, 0.0), (253.0, 245.0)]).unwrap();
+        let look = LightroomSpline::new(&[
+            (0.0, 0.0),
+            (64.0, 56.0),
+            (128.0, 128.0),
+            (192.0, 197.0),
+            (255.0, 255.0),
+        ])
+        .unwrap();
+        for x in [16.0, 64.0, 128.0, 192.0, 240.0] {
+            let found = this_is_raw_curve(&points, x);
+            let wanted = user.value(look.value(x));
+            assert!((found - wanted).abs() < 1.0, "{x}: {found} ≠ {wanted}");
+        }
         assert_eq!(merged["monochrome"], json!(true));
         assert!(merged.get("exposure").is_none());
         assert_eq!(parsed.settings.scalars["ProcessVersion"], "15.4");
@@ -1352,6 +1467,55 @@ mod tests {
                 .warnings
                 .iter()
                 .any(|warning| warning.contains("\"Adobe Monochrome\""))
+        );
+    }
+
+    /// A look's sliders scale with its Amount, its curve weakens below Amount 1 but grows no
+    /// stronger above it, and a region curve bends the luma curve with no point curve written.
+    #[test]
+    fn look_amount_and_region_curve() {
+        let xmp = |amount: &str, splits: &str| {
+            format!(
+                r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Contrast2012="+10" crs:ParametricDarks="+50" {splits}>
+   <crs:Look><rdf:Description crs:Name="Look" crs:Amount="{amount}"><crs:Parameters>
+    <rdf:Description crs:Contrast2012="+40">
+     <crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>64, 32</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>
+    </rdf:Description>
+   </crs:Parameters></rdf:Description></crs:Look>
+  </rdf:Description>
+ </rdf:RDF></x:xmpmeta>"#
+            )
+        };
+        let translate_with = |amount: &str, splits: &str| {
+            translate(&parse_xmp(&xmp(amount, splits)).unwrap(), &json!({}), JPEG)
+        };
+        let half = translate_with("0.5", "");
+        assert_eq!(half.patch["contrast"], json!(30.0));
+        let full = translate_with("1", "");
+        let strong = translate_with("1.74", "");
+        assert!((strong.patch["contrast"].as_f64().unwrap() - 79.6).abs() < 1e-9);
+        let luma = |translation: &Translation, x: f64| {
+            let points = stored_points(&translation.patch["curves"]["luma"]);
+            this_is_raw_curve(&points, x)
+        };
+        let darks_only = region_curve([0.0, 50.0, 0.0, 0.0], 64.0);
+        assert!(luma(&half, 64.0) < darks_only && luma(&full, 64.0) < luma(&half, 64.0));
+        assert!((luma(&strong, 64.0) - luma(&full, 64.0)).abs() < 0.5);
+        assert!(full.patch["pointCurves"]["red"].is_null());
+        assert_eq!(full.patch["curveMode"], json!("point"));
+        assert!(
+            full.warnings
+                .iter()
+                .all(|warning| !warning.contains("split points"))
+        );
+
+        let moved = translate_with("1", r#"crs:ParametricShadowSplit="30""#);
+        assert!(
+            moved
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("split points"))
         );
     }
 

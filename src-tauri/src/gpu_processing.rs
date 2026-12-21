@@ -3327,59 +3327,14 @@ mod tests {
         (curve, points.len() as u32)
     }
 
-    /// The shader's curve evaluation (`apply_curve`) as it was before `1.94.6`.
+    /// The shader's curve evaluation (`apply_curve`), on 0–1 values.
     fn reference_curve(value: f32, points: &[(f32, f32)]) -> f32 {
-        let count = points.len();
-        if count < 2 {
-            return value;
-        }
-        let x = value * 255.0;
-        if x <= points[0].0 {
-            return points[0].1 / 255.0;
-        }
-        if x >= points[count - 1].0 {
-            return points[count - 1].1 / 255.0;
-        }
-        for i in 0..count - 1 {
-            let (p1, p2) = (points[i], points[i + 1]);
-            if x <= p2.0 {
-                let p0 = points[i.saturating_sub(1)];
-                let p3 = points[(i + 2).min(count - 1)];
-                let slope = |a: (f32, f32), b: (f32, f32)| (b.1 - a.1) / (b.0 - a.0).max(0.001);
-                let (before, current, after) = (slope(p0, p1), slope(p1, p2), slope(p2, p3));
-                let mut m1 = if i == 0 {
-                    current
-                } else if before * current <= 0.0 {
-                    0.0
-                } else {
-                    (before + current) / 2.0
-                };
-                let mut m2 = if i + 1 == count - 1 {
-                    current
-                } else if current * after <= 0.0 {
-                    0.0
-                } else {
-                    (current + after) / 2.0
-                };
-                if current != 0.0 {
-                    let (alpha, beta) = (m1 / current, m2 / current);
-                    if alpha * alpha + beta * beta > 9.0 {
-                        let tau = 3.0 / (alpha * alpha + beta * beta).sqrt();
-                        m1 *= tau;
-                        m2 *= tau;
-                    }
-                }
-                let dx = p2.0 - p1.0;
-                let t = (x - p1.0) / dx;
-                let (t2, t3) = (t * t, t * t * t);
-                let y = (2.0 * t3 - 3.0 * t2 + 1.0) * p1.1
-                    + (t3 - 2.0 * t2 + t) * m1 * dx
-                    + (-2.0 * t3 + 3.0 * t2) * p2.1
-                    + (t3 - t2) * m2 * dx;
-                return (y / 255.0).clamp(0.0, 1.0);
-            }
-        }
-        points[count - 1].1 / 255.0
+        let points: Vec<(f64, f64)> = points
+            .iter()
+            .map(|&(x, y)| (f64::from(x), f64::from(y)))
+            .collect();
+        (crate::lightroom_curves::this_is_raw_curve(&points, f64::from(value) * 255.0) / 255.0)
+            as f32
     }
 
     #[test]

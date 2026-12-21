@@ -5,6 +5,22 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.23.0-dev-lightroom-import — 2026-12-21
+
+### Lightroom
+
+- Lightroom edits and presets that use a profile such as Adobe Color,
+  Adobe Landscape, Adobe Vivid, Adobe Monochrome or B&W 03 now bring in
+  the profile's tone curve and its own settings (for example B&W 03's
+  extra Contrast and Clarity), added to yours as Lightroom does. The
+  profile's colors still cannot be copied.
+- Tone curves from Lightroom now have the same shape as in Lightroom.
+  Before, ThisIsRAW drew its own curve through Lightroom's points,
+  which could differ by more than 10 levels on uneven curves; curves
+  with more than 16 points now import too.
+- The region curve from Lightroom (Shadows, Darks, Lights, Highlights)
+  is now imported, combined into the tone curve.
+
 ## 2.22.1-dev-lightroom-import — 2026-12-21
 
 ### Lightroom
