@@ -273,15 +273,51 @@ pub(crate) const NATURAL_FIT_PHOTOS: [&str; 6] = [
     "om3-dusk-original.ORF",
 ];
 
-/// The tone sliders it compares, one at a time: Whites and Blacks (owner 2026-12-05, the two
-/// left open by phase (b)), then Highlights, Shadows and Contrast (Plan item 161 phase 4, owner
-/// 2026-12-20: the three behind the largest import misses).
-pub(crate) const TONE_SWEEP_SLIDERS: [&str; 5] =
-    ["whites", "blacks", "highlights", "shadows", "contrast"];
+/// A slider swept on the photos and compared with the same Lightroom Classic slider.
+pub(crate) struct SweptSlider {
+    /// ThisIsRAW's adjustment key, also the start of the sweep's labels (`clarity+25`).
+    pub key: &'static str,
+    /// Lightroom Classic's setting (`crs:Clarity2012`).
+    pub lightroom: &'static str,
+    /// Whether it changes local contrast, so its fit also reads detail and colourfulness, not
+    /// only tone.
+    pub detail: bool,
+}
+
+const fn tone_slider(key: &'static str, lightroom: &'static str) -> SweptSlider {
+    SweptSlider {
+        key,
+        lightroom,
+        detail: false,
+    }
+}
+
+const fn detail_slider(key: &'static str, lightroom: &'static str) -> SweptSlider {
+    SweptSlider {
+        key,
+        lightroom,
+        detail: true,
+    }
+}
+
+/// The sliders it compares, one at a time: Whites and Blacks (owner 2026-12-05, the two left
+/// open by phase (b)), Highlights, Shadows and Contrast (Plan item 161 phase 4, owner
+/// 2026-12-20: the three behind the largest import misses), then Clarity, Texture (ThisIsRAW's
+/// Structure) and Dehaze (phase 4's rest, owner 2026-12-21).
+pub(crate) const TONE_SWEEP_SLIDERS: [SweptSlider; 8] = [
+    tone_slider("whites", "Whites2012"),
+    tone_slider("blacks", "Blacks2012"),
+    tone_slider("highlights", "Highlights2012"),
+    tone_slider("shadows", "Shadows2012"),
+    tone_slider("contrast", "Contrast2012"),
+    detail_slider("clarity", "Clarity2012"),
+    detail_slider("structure", "Texture"),
+    detail_slider("dehaze", "Dehaze"),
+];
 
 /// The values each swept slider is rendered at: every 10, so the fit to Lightroom Classic can
 /// read ThisIsRAW's response between them, plus ±25. The Lightroom Classic exports use ±25, ±50
-/// and ±100 (Whites and Blacks only ±100); the comparison skips values without one.
+/// and ±100; the comparison skips values without one. The colour chart's sweep uses them too.
 pub(crate) const TONE_SWEEP_VALUES: [i32; 22] = [
     -100, -90, -80, -70, -60, -50, -40, -30, -25, -20, -10, 10, 20, 25, 30, 40, 50, 60, 70, 80, 90,
     100,
@@ -295,14 +331,87 @@ pub(crate) fn tone_sweep(file: &str) -> Vec<(String, Value)> {
     let swept = TONE_SWEEP_SLIDERS.iter().flat_map(|slider| {
         TONE_SWEEP_VALUES.iter().map(move |value| {
             (
-                format!("{slider}{value:+}"),
-                with(base_for(file), json!({ *slider: value })),
+                format!("{}{value:+}", slider.key),
+                with(base_for(file), json!({ slider.key: value })),
             )
         })
     });
     std::iter::once(("plain".to_string(), plain))
         .chain(swept)
         .collect()
+}
+
+/// The colour chart compared with Lightroom Classic (Plan item 161 phase 4): a synthetic
+/// 16-bit sRGB TIFF in `images/`, written by `reference_renders`' `lightroom_sweep_inputs`.
+pub(crate) const COLOUR_CHART: &str = "lrc-colour/chart.tif";
+
+/// A colour slider swept on the chart and compared with the same Lightroom Classic slider.
+pub(crate) struct ColourSlider {
+    /// The start of the sweep's labels (`vibrance+25`, `reds-hue-50`).
+    pub label: String,
+    /// Lightroom Classic's setting (`crs:HueAdjustmentRed`).
+    pub lightroom: String,
+    /// Where ThisIsRAW keeps it in an edit (`["hsl", "reds", "hue"]`).
+    path: Vec<&'static str>,
+}
+
+impl ColourSlider {
+    /// The HSL component it moves (`hue`, `saturation`, `luminance`); `None` for Vibrance and
+    /// Saturation.
+    pub fn hsl_component(&self) -> Option<&'static str> {
+        match self.path.as_slice() {
+            ["hsl", _, component] => Some(*component),
+            _ => None,
+        }
+    }
+
+    /// `edit` with this slider at `value`.
+    fn applied(&self, edit: Value, value: i32) -> Value {
+        let (key, inner) = self.path.split_first().expect("a slider has a key");
+        let nested = inner
+            .iter()
+            .rev()
+            .fold(json!(value), |inside, key| json!({ *key: inside }));
+        with(edit, json!({ *key: nested }))
+    }
+}
+
+/// The colour sliders the chart compares, one at a time (owner 2026-12-21): Vibrance,
+/// Saturation and every HSL slider, each colour's Hue, Saturation and Luminance in turn.
+pub(crate) fn colour_sweep_sliders() -> Vec<ColourSlider> {
+    let global =
+        [("vibrance", "Vibrance"), ("saturation", "Saturation")].map(|(key, name)| ColourSlider {
+            label: key.to_string(),
+            lightroom: name.to_string(),
+            path: vec![key],
+        });
+    let hsl = crate::lightroom_xmp::HSL_COLORS
+        .iter()
+        .flat_map(|(lightroom_color, color)| {
+            crate::lightroom_xmp::HSL_COMPONENTS
+                .iter()
+                .map(move |(prefix, component)| ColourSlider {
+                    label: format!("{color}-{component}"),
+                    lightroom: format!("{prefix}{lightroom_color}"),
+                    path: vec!["hsl", color, component],
+                })
+        });
+    global.into_iter().chain(hsl).collect()
+}
+
+/// The colour chart's sweep: its plain render, then each of [`colour_sweep_sliders`] alone at
+/// each of `TONE_SWEEP_VALUES`, labelled as [`tone_sweep`]'s, each from [`base_for`] the chart.
+pub(crate) fn colour_sweep(file: &str) -> Vec<(String, Value)> {
+    let mut sweep = vec![("plain".to_string(), base_for(file))];
+    for slider in colour_sweep_sliders() {
+        for value in TONE_SWEEP_VALUES {
+            sweep.push((
+                format!("{}{value:+}", slider.label),
+                slider.applied(base_for(file), value),
+            ));
+        }
+    }
+    sweep
 }
 
 /// The Orbit Blend Pad's engine limits on the photo `file` (Plan item 104): for each pad tool
@@ -851,11 +960,37 @@ mod tests {
             assert!(sweep[..index].iter().all(|(other, _)| other != label));
             let moved = TONE_SWEEP_SLIDERS
                 .iter()
-                .filter(|slider| edit.get(**slider).is_some())
+                .filter(|slider| edit.get(slider.key).is_some())
                 .count();
             assert_eq!(moved, usize::from(index > 0), "{label}");
         }
         assert_eq!(tone_sweep("TIFF.tif")[0].1["toneMapper"], "basic");
+    }
+
+    /// The colour sweep moves one slider at a time, HSL sliders inside their colour, and the
+    /// renderer reads the HSL value from it.
+    #[test]
+    fn colour_sweeps_move_one_slider_at_a_time() {
+        let sliders = colour_sweep_sliders();
+        assert_eq!(sliders.len(), 2 + 8 * 3);
+        let sweep = colour_sweep("chart.tif");
+        assert_eq!(sweep.len(), 1 + sliders.len() * TONE_SWEEP_VALUES.len());
+        assert_eq!(sweep[0], ("plain".to_string(), base("basic")));
+        let label_of = |wanted: &str| sweep.iter().find(|(label, _)| label == wanted);
+        let (_, vibrance) = label_of("vibrance+25").unwrap();
+        assert_eq!(vibrance["vibrance"], 25);
+        let (_, aquas) = label_of("aquas-luminance-50").unwrap();
+        assert_eq!(aquas["hsl"], json!({ "aquas": { "luminance": -50 } }));
+        let aquas_slider = sliders
+            .iter()
+            .find(|slider| slider.label == "aquas-luminance")
+            .unwrap();
+        assert_eq!(aquas_slider.lightroom, "LuminanceAdjustmentAqua");
+        assert_eq!(aquas_slider.hsl_component(), Some("luminance"));
+        assert_eq!(sliders[0].hsl_component(), None);
+        for (index, (label, _)) in sweep.iter().enumerate() {
+            assert!(sweep[..index].iter().all(|(other, _)| other != label));
+        }
     }
 
     /// The pad sweep pairs each tool's slider end with the pad taking it to the engine limit,

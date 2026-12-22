@@ -160,43 +160,80 @@ impl Scale {
     }
 }
 
-// Lightroom Classic's tone sliders in ThisIsRAW's, where they differ: each the best match over
-// the four tone sweep photos, measured with `tone_slider_fit`, each app against its own plain
-// render (Plan item 161 phase 4, 2026-12-20). Shadows and Contrast match one to one.
+/// A slider's measured response: ThisIsRAW's values matching Lightroom's −100, −50, −25, +25,
+/// +50 and +100, with 0 at 0, for `Scale::Measured`.
+const fn sweep_response(values: [f64; 6]) -> [(f64, f64); 7] {
+    let [minus_100, minus_50, minus_25, plus_25, plus_50, plus_100] = values;
+    [
+        (-100.0, minus_100),
+        (-50.0, minus_50),
+        (-25.0, minus_25),
+        (0.0, 0.0),
+        (25.0, plus_25),
+        (50.0, plus_50),
+        (100.0, plus_100),
+    ]
+}
+
+// Lightroom Classic's sliders in ThisIsRAW's, where they differ: each the best match measured
+// with `tone_slider_fit` over the four tone sweep photos, or with `colour_slider_fit` over the
+// colour chart, each app against its own plain render (Plan item 161 phase 4, 2026-12-20 and
+// 2026-12-22, Process Version 6). Shadows, Contrast and Saturation match one to one; Dehaze
+// differs in kind, not strength (owner decision 15: a method review). Vibrance, HSL Hue and
+// HSL Saturation stay one to one too: their chart fits brought the corpus photos further from
+// Lightroom, since a strength alone cannot follow Lightroom's colour ranges, which sit about
+// 10° lower and some wider (owner decision 16, 2026-12-22).
 
 /// Lightroom's Highlights is about 2.5× gentler. The photos disagree (a dark dusk scene wants
 /// nearly one to one).
-const HIGHLIGHTS_RESPONSE: [(f64, f64); 7] = [
-    (-100.0, -40.0),
-    (-50.0, -20.0),
-    (-25.0, -10.0),
-    (0.0, 0.0),
-    (25.0, 9.0),
-    (50.0, 18.0),
-    (100.0, 32.0),
-];
+const HIGHLIGHTS_RESPONSE: [(f64, f64); 7] = sweep_response([-40.0, -20.0, -10.0, 9.0, 18.0, 32.0]);
 
 /// Lightroom's Whites is gentler, most of all in small brightening steps; at +100 ThisIsRAW
 /// still falls short (the dusk scene wants less).
-const WHITES_RESPONSE: [(f64, f64); 7] = [
-    (-100.0, -62.0),
-    (-50.0, -36.0),
-    (-25.0, -18.0),
-    (0.0, 0.0),
-    (25.0, 9.0),
-    (50.0, 26.0),
-    (100.0, 88.0),
-];
+const WHITES_RESPONSE: [(f64, f64); 7] = sweep_response([-62.0, -36.0, -18.0, 9.0, 26.0, 88.0]);
 
 /// Lightroom's Blacks is much gentler near 0 and steepens towards −100.
-const BLACKS_RESPONSE: [(f64, f64); 7] = [
-    (-100.0, -73.0),
-    (-50.0, -18.0),
-    (-25.0, -7.0),
-    (0.0, 0.0),
-    (25.0, 7.0),
-    (50.0, 20.0),
-    (100.0, 52.0),
+const BLACKS_RESPONSE: [(f64, f64); 7] = sweep_response([-73.0, -18.0, -7.0, 7.0, 20.0, 52.0]);
+
+/// Lightroom's Clarity lowers about twice as strongly and raises one to one (fitted on tone,
+/// detail and colourfulness together); at −100 ThisIsRAW still falls short.
+const CLARITY_RESPONSE: [(f64, f64); 7] = sweep_response([-100.0, -93.0, -48.0, 25.0, 53.0, 100.0]);
+
+/// Lightroom's Texture lowers more strongly and raises about half as strongly as ThisIsRAW's
+/// Structure (the Fuji photo wants more when raised).
+const TEXTURE_RESPONSE: [(f64, f64); 7] = sweep_response([-100.0, -76.0, -40.0, 14.0, 26.0, 45.0]);
+
+/// Lightroom's HSL Luminance per colour, in the order of `HSL_COLORS`: Reds about one to one,
+/// most others gentler. Greens and Purples +25 measured slightly negative on a flat fit and
+/// are 0.
+const HSL_LUMINANCE_RESPONSES: [[(f64, f64); 7]; 8] = [
+    sweep_response([-90.0, -42.0, -19.0, 28.0, 57.0, 100.0]),
+    sweep_response([-70.0, -32.0, -14.0, 8.0, 27.0, 47.0]),
+    sweep_response([-77.0, -30.0, -11.0, 3.0, 46.0, 96.0]),
+    sweep_response([-74.0, -24.0, -7.0, 0.0, 55.0, 88.0]),
+    sweep_response([-57.0, -21.0, -8.0, 4.0, 27.0, 52.0]),
+    sweep_response([-62.0, -23.0, -9.0, 36.0, 60.0, 95.0]),
+    sweep_response([-84.0, -33.0, -12.0, 0.0, 76.0, 100.0]),
+    sweep_response([-67.0, -29.0, -13.0, 8.0, 15.0, 34.0]),
+];
+
+/// Lightroom's HSL colours (the end of `crs:HueAdjustmentRed`) and ThisIsRAW's (`hsl.reds`).
+pub(crate) const HSL_COLORS: [(&str, &str); 8] = [
+    ("Red", "reds"),
+    ("Orange", "oranges"),
+    ("Yellow", "yellows"),
+    ("Green", "greens"),
+    ("Aqua", "aquas"),
+    ("Blue", "blues"),
+    ("Purple", "purples"),
+    ("Magenta", "magentas"),
+];
+
+/// Lightroom's HSL slider prefixes and ThisIsRAW's component of an `hsl` colour.
+pub(crate) const HSL_COMPONENTS: [(&str, &str); 3] = [
+    ("HueAdjustment", "hue"),
+    ("SaturationAdjustment", "saturation"),
+    ("LuminanceAdjustment", "luminance"),
 ];
 
 /// Lightroom's own Sharpening and Color Noise Reduction for a raw photo (owner 2026-12-19):
@@ -413,6 +450,13 @@ fn slider_value(parsed: &ParsedXmp, field: &str) -> Option<f64> {
         (None, None) => None,
         (own, look) => Some(own.unwrap_or(0.0) + look.unwrap_or(0.0)),
     }
+}
+
+/// Lightroom's value of the slider `field` in `xmp`, the look's share added as the import adds
+/// it, for the accuracy test to compare a measured response with one to one.
+#[cfg(test)]
+pub(crate) fn lightroom_slider(xmp: &str, field: &str) -> Option<f64> {
+    slider_value(&parse_xmp(xmp).ok()?, field)
 }
 
 fn add_number(
@@ -662,7 +706,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "clarity",
             -100.0,
             100.0,
-            Scale::ONE,
+            Scale::Measured(&CLARITY_RESPONSE),
             "approximate",
         ),
         ("Dehaze", "dehaze", -100.0, 100.0, Scale::ONE, "approximate"),
@@ -671,7 +715,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "structure",
             -100.0,
             100.0,
-            Scale::ONE,
+            Scale::Measured(&TEXTURE_RESPONSE),
             "approximate",
         ),
         (
@@ -836,23 +880,17 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
         }
     }
 
-    for (lightroom_color, this_is_raw_color) in [
-        ("Red", "reds"),
-        ("Orange", "oranges"),
-        ("Yellow", "yellows"),
-        ("Green", "greens"),
-        ("Aqua", "aquas"),
-        ("Blue", "blues"),
-        ("Purple", "purples"),
-        ("Magenta", "magentas"),
-    ] {
-        for (prefix, component) in [
-            ("HueAdjustment", "hue"),
-            ("SaturationAdjustment", "saturation"),
-            ("LuminanceAdjustment", "luminance"),
-        ] {
+    for ((lightroom_color, this_is_raw_color), luminance) in
+        HSL_COLORS.into_iter().zip(&HSL_LUMINANCE_RESPONSES)
+    {
+        for (prefix, component) in HSL_COMPONENTS {
             let source = format!("{prefix}{lightroom_color}");
             let target_path = ["hsl", this_is_raw_color, component];
+            let scale = if component == "luminance" {
+                Scale::Measured(luminance)
+            } else {
+                Scale::ONE
+            };
             add_number(
                 &mut translation,
                 parsed,
@@ -862,7 +900,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
                     target: &target_path,
                     min: -100.0,
                     max: 100.0,
-                    scale: Scale::ONE,
+                    scale,
                     confidence: "close",
                 },
             );
@@ -1302,8 +1340,10 @@ pub fn apply_approved_lightroom_xmp_edits(
 #[cfg(test)]
 mod tests {
     use super::{
-        ImportTarget, LightroomImportApproval, Translation, apply_approved_lightroom_xmp_edits,
-        merge_patch, parse_xmp, preset_adjustments, preview_lightroom_xmp_edits, translate,
+        BLACKS_RESPONSE, CLARITY_RESPONSE, HIGHLIGHTS_RESPONSE, HSL_LUMINANCE_RESPONSES,
+        ImportTarget, LightroomImportApproval, TEXTURE_RESPONSE, Translation, WHITES_RESPONSE,
+        apply_approved_lightroom_xmp_edits, merge_patch, parse_xmp, preset_adjustments,
+        preview_lightroom_xmp_edits, translate,
     };
     use crate::image_processing::ImageMetadata;
     use crate::lightroom_curves::{LightroomSpline, region_curve, this_is_raw_curve};
@@ -1441,8 +1481,9 @@ mod tests {
         let mut merged = json!({});
         merge_patch(&mut merged, &translation.patch);
 
-        // The user's Clarity −34 plus the look's +8.
-        assert_eq!(merged["clarity"], json!(-26.0));
+        // The user's Clarity −34 plus the look's +8, added in Lightroom's terms and then read
+        // through Clarity's measured response.
+        assert_eq!(merged["clarity"], json!(-49.8));
         assert_eq!(merged["pointCurves"]["luma"], merged["curves"]["luma"]);
         let points = stored_points(&merged["curves"]["luma"]);
         let user = LightroomSpline::new(&[(0.0, 0.0), (253.0, 245.0)]).unwrap();
@@ -1635,6 +1676,53 @@ mod tests {
             assert_eq!(preset["whites"], whites, "Whites {lightroom}");
             assert_eq!(preset["blacks"], blacks, "Blacks {lightroom}");
             assert_eq!(preset["shadows"], 40.0);
+        }
+    }
+
+    /// Clarity, Texture and HSL Luminance are read through their measured responses, between
+    /// the measured points too; Vibrance, Saturation and HSL Saturation stay one to one.
+    #[test]
+    fn detail_and_colour_sliders_follow_their_measured_responses() {
+        let xmp = settings_xmp(
+            r#"crs:Clarity2012="-50" crs:Texture="+75" crs:Vibrance="+25" crs:Saturation="+30" crs:SaturationAdjustmentBlue="+100" crs:LuminanceAdjustmentGreen="-25""#,
+        );
+        let (_, preset) = preset_adjustments(&xmp).unwrap();
+        assert_eq!(preset["clarity"], json!(-93.0));
+        // Halfway between +50 (+26) and +100 (+45).
+        assert_eq!(preset["structure"], json!(35.5));
+        assert_eq!(preset["hsl"]["greens"]["luminance"], json!(-7.0));
+        assert_eq!(preset["vibrance"], json!(25.0));
+        assert_eq!(preset["saturation"], json!(30.0));
+        assert_eq!(preset["hsl"]["blues"]["saturation"], json!(100.0));
+    }
+
+    /// Every measured response keeps 0 at 0, rises with Lightroom's value and stays within
+    /// ThisIsRAW's range, so no Lightroom value turns the other way or past a slider's end.
+    #[test]
+    fn measured_responses_rise_from_zero_within_range() {
+        let tables = [
+            HIGHLIGHTS_RESPONSE,
+            WHITES_RESPONSE,
+            BLACKS_RESPONSE,
+            CLARITY_RESPONSE,
+            TEXTURE_RESPONSE,
+        ]
+        .into_iter()
+        .chain(HSL_LUMINANCE_RESPONSES);
+        for table in tables {
+            assert!(table.contains(&(0.0, 0.0)), "{table:?}");
+            assert!(
+                table
+                    .windows(2)
+                    .all(|pair| pair[0].0 < pair[1].0 && pair[0].1 <= pair[1].1),
+                "{table:?}"
+            );
+            assert!(
+                table
+                    .iter()
+                    .all(|(_, value)| (-100.0..=100.0).contains(value)),
+                "{table:?}"
+            );
         }
     }
 

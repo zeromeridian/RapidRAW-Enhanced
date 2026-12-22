@@ -118,14 +118,16 @@ pub(crate) fn scene(width: u32, height: u32) -> DynamicImage {
 mod tests {
     use super::*;
     use crate::reference_edits::{
-        EDIT_SET_VERSION, Feature, Photo, REFERENCE_EDITS, Size, TONE_SWEEP_PHOTOS,
-        TONE_SWEEP_SLIDERS, TONE_SWEEP_VALUES, pad_limit_sweep, tone_sweep,
+        COLOUR_CHART, EDIT_SET_VERSION, Feature, Photo, REFERENCE_EDITS, Size, TONE_SWEEP_PHOTOS,
+        TONE_SWEEP_SLIDERS, TONE_SWEEP_VALUES, colour_sweep, colour_sweep_sliders, pad_limit_sweep,
+        tone_sweep,
     };
     use image::codecs::jpeg::JpegEncoder;
     use image::imageops::FilterType;
     use image::{GenericImageView, GrayImage, Rgb32FImage, RgbImage};
     use serde_json::json;
     use std::collections::HashMap;
+    use std::ops::Range;
     use std::path::{Path, PathBuf};
     use std::time::Instant;
 
@@ -294,11 +296,32 @@ mod tests {
     const SWEEP_LONG_EDGE: u32 = 2560;
     const SWEEP_JPEG_QUALITY: u8 = 95;
 
-    /// Renders `sweep` of each of `TONE_SWEEP_PHOTOS` and saves every render as an sRGB JPEG
-    /// to `images/<folder>/<stem>_<label>.jpg` (replacing the previous run); `inspect` also
-    /// gets each saved picture, in the sweep's order.
+    /// How a sweep's renders are saved.
+    #[derive(Clone, Copy)]
+    enum SweepFile {
+        /// An sRGB JPEG reduced to `SWEEP_LONG_EDGE`, the size of the photos' Lightroom
+        /// Classic exports.
+        ReducedJpeg,
+        /// A full-size 16-bit sRGB PNG, for the colour chart, whose patches are measured.
+        FullPng,
+    }
+
+    impl SweepFile {
+        fn extension(self) -> &'static str {
+            match self {
+                Self::ReducedJpeg => "jpg",
+                Self::FullPng => "png",
+            }
+        }
+    }
+
+    /// Renders `sweep` of each of `photos` and saves every render as `format` to
+    /// `images/<folder>/<stem>_<label>.<extension>` (replacing the previous run); `inspect`
+    /// also gets each reduced JPEG, in the sweep's order.
     fn save_sweeps(
         folder: &str,
+        photos: &[&str],
+        format: SweepFile,
         sweep: fn(&str) -> Vec<(String, serde_json::Value)>,
         mut inspect: impl FnMut(&str, &str, &RgbImage),
     ) {
@@ -306,8 +329,12 @@ mod tests {
         let sweeps = photos_dir().join(folder);
         std::fs::create_dir_all(&sweeps).unwrap();
         let mut failures = Vec::new();
+        let precision = match format {
+            SweepFile::ReducedJpeg => RenderOutputPrecision::EightBit,
+            SweepFile::FullPng => RenderOutputPrecision::SixteenBit,
+        };
 
-        for name in TONE_SWEEP_PHOTOS {
+        for name in photos {
             let path = photos_dir().join(name).to_string_lossy().into_owned();
             let decoded = match renderer.load(&path) {
                 Ok(decoded) => decoded,
@@ -318,42 +345,64 @@ mod tests {
             };
             let stem = Path::new(name).file_stem().unwrap().to_string_lossy();
             for (label, adjustments) in sweep(name) {
-                let render = match renderer.render(
-                    &path,
-                    &decoded,
-                    &adjustments,
-                    RenderOutputPrecision::EightBit,
-                ) {
+                let render = match renderer.render(&path, &decoded, &adjustments, precision) {
                     Ok(render) => render,
                     Err(error) => {
                         failures.push(format!("{stem} {label}: render failed: {error}"));
                         continue;
                     }
                 };
-                let small = render
-                    .resize(SWEEP_LONG_EDGE, SWEEP_LONG_EDGE, FilterType::Lanczos3)
-                    .to_rgb8();
-                let file = sweeps.join(format!("{stem}_{label}.jpg"));
-                let writer = std::io::BufWriter::new(std::fs::File::create(&file).unwrap());
-                JpegEncoder::new_with_quality(writer, SWEEP_JPEG_QUALITY)
-                    .encode_image(&small)
-                    .unwrap();
+                let file = sweeps.join(format!("{stem}_{label}.{}", format.extension()));
+                match format {
+                    SweepFile::ReducedJpeg => {
+                        let small = render
+                            .resize(SWEEP_LONG_EDGE, SWEEP_LONG_EDGE, FilterType::Lanczos3)
+                            .to_rgb8();
+                        let writer = std::io::BufWriter::new(std::fs::File::create(&file).unwrap());
+                        JpegEncoder::new_with_quality(writer, SWEEP_JPEG_QUALITY)
+                            .encode_image(&small)
+                            .unwrap();
+                        inspect(&stem, &label, &small);
+                    }
+                    SweepFile::FullPng => render.to_rgb16().save(&file).unwrap(),
+                }
                 eprintln!("{}", file.display());
-                inspect(&stem, &label, &small);
             }
             renderer.forget_sources();
         }
         assert!(failures.is_empty(), "\n{}", failures.join("\n"));
     }
 
-    /// Item 19b's phase (c): the photos of `TONE_SWEEP_PHOTOS`, plain and with each swept tone
+    /// Item 19b's phase (c): the photos of `TONE_SWEEP_PHOTOS`, plain and with each swept
     /// slider alone (`reference_edits::tone_sweep`), saved to `images/tone-sweeps/` to compare
     /// with Lightroom Classic exports of the same settings (presets in `images/lrc-presets/`).
     /// Run on the Mac: `cargo test tone_slider_sweeps -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs the owner's photos in images/ and a GPU (HANDOFF.md)"]
     fn tone_slider_sweeps() {
-        save_sweeps("tone-sweeps", tone_sweep, |_, _, _| {});
+        save_sweeps(
+            "tone-sweeps",
+            &TONE_SWEEP_PHOTOS,
+            SweepFile::ReducedJpeg,
+            tone_sweep,
+            |_, _, _| {},
+        );
+    }
+
+    /// Plan item 161 phase 4: the colour chart (`COLOUR_CHART`), plain and with each colour
+    /// slider alone (`reference_edits::colour_sweep`), saved to `images/lrc-colour/tir/` to
+    /// compare with Lightroom Classic exports of the same settings (`colour_slider_fit`).
+    /// Run on the Mac: `cargo test colour_slider_sweeps -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the colour chart in images/lrc-colour/ and a GPU (HANDOFF.md)"]
+    fn colour_slider_sweeps() {
+        save_sweeps(
+            COLOUR_SWEEP_FOLDER,
+            &[COLOUR_CHART],
+            SweepFile::FullPng,
+            colour_sweep,
+            |_, _, _| {},
+        );
     }
 
     /// Plan item 104: each Orbit Blend Pad tool at its slider's end and taken by the pad to its
@@ -366,7 +415,7 @@ mod tests {
     fn blend_pad_engine_limits() {
         let mut at_end: Option<RgbImage> = None;
         let mut report = Vec::new();
-        save_sweeps("pad-limits", pad_limit_sweep, |stem, label, picture| {
+        let report_limit = |stem: &str, label: &str, picture: &RgbImage| {
             // The sweep pairs each slider end with its limit, the end first.
             match at_end.take() {
                 Some(end) => {
@@ -381,7 +430,14 @@ mod tests {
                 None if label != "plain" => at_end = Some(picture.clone()),
                 None => {}
             }
-        });
+        };
+        save_sweeps(
+            "pad-limits",
+            &TONE_SWEEP_PHOTOS,
+            SweepFile::ReducedJpeg,
+            pad_limit_sweep,
+            report_limit,
+        );
         eprintln!("\nChange from the slider's end to the engine limit, in 8-bit levels");
         eprintln!("| Photo | Limit | Mean | Worst | Values changed |\n|---|---|---|---|---|");
         eprintln!("{}", report.join("\n"));
@@ -436,10 +492,15 @@ mod tests {
 
     /// The XMP packet `file` (an export) carries, if any.
     fn embedded_xmp(file: &Path) -> Option<String> {
-        const END: &str = "</x:xmpmeta>";
         let bytes =
             std::fs::read(file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
-        let text = String::from_utf8_lossy(&bytes);
+        xmp_packet(&bytes)
+    }
+
+    /// The XMP packet in a file's `bytes`, if any.
+    fn xmp_packet(bytes: &[u8]) -> Option<String> {
+        const END: &str = "</x:xmpmeta>";
+        let text = String::from_utf8_lossy(bytes);
         let start = text.find("<x:xmpmeta")?;
         let end = text[start..]
             .find(END)
@@ -456,11 +517,37 @@ mod tests {
             .unwrap_or_default()
     }
 
+    /// The sweep label of an export (`file`) by the develop `settings` it carries: `plain`, or
+    /// the one of `sliders` (each the label's start and Lightroom's setting) it moves with its
+    /// value (`clarity+25`).
+    fn sweep_label<'a>(
+        file: &Path,
+        settings: &HashMap<String, String>,
+        sliders: impl Iterator<Item = (&'a str, &'a str)>,
+    ) -> String {
+        let moved: Vec<String> = sliders
+            .filter_map(|(label, lightroom)| {
+                let value: i32 = settings
+                    .get(lightroom)?
+                    .trim_start_matches('+')
+                    .parse()
+                    .ok()?;
+                (value != 0).then(|| format!("{label}{value:+}"))
+            })
+            .collect();
+        match moved.as_slice() {
+            [] => "plain".to_string(),
+            [one] => one.clone(),
+            _ => panic!("{}: moves more than one slider", file.display()),
+        }
+    }
+
     /// The Lightroom Classic exports of the tone sweep in `images/tone-sweeps-lrc/` (JPEGs),
     /// by photo stem and sweep label (`plain`, `shadows-25`). The label comes from the develop
     /// settings each export carries, so file names do not matter; the photo is the export's
-    /// `RawFileName` when that is one of `TONE_SWEEP_PHOTOS`, else its file name up to the first
-    /// `_` (exports of renamed copies, 2026-12-05).
+    /// `RawFileName` when that is one of `TONE_SWEEP_PHOTOS`, else its file name, each read up
+    /// to the first `_` (exports of renamed copies, 2026-12-05; RAW copies written by
+    /// `lightroom_sweep_inputs`, `fuji-original_clarity+25.RAF`, 2026-12-21).
     fn lightroom_sweep_exports() -> HashMap<(String, String), PathBuf> {
         let folder = photos_dir().join("tone-sweeps-lrc");
         let stems: Vec<String> = TONE_SWEEP_PHOTOS.iter().map(|name| stem_of(name)).collect();
@@ -476,11 +563,9 @@ mod tests {
                 continue;
             }
             let settings = embedded_settings(&file);
-            let by_name = stem_of(&file.to_string_lossy())
-                .split('_')
-                .next()
-                .map(str::to_string);
-            let by_raw = settings.get("RawFileName").map(|name| stem_of(name));
+            let photo_of = |name: &str| stem_of(name).split('_').next().map(str::to_string);
+            let by_name = photo_of(&file.to_string_lossy());
+            let by_raw = settings.get("RawFileName").and_then(|name| photo_of(name));
             let Some(stem) = [by_raw, by_name]
                 .into_iter()
                 .flatten()
@@ -488,20 +573,10 @@ mod tests {
             else {
                 continue;
             };
-            let moved: Vec<String> = TONE_SWEEP_SLIDERS
+            let sliders = TONE_SWEEP_SLIDERS
                 .iter()
-                .filter_map(|slider| {
-                    let (first, rest) = slider.split_at(1);
-                    let key = format!("{}{rest}2012", first.to_uppercase());
-                    let value: i32 = settings.get(&key)?.trim_start_matches('+').parse().ok()?;
-                    (value != 0).then(|| format!("{slider}{value:+}"))
-                })
-                .collect();
-            let label = match moved.as_slice() {
-                [] => "plain".to_string(),
-                [one] => one.clone(),
-                _ => panic!("{}: moves more than one slider", file.display()),
-            };
+                .map(|slider| (slider.key, slider.lightroom));
+            let label = sweep_label(&file, &settings, sliders);
             if let Some(other) = exports.insert((stem, label.clone()), file.clone()) {
                 panic!(
                     "{} and {} are both {label}",
@@ -583,79 +658,232 @@ mod tests {
         }
     }
 
-    /// Each of `TONE_BANDS`' mean luma change, in levels (0 for an empty band).
-    type BandChanges = [f64; 5];
+    /// What a swept slider does to a picture, against its app's plain picture: each of
+    /// `TONE_BANDS`' mean luma change in levels (0 for an empty band), then for a
+    /// local-contrast slider each `LocalMeasures` change in percent.
+    type Response = Vec<f64>;
 
-    fn band_changes(response: [(f64, Option<f64>); 5]) -> BandChanges {
-        response.map(|(_, change)| change.unwrap_or(0.0))
+    /// Where each kind of measure sits in a `Response`.
+    const TONE_MEASURES: Range<usize> = 0..5;
+    const DETAIL_MEASURES: Range<usize> = 5..9;
+    const COLOURFULNESS_MEASURE: Range<usize> = 9..10;
+    const ALL_MEASURES: Range<usize> = 0..10;
+
+    /// The box-mean radii whose neighbouring pairs bound `LocalMeasures`' detail scales, in
+    /// pixels of the sweep's 2560 px pictures (0: the pixel itself): finest, fine (Texture),
+    /// medium (Clarity) and coarse (Dehaze).
+    const DETAIL_RADII: [usize; 5] = [0, 1, 4, 16, 64];
+
+    /// A picture's local contrast and colour, which tone bands do not show.
+    #[derive(Debug, Clone, Copy)]
+    struct LocalMeasures {
+        /// The mean absolute luma difference, in levels, between the box means of each
+        /// neighbouring pair of `DETAIL_RADII`.
+        detail: [f64; 4],
+        /// The mean spread of a pixel's channels (largest minus smallest), in levels.
+        colourfulness: f64,
+    }
+
+    fn local_measures(image: &RgbImage) -> LocalMeasures {
+        let (width, height) = (image.width() as usize, image.height() as usize);
+        let lumas: Vec<f64> = image.pixels().map(|p| luma(p.0.map(f64::from))).collect();
+        let means: Vec<Vec<f64>> = DETAIL_RADII
+            .iter()
+            .map(|&radius| match radius {
+                0 => lumas.clone(),
+                _ => box_mean(&lumas, width, height, radius),
+            })
+            .collect();
+        let count = lumas.len().max(1) as f64;
+        let detail = std::array::from_fn(|scale| {
+            let (finer, coarser) = (&means[scale], &means[scale + 1]);
+            finer
+                .iter()
+                .zip(coarser)
+                .map(|(a, b)| (a - b).abs())
+                .sum::<f64>()
+                / count
+        });
+        let colourfulness = image
+            .pixels()
+            .map(|p| f64::from(p.0.iter().max().unwrap() - p.0.iter().min().unwrap()))
+            .sum::<f64>()
+            / count;
+        LocalMeasures {
+            detail,
+            colourfulness,
+        }
+    }
+
+    /// A `LocalMeasures` value at or below this (in levels) is taken as absent: box means of a
+    /// flat picture leave rounding residue, not detail.
+    const MEASURE_FLOOR: f64 = 1e-6;
+
+    /// `edited`'s `Response` against `plain`; with `plain_local` (the plain picture's
+    /// `local_measures`) also its local-contrast part.
+    fn slider_response(
+        plain: &RgbImage,
+        plain_local: Option<&LocalMeasures>,
+        edited: &RgbImage,
+    ) -> Response {
+        let mut response: Response = tone_response(plain, edited)
+            .iter()
+            .map(|(_, change)| change.unwrap_or(0.0))
+            .collect();
+        if let Some(before) = plain_local {
+            let after = local_measures(edited);
+            // A measure the plain picture lacks (a flat or grey picture) says nothing.
+            let percent = |after: f64, before: f64| {
+                if before > MEASURE_FLOOR {
+                    (after / before - 1.0) * 100.0
+                } else {
+                    0.0
+                }
+            };
+            response.extend(
+                after
+                    .detail
+                    .iter()
+                    .zip(before.detail)
+                    .map(|(a, b)| percent(*a, b)),
+            );
+            response.push(percent(after.colourfulness, before.colourfulness));
+        }
+        response
     }
 
     /// The response at `value`, read linearly between the swept `points` (value and response,
     /// sorted by value, holding 0 with no change).
-    fn response_at(points: &[(f64, BandChanges)], value: f64) -> BandChanges {
+    fn response_at(points: &[(f64, Response)], value: f64) -> Response {
         let upper = points
             .partition_point(|(swept, _)| *swept < value)
             .clamp(1, points.len() - 1);
-        let ((v0, c0), (v1, c1)) = (points[upper - 1], points[upper]);
+        let ((v0, c0), (v1, c1)) = (&points[upper - 1], &points[upper]);
         let t = (value - v0) / (v1 - v0);
-        std::array::from_fn(|band| c0[band] + (c1[band] - c0[band]) * t)
+        c0.iter().zip(c1).map(|(a, b)| a + (b - a) * t).collect()
     }
 
-    /// One photo's part in the fit of one tone slider.
+    /// One picture's part in the fit of one slider.
     struct SliderResponses {
         /// ThisIsRAW's response at each swept value, as `response_at` reads it.
-        tir: Vec<(f64, BandChanges)>,
+        tir: Vec<(f64, Response)>,
         /// Lightroom Classic's response at each exported value.
-        lightroom: Vec<(i32, BandChanges)>,
-        /// Each band's weight: the smaller of its shares of the two apps' plain pictures, so a
-        /// band nearly empty in either says little.
-        weights: BandChanges,
+        lightroom: Vec<(i32, Response)>,
+        /// Each measure's weight. A tone band's is the smaller of its shares of the two apps'
+        /// plain pictures, so a band nearly empty in either says little; the detail scales
+        /// share a weight of 1, as the tone bands do, and colourfulness has 1.
+        weights: Vec<f64>,
     }
 
-    /// How far ThisIsRAW at `value` misses Lightroom Classic at `lightroom_value` over `photos`
-    /// (those with that export): the weighted root mean square of the band differences, in
-    /// levels.
-    fn tone_miss(photos: &[&SliderResponses], value: f64, lightroom_value: i32) -> f64 {
+    /// How far ThisIsRAW at `value` misses Lightroom Classic at `lightroom_value` over
+    /// `pictures` (those with that export): the weighted root mean square of the differences
+    /// of the `measures` responses.
+    fn slider_miss(
+        pictures: &[&SliderResponses],
+        measures: &Range<usize>,
+        value: f64,
+        lightroom_value: i32,
+    ) -> f64 {
         let (mut sum, mut weight) = (0.0, 0.0);
-        for photo in photos {
-            let Some((_, target)) = photo
+        for picture in pictures {
+            let Some((_, target)) = picture
                 .lightroom
                 .iter()
                 .find(|(exported, _)| *exported == lightroom_value)
             else {
                 continue;
             };
-            let response = response_at(&photo.tir, value);
-            for band in 0..TONE_BANDS.len() {
-                sum += photo.weights[band] * (response[band] - target[band]).powi(2);
-                weight += photo.weights[band];
+            let response = response_at(&picture.tir, value);
+            for index in measures.clone().filter(|index| *index < target.len()) {
+                sum += picture.weights[index] * (response[index] - target[index]).powi(2);
+                weight += picture.weights[index];
             }
         }
         (sum / weight.max(f64::EPSILON)).sqrt()
     }
 
     /// The whole ThisIsRAW slider value from −100 to 100 that misses Lightroom Classic at
-    /// `lightroom_value` least over `photos`, and that miss.
-    fn best_tone_value(photos: &[&SliderResponses], lightroom_value: i32) -> (i32, f64) {
+    /// `lightroom_value` least over `pictures` by `measures`, and that miss.
+    fn best_slider_value(
+        pictures: &[&SliderResponses],
+        measures: &Range<usize>,
+        lightroom_value: i32,
+    ) -> (i32, f64) {
         (-100..=100)
-            .map(|value| (value, tone_miss(photos, f64::from(value), lightroom_value)))
+            .map(|value| {
+                let miss = slider_miss(pictures, measures, f64::from(value), lightroom_value);
+                (value, miss)
+            })
             .min_by(|(_, a), (_, b)| a.total_cmp(b))
             .unwrap()
     }
 
-    /// Plan item 161 phase 4: for each Lightroom Classic value of each swept tone slider, the
-    /// ThisIsRAW value whose response (`tone_response`, each app against its own plain picture)
-    /// matches it best over all `TONE_SWEEP_PHOTOS`, read between the swept values; with the
-    /// miss there and at the same value (the translation before the fit), and each photo's own
-    /// best value, to show how far the photos agree. Needs `tone_slider_sweeps` and the
-    /// Lightroom Classic exports (`lightroom_sweep_exports`); no GPU.
-    /// Run: `cargo test tone_slider_fit -- --ignored --nocapture`.
+    /// Prints the fit of `slider` by `measures` (`unit` names the misses'): for each exported
+    /// Lightroom Classic value, the ThisIsRAW value matching it best over all `pictures`, the
+    /// miss there and at the same value (the translation before the fit), and each picture's
+    /// own best value, to show how far they agree.
+    fn print_slider_fit(
+        slider: &str,
+        unit: &str,
+        pictures: &[(String, SliderResponses)],
+        measures: &Range<usize>,
+    ) {
+        let mut values: Vec<i32> = pictures
+            .iter()
+            .flat_map(|(_, picture)| picture.lightroom.iter().map(|(value, _)| *value))
+            .collect();
+        values.sort_unstable();
+        values.dedup();
+        if values.is_empty() {
+            return;
+        }
+        let names: Vec<&str> = pictures.iter().map(|(name, _)| name.as_str()).collect();
+        let all: Vec<&SliderResponses> = pictures.iter().map(|(_, picture)| picture).collect();
+        eprintln!(
+            "\n{slider}: the ThisIsRAW value matching each Lightroom Classic value; misses in {unit}"
+        );
+        eprintln!(
+            "| LrC | TIR | miss | miss at LrC's value | {} |",
+            names.join(" | ")
+        );
+        eprintln!("|---|---|---|---|{}", "---|".repeat(names.len()));
+        for value in values {
+            let (fit, miss) = best_slider_value(&all, measures, value);
+            let same = slider_miss(&all, measures, f64::from(value), value);
+            let own: Vec<String> = all
+                .iter()
+                .map(|picture| {
+                    if picture
+                        .lightroom
+                        .iter()
+                        .any(|(exported, _)| *exported == value)
+                    {
+                        best_slider_value(&[picture], measures, value).0.to_string()
+                    } else {
+                        "–".to_string()
+                    }
+                })
+                .collect();
+            eprintln!(
+                "| {value:+} | {fit:+} | {miss:.2} | {same:.2} | {} |",
+                own.join(" | ")
+            );
+        }
+    }
+
+    /// Plan item 161 phase 4: for each Lightroom Classic value of each swept slider, the
+    /// ThisIsRAW value whose response (`slider_response`, each app against its own plain
+    /// picture) matches it best over all `TONE_SWEEP_PHOTOS` (`print_slider_fit`). Tone
+    /// sliders are fitted on tone; local-contrast sliders (Clarity, Texture, Dehaze) are fitted
+    /// on tone, detail and colourfulness each alone and all together, to choose from. Needs
+    /// `tone_slider_sweeps` and the Lightroom Classic exports (`lightroom_sweep_exports`); no
+    /// GPU. Run: `cargo test tone_slider_fit -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs the tone sweeps and the Lightroom Classic exports in images/"]
     fn tone_slider_fit() {
         let exports = lightroom_sweep_exports();
         let shares = |plain: &RgbImage| tone_response(plain, plain).map(|(share, _)| share);
-        for slider in TONE_SWEEP_SLIDERS {
+        for slider in &TONE_SWEEP_SLIDERS {
             let mut photos = Vec::new();
             for name in TONE_SWEEP_PHOTOS {
                 let stem = stem_of(name);
@@ -665,29 +893,44 @@ mod tests {
                 };
                 let lightroom_plain = open_rgb8(lightroom_plain);
                 let tir_plain = open_rgb8(&tir_sweep_file(&stem, "plain"));
-                let mut tir = vec![(0.0, [0.0; 5])];
+                let local = |plain: &RgbImage| slider.detail.then(|| local_measures(plain));
+                let (tir_local, lightroom_local) = (local(&tir_plain), local(&lightroom_plain));
+                let measure_count = if slider.detail {
+                    ALL_MEASURES.end
+                } else {
+                    TONE_MEASURES.end
+                };
+                let mut tir = vec![(0.0, vec![0.0; measure_count])];
                 for value in TONE_SWEEP_VALUES {
-                    let edited = open_rgb8(&tir_sweep_file(&stem, &format!("{slider}{value:+}")));
+                    let label = format!("{}{value:+}", slider.key);
+                    let edited = open_rgb8(&tir_sweep_file(&stem, &label));
                     tir.push((
                         f64::from(value),
-                        band_changes(tone_response(&tir_plain, &edited)),
+                        slider_response(&tir_plain, tir_local.as_ref(), &edited),
                     ));
                 }
                 tir.sort_by(|(a, _), (b, _)| a.total_cmp(b));
                 let lightroom: Vec<_> = TONE_SWEEP_VALUES
                     .iter()
                     .filter_map(|value| {
-                        let file = exports.get(&(stem.clone(), format!("{slider}{value:+}")))?;
-                        let edited = open_rgb8(file);
-                        Some((
-                            *value,
-                            band_changes(tone_response(&lightroom_plain, &edited)),
-                        ))
+                        let label = format!("{}{value:+}", slider.key);
+                        let edited = open_rgb8(exports.get(&(stem.clone(), label))?);
+                        let response =
+                            slider_response(&lightroom_plain, lightroom_local.as_ref(), &edited);
+                        Some((*value, response))
                     })
                     .collect();
                 let (tir_shares, lightroom_shares) = (shares(&tir_plain), shares(&lightroom_plain));
-                let weights =
-                    std::array::from_fn(|band| tir_shares[band].min(lightroom_shares[band]));
+                let mut weights: Vec<f64> = tir_shares
+                    .iter()
+                    .zip(lightroom_shares)
+                    .map(|(a, b)| a.min(b))
+                    .collect();
+                if slider.detail {
+                    let scale_weight = 1.0 / DETAIL_MEASURES.len() as f64;
+                    weights.extend(DETAIL_MEASURES.map(|_| scale_weight));
+                    weights.push(1.0);
+                }
                 photos.push((
                     stem,
                     SliderResponses {
@@ -697,66 +940,70 @@ mod tests {
                     },
                 ));
             }
-            let mut values: Vec<i32> = photos
-                .iter()
-                .flat_map(|(_, photo)| photo.lightroom.iter().map(|(value, _)| *value))
-                .collect();
-            values.sort_unstable();
-            values.dedup();
-            if values.is_empty() {
-                continue;
-            }
-            let stems: Vec<&str> = photos.iter().map(|(stem, _)| stem.as_str()).collect();
-            let all: Vec<&SliderResponses> = photos.iter().map(|(_, photo)| photo).collect();
-            eprintln!(
-                "\n{slider}: the ThisIsRAW value matching each Lightroom Classic value; misses in levels"
-            );
-            eprintln!(
-                "| LrC | TIR | miss | miss at LrC's value | {} |",
-                stems.join(" | ")
-            );
-            eprintln!("|---|---|---|---|{}", "---|".repeat(stems.len()));
-            for value in values {
-                let (fit, miss) = best_tone_value(&all, value);
-                let same = tone_miss(&all, f64::from(value), value);
-                let own: Vec<String> = all
-                    .iter()
-                    .map(|photo| {
-                        if photo
-                            .lightroom
-                            .iter()
-                            .any(|(exported, _)| *exported == value)
-                        {
-                            best_tone_value(&[photo], value).0.to_string()
-                        } else {
-                            "–".to_string()
-                        }
-                    })
-                    .collect();
-                eprintln!(
-                    "| {value:+} | {fit:+} | {miss:.2} | {same:.2} | {} |",
-                    own.join(" | ")
-                );
+            if slider.detail {
+                for (group, measures, unit) in [
+                    ("tone", TONE_MEASURES, "levels"),
+                    ("detail", DETAIL_MEASURES, "percent"),
+                    ("colourfulness", COLOURFULNESS_MEASURE, "percent"),
+                    ("all", ALL_MEASURES, "levels and percent"),
+                ] {
+                    let title = format!("{} by {group}", slider.key);
+                    print_slider_fit(&title, unit, &photos, &measures);
+                }
+            } else {
+                print_slider_fit(slider.key, "levels", &photos, &TONE_MEASURES);
             }
         }
     }
 
     /// The fit reads ThisIsRAW's response between swept values and finds the value that
-    /// matches a known Lightroom Classic response.
+    /// matches a known Lightroom Classic response, by the measures asked for.
     #[test]
-    fn the_tone_fit_finds_a_known_response() {
-        let line = |value: f64| [value * 0.1, value * 0.2, value * 0.3, 0.0, 0.0];
+    fn the_slider_fit_finds_a_known_response() {
+        let line = |value: f64| vec![value * 0.1, value * 0.2, value * 0.3, 0.0, 0.0, -value];
         let photo = SliderResponses {
             tir: [-100.0, -50.0, 0.0, 50.0, 100.0]
                 .map(|value| (value, line(value)))
                 .to_vec(),
             lightroom: vec![(50, line(30.0)), (-100, line(-75.0))],
-            weights: [0.2, 0.3, 0.3, 0.1, 0.1],
+            weights: vec![0.2, 0.3, 0.3, 0.1, 0.1, 1.0],
         };
         assert_eq!(response_at(&photo.tir, 25.0), line(25.0));
-        assert_eq!(best_tone_value(&[&photo], 50), (30, 0.0));
-        assert_eq!(best_tone_value(&[&photo], -100).0, -75);
-        assert!(tone_miss(&[&photo], 50.0, 50) > 0.0);
+        assert_eq!(best_slider_value(&[&photo], &TONE_MEASURES, 50), (30, 0.0));
+        assert_eq!(best_slider_value(&[&photo], &(5..6), -100).0, -75);
+        assert!(slider_miss(&[&photo], &TONE_MEASURES, 50.0, 50) > 0.0);
+        // Measures the responses do not hold are left out.
+        assert_eq!(best_slider_value(&[&photo], &ALL_MEASURES, 50), (30, 0.0));
+    }
+
+    /// Local measures follow detail and colour: blurring lowers the finest detail, a grey
+    /// picture has no colourfulness, and a slider's response reads them in percent.
+    #[test]
+    fn local_measures_follow_detail_and_colour() {
+        let side = 160;
+        let texture = |x: u32, y: u32| ((x * 7919 + y * 104_729) % 251) as u8;
+        let sharp = RgbImage::from_fn(side, side, |x, y| image::Rgb([texture(x, y); 3]));
+        let blurred = image::imageops::blur(&sharp, 1.5);
+        let (sharp_local, blurred_local) = (local_measures(&sharp), local_measures(&blurred));
+        assert!(blurred_local.detail[0] < 0.5 * sharp_local.detail[0]);
+        assert_eq!(sharp_local.colourfulness, 0.0);
+        let tinted = RgbImage::from_fn(side, side, |x, y| {
+            let v = texture(x, y) / 2;
+            image::Rgb([v + 20, v, v])
+        });
+        assert!((local_measures(&tinted).colourfulness - 20.0).abs() < 1e-9);
+
+        let flat = RgbImage::from_pixel(side, side, image::Rgb([100, 90, 80]));
+        let response = slider_response(&flat, Some(&local_measures(&flat)), &tinted);
+        assert_eq!(response.len(), ALL_MEASURES.end);
+        // The flat picture has no detail to compare with; its colourfulness 20 stays 20.
+        assert!(
+            response[DETAIL_MEASURES]
+                .iter()
+                .all(|change| *change == 0.0)
+        );
+        assert!(response[COLOURFULNESS_MEASURE.start].abs() < 1e-9);
+        assert_eq!(slider_response(&flat, None, &flat).len(), TONE_MEASURES.end);
     }
 
     /// Every how many pixels the curve fit reads one: enough for smooth quantiles, quick on
@@ -1329,23 +1576,23 @@ mod tests {
     /// The side of the square at the middle of a full-size picture whose crispness is measured.
     const CRISPNESS_SIDE: u32 = 1024;
 
-    /// The mean of `values` (an `n` × `n` grid, row by row) over the square of `radius` around
-    /// each value, cut at the grid's edges.
-    fn box_mean(values: &[f64], n: usize, radius: usize) -> Vec<f64> {
-        let stride = n + 1;
-        let mut sums = vec![0.0; stride * stride];
-        for y in 0..n {
-            for x in 0..n {
+    /// The mean of `values` (a `width` × `height` grid, row by row) over the square of
+    /// `radius` around each value, cut at the grid's edges.
+    fn box_mean(values: &[f64], width: usize, height: usize, radius: usize) -> Vec<f64> {
+        let stride = width + 1;
+        let mut sums = vec![0.0; stride * (height + 1)];
+        for y in 0..height {
+            for x in 0..width {
                 sums[(y + 1) * stride + x + 1] =
-                    values[y * n + x] + sums[y * stride + x + 1] + sums[(y + 1) * stride + x]
+                    values[y * width + x] + sums[y * stride + x + 1] + sums[(y + 1) * stride + x]
                         - sums[y * stride + x];
             }
         }
-        (0..n * n)
+        (0..width * height)
             .map(|index| {
-                let (x, y) = (index % n, index / n);
+                let (x, y) = (index % width, index / width);
                 let (x0, y0) = (x.saturating_sub(radius), y.saturating_sub(radius));
-                let (x1, y1) = ((x + radius + 1).min(n), (y + radius + 1).min(n));
+                let (x1, y1) = ((x + radius + 1).min(width), (y + radius + 1).min(height));
                 let sum = sums[y1 * stride + x1] - sums[y0 * stride + x1] - sums[y1 * stride + x0]
                     + sums[y0 * stride + x0];
                 sum / ((x1 - x0) * (y1 - y0)) as f64
@@ -1367,7 +1614,7 @@ mod tests {
                 luma(pixel.0.map(f64::from))
             })
             .collect();
-        let (fine, coarse) = (box_mean(&lumas, n, 1), box_mean(&lumas, n, 4));
+        let (fine, coarse) = (box_mean(&lumas, n, n, 1), box_mean(&lumas, n, n, 4));
         let (mut finest, mut next) = (0.0, 0.0);
         for y in 4..n.saturating_sub(4) {
             for x in 4..n.saturating_sub(4) {
@@ -1412,22 +1659,99 @@ mod tests {
         notes: Vec<String>,
     }
 
+    /// A Lightroom slider and where the import puts it in ThisIsRAW's edit.
+    #[derive(Clone)]
+    struct TranslatedSlider {
+        lightroom: String,
+        path: Vec<&'static str>,
+    }
+
+    /// The sliders phase 4's measured colour and detail tables translate, by group, and all of
+    /// them together, so the accuracy test can put each group back to one to one and show what
+    /// its table does on real photos.
+    fn measured_table_groups() -> Vec<(&'static str, Vec<TranslatedSlider>)> {
+        let slider = |lightroom: &str, path: Vec<&'static str>| TranslatedSlider {
+            lightroom: lightroom.to_string(),
+            path,
+        };
+        let [_, _, (prefix, component)] = crate::lightroom_xmp::HSL_COMPONENTS;
+        let luminance = crate::lightroom_xmp::HSL_COLORS
+            .into_iter()
+            .map(|(lightroom_color, color)| {
+                slider(
+                    &format!("{prefix}{lightroom_color}"),
+                    vec!["hsl", color, component],
+                )
+            })
+            .collect();
+        let mut groups = vec![
+            ("Clarity", vec![slider("Clarity2012", vec!["clarity"])]),
+            ("Texture", vec![slider("Texture", vec!["structure"])]),
+            ("HSL Luminance", luminance),
+        ];
+        let all = groups
+            .iter()
+            .flat_map(|(_, sliders)| sliders.iter().cloned())
+            .collect();
+        groups.push(("All", all));
+        groups
+    }
+
+    /// `adjustments` with each slider of `sliders` that `xmp` sets at Lightroom's own value,
+    /// within ThisIsRAW's ±100.
+    fn put_back_one_to_one(adjustments: &mut Value, xmp: &str, sliders: &[TranslatedSlider]) {
+        for slider in sliders {
+            if let Some(value) = crate::lightroom_xmp::lightroom_slider(xmp, &slider.lightroom) {
+                let target = slider
+                    .path
+                    .iter()
+                    .fold(adjustments as &mut Value, |target, key| &mut target[*key]);
+                *target = json!(value.clamp(-100.0, 100.0));
+            }
+        }
+    }
+
+    #[test]
+    fn measured_tables_can_be_put_back_to_one_to_one() {
+        let xmp = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Clarity2012="-38" crs:LuminanceAdjustmentBlue="-31"/></rdf:RDF></x:xmpmeta>"#;
+        let mut adjustments = crate::lightroom_xmp::imported_edit(xmp, &json!({}), true)
+            .unwrap()
+            .adjustments;
+        assert_ne!(adjustments["clarity"], json!(-38.0));
+        let groups = measured_table_groups();
+        let group = |name: &str| &groups.iter().find(|(group, _)| *group == name).unwrap().1;
+        assert_eq!(groups.last().unwrap().1.len(), 2 + 8);
+
+        put_back_one_to_one(&mut adjustments, xmp, group("HSL Luminance"));
+        assert_eq!(adjustments["hsl"]["blues"]["luminance"], json!(-31.0));
+        assert_ne!(adjustments["clarity"], json!(-38.0));
+        // Sliders the XMP does not set stay as imported.
+        let before = adjustments.clone();
+        put_back_one_to_one(&mut adjustments, xmp, group("All"));
+        assert_eq!(adjustments["clarity"], json!(-38.0));
+        assert_eq!(adjustments.get("structure"), before.get("structure"));
+        assert_eq!(adjustments["hsl"]["reds"], before["hsl"]["reds"]);
+    }
+
     /// The corpus photo `file` with `xmp` imported over a new edit, rendered as export renders
     /// it and compared with Lightroom's export, both reduced to `ACCURACY_LONG_EDGE`.
-    /// Lightroom's crop is applied to the render while the import leaves it out.
+    /// Lightroom's crop is applied to the render while the import leaves it out. The sliders in
+    /// `one_to_one` take Lightroom's own values instead of their measured responses.
     fn measure_import(
         renderer: &ReferenceRenderer,
         stem: &str,
         file: &Path,
         xmp: &str,
+        one_to_one: &[TranslatedSlider],
     ) -> Result<Measured, String> {
         let path = file.to_string_lossy().into_owned();
-        let imported = crate::lightroom_xmp::imported_edit(
+        let mut imported = crate::lightroom_xmp::imported_edit(
             xmp,
             &crate::reference_edits::base_for(&path),
             is_raw_file(&path),
         )
         .map_err(|error| format!("{stem}: cannot import the XMP: {error}"))?;
+        put_back_one_to_one(&mut imported.adjustments, xmp, one_to_one);
         let render = renderer.load(&path).and_then(|decoded| {
             renderer.render(
                 &path,
@@ -1556,7 +1880,8 @@ mod tests {
     /// with and without the masked photos (item 162's baseline), saves each reduced render to
     /// `images/lrc-corpus/tir/` to look at beside the export, and for each photo with a look
     /// compares it without the look's curve and without the look's sliders (phase 3,
-    /// decision 2: a look's part is kept only where it brings the import closer).
+    /// decision 2: a look's part is kept only where it brings the import closer), and for each
+    /// photo using them with each group of `measured_table_groups` back at one to one.
     /// Run on the Mac: `cargo test lightroom_import_accuracy -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs the Lightroom Classic corpus in images/lrc-corpus/ and a GPU (HANDOFF.md)"]
@@ -1568,6 +1893,8 @@ mod tests {
         assert!(!photos.is_empty(), "no photos in the corpus");
         let (mut rows, mut failures, mut notes) = (Vec::new(), Vec::new(), Vec::new());
         let mut look_rows = Vec::new();
+        let table_groups = measured_table_groups();
+        let mut table_rows = Vec::new();
         let mut results: Vec<(bool, Accuracy)> = Vec::new();
         let summary = |result: &Accuracy| {
             format!(
@@ -1578,7 +1905,7 @@ mod tests {
 
         for (stem, file) in &photos {
             let xmp = std::fs::read_to_string(file.with_extension("xmp")).unwrap();
-            let measured = match measure_import(&renderer, stem, file, &xmp) {
+            let measured = match measure_import(&renderer, stem, file, &xmp, &[]) {
                 Ok(measured) => measured,
                 Err(error) => {
                     failures.push(error);
@@ -1611,7 +1938,7 @@ mod tests {
 
             let variant = |remove: fn(&str) -> String| {
                 let changed = with_look_changed(&xmp, remove)?;
-                Some(match measure_import(&renderer, stem, file, &changed) {
+                Some(match measure_import(&renderer, stem, file, &changed, &[]) {
                     Ok(measured) => summary(&measured.result),
                     Err(error) => error,
                 })
@@ -1624,6 +1951,31 @@ mod tests {
                     imported.profile.as_deref().unwrap_or("–"),
                     if imported.masked { "yes" } else { "" },
                     summary(&result),
+                ));
+            }
+
+            let cells: Vec<String> = table_groups
+                .iter()
+                .map(|(_, sliders)| {
+                    let used = sliders.iter().any(|slider| {
+                        crate::lightroom_xmp::lightroom_slider(&xmp, &slider.lightroom)
+                            .is_some_and(|value| value != 0.0)
+                    });
+                    if !used {
+                        return "–".to_string();
+                    }
+                    match measure_import(&renderer, stem, file, &xmp, sliders) {
+                        Ok(measured) => summary(&measured.result),
+                        Err(error) => error,
+                    }
+                })
+                .collect();
+            if cells.iter().any(|cell| cell != "–") {
+                table_rows.push(format!(
+                    "| {stem} | {} | {} | {} |",
+                    if imported.masked { "yes" } else { "" },
+                    summary(&result),
+                    cells.join(" | "),
                 ));
             }
             results.push((imported.masked, result));
@@ -1643,6 +1995,16 @@ mod tests {
         );
         eprintln!("|---|---|---|---|---|---|");
         eprintln!("{}", look_rows.join("\n"));
+        eprintln!(
+            "\nEach measured table back at one to one (ΔE2000 / mean luma / 5 % luma; – where the edit does not use it)"
+        );
+        let names: Vec<String> = table_groups
+            .iter()
+            .map(|(name, _)| format!("{name} 1:1"))
+            .collect();
+        eprintln!("| Photo | Masks | As imported | {} |", names.join(" | "));
+        eprintln!("|---|---|---|{}", "---|".repeat(names.len()));
+        eprintln!("{}", table_rows.join("\n"));
         let mean = |include_masked: bool| {
             let chosen: Vec<&Accuracy> = results
                 .iter()
@@ -1857,6 +2219,610 @@ mod tests {
         std::fs::write(&output, csv.join("\n") + "\n")
             .unwrap_or_else(|error| panic!("{}: {error}", output.display()));
         eprintln!("\nEvery column: {}", output.display());
+    }
+
+    /// Where `colour_slider_sweeps` saves ThisIsRAW's renders of the colour chart, in
+    /// `images/`.
+    const COLOUR_SWEEP_FOLDER: &str = "lrc-colour/tir";
+    /// Lightroom Classic's exports of the colour chart (16-bit sRGB TIFFs, full size, "All
+    /// Metadata"), in `images/`.
+    const COLOUR_EXPORT_FOLDER: &str = "lrc-colour/exports";
+    /// The colour chart's Lightroom presets, in `images/`.
+    const COLOUR_PRESET_FOLDER: &str = "lrc-colour/presets";
+
+    /// The colour chart's patches: a column per HSV hue (every 10°) and a row per value and
+    /// saturation, so each hue is seen pale and pure, dark and bright.
+    const CHART_HUES: u32 = 36;
+    const CHART_SATURATIONS: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
+    const CHART_VALUES: [f64; 3] = [0.35, 0.65, 0.95];
+    /// A patch's side in pixels, and the margin left out when it is measured, where a
+    /// neighbouring patch may bleed in.
+    const CHART_PATCH: u32 = 32;
+    const CHART_MARGIN: u32 = 8;
+
+    /// The chart's rows, top to bottom: saturation and value.
+    fn chart_rows() -> Vec<(f64, f64)> {
+        CHART_VALUES
+            .iter()
+            .flat_map(|value| CHART_SATURATIONS.iter().map(move |s| (*s, *value)))
+            .collect()
+    }
+
+    /// The HSV hue of the chart's column `column`, in degrees.
+    fn chart_hue(column: u32) -> f64 {
+        f64::from(column) * 360.0 / f64::from(CHART_HUES)
+    }
+
+    /// An HSV colour (hue in degrees, saturation and value 0–1) as encoded sRGB, 0–1.
+    fn hsv_to_rgb(hue: f64, saturation: f64, value: f64) -> [f64; 3] {
+        let chroma = value * saturation;
+        let sector = hue.rem_euclid(360.0) / 60.0;
+        let second = chroma * (1.0 - (sector % 2.0 - 1.0).abs());
+        let [r, g, b] = match sector as u32 {
+            0 => [chroma, second, 0.0],
+            1 => [second, chroma, 0.0],
+            2 => [0.0, chroma, second],
+            3 => [0.0, second, chroma],
+            4 => [second, 0.0, chroma],
+            _ => [chroma, 0.0, second],
+        };
+        [r, g, b].map(|channel| channel + value - chroma)
+    }
+
+    /// The colour chart (`COLOUR_CHART`) as a 16-bit sRGB picture.
+    fn colour_chart() -> image::ImageBuffer<image::Rgb<u16>, Vec<u16>> {
+        let rows = chart_rows();
+        let height = rows.len() as u32 * CHART_PATCH;
+        image::ImageBuffer::from_fn(CHART_HUES * CHART_PATCH, height, |x, y| {
+            let (saturation, value) = rows[(y / CHART_PATCH) as usize];
+            let rgb = hsv_to_rgb(chart_hue(x / CHART_PATCH), saturation, value);
+            image::Rgb(rgb.map(|channel| (channel * 65535.0).round() as u16))
+        })
+    }
+
+    /// Each patch's mean colour in `picture` (a render or export of the chart at its full
+    /// size) in CIE L*a*b*, row by row and hue by hue, without its margin.
+    fn chart_patches(picture: &Rgb32FImage) -> Vec<[f64; 3]> {
+        let rows = chart_rows().len() as u32;
+        assert_eq!(
+            picture.dimensions(),
+            (CHART_HUES * CHART_PATCH, rows * CHART_PATCH),
+            "the colour chart is compared at its full size"
+        );
+        let inner = CHART_MARGIN..CHART_PATCH - CHART_MARGIN;
+        let mut patches = Vec::new();
+        for row in 0..rows {
+            for column in 0..CHART_HUES {
+                let mut sum = [0.0f64; 3];
+                for y in inner.clone() {
+                    for x in inner.clone() {
+                        let pixel =
+                            picture.get_pixel(column * CHART_PATCH + x, row * CHART_PATCH + y);
+                        for (total, channel) in sum.iter_mut().zip(pixel.0) {
+                            *total += f64::from(channel);
+                        }
+                    }
+                }
+                let count = f64::from(inner.len() as u32).powi(2);
+                patches.push(srgb_to_lab(sum.map(|total| (total / count) as f32)));
+            }
+        }
+        patches
+    }
+
+    /// Where each patch's changes sit in a colour `Response`: L*, C*, then the signed hue
+    /// difference ΔH*, all in CIE units, so a root mean square over them is a ΔE (1976).
+    const LIGHTNESS: usize = 0;
+    const CHROMA: usize = 1;
+    const HUE: usize = 2;
+
+    /// What a colour slider did to each patch of the chart: its `edited` patches against the
+    /// same app's `plain` ones.
+    fn colour_response(plain: &[[f64; 3]], edited: &[[f64; 3]]) -> Response {
+        plain
+            .iter()
+            .zip(edited)
+            .flat_map(|([l0, a0, b0], [l1, a1, b1])| {
+                let (c0, c1) = (a0.hypot(*b0), a1.hypot(*b1));
+                let turn = (b1.atan2(*a1) - b0.atan2(*a0) + std::f64::consts::PI)
+                    .rem_euclid(std::f64::consts::TAU)
+                    - std::f64::consts::PI;
+                let hue = 2.0 * (c0 * c1).sqrt() * (turn / 2.0).sin();
+                [l1 - l0, c1 - c0, hue]
+            })
+            .collect()
+    }
+
+    /// How a colour `response` spreads over the chart's hues: for each column, the mean of the
+    /// patches' change `component` (`LIGHTNESS`, `CHROMA` or `HUE`) over the rows.
+    fn hue_profile(response: &[f64], component: usize) -> Vec<f64> {
+        let rows = chart_rows().len();
+        (0..CHART_HUES as usize)
+            .map(|column| {
+                let sum: f64 = (0..rows)
+                    .map(|row| response[(row * CHART_HUES as usize + column) * 3 + component])
+                    .sum();
+                sum / rows as f64
+            })
+            .collect()
+    }
+
+    /// A `hue_profile`'s peak (its column's hue in degrees and the change there) and width:
+    /// the degrees of hue where the change is at least half the peak's.
+    fn profile_peak(profile: &[f64]) -> (f64, f64, f64) {
+        let (column, peak) = profile
+            .iter()
+            .enumerate()
+            .max_by(|(_, a), (_, b)| a.abs().total_cmp(&b.abs()))
+            .map(|(column, peak)| (column, *peak))
+            .unwrap_or((0, 0.0));
+        let half = profile
+            .iter()
+            .filter(|change| peak != 0.0 && change.abs() >= peak.abs() / 2.0)
+            .count();
+        let step = 360.0 / f64::from(CHART_HUES);
+        (chart_hue(column as u32), peak, half as f64 * step)
+    }
+
+    /// The Lightroom Classic exports of the colour chart (`COLOUR_EXPORT_FOLDER`), by sweep
+    /// label (`plain`, `reds-hue+25`), told apart by the develop settings each carries.
+    fn lightroom_colour_exports(
+        sliders: &[crate::reference_edits::ColourSlider],
+    ) -> HashMap<String, PathBuf> {
+        let folder = photos_dir().join(COLOUR_EXPORT_FOLDER);
+        let mut exports = HashMap::new();
+        for entry in std::fs::read_dir(&folder)
+            .unwrap_or_else(|error| panic!("{}: {error}", folder.display()))
+        {
+            let file = entry.unwrap().path();
+            if !file
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("tif"))
+            {
+                continue;
+            }
+            let settings = embedded_settings(&file);
+            let names = sliders
+                .iter()
+                .map(|slider| (slider.label.as_str(), slider.lightroom.as_str()));
+            let label = sweep_label(&file, &settings, names);
+            if let Some(other) = exports.insert(label.clone(), file.clone()) {
+                panic!(
+                    "{} and {} are both {label}",
+                    other.display(),
+                    file.display()
+                );
+            }
+        }
+        exports
+    }
+
+    /// Plan item 161 phase 4: for each Lightroom Classic value of each colour slider (Vibrance,
+    /// Saturation, HSL), the ThisIsRAW value whose effect on the colour chart's patches
+    /// (`colour_response`, each app against its own plain chart) matches it best
+    /// (`print_slider_fit`). For the HSL sliders it then compares how each app's change spreads
+    /// over the hues at ±100 (`hue_profile`): the peak's hue and size and the width where the
+    /// change is at least half the peak's (decision 14: recorded, not changed). Needs
+    /// `colour_slider_sweeps` and the Lightroom Classic exports (`COLOUR_EXPORT_FOLDER`); no
+    /// GPU. Run: `cargo test colour_slider_fit -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the colour chart sweeps and the Lightroom Classic exports in images/lrc-colour/"]
+    fn colour_slider_fit() {
+        let sliders = colour_sweep_sliders();
+        let exports = lightroom_colour_exports(&sliders);
+        let chart = stem_of(COLOUR_CHART);
+        let tir_file = |label: &str| {
+            photos_dir()
+                .join(COLOUR_SWEEP_FOLDER)
+                .join(format!("{chart}_{label}.png"))
+        };
+        let patches = |file: &Path| {
+            let picture = open_without_limits(file)
+                .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+            chart_patches(&picture.to_rgb32f())
+        };
+        let lightroom_plain = patches(exports.get("plain").expect("a plain Lightroom export"));
+        let tir_plain = patches(&tir_file("plain"));
+        let measures = 0..tir_plain.len() * 3;
+        let mut spreads = Vec::new();
+
+        for slider in &sliders {
+            let mut tir = vec![(0.0, vec![0.0; measures.end])];
+            for value in TONE_SWEEP_VALUES {
+                let edited = patches(&tir_file(&format!("{}{value:+}", slider.label)));
+                tir.push((f64::from(value), colour_response(&tir_plain, &edited)));
+            }
+            tir.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+            let lightroom: Vec<(i32, Response)> = TONE_SWEEP_VALUES
+                .iter()
+                .filter_map(|value| {
+                    let file = exports.get(&format!("{}{value:+}", slider.label))?;
+                    Some((*value, colour_response(&lightroom_plain, &patches(file))))
+                })
+                .collect();
+            let responses = SliderResponses {
+                tir,
+                lightroom,
+                weights: vec![1.0; measures.end],
+            };
+            let component = match slider.hsl_component() {
+                Some("hue") => Some(HUE),
+                Some("saturation") => Some(CHROMA),
+                Some(_) => Some(LIGHTNESS),
+                None => None,
+            };
+            if let Some(component) = component {
+                for (value, lightroom) in &responses.lightroom {
+                    if value.abs() != 100 {
+                        continue;
+                    }
+                    let (fit, _) = best_slider_value(&[&responses], &measures, *value);
+                    let tir = response_at(&responses.tir, f64::from(fit));
+                    let cell = |(hue, peak, width): (f64, f64, f64)| {
+                        format!("{hue:.0}° | {peak:+.1} | {width:.0}°")
+                    };
+                    spreads.push(format!(
+                        "| {} | {value:+} | {fit:+} | {} | {} |",
+                        slider.label,
+                        cell(profile_peak(&hue_profile(lightroom, component))),
+                        cell(profile_peak(&hue_profile(&tir, component))),
+                    ));
+                }
+            }
+            let pictures = [(chart.clone(), responses)];
+            print_slider_fit(&slider.label, "ΔE (CIE 1976)", &pictures, &measures);
+        }
+
+        eprintln!(
+            "\nHow far each HSL slider reaches over the chart's hues at ±100 (the change in hue ΔH*, chroma or lightness; width where it is at least half the peak)"
+        );
+        eprintln!(
+            "| Slider | LrC | TIR | LrC peak hue | LrC peak | LrC width | TIR peak hue | TIR peak | TIR width |"
+        );
+        eprintln!("|---|---|---|---|---|---|---|---|---|");
+        eprintln!("{}", spreads.join("\n"));
+    }
+
+    /// The values Lightroom presets of a sweep use (owner 2026-12-21: ±25, ±50, ±100).
+    const LIGHTROOM_SWEEP_VALUES: [i32; 6] = [-100, -50, -25, 25, 50, 100];
+
+    /// The Camera Raw version the sweep's XMP says wrote it: the owner's Lightroom Classic's, as
+    /// in the corpus sidecars.
+    const LIGHTROOM_CAMERA_RAW_VERSION: &str = "19.1";
+
+    /// The settings every sweep preset writes, each at Lightroom's neutral value, so a preset
+    /// moves only its own slider whatever the photo had. The process version is the one the
+    /// owner's edits and the plain exports use (15.4, Process Version 6): a copy imported with
+    /// its own XMP keeps the version written there, so an older one renders every copy with
+    /// Lightroom's older engine (2026-12-21, the first copies at 11.0). Colour is stated too:
+    /// without it Lightroom imported the Fuji copies in black and white (2026-12-22).
+    const NEUTRAL_PRESET_SETTINGS: [(&str, &str); 23] = [
+        ("Exposure2012", "0"),
+        ("Contrast2012", "0"),
+        ("Highlights2012", "0"),
+        ("Shadows2012", "0"),
+        ("Whites2012", "0"),
+        ("Blacks2012", "0"),
+        ("Texture", "0"),
+        ("Clarity2012", "0"),
+        ("Dehaze", "0"),
+        ("Vibrance", "0"),
+        ("Saturation", "0"),
+        ("ParametricShadows", "0"),
+        ("ParametricDarks", "0"),
+        ("ParametricLights", "0"),
+        ("ParametricHighlights", "0"),
+        ("ToneCurveName2012", "Linear"),
+        ("ConvertToGrayscale", "False"),
+        ("Sharpness", "0"),
+        ("LuminanceSmoothing", "0"),
+        ("ColorNoiseReduction", "0"),
+        ("PostCropVignetteAmount", "0"),
+        ("GrainAmount", "0"),
+        ("ProcessVersion", "15.4"),
+    ];
+
+    /// The neutral settings, then `settings` (which replace neutral ones of the same name), as
+    /// `crs:` attribute lines of an XMP description.
+    fn develop_attributes(settings: &[(&str, String)]) -> String {
+        let mut all: Vec<(&str, String)> = NEUTRAL_PRESET_SETTINGS
+            .iter()
+            .map(|(key, value)| (*key, value.to_string()))
+            .collect();
+        for (key, value) in settings {
+            match all.iter_mut().find(|(existing, _)| *existing == *key) {
+                Some(entry) => entry.1 = value.clone(),
+                None => all.push((*key, value.clone())),
+            }
+        }
+        all.iter()
+            .map(|(key, value)| format!("   crs:{key}=\"{value}\"\n"))
+            .collect()
+    }
+
+    /// A photo's develop settings as Lightroom Classic reads them from a RAW's sidecar or a
+    /// TIFF's embedded XMP on import: [`develop_attributes`] of `settings`, not yet applied to
+    /// the pixels (`crs:AlreadyApplied`, as Lightroom writes it itself), so Lightroom renders
+    /// them exactly as it renders a preset of the same settings.
+    fn lightroom_photo_xmp(settings: &[(&str, String)]) -> String {
+        let attributes = develop_attributes(settings);
+        format!(
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0-c000 1.000000, 0000/00/00-00:00:00        ">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   crs:Version="{LIGHTROOM_CAMERA_RAW_VERSION}"
+{attributes}   crs:HasSettings="True"
+   crs:AlreadyApplied="False"/>
+ </rdf:RDF>
+</x:xmpmeta>
+"#
+        )
+    }
+
+    /// A Lightroom Classic develop preset named `name` in `group`, with
+    /// [`develop_attributes`] of `settings`.
+    fn lightroom_preset(
+        name: &str,
+        group: &str,
+        uuid: &str,
+        settings: &[(&str, String)],
+    ) -> String {
+        let attributes = develop_attributes(settings);
+        format!(
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0-c000 1.000000, 0000/00/00-00:00:00        ">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   crs:PresetType="Normal"
+   crs:Cluster=""
+   crs:UUID="{uuid}"
+   crs:SupportsAmount="False"
+   crs:SupportsColor="True"
+   crs:SupportsMonochrome="True"
+   crs:SupportsHighDynamicRange="True"
+   crs:SupportsNormalDynamicRange="True"
+   crs:SupportsSceneReferred="True"
+   crs:SupportsOutputReferred="True"
+   crs:CameraModelRestriction=""
+   crs:Copyright=""
+   crs:ContactInfo=""
+   crs:Version="{LIGHTROOM_CAMERA_RAW_VERSION}"
+{attributes}   crs:HasSettings="True">
+   <crs:Name>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">{name}</rdf:li>
+    </rdf:Alt>
+   </crs:Name>
+   <crs:Group>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">{group}</rdf:li>
+    </rdf:Alt>
+   </crs:Group>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+"#
+        )
+    }
+
+    /// The sweep presets' UUIDs: one shared stem and a number (the earlier sweeps used
+    /// `…4D19`–`…4D26` and `…4E00`–`…4E29`).
+    fn sweep_preset_uuid(number: u32) -> String {
+        format!("7A1C0E5B3D2F4A6B8C9D0E1F2A3B{number:04X}")
+    }
+
+    fn write_file(file: &Path, contents: impl AsRef<[u8]>) {
+        std::fs::write(file, contents)
+            .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+    }
+
+    /// The TIFF tag holding a file's XMP packet, where Lightroom Classic reads a TIFF's
+    /// develop settings.
+    const TIFF_XMP_TAG: u16 = 700;
+
+    /// `picture` as a 16-bit TIFF that carries `xmp`.
+    fn tiff_with_xmp(
+        picture: &image::ImageBuffer<image::Rgb<u16>, Vec<u16>>,
+        xmp: &str,
+    ) -> Vec<u8> {
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        let mut encoder = tiff::encoder::TiffEncoder::new(&mut buffer).unwrap();
+        let mut image = encoder
+            .new_image::<tiff::encoder::colortype::RGB16>(picture.width(), picture.height())
+            .unwrap();
+        image
+            .encoder()
+            .write_tag(tiff::tags::Tag::Unknown(TIFF_XMP_TAG), xmp.as_bytes())
+            .unwrap();
+        image.write_data(picture.as_raw()).unwrap();
+        buffer.into_inner()
+    }
+
+    /// Copies of the colour chart for Lightroom Classic, one per preset of
+    /// `COLOUR_PRESET_FOLDER`, each carrying that preset's settings (`chart_<label>.tif`).
+    const COLOUR_IMPORT_FOLDER: &str = "lrc-colour/import";
+    /// Copies of the `TONE_SWEEP_PHOTOS`, one per local-contrast preset, each with that
+    /// preset's settings in its sidecar (`<stem>_<preset>.<ext>` and `.xmp`).
+    const PHOTO_COPY_FOLDER: &str = "lrc-sweep-copies";
+
+    /// Plan item 161 phase 4's inputs for Lightroom Classic: the colour chart (`COLOUR_CHART`),
+    /// its presets (`COLOUR_PRESET_FOLDER`, group "ThisIsRAW colour sweep": plain, then each
+    /// colour slider at `LIGHTROOM_SWEEP_VALUES`), and the photos' presets for the
+    /// local-contrast sliders (`images/lrc-presets/`, group "ThisIsRAW tone sweep", beside the
+    /// tone sliders' hand-written ones). So that Lightroom needs one import and one export per
+    /// set instead of a preset applied to each photo (owner 2026-12-21), it also writes each
+    /// preset's settings onto its own copy: the chart into `COLOUR_IMPORT_FOLDER`, the photos
+    /// into `PHOTO_COPY_FOLDER` (on APFS the copies are clones and take no space). Replaces
+    /// earlier copies; no GPU. Run: `cargo test lightroom_sweep_inputs -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "writes the Lightroom sweep inputs into images/"]
+    fn lightroom_sweep_inputs() {
+        let chart = colour_chart();
+        let chart_file = photos_dir().join(COLOUR_CHART);
+        let colour_presets = photos_dir().join(COLOUR_PRESET_FOLDER);
+        let chart_copies = photos_dir().join(COLOUR_IMPORT_FOLDER);
+        for folder in [&colour_presets, &chart_copies] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        chart.save(&chart_file).unwrap();
+        eprintln!("{}", chart_file.display());
+
+        let chart_stem = stem_of(COLOUR_CHART);
+        let group = "ThisIsRAW colour sweep";
+        let mut colour_steps = vec![("plain".to_string(), None)];
+        for slider in colour_sweep_sliders() {
+            for value in LIGHTROOM_SWEEP_VALUES {
+                let label = format!("{}{value:+}", slider.label);
+                colour_steps.push((label, Some((slider.lightroom.clone(), value))));
+            }
+        }
+        for (number, (label, moved)) in (0x5000..).zip(&colour_steps) {
+            let settings: Vec<(&str, String)> = moved
+                .iter()
+                .map(|(lightroom, value)| (lightroom.as_str(), format!("{value:+}")))
+                .collect();
+            let name = format!("TIR colour {label}");
+            let preset = lightroom_preset(&name, group, &sweep_preset_uuid(number), &settings);
+            write_file(&colour_presets.join(format!("{name}.xmp")), preset);
+            let copy = chart_copies.join(format!("{chart_stem}_{label}.tif"));
+            write_file(
+                &copy,
+                tiff_with_xmp(&chart, &lightroom_photo_xmp(&settings)),
+            );
+        }
+        eprintln!(
+            "{} presets in {}, as many chart copies in {}",
+            colour_steps.len(),
+            colour_presets.display(),
+            chart_copies.display()
+        );
+
+        let photo_presets = photos_dir().join("lrc-presets");
+        let photo_copies = photos_dir().join(PHOTO_COPY_FOLDER);
+        std::fs::create_dir_all(&photo_copies).unwrap();
+        let group = "ThisIsRAW tone sweep";
+        let mut number = 0x4F00;
+        for slider in TONE_SWEEP_SLIDERS.iter().filter(|slider| slider.detail) {
+            let shown = slider.lightroom.trim_end_matches("2012").to_lowercase();
+            for value in LIGHTROOM_SWEEP_VALUES {
+                let step = format!("{shown}{value:+}");
+                let settings = [
+                    ("CameraProfile", "Adobe Standard".to_string()),
+                    ("WhiteBalance", "As Shot".to_string()),
+                    ("LensProfileEnable", "0".to_string()),
+                    ("AutoLateralCA", "0".to_string()),
+                    (slider.lightroom, format!("{value:+}")),
+                ];
+                let name = format!("TIR {step}");
+                let preset = lightroom_preset(&name, group, &sweep_preset_uuid(number), &settings);
+                write_file(&photo_presets.join(format!("{name}.xmp")), preset);
+                number += 1;
+                for photo in TONE_SWEEP_PHOTOS {
+                    let source = photos_dir().join(photo);
+                    let extension = source.extension().unwrap().to_string_lossy().into_owned();
+                    let copy = photo_copies.join(format!("{}_{step}.{extension}", stem_of(photo)));
+                    // A copy left by an earlier run keeps its pixels; only its sidecar changes.
+                    if !copy.exists() {
+                        std::fs::copy(&source, &copy)
+                            .unwrap_or_else(|error| panic!("{}: {error}", source.display()));
+                    }
+                    write_file(&copy.with_extension("xmp"), lightroom_photo_xmp(&settings));
+                }
+            }
+        }
+        eprintln!(
+            "{} presets in {}, {} photo copies in {}",
+            number - 0x4F00,
+            photo_presets.display(),
+            (number - 0x4F00) as usize * TONE_SWEEP_PHOTOS.len(),
+            photo_copies.display()
+        );
+    }
+
+    /// A chart copy carries its settings where Lightroom reads them and the chart's pixels
+    /// unchanged; the import reads the settings back, not yet applied.
+    #[test]
+    fn chart_copies_carry_their_settings() {
+        let chart = colour_chart();
+        let settings = [("SaturationAdjustmentBlue", "-50".to_string())];
+        let xmp = lightroom_photo_xmp(&settings);
+        let bytes = tiff_with_xmp(&chart, &xmp);
+        assert_eq!(xmp_packet(&bytes).as_deref(), Some(xmp.trim_end()));
+        let decoded = image::load_from_memory(&bytes).unwrap().to_rgb16();
+        assert_eq!(decoded.as_raw(), chart.as_raw());
+        let read = crate::lightroom_xmp::imported_edit(&xmp, &json!({}), false)
+            .unwrap()
+            .settings;
+        assert_eq!(read["SaturationAdjustmentBlue"], "-50");
+        assert_eq!(read["Vibrance"], "0");
+        assert_eq!(read["AlreadyApplied"], "False");
+        assert_eq!(read["ProcessVersion"], "15.4");
+        assert_eq!(read["Version"], LIGHTROOM_CAMERA_RAW_VERSION);
+    }
+
+    /// The chart's patches are measured as written; a colour response reads a pure hue turn
+    /// as ΔH* alone, and a hue profile finds its peak and width.
+    #[test]
+    fn the_colour_chart_measures_its_own_patches() {
+        assert_eq!(hsv_to_rgb(0.0, 1.0, 1.0), [1.0, 0.0, 0.0]);
+        assert_eq!(hsv_to_rgb(120.0, 1.0, 0.5), [0.0, 0.5, 0.0]);
+        assert_eq!(hsv_to_rgb(240.0, 0.5, 1.0), [0.5, 0.5, 1.0]);
+        let chart = DynamicImage::ImageRgb16(colour_chart()).to_rgb32f();
+        let patches = chart_patches(&chart);
+        assert_eq!(patches.len(), (CHART_HUES as usize) * chart_rows().len());
+        let red = srgb_to_lab(hsv_to_rgb(0.0, 0.25, 0.35).map(|c| c as f32));
+        assert!(
+            patches[0]
+                .iter()
+                .zip(red)
+                .all(|(a, b)| (a - b).abs() < 0.01)
+        );
+
+        let turned = [[50.0, 0.0, 40.0]];
+        let response = colour_response(&[[50.0, 40.0, 0.0]], &turned);
+        assert!(response[LIGHTNESS].abs() < 1e-9 && response[CHROMA].abs() < 1e-9);
+        // A quarter turn at chroma 40: ΔH* = 2 · 40 · sin 45°.
+        assert!((response[HUE] - 80.0 * std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-9);
+
+        let mut profile = vec![0.0; CHART_HUES as usize];
+        profile[3] = -10.0;
+        profile[2] = -6.0;
+        profile[4] = -2.0;
+        assert_eq!(profile_peak(&profile), (30.0, -10.0, 20.0));
+    }
+
+    /// A sweep preset moves only its slider and carries everything Lightroom needs to apply
+    /// it; the import reads it back.
+    #[test]
+    fn sweep_presets_move_one_slider() {
+        let xmp = lightroom_preset(
+            "TIR colour reds-hue+25",
+            "ThisIsRAW colour sweep",
+            &sweep_preset_uuid(0x5001),
+            &[
+                ("HueAdjustmentRed", "+25".to_string()),
+                ("Vibrance", "-5".to_string()),
+            ],
+        );
+        assert!(xmp.contains("crs:UUID=\"7A1C0E5B3D2F4A6B8C9D0E1F2A3B5001\""));
+        assert!(xmp.contains("<rdf:li xml:lang=\"x-default\">TIR colour reds-hue+25</rdf:li>"));
+        let settings = crate::lightroom_xmp::imported_edit(&xmp, &json!({}), false)
+            .unwrap()
+            .settings;
+        assert_eq!(settings["HueAdjustmentRed"], "+25");
+        assert_eq!(settings["Vibrance"], "-5");
+        assert_eq!(settings["Saturation"], "0");
+        let names = colour_sweep_sliders();
+        let label = sweep_label(
+            Path::new("x.tif"),
+            &settings,
+            names
+                .iter()
+                .filter(|slider| slider.label != "vibrance")
+                .map(|slider| (slider.label.as_str(), slider.lightroom.as_str())),
+        );
+        assert_eq!(label, "reds-hue+25");
     }
 
     #[test]

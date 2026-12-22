@@ -5,6 +5,18 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.24.0-dev-lightroom-import — 2026-12-22
+
+### Lightroom
+
+- Clarity, Texture and HSL Luminance from Lightroom edits and presets
+  now import at strengths measured against Lightroom Classic, so they
+  look closer to Lightroom. Before, they were copied one to one.
+  Lowering Clarity is about twice as strong in Lightroom, raising
+  Texture about half as strong, and most colors' Luminance is gentler.
+  Vibrance, Saturation and HSL Hue and Saturation stay one to one,
+  which matched Lightroom best on real photos.
+
 ## 2.23.0-dev-lightroom-import — 2026-12-21
 
 ### Lightroom
