@@ -12,6 +12,7 @@ use crate::dehaze::DehazeVersion;
 use crate::file_management::{parse_virtual_path, resolve_xmp_path};
 use crate::formats::is_raw_file;
 use crate::image_processing::{EV_SHIFT_SCALE, ImageMetadata};
+use crate::lens_correction::LensCorrectionVersion;
 use crate::lightroom_curves::{DEFAULT_REGION_SPLITS, LightroomSpline, fit_points, region_curve};
 use crate::tone_mapping::TONE_MAPPER_NATURAL;
 use crate::white_balance;
@@ -605,6 +606,91 @@ fn add_tone_curves(translation: &mut Translation, parsed: &ParsedXmp, current: &
     }
 }
 
+/// Whether the Lightroom switch `field` is on (`"1"` or `"True"`).
+fn is_on(parsed: &ParsedXmp, field: &str) -> bool {
+    parsed
+        .settings
+        .scalars
+        .get(field)
+        .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+}
+
+/// Lightroom's lens corrections (Plan item 161 phase 5, decisions 25–27): an enabled lens
+/// profile becomes ThisIsRAW's automatic Lensfun profile (version 2) with Lightroom's Distortion
+/// and Vignetting Amounts, which share its 0–200 scale, and Remove Chromatic Aberration turns on
+/// TCA. A profile left off changes nothing, so ThisIsRAW's automatic default stays.
+fn add_lens_correction(translation: &mut Translation, parsed: &ParsedXmp, current: &Value) {
+    let profile = is_on(parsed, "LensProfileEnable");
+    let chromatic_aberration = is_on(parsed, "AutoLateralCA");
+    if !profile && !chromatic_aberration {
+        return;
+    }
+    let source = if profile {
+        "LensProfileEnable"
+    } else {
+        "AutoLateralCA"
+    };
+    for (target, value) in [
+        ("lensCorrectionMode", json!("auto")),
+        ("lensDistortionEnabled", json!(profile)),
+        ("lensVignetteEnabled", json!(profile)),
+        ("lensTcaEnabled", json!(chromatic_aberration)),
+    ] {
+        add_change(
+            translation,
+            current,
+            source,
+            &[target],
+            value,
+            "approximate",
+        );
+    }
+    if profile {
+        for (source, target) in [
+            ("LensProfileDistortionScale", "lensDistortionAmount"),
+            ("LensProfileVignettingScale", "lensVignetteAmount"),
+        ] {
+            add_number(
+                translation,
+                parsed,
+                current,
+                NumberMapping {
+                    source,
+                    target: &[target],
+                    min: 0.0,
+                    max: 200.0,
+                    scale: Scale::ONE,
+                    confidence: "approximate",
+                },
+            );
+        }
+    }
+    LensCorrectionVersion::upgrade(&mut translation.patch);
+}
+
+/// Whether the Lightroom edit crops, straightens or transforms the photo, which the import
+/// leaves out (decision 24). Lightroom writes `HasCrop` and the Transform sliders at their
+/// defaults on every edit.
+fn has_geometry(parsed: &ParsedXmp) -> bool {
+    let moved = |field: &str, default: f64| {
+        parse_number(parsed, field).is_some_and(|value| value != default)
+    };
+    is_on(parsed, "HasCrop")
+        || moved("CropAngle", 0.0)
+        || moved("PerspectiveUpright", 0.0)
+        || moved("PerspectiveScale", 100.0)
+        || [
+            "PerspectiveVertical",
+            "PerspectiveHorizontal",
+            "PerspectiveRotate",
+            "PerspectiveAspect",
+            "PerspectiveX",
+            "PerspectiveY",
+        ]
+        .iter()
+        .any(|field| moved(field, 0.0))
+}
+
 /// What a Lightroom edit is translated into: the one mapping serves Import Lightroom Edits and
 /// Lightroom preset import (Plan item 161).
 #[derive(Clone, Copy)]
@@ -1021,6 +1107,11 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
 
     add_tone_curves(&mut translation, parsed, current);
 
+    // A preset leaves the photo's lens to its own edit (decision 23).
+    if matches!(target, ImportTarget::Photo { .. }) {
+        add_lens_correction(&mut translation, parsed, current);
+    }
+
     // Black-and-white profiles such as Adobe Monochrome may set grayscale only
     // in their own parameters; the user's setting wins when present.
     if parsed
@@ -1050,14 +1141,6 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             },
         ),
         (
-            "LensProfileEnable",
-            "Lightroom lens-profile corrections were not imported.",
-        ),
-        (
-            "HasCrop",
-            "Lightroom crop and geometry were not imported in this trial.",
-        ),
-        (
             "MaskGroupBasedCorrections",
             "Lightroom AI and local masks were not imported.",
         ),
@@ -1069,6 +1152,11 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
         if parsed.settings.contains(field) {
             translation.warnings.push(warning.to_string());
         }
+    }
+    if has_geometry(parsed) {
+        translation
+            .warnings
+            .push("Lightroom crop, straightening and Transform were not imported.".to_string());
     }
     if let Some(name) = parsed.profile.scalars.get("Name") {
         translation.warnings.push(format!(
@@ -1816,6 +1904,66 @@ mod tests {
         assert_eq!(with["vignetteRoundness"], 10.0);
         assert_eq!(with["grainSize"], 40.0);
         assert_eq!(with["grainRoughness"], 60.0);
+    }
+
+    /// An enabled lens profile becomes the automatic Lensfun profile (version 2) with
+    /// Lightroom's Amounts, and Remove Chromatic Aberration turns on TCA; a profile left off
+    /// changes nothing, and a preset takes no lens settings.
+    #[test]
+    fn lens_profile_imports_as_the_automatic_profile() {
+        let translated = |settings: &str, target| {
+            translate(
+                &parse_xmp(&settings_xmp(settings)).unwrap(),
+                &json!({ "lensCorrectionMode": "manual" }),
+                target,
+            )
+        };
+        let on = r#"crs:LensProfileEnable="1" crs:LensProfileDistortionScale="80" crs:LensProfileVignettingScale="120" crs:AutoLateralCA="1""#;
+        let patch = translated(on, RAW).patch;
+        assert_eq!(patch["lensCorrectionMode"], "auto");
+        assert_eq!(patch["lensCorrectionVersion"], 2);
+        assert_eq!(patch["lensDistortionEnabled"], true);
+        assert_eq!(patch["lensVignetteEnabled"], true);
+        assert_eq!(patch["lensTcaEnabled"], true);
+        assert_eq!(patch["lensDistortionAmount"], 80.0);
+        assert_eq!(patch["lensVignetteAmount"], 120.0);
+
+        let chromatic_aberration = translated(r#"crs:AutoLateralCA="1""#, RAW).patch;
+        assert_eq!(chromatic_aberration["lensCorrectionMode"], "auto");
+        assert_eq!(chromatic_aberration["lensDistortionEnabled"], false);
+        assert_eq!(chromatic_aberration["lensVignetteEnabled"], false);
+        assert_eq!(chromatic_aberration["lensTcaEnabled"], true);
+
+        let off = r#"crs:LensProfileEnable="0" crs:LensProfileDistortionScale="80" crs:AutoLateralCA="0""#;
+        assert_eq!(translated(off, RAW).patch, json!({}));
+        assert_eq!(translated(on, ImportTarget::Preset).patch, json!({}));
+    }
+
+    /// Crop and Transform are not imported: the warning names them only when the edit moves
+    /// them, since Lightroom writes their defaults on every edit.
+    #[test]
+    fn geometry_is_warned_only_when_used() {
+        let warned = |settings: &str| {
+            translate(
+                &parse_xmp(&settings_xmp(settings)).unwrap(),
+                &json!({}),
+                RAW,
+            )
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("crop"))
+        };
+        let defaults = r#"crs:HasCrop="False" crs:CropAngle="0" crs:PerspectiveUpright="0" crs:PerspectiveVertical="0" crs:PerspectiveScale="100""#;
+        assert!(!warned(defaults));
+        for used in [
+            r#"crs:HasCrop="True""#,
+            r#"crs:CropAngle="1.5""#,
+            r#"crs:PerspectiveUpright="2""#,
+            r#"crs:PerspectiveVertical="-12""#,
+            r#"crs:PerspectiveScale="95""#,
+        ] {
+            assert!(warned(used), "{used}");
+        }
     }
 
     #[test]

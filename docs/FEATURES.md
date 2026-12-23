@@ -499,9 +499,12 @@ details are in `RELEASE_NOTES.MD`.
   Kelvin one to one (mode, Temperature, Tint), a JPEG's as the relative
   sliders. A creative profile's (Look's) tone curve and settings join the
   edit's, and Lightroom's tone curves (profile, region and point curve)
-  are redrawn with Lightroom's shape. Lightroom presets (`.xmp`, `.lrtemplate`) go through the same
+  are redrawn with Lightroom's shape. An enabled lens profile turns on
+  ThisIsRAW's automatic lens profile with Lightroom's Distortion and
+  Vignetting amounts, and Remove Chromatic Aberration turns on TCA; crop,
+  straightening and Transform are not imported (warned). Lightroom presets (`.xmp`, `.lrtemplate`) go through the same
   translation, so a preset and an imported edit with the same settings
-  render alike. Each image's detailed proposed mappings and confidence are
+  render alike; presets take no lens or geometry settings. Each image's detailed proposed mappings and confidence are
   available from a collapsed review disclosure,
   leaves `.tirdata` and Lightroom XMP untouched until explicit approval, then
   merges only approved supported fields while preserving ThisIsRAW-only edits.

@@ -5,6 +5,21 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.26.0-dev-lightroom-import — 2026-12-23
+
+### Lightroom
+
+- Import Lightroom Edits now brings in lens corrections: when the
+  Lightroom edit uses its lens profile, ThisIsRAW's automatic lens
+  profile is turned on with Lightroom's Distortion and Vignetting
+  amounts, and Remove Chromatic Aberration turns on ThisIsRAW's color
+  fringe correction. A lens profile left off in Lightroom leaves
+  ThisIsRAW's lens settings as they are. Lightroom presets still take no
+  lens settings.
+- The note that crop and Transform were not imported now appears only
+  when the Lightroom edit actually crops, straightens or transforms the
+  photo.
+
 ## 2.25.2-dev-lightroom-import — 2026-12-23
 
 ### Develop
