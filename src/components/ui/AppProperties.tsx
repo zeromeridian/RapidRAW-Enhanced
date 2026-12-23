@@ -44,6 +44,7 @@ export enum Invokes {
   ApplyAutoAdjustmentsToPaths = 'apply_auto_adjustments_to_paths',
   ApplyAutoLensCorrectionToPaths = 'apply_auto_lens_correction_to_paths',
   ApplyAutoStraightenToPaths = 'apply_auto_straighten_to_paths',
+  UpgradeDehazeForPaths = 'upgrade_dehaze_for_paths',
   UpgradeLensCorrectionForPaths = 'upgrade_lens_correction_for_paths',
   UpgradeWhiteBalanceForPaths = 'upgrade_white_balance_for_paths',
   ApplyDenoising = 'apply_denoising',

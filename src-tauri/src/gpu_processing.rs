@@ -12,7 +12,10 @@ use wgpu::util::{DeviceExt, TextureDataOrder};
 
 use crate::app_state::GpuLane;
 use crate::custom_profile::ProfileTable;
-use crate::guided_filter::{GUIDED_BINDINGS, GuidedFilterPipelines, GuidedNeed, GuidedTextures};
+use crate::dehaze::DehazeVersion;
+use crate::guided_filter::{
+    DISPLAY_HAZE_BINDING, GUIDED_BINDINGS, GuidedFilterPipelines, GuidedNeed, GuidedTextures,
+};
 use crate::image_processing::{AllAdjustments, GpuContext, MAX_MASKS};
 use crate::lut_processing::Lut;
 use crate::render_source::RenderSource;
@@ -64,10 +67,13 @@ pub enum SampleProbe {
     /// Zone Tint's mask smoothing factors, the photo's in red and the custom profile's in
     /// green, each `f` stored as `f / (1 + f)` (LUT Studio's preview runs the tints).
     ZoneSmoothing,
+    /// The picture before Dehaze version 2's positive Dehaze, on the haze grid, which the
+    /// render measures the haze on (`GpuProcessor::run`; never asked for by the editor).
+    DehazeBase,
 }
 
 impl SampleProbe {
-    const COUNT: usize = 9;
+    const COUNT: usize = 10;
 
     fn index(self) -> usize {
         self as usize
@@ -110,6 +116,62 @@ fn flare_generation_amount(adjustments: &AllAdjustments) -> f32 {
             amount.max(mask.flare_amount)
         })
         .max(0.0)
+}
+
+/// Whether Dehaze version 2's positive Dehaze is set on the photo or a mask, so the render
+/// first measures the haze on the picture before it (decision 22).
+fn clears_haze_v2(adjustments: &AllAdjustments) -> bool {
+    adjustments.global.dehaze_version >= DehazeVersion::V2.gpu_value()
+        && std::iter::once(adjustments.global.dehaze)
+            .chain(
+                adjustments.mask_adjustments[..(adjustments.mask_count as usize).min(MAX_MASKS)]
+                    .iter()
+                    .map(|mask| mask.dehaze),
+            )
+            .any(|dehaze| dehaze > 0.0)
+}
+
+/// The main shader's bind group entries: `shared` with the output at binding 1 and
+/// Dehaze version 2's haze at `DISPLAY_HAZE_BINDING`.
+fn main_entries<'a>(
+    shared: &[wgpu::BindGroupEntry<'a>],
+    output: &'a wgpu::TextureView,
+    display_haze: &'a wgpu::TextureView,
+) -> Vec<wgpu::BindGroupEntry<'a>> {
+    let mut entries = shared.to_vec();
+    entries.push(wgpu::BindGroupEntry {
+        binding: 1,
+        resource: wgpu::BindingResource::TextureView(output),
+    });
+    entries.push(wgpu::BindGroupEntry {
+        binding: DISPLAY_HAZE_BINDING,
+        resource: wgpu::BindingResource::TextureView(display_haze),
+    });
+    entries
+}
+
+/// What Dehaze version 2's probe renders (`SampleProbe::DehazeBase`): the edit without the
+/// effects one probe pixel, standing for many input pixels, cannot show, as they read the
+/// full-size blurs (Sharpening, Gaussian Blur, Glow, Halation) or neighbouring pixels
+/// (chromatic aberration).
+fn dehaze_probe_adjustments(adjustments: &AllAdjustments) -> AllAdjustments {
+    let mut probe = *adjustments;
+    let global = &mut probe.global;
+    global.sharpness = 0.0;
+    global.gaussian_blur_amount = 0.0;
+    global.glow_amount = 0.0;
+    global.halation_amount = 0.0;
+    global.chromatic_aberration_red_cyan = 0.0;
+    global.chromatic_aberration_blue_yellow = 0.0;
+    for mask in &mut probe.mask_adjustments {
+        mask.sharpness = 0.0;
+        mask.gaussian_blur_amount = 0.0;
+        mask.glow_amount = 0.0;
+        mask.halation_amount = 0.0;
+    }
+    probe.tile_offset_x = 0;
+    probe.tile_offset_y = 0;
+    probe
 }
 
 #[repr(C)]
@@ -1428,7 +1490,7 @@ impl GpuPipelines {
             },
             count: None,
         });
-        for binding in GUIDED_BINDINGS {
+        for binding in GUIDED_BINDINGS.into_iter().chain([DISPLAY_HAZE_BINDING]) {
             bind_group_layout_entries.push(wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::COMPUTE,
@@ -2266,6 +2328,127 @@ impl GpuProcessor {
         };
         profile_mark(device, "guided filter");
 
+        // The main shader's bindings but its output and `DISPLAY_HAZE_BINDING`, the same for
+        // the Dehaze probe and every tile.
+        let mut shared_entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(input_texture_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: self.adjustments_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(mask_texture_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3 + MAX_MASK_BINDINGS,
+                resource: wgpu::BindingResource::TextureView(&lut_texture_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4 + MAX_MASK_BINDINGS,
+                resource: wgpu::BindingResource::Sampler(&lut_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5 + MAX_MASK_BINDINGS,
+                resource: wgpu::BindingResource::TextureView(&self.sharpness_blur_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6 + MAX_MASK_BINDINGS,
+                resource: wgpu::BindingResource::TextureView(&self.tonal_blur_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 7 + MAX_MASK_BINDINGS,
+                resource: wgpu::BindingResource::TextureView(&self.clarity_blur_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 8 + MAX_MASK_BINDINGS,
+                resource: wgpu::BindingResource::TextureView(&self.structure_blur_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 9 + MAX_MASK_BINDINGS,
+                resource: wgpu::BindingResource::TextureView(if flare_amount > 0.0 {
+                    &self.flare_ghosts_view
+                } else {
+                    &self.pipelines.dummy_blur_view
+                }),
+            },
+            wgpu::BindGroupEntry {
+                binding: 10 + MAX_MASK_BINDINGS,
+                resource: wgpu::BindingResource::Sampler(&self.pipelines.flare_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: PROFILE_BINDING,
+                resource: wgpu::BindingResource::TextureView(
+                    profile_texture_view
+                        .as_ref()
+                        .unwrap_or(&self.pipelines.dummy_lut_view),
+                ),
+            },
+        ];
+        shared_entries.extend(GUIDED_BINDINGS.into_iter().zip(guided_views).map(
+            |(binding, view)| wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(view),
+            },
+        ));
+
+        // Dehaze version 2's positive Dehaze measures its haze on the picture before it
+        // (decision 22): a probe renders the photo on the haze grid, without the effects it
+        // cannot show (`dehaze_probe_adjustments`), and the haze passes run on that.
+        let display_haze = clears_haze_v2(&adjustments).then(|| {
+            let (probe_width, probe_height) = crate::guided_filter::haze_grid(width, height);
+            let probe = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("Dehaze Probe"),
+                size: wgpu::Extent3d {
+                    width: probe_width,
+                    height: probe_height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let probe_view = probe.create_view(&Default::default());
+            queue.write_buffer(
+                &self.adjustments_buffer,
+                0,
+                bytemuck::bytes_of(&dehaze_probe_adjustments(&adjustments)),
+            );
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Dehaze Probe Bind Group"),
+                layout: &self.pipelines.main_bgl,
+                entries: &main_entries(
+                    &shared_entries,
+                    &probe_view,
+                    &self.pipelines.dummy_blur_view,
+                ),
+            });
+            let mut encoder = device.create_command_encoder(&Default::default());
+            {
+                let mut pass = encoder.begin_compute_pass(&Default::default());
+                pass.set_pipeline(self.pipelines.sample_probe(device, SampleProbe::DehazeBase));
+                pass.set_bind_group(0, &bind_group, &[]);
+                pass.dispatch_workgroups(probe_width.div_ceil(8), probe_height.div_ceil(8), 1);
+            }
+            queue.submit(Some(encoder.finish()));
+            crate::guided_filter::build_display_haze(
+                &self.context,
+                &self.pipelines.guided,
+                &probe_view,
+                (width, height),
+            )
+        });
+        let display_haze_view = display_haze
+            .as_ref()
+            .unwrap_or(&self.pipelines.dummy_blur_view);
+        profile_mark(device, "dehaze probe");
+
         let blur_cache_key = BlurCacheKey {
             input_generation: input.generation,
             bounds: (bounds.x, bounds.y, bounds.width, bounds.height),
@@ -2410,81 +2593,10 @@ impl GpuProcessor {
                     bytemuck::bytes_of(&tile_adjustments),
                 );
 
-                let mut bind_group_entries = vec![
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(input_texture_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(output_tile_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: self.adjustments_buffer.as_entire_binding(),
-                    },
-                ];
-                bind_group_entries.push(wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(mask_texture_view),
-                });
-                bind_group_entries.push(wgpu::BindGroupEntry {
-                    binding: 3 + MAX_MASK_BINDINGS,
-                    resource: wgpu::BindingResource::TextureView(&lut_texture_view),
-                });
-                bind_group_entries.push(wgpu::BindGroupEntry {
-                    binding: 4 + MAX_MASK_BINDINGS,
-                    resource: wgpu::BindingResource::Sampler(&lut_sampler),
-                });
-
-                bind_group_entries.push(wgpu::BindGroupEntry {
-                    binding: 5 + MAX_MASK_BINDINGS,
-                    resource: wgpu::BindingResource::TextureView(&self.sharpness_blur_view),
-                });
-                bind_group_entries.push(wgpu::BindGroupEntry {
-                    binding: 6 + MAX_MASK_BINDINGS,
-                    resource: wgpu::BindingResource::TextureView(&self.tonal_blur_view),
-                });
-                bind_group_entries.push(wgpu::BindGroupEntry {
-                    binding: 7 + MAX_MASK_BINDINGS,
-                    resource: wgpu::BindingResource::TextureView(&self.clarity_blur_view),
-                });
-                bind_group_entries.push(wgpu::BindGroupEntry {
-                    binding: 8 + MAX_MASK_BINDINGS,
-                    resource: wgpu::BindingResource::TextureView(&self.structure_blur_view),
-                });
-
-                bind_group_entries.push(wgpu::BindGroupEntry {
-                    binding: 9 + MAX_MASK_BINDINGS,
-                    resource: wgpu::BindingResource::TextureView(if flare_amount > 0.0 {
-                        &self.flare_ghosts_view
-                    } else {
-                        &self.pipelines.dummy_blur_view
-                    }),
-                });
-                bind_group_entries.push(wgpu::BindGroupEntry {
-                    binding: 10 + MAX_MASK_BINDINGS,
-                    resource: wgpu::BindingResource::Sampler(&self.pipelines.flare_sampler),
-                });
-                bind_group_entries.push(wgpu::BindGroupEntry {
-                    binding: PROFILE_BINDING,
-                    resource: wgpu::BindingResource::TextureView(
-                        profile_texture_view
-                            .as_ref()
-                            .unwrap_or(&self.pipelines.dummy_lut_view),
-                    ),
-                });
-                bind_group_entries.extend(GUIDED_BINDINGS.into_iter().zip(guided_views).map(
-                    |(binding, view)| wgpu::BindGroupEntry {
-                        binding,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    },
-                ));
-
                 let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("Tile Bind Group"),
                     layout: output_bgl,
-                    entries: &bind_group_entries,
+                    entries: &main_entries(&shared_entries, output_tile_view, display_haze_view),
                 });
 
                 {
@@ -3263,6 +3375,7 @@ mod tests {
             (SampleProbe::LutInput, "SAMPLE_PROBE_LUT_INPUT"),
             (SampleProbe::BlendBackdrop, "SAMPLE_PROBE_BLEND_BACKDROP"),
             (SampleProbe::ZoneSmoothing, "SAMPLE_PROBE_ZONE_SMOOTHING"),
+            (SampleProbe::DehazeBase, "SAMPLE_PROBE_DEHAZE_BASE"),
         ] {
             let constant = format!("const {name}: u32 = {}u;", probe.shader_value());
             assert!(source.contains(&constant), "missing `{constant}`");

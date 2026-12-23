@@ -158,6 +158,7 @@ pub fn all_available_adjustments() -> HashSet<String> {
         "clarity",
         "structure",
         "dehaze",
+        "dehazeVersion",
         "sharpness",
         "sharpnessThreshold",
         "centré",
@@ -1477,6 +1478,7 @@ fn read_settings_from_disk(app_handle: &AppHandle) -> Result<AppSettings, String
 /// pasted exactly when its group's key already is, so the group keeps pasting as a whole.
 const COPY_PASTE_COMPANION_KEYS: &[(&str, &str)] = &[
     ("lensCorrectionVersion", "lensCorrectionMode"),
+    ("dehazeVersion", "dehaze"),
     ("whiteBalanceVersion", "temperature"),
     ("whiteBalanceMode", "temperature"),
     ("whiteBalanceTemperature", "temperature"),
@@ -1767,6 +1769,28 @@ mod tests {
                     "{key}"
                 );
             }
+        }
+    }
+
+    /// Settings saved before `dehazeVersion` existed paste it exactly when they paste Dehaze, so
+    /// a pasted Dehaze looks as it did (Plan item 161 decision 18).
+    #[test]
+    fn the_dehaze_version_pastes_with_dehaze() {
+        for pastes_dehaze in [true, false] {
+            let mut settings = AppSettings::default();
+            let copy_paste = &mut settings.copy_paste_settings;
+            copy_paste.known_adjustments.remove("dehazeVersion");
+            copy_paste.included_adjustments.remove("dehazeVersion");
+            if !pastes_dehaze {
+                copy_paste.included_adjustments.remove("dehaze");
+            }
+            migrate_settings(&mut settings);
+            let copy_paste = &settings.copy_paste_settings;
+            assert!(copy_paste.known_adjustments.contains("dehazeVersion"));
+            assert_eq!(
+                copy_paste.included_adjustments.contains("dehazeVersion"),
+                pastes_dehaze
+            );
         }
     }
 

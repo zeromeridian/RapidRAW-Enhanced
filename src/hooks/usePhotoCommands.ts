@@ -62,6 +62,7 @@ export type PhotoCommand =
   | 'superResolutionOn'
   | 'toggleTargetAlbum'
   | 'unstack'
+  | 'upgradeDehaze'
   | 'upgradeLensCorrection'
   | 'upgradeWhiteBalance';
 
@@ -368,6 +369,16 @@ export function usePhotoCommands({
             stack.paths.some((stackPath) => paths.includes(stackPath)),
           ),
         run: (paths) => saveImageStacks((stacks) => unstackImagePaths(stacks, paths)),
+      },
+      upgradeDehaze: {
+        canRun: hasPhotos,
+        run: (paths) =>
+          void runBatchEdit(
+            Invokes.UpgradeDehazeForPaths,
+            paths,
+            'contextMenus.toasts.failedUpgradeDehaze',
+            'Failed to update the Dehaze of paths:',
+          ),
       },
       upgradeLensCorrection: {
         canRun: hasPhotos,

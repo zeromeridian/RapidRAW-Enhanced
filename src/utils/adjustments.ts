@@ -74,6 +74,7 @@ export enum DetailsAdjustment {
   AiUpscaleEnabled = 'aiUpscaleEnabled',
   Clarity = 'clarity',
   Dehaze = 'dehaze',
+  DehazeVersion = 'dehazeVersion',
   Structure = 'structure',
   Centré = 'centré',
   CentréX = 'centréX',
@@ -220,6 +221,9 @@ export enum TransformAdjustment {
 
 /** The lens correction new edits use (`Adjustments.lensCorrectionVersion`). */
 export const LENS_CORRECTION_VERSION = 2;
+
+/** The Dehaze new edits use (`Adjustments.dehazeVersion`). */
+export const DEHAZE_VERSION = 2;
 
 export enum LensAdjustment {
   LensCorrectionMode = 'lensCorrectionMode',
@@ -396,6 +400,11 @@ export interface Adjustments {
   curveMode?: 'point' | 'parametric';
   crop: Crop | null;
   dehaze: number;
+  /**
+   * 1: upstream's Dehaze, also for every edit saved without this key; 2: the Lightroom-like
+   * Dehaze (`dehaze::DehazeVersion`). New edits, and edits without Dehaze, use 2.
+   */
+  dehazeVersion: number;
   exposure: number;
   flipHorizontal: boolean;
   flipVertical: boolean;
@@ -1065,6 +1074,7 @@ export const INITIAL_ADJUSTMENTS: Adjustments = {
   parametricCurve: getDefaultParametricCurve(),
   curveMode: 'point',
   dehaze: 0,
+  dehazeVersion: DEHAZE_VERSION,
   exposure: 0,
   flipHorizontal: false,
   flipVertical: false,
@@ -1257,6 +1267,10 @@ export const withAdditiveBases = <T extends { subMasks: Array<SubMask> }>(contai
     return subMasks === container.subMasks ? container : { ...container, subMasks };
   });
 
+/** Whether Dehaze is set on the photo or on any of its masks (`dehaze::uses_dehaze`). */
+export const usesDehaze = (adjustments: Partial<Adjustments>): boolean =>
+  !!adjustments.dehaze || (adjustments.masks ?? []).some((mask) => !!mask.adjustments?.dehaze);
+
 export const normalizeLoadedAdjustments = (loadedAdjustments: Adjustments): any => {
   if (!loadedAdjustments) {
     return INITIAL_ADJUSTMENTS;
@@ -1360,6 +1374,9 @@ export const normalizeLoadedAdjustments = (loadedAdjustments: Adjustments): any 
     lensCorrectionMode: loadedAdjustments.lensCorrectionMode || 'manual',
     // Edits saved before the lens rework keep their lens correction (owner, 2026-11-10).
     lensCorrectionVersion: loadedAdjustments.lensCorrectionVersion ?? 1,
+    // An edit that uses Dehaze keeps its version (saved without one: the previous Dehaze); one
+    // without Dehaze takes the new one (Plan item 161 decision 18, `DehazeVersion::start_unless_used`).
+    dehazeVersion: usesDehaze(loadedAdjustments) ? (loadedAdjustments.dehazeVersion ?? 1) : DEHAZE_VERSION,
     relightAmbient: loadedAdjustments.relightAmbient ?? INITIAL_ADJUSTMENTS.relightAmbient,
     relightEnabled: loadedAdjustments.relightEnabled ?? INITIAL_ADJUSTMENTS.relightEnabled,
     relightLights: (loadedAdjustments.relightLights ?? INITIAL_ADJUSTMENTS.relightLights).map(
@@ -1492,7 +1509,7 @@ export const ADJUSTMENT_GROUPS: Record<string, AdjustmentGroup[]> = {
     groupOfSettings('modals.copyPaste.groups.clarityDehaze', [
       [DetailsAdjustment.Clarity, 'adjustments.details.clarity'],
       [DetailsAdjustment.Structure, 'adjustments.details.structure'],
-      [DetailsAdjustment.Dehaze, 'adjustments.details.dehaze'],
+      [[DetailsAdjustment.Dehaze, DetailsAdjustment.DehazeVersion], 'adjustments.details.dehaze'],
       [[DetailsAdjustment.Centré, DetailsAdjustment.CentréX, DetailsAdjustment.CentréY], 'adjustments.details.centre'],
     ]),
   ],
@@ -1904,6 +1921,7 @@ export const ADJUSTMENT_SECTIONS: Sections = {
     BasicAdjustment.Blacks,
     DetailsAdjustment.Clarity,
     DetailsAdjustment.Dehaze,
+    DetailsAdjustment.DehazeVersion,
     DetailsAdjustment.Structure,
     DetailsAdjustment.Centré,
     DetailsAdjustment.CentréX,

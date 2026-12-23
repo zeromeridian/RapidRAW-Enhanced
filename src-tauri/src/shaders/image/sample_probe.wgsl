@@ -13,6 +13,36 @@ const SAMPLE_PROBE_WHITE_BALANCE: u32 = 6u;
 const SAMPLE_PROBE_LUT_INPUT: u32 = 7u;
 const SAMPLE_PROBE_BLEND_BACKDROP: u32 = 8u;
 const SAMPLE_PROBE_ZONE_SMOOTHING: u32 = 9u;
+const SAMPLE_PROBE_DEHAZE_BASE: u32 = 10u;
+
+// Dehaze version 2's probe renders the whole photo on the small grid of its output
+// (`guided_filter::haze_grid`): each probe pixel stands for the input pixels it covers.
+// The input pixel at the centre of probe pixel `id` of `probe_dims`.
+fn dehaze_probe_coord(id: vec2<u32>, probe_dims: vec2<u32>) -> vec2<u32> {
+    let full = textureDimensions(input_texture);
+    let centre = (vec2<f32>(id) + 0.5) * vec2<f32>(full) / vec2<f32>(probe_dims);
+    return min(vec2<u32>(centre), full - vec2<u32>(1u));
+}
+
+// The input under probe pixel `id`, averaged in linear light over up to 8 × 8 taps (as the
+// guided filter's `hz_downsample`), stored as the input is (display-encoded unless RAW).
+fn dehaze_probe_input(id: vec2<u32>, probe_dims: vec2<u32>, is_raw: u32) -> vec3<f32> {
+    let full = vec2<i32>(textureDimensions(input_texture));
+    let ratio = vec2<f32>(full) / vec2<f32>(probe_dims);
+    let taps = vec2<i32>(clamp(ceil(ratio), vec2<f32>(1.0), vec2<f32>(8.0)));
+    let origin = vec2<f32>(id) * ratio;
+    var sum = vec3<f32>(0.0);
+    for (var j = 0; j < taps.y; j = j + 1) {
+        for (var i = 0; i < taps.x; i = i + 1) {
+            let position = origin + (vec2<f32>(f32(i), f32(j)) + 0.5) / vec2<f32>(taps) * ratio;
+            let coord = clamp(vec2<i32>(position), vec2<i32>(0), full - vec2<i32>(1));
+            let stored = textureLoad(input_texture, coord, 0).rgb;
+            sum += select(stored, srgb_to_linear(stored), is_raw == 0u);
+        }
+    }
+    let mean = sum / f32(taps.x * taps.y);
+    return select(mean, linear_to_srgb(mean), is_raw == 0u);
+}
 
 // The hue (0-1), saturation and value `apply_hsl_panel` weighs its bands by;
 // neutral pixels, which it leaves alone, read as zero.

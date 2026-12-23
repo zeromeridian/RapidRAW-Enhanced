@@ -20,6 +20,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { useProcessStore } from '../store/useProcessStore';
 import {
   Adjustments,
+  DetailsAdjustment,
   INITIAL_ADJUSTMENTS,
   getInitialAdjustments,
   COPYABLE_ADJUSTMENT_KEYS,
@@ -119,6 +120,7 @@ type BatchEditCommand =
   | Invokes.ApplyAutoAdjustmentsToPaths
   | Invokes.ApplyAutoLensCorrectionToPaths
   | Invokes.ApplyAutoStraightenToPaths
+  | Invokes.UpgradeDehazeForPaths
   | Invokes.UpgradeLensCorrectionForPaths
   | Invokes.UpgradeWhiteBalanceForPaths;
 
@@ -127,6 +129,7 @@ const BATCH_EDIT_LABELS: Record<BatchEditCommand, ParseKeys> = {
   [Invokes.ApplyAutoAdjustmentsToPaths]: 'contextMenus.editor.autoAdjust',
   [Invokes.ApplyAutoLensCorrectionToPaths]: 'contextMenus.editor.autoLensCorrection',
   [Invokes.ApplyAutoStraightenToPaths]: 'contextMenus.editor.autoStraighten',
+  [Invokes.UpgradeDehazeForPaths]: 'menuBar.items.upgradeDehaze',
   [Invokes.UpgradeLensCorrectionForPaths]: 'menuBar.items.upgradeLensCorrection',
   [Invokes.UpgradeWhiteBalanceForPaths]: 'menuBar.items.upgradeWhiteBalance',
 };
@@ -290,7 +293,9 @@ export function useEditorActions() {
     const selectedImage = useEditorStore.getState().selectedImage;
     if (!selectedImage?.isReady) return;
     try {
-      const autoAdjustments: Adjustments = await invoke(Invokes.CalculateAutoAdjustments);
+      const autoAdjustments: Adjustments = await invoke(Invokes.CalculateAutoAdjustments, {
+        dehazeVersion: useEditorStore.getState().adjustments.dehazeVersion,
+      });
       setAdjustments(
         (prev: Adjustments) => ({
           ...prev,
@@ -510,6 +515,10 @@ export function useEditorActions() {
       ];
       if (lensChoiceKeys.some((key) => key in adjustmentsToApply)) {
         adjustmentsToApply.lensCorrectionVersion = copiedAdjustments.lensCorrectionVersion ?? 1;
+      }
+      // A pasted Dehaze keeps the Dehaze it was made with; Merge would skip version 2, the default.
+      if (DetailsAdjustment.Dehaze in adjustmentsToApply) {
+        adjustmentsToApply.dehazeVersion = copiedAdjustments.dehazeVersion ?? 1;
       }
       // White balance pastes whole, so each photo can tell which white it is (`fitWhiteBalance`);
       // Merge would skip its parts at their defaults.

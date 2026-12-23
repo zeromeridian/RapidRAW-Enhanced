@@ -33,6 +33,7 @@ use crate::PendingMetadata;
 use crate::android_integration::*;
 use crate::app_settings::*;
 use crate::app_state::{FolderFill, FolderJob, cancel_task, start_cancellable_task};
+use crate::dehaze::DehazeVersion;
 use crate::exif_processing;
 use crate::formats::{is_raw_file, is_supported_image_file};
 use crate::gpu_processing;
@@ -6359,6 +6360,7 @@ pub async fn apply_adjustments_to_paths(
                 lens_db,
                 || exif_processing::exif_for_lens_lookup(&existing_metadata.exif, &source_path),
             );
+            DehazeVersion::start_unless_used(&mut new_adjustments);
             let previous = (prepares_masks && editor_path.as_ref() != Some(path))
                 .then(|| new_adjustments.clone());
             // The editor fitted the white balance to its photo itself (`fit_white_balance`).
@@ -6376,11 +6378,9 @@ pub async fn apply_adjustments_to_paths(
                     &write_settings,
                 )
             };
-            merge_adjustment_changes(
-                &mut new_adjustments,
-                changes.as_deref().unwrap_or(&complete),
-                &complete,
-            );
+            let changes = changes.as_deref().unwrap_or(&complete);
+            merge_adjustment_changes(&mut new_adjustments, changes, &complete);
+            DehazeVersion::follow_change(&mut new_adjustments, changes, &complete);
             resolve_lens_params_in_adjustments(
                 &mut new_adjustments,
                 &exif_processing::exif_for_lens_lookup(&existing_metadata.exif, &source_path),
@@ -6604,6 +6604,7 @@ fn apply_preset_adjustments_to_path(
             settings,
         );
 
+        DehazeVersion::start_unless_used(&mut new_adjustments);
         let existing_map = new_adjustments
             .as_object_mut()
             .ok_or_else(|| format!("Invalid adjustments in {}", sidecar_path.display()))?;
@@ -6879,6 +6880,24 @@ pub async fn upgrade_lens_correction_for_paths(
     })
 }
 
+/// Moves every path's version 1 Dehaze to version 2 (decision 19 in `LIGHTROOM_IMPORT_PLAN.md`),
+/// keeping its values. Photos without Dehaze or already on version 2 are left as they are.
+#[tauri::command]
+pub async fn upgrade_dehaze_for_paths(
+    paths: Vec<String>,
+    history_label: String,
+    app_handle: AppHandle,
+) -> Result<(), String> {
+    edit_sidecars_for_paths(paths, history_label, app_handle, |metadata| {
+        let upgradable = crate::dehaze::uses_dehaze(&metadata.adjustments)
+            && DehazeVersion::of(&metadata.adjustments) == DehazeVersion::V1;
+        if upgradable {
+            DehazeVersion::upgrade(&mut metadata.adjustments);
+        }
+        upgradable
+    })
+}
+
 /// "Upgrade to Kelvin" for every path (decision 6 in `KELVIN_WB_PLAN.md`): a RAW whose edit has
 /// a relative white gets the Kelvin white it comes closest to (`white_balance::upgrade_to_kelvin`),
 /// its camera read by a fast decode. Other photos are left as they are, without a decode.
@@ -6976,8 +6995,6 @@ pub async fn apply_auto_adjustments_to_paths(
         app_handle,
         "auto adjustments",
         |decoded, metadata| {
-            let auto_adjustments_json = auto_results_to_json(&perform_auto_analysis(decoded.image));
-
             // Auto Adjust keeps the tone mapper an unedited photo shows.
             crate::tone_mapping::apply_default_tone_mapper(
                 &mut metadata.adjustments,
@@ -6986,6 +7003,11 @@ pub async fn apply_auto_adjustments_to_paths(
             if metadata.adjustments.is_null() {
                 metadata.adjustments = serde_json::json!({});
             }
+            DehazeVersion::start_unless_used(&mut metadata.adjustments);
+            let auto_adjustments_json = auto_results_to_json(
+                &perform_auto_analysis(decoded.image),
+                DehazeVersion::of(&metadata.adjustments),
+            );
 
             if let (Some(existing_map), Some(auto_map)) = (
                 metadata.adjustments.as_object_mut(),

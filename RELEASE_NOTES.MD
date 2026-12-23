@@ -5,6 +5,43 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.25.2-dev-lightroom-import — 2026-12-23
+
+### Develop
+
+- Raising the new Dehaze now judges the haze on the picture as you see
+  it, after Exposure, the tone sliders and the tone mapper. Bright,
+  hazy areas clear as strongly as in Lightroom Classic, and edits with
+  strong Exposure or Highlights no longer turn far too dark.
+
+## 2.25.1-dev-lightroom-import — 2026-12-23
+
+### Develop
+
+- Raising the new Dehaze now keeps fine texture and darkens midtones
+  much less, closer to Lightroom Classic: it now acts on the finished
+  picture.
+
+## 2.25.0-dev-lightroom-import — 2026-12-22
+
+### Develop
+
+- A new Dehaze that acts like Lightroom Classic's, also on clear photos:
+  raising it removes the haze veil, darkening bright, flat areas most
+  and adding detail and color; lowering it softens detail and adds a
+  light mist. New edits use it, and so does every edit without Dehaze
+  the first time you move the slider. Edits that already use Dehaze
+  keep the previous one and look as before; the Dehaze tool marks them,
+  and **Use Updated Dehaze** (there, in the thumbnail menu and in the
+  menu bar) moves them to the new one.
+- Auto Adjust sets half its earlier Dehaze on edits with the new
+  Dehaze, which is stronger per step.
+
+### Lightroom
+
+- Dehaze from Lightroom edits and presets now uses the new Dehaze, so
+  it looks much closer to Lightroom.
+
 ## 2.24.0-dev-lightroom-import — 2026-12-22
 
 ### Lightroom

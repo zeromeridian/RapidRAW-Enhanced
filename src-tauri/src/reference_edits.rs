@@ -14,6 +14,7 @@ use image::{GrayImage, Luma};
 use serde_json::{Value, json};
 
 use crate::custom_profile::{FORMAT_VERSION, ProfileData, Shaper, encode_table};
+use crate::dehaze::DehazeVersion;
 use crate::lut_processing::{Lut, embed_lut};
 
 /// The edit set's version, recorded with the stored references.
@@ -252,12 +253,15 @@ pub(crate) fn base_for(file: &str) -> Value {
 
 /// The photos of `images/` item 19b's phase (c) compares with Lightroom Classic: one each from
 /// Fujifilm, Canon and OM, chosen by the owner for their bright and deep tones, and a dark dusk
-/// scene (OM) where an early Blacks fit crushed the middle tones (2026-12-05).
-pub(crate) const TONE_SWEEP_PHOTOS: [&str; 4] = [
+/// scene (OM) where an early Blacks fit crushed the middle tones (2026-12-05); then a hazy
+/// scene (Canon) with Lightroom exports for Dehaze only (Plan item 161, option C step 3,
+/// 2026-12-23).
+pub(crate) const TONE_SWEEP_PHOTOS: [&str; 5] = [
     "fuji-original.RAF",
     "canon-original.CR3",
     "om3-original.ORF",
     "om3-dusk-original.ORF",
+    "250203-8211-R7-RAW.cr3",
 ];
 
 /// The photos of `images/` Natural's tone curve is fitted to (Plan item 1, owner 2026-12-06):
@@ -325,14 +329,18 @@ pub(crate) const TONE_SWEEP_VALUES: [i32; 22] = [
 
 /// The tone sweep of the photo `file`: its plain render, then each slider of
 /// `TONE_SWEEP_SLIDERS` alone at each of `TONE_SWEEP_VALUES`, each with a label for its file
-/// name (`plain`, `whites+100`, `shadows-25`), each from [`base_for`] the photo.
+/// name (`plain`, `whites+100`, `shadows-25`), each from [`base_for`] the photo as a new edit,
+/// so on the current Dehaze (Plan item 161 decision 18).
 pub(crate) fn tone_sweep(file: &str) -> Vec<(String, Value)> {
     let plain = base_for(file);
     let swept = TONE_SWEEP_SLIDERS.iter().flat_map(|slider| {
         TONE_SWEEP_VALUES.iter().map(move |value| {
             (
                 format!("{}{value:+}", slider.key),
-                with(base_for(file), json!({ slider.key: value })),
+                with(
+                    base_for(file),
+                    json!({ slider.key: value, DehazeVersion::KEY: 2 }),
+                ),
             )
         })
     });

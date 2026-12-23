@@ -592,6 +592,18 @@ details are in `RELEASE_NOTES.MD`.
   Clarity and Structure work on the same base; Dehaze estimates the haze
   colour from the photo (negative values add mist). Existing edits render
   with the new engine.
+- **Lightroom-like Dehaze** (`2.25.0`, fork): a second Dehaze, fitted to
+  Lightroom Classic's, that also acts on clear photos: positive removes
+  the haze veil without the guards of upstream's (darkening bright, flat
+  areas most, adding detail and colour), with the haze measured on the
+  finished picture before it (after Exposure, the tone sliders and the
+  tone mapper); negative flattens detail and
+  adds a light mist. An edit stores which Dehaze it uses
+  (`dehazeVersion`, in `.tirdata` and XMP): new edits, edits without
+  Dehaze and Lightroom imports use the new one; edits that already use
+  Dehaze keep upstream's until **Use Updated Dehaze** (Dehaze tool,
+  thumbnail menu, menu bar). Paste, sync and presets carry the version
+  with Dehaze; Auto Adjust sets half its Dehaze on the new one.
 - **Halo-free Sharpening (RapidRAW "Furka" engine, ported in wave 5)**:
   fine detail plus a slightly wider edge-aware band, the same at any
   Exposure, held within each pixel's neighbourhood so it draws no halos;
@@ -1371,7 +1383,8 @@ details are in `RELEASE_NOTES.MD`.
   profiles such as Adobe Monochrome), grain, and post-crop vignette
   settings. Highlights, Whites, Blacks, Clarity, Texture and HSL
   Luminance are converted at strengths measured against Lightroom
-  Classic exports; the other sliders match one to one. A raw edit's or
+  Classic exports; the other sliders match one to one. Dehaze imports
+  onto the Lightroom-like Dehaze. A raw edit's or
   preset's Sharpening and Color Noise Reduction count from Lightroom's
   own defaults (40, 25), which become ThisIsRAW's 0; vignette and grain
   shape sliders are skipped while their Amount is 0. A profile's tone

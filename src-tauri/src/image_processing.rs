@@ -1,3 +1,4 @@
+use crate::dehaze::DehazeVersion;
 use crate::gpu_processing::WgpuDisplay;
 use crate::guided_perspective::GuidedPerspective;
 use crate::lens_correction::{LensCorrectionVersion, LensProfile};
@@ -2172,7 +2173,8 @@ pub struct GlobalAdjustments {
     pub white_balance_matrix: GpuMat3,
 
     pub white_balance_on: u32,
-    _pad_cg2: f32,
+    /// The edit's Dehaze (`dehaze::DehazeVersion::gpu_value`), for the photo and its masks.
+    pub dehaze_version: u32,
     _pad_cg3: f32,
     /// `RenderSource::texel_scale`, set per render: Sharpening's micro band shrinks with it.
     pub texel_scale: f32,
@@ -2953,7 +2955,11 @@ pub fn is_image_edited(
         crate::tone_mapping::TONE_MAPPER_BASIC => crate::tone_mapping::TONE_MAPPER_BASIC,
         _ => crate::tone_mapping::default_tone_mapper(is_raw),
     };
-    let unedited = serde_json::json!({ "toneMapper": reference_tone_mapper });
+    let mut unedited = serde_json::json!({ "toneMapper": reference_tone_mapper });
+    // The Dehaze version alone is no edit.
+    if let Some(version) = adj.get(DehazeVersion::KEY) {
+        unedited[DehazeVersion::KEY] = version.clone();
+    }
     let current_adj = get_all_adjustments_from_json(adj, is_raw, tonemapper_override);
     let default_adj = get_all_adjustments_from_json(&unedited, is_raw, tonemapper_override);
 
@@ -3211,7 +3217,7 @@ fn get_global_adjustments_from_json(
         white_balance_matrix: GpuMat3::default(),
 
         white_balance_on: 0,
-        _pad_cg2: 0.0,
+        dehaze_version: DehazeVersion::of(js_adjustments).gpu_value(),
         _pad_cg3: 0.0,
         texel_scale: 1.0,
         color_grading_shadows: if is_visible("colorGrading") {
@@ -4549,7 +4555,11 @@ pub fn perform_auto_analysis(image: &DynamicImage) -> AutoAdjustmentResults {
     }
 }
 
-pub fn auto_results_to_json(results: &AutoAdjustmentResults) -> serde_json::Value {
+/// Auto Adjust's settings for an edit whose Dehaze is `dehaze_version`.
+pub fn auto_results_to_json(
+    results: &AutoAdjustmentResults,
+    dehaze_version: DehazeVersion,
+) -> serde_json::Value {
     // Auto Adjust turns on the tools of the former Basic, Color and Effects sections, as it did
     // before section eyes became one per tool group.
     let section_visibility: serde_json::Map<String, serde_json::Value> =
@@ -4570,15 +4580,17 @@ pub fn auto_results_to_json(results: &AutoAdjustmentResults) -> serde_json::Valu
         "clarity": results.clarity,
         "centré": results.centre,
 
-        "dehaze": results.dehaze,
+        "dehaze": dehaze_version.auto_dehaze(results.dehaze),
         "sectionVisibility": section_visibility,
         "whites": results.whites,
         "blacks": results.blacks
     })
 }
 
+/// Auto Adjust for the photo open in Develop, whose edit's Dehaze is `dehaze_version`.
 #[tauri::command]
 pub async fn calculate_auto_adjustments(
+    dehaze_version: Option<u64>,
     state: tauri::State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let original_image = state
@@ -4591,9 +4603,10 @@ pub async fn calculate_auto_adjustments(
         .clone();
 
     crate::blocking_command::run_blocking(move || {
-        Ok(auto_results_to_json(&perform_auto_analysis(
-            &original_image,
-        )))
+        Ok(auto_results_to_json(
+            &perform_auto_analysis(&original_image),
+            DehazeVersion::from_number(dehaze_version),
+        ))
     })
     .await
 }
@@ -4666,6 +4679,19 @@ mod tests {
             false,
             None
         ));
+    }
+
+    #[test]
+    fn the_dehaze_version_alone_is_no_edit() {
+        assert!(!is_image_edited(&json!({ "dehazeVersion": 2 }), true, None));
+        assert!(is_image_edited(
+            &json!({ "dehazeVersion": 2, "dehaze": 10 }),
+            true,
+            None
+        ));
+        let version = |edit| get_global_adjustments_from_json(&edit, true, None).dehaze_version;
+        assert_eq!(version(json!({})), 1);
+        assert_eq!(version(json!({ "dehazeVersion": 2 })), 2);
     }
 
     #[test]

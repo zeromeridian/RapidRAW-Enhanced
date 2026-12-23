@@ -9,7 +9,7 @@ use wgpu::util::DeviceExt;
 
 use crate::image_processing::{AllAdjustments, GpuContext, MAX_MASKS};
 
-const GF_SHORT_EDGE: u32 = 1080;
+pub(crate) const GF_SHORT_EDGE: u32 = 1080;
 const GF_COARSE_DIV: u32 = 4;
 const GF_TONAL_RADIUS: f32 = 10.0;
 const GF_TONAL_EPS: f32 = 0.25;
@@ -21,8 +21,8 @@ const TB_BROAD_DIV: u32 = 8;
 const TB_BROAD_RADIUS: f32 = 64.0;
 const TB_CLIP_RADIUS: f32 = 48.0;
 const HZ_DIV: u32 = 2;
-const HZ_PATCH_RADIUS: f32 = 12.0;
-const HZ_GF_RADIUS: f32 = 48.0;
+pub(crate) const HZ_PATCH_RADIUS: f32 = 12.0;
+pub(crate) const HZ_GF_RADIUS: f32 = 48.0;
 const HZ_GF_EPS: f32 = 1.0e-3;
 /// Texels of the airlight texture: Dehaze's airlight and scene mean, then the tone stats
 /// (`tb_peak`).
@@ -38,6 +38,8 @@ pub const TONE_BASE_BINDING: u32 = 15;
 pub const HAZE_BINDING: u32 = 16;
 /// `airlight_texture` in `shader.wgsl`: [`GuidedTextures::airlight_view`].
 pub const AIRLIGHT_BINDING: u32 = 17;
+/// `display_haze_texture` in `shader.wgsl`: [`build_display_haze`]'s result.
+pub const DISPLAY_HAZE_BINDING: u32 = 18;
 /// Every binding the main shader reads the guided textures at.
 pub const GUIDED_BINDINGS: [u32; 4] = [
     GUIDED_COEFFS_BINDING,
@@ -81,7 +83,7 @@ pub struct GuidedTextures {
 struct ToneViews {
     /// Fine grid: the tone base (`tb_stamp`).
     tone_base_view: wgpu::TextureView,
-    /// Half grid: Dehaze's haze veil (a, b) over its brightness guide.
+    /// Half grid: Dehaze's haze veil (a, b) over its brightness guide (`encode_haze`).
     haze_view: wgpu::TextureView,
     /// `AIRLIGHT_TEXELS` × 1: Dehaze's airlight, the scene mean and the tone stats.
     airlight_view: wgpu::TextureView,
@@ -226,6 +228,44 @@ impl GuidedFilterPipelines {
             bgl,
         }
     }
+
+    /// Records `pipeline` over a grid of `size`, reading `src_a` and `src_b` and writing `dst`.
+    fn encode(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        pipeline: &wgpu::ComputePipeline,
+        [src_a, src_b, dst]: [&wgpu::TextureView; 3],
+        params: &wgpu::Buffer,
+        (width, height): (u32, u32),
+    ) {
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Guided Filter BG"),
+            layout: &self.bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(src_a),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(src_b),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(dst),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: params.as_entire_binding(),
+                },
+            ],
+        });
+        let mut cpass = encoder.begin_compute_pass(&Default::default());
+        cpass.set_pipeline(pipeline);
+        cpass.set_bind_group(0, &bind_group, &[]);
+        cpass.dispatch_workgroups(width.div_ceil(WORKGROUP), height.div_ceil(WORKGROUP), 1);
+    }
 }
 
 /// What a render reads from the guided textures. [`GuidedNeed::All`] when a slider built on
@@ -349,40 +389,10 @@ fn build_textures(
     let fine = fine_size(width, height);
     let fine_short = fine.0.min(fine.1);
 
-    let make_texture = |label: &'static str, (w, h): (u32, u32)| {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
-            // COPY_SRC: the tests read the results back.
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::STORAGE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
-        (texture, view)
-    };
+    let make_texture = |label: &'static str, size: (u32, u32)| guided_texture(device, label, size);
     let make_view = |label: &'static str, size: (u32, u32)| make_texture(label, size).1;
-
     let make_params = |base_radius: f32, eps: f32, div: u32| {
-        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Guided Filter Params"),
-            contents: bytemuck::bytes_of(&GfParams {
-                radius: scaled_radius(base_radius, fine_short, div as f32),
-                is_raw,
-                eps,
-                _pad: 0.0,
-            }),
-            usage: wgpu::BufferUsages::UNIFORM,
-        })
+        guided_params(device, base_radius, eps, div, fine_short, is_raw)
     };
 
     let tmp = make_view("GF Ping Pong", fine);
@@ -398,33 +408,15 @@ fn build_textures(
                     src_b: &wgpu::TextureView,
                     dst: &wgpu::TextureView,
                     params: &wgpu::Buffer,
-                    (w, h): (u32, u32)| {
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Guided Filter BG"),
-            layout: &pipelines.bgl,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(src_a),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(src_b),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(dst),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: params.as_entire_binding(),
-                },
-            ],
-        });
-        let mut cpass = encoder.begin_compute_pass(&Default::default());
-        cpass.set_pipeline(pipeline);
-        cpass.set_bind_group(0, &bind_group, &[]);
-        cpass.dispatch_workgroups(w.div_ceil(WORKGROUP), h.div_ceil(WORKGROUP), 1);
+                    size: (u32, u32)| {
+        pipelines.encode(
+            device,
+            &mut encoder,
+            pipeline,
+            [src_a, src_b, dst],
+            params,
+            size,
+        );
     };
     let p = pipelines;
 
@@ -432,8 +424,7 @@ fn build_textures(
     let tone_passes = if need == GuidedNeed::All {
         let tone = divided(fine, TB_FINE_DIV);
         let broad = divided(fine, TB_BROAD_DIV);
-        let half = divided(fine, HZ_DIV);
-        let half_coarse = divided(half, GF_COARSE_DIV);
+        let half = haze_grid(width, height);
 
         let (tone_base, moments) = make_texture("GF Moments / Tone Base", fine);
         let blurred = make_view("GF Tonal Coeffs", fine);
@@ -443,10 +434,6 @@ fn build_textures(
         let tb_coarse = make_view("Tone Base Coarse", broad);
         let tb_wide = make_view("Tone Base Wide", broad);
         let tb_fit = make_view("Tone Base Fit", broad);
-        let hz_a = make_view("Haze Ping", half);
-        let hz_b = make_view("Haze Pong", half);
-        let hz_coarse = make_view("Haze Coarse", half_coarse);
-        let (haze, haze_view) = make_texture("Haze Coeffs", half);
         let (airlight, airlight_view) = make_texture("Haze Airlight", (AIRLIGHT_TEXELS, 1));
 
         let params_tb_fine = make_params(TB_FINE_RADIUS, TB_FINE_RANGE, TB_FINE_DIV);
@@ -464,48 +451,15 @@ fn build_textures(
         pass(&p.blur_h, &ab, &ab, &tmp, &params_tonal, fine);
         pass(&p.blur_v, &tmp, &tmp, &blurred, &params_tonal, fine);
 
-        // Dehaze: the airlight from the brightest dark channel, then the haze veil as an
-        // edge-aware guided filter of the dark channel's opening.
-        pass(
-            &p.hz_downsample,
+        let haze = encode_haze(
+            device,
+            p,
+            &mut pass,
             input,
-            input,
-            &hz_a,
-            &params_hz_patch,
             half,
-        );
-        pass(
-            &p.box_down,
-            &hz_a,
-            &hz_a,
-            &hz_coarse,
-            &params_hz_patch,
-            half_coarse,
-        );
-        pass(
-            &p.hz_airlight,
-            &hz_coarse,
-            &hz_coarse,
             &airlight_view,
-            &params_hz_patch,
-            (1, 1),
+            [&params_hz_patch, &params_hz_gf],
         );
-        pass(
-            &p.hz_min_h,
-            &hz_a,
-            &airlight_view,
-            &hz_b,
-            &params_hz_patch,
-            half,
-        );
-        pass(&p.hz_min_v, &hz_b, &hz_b, &hz_a, &params_hz_patch, half);
-        pass(&p.hz_max_h, &hz_a, &hz_a, &hz_b, &params_hz_patch, half);
-        pass(&p.hz_max_v, &hz_b, &hz_b, &hz_a, &params_hz_patch, half);
-        pass(&p.blur_h, &hz_a, &hz_a, &hz_b, &params_hz_gf, half);
-        pass(&p.blur_v, &hz_b, &hz_b, &hz_a, &params_hz_gf, half);
-        pass(&p.hz_coeffs, &hz_a, &hz_a, &hz_b, &params_hz_gf, half);
-        pass(&p.blur_h, &hz_b, &hz_b, &hz_a, &params_hz_gf, half);
-        pass(&p.blur_v, &hz_a, &hz_a, &haze_view, &params_hz_gf, half);
 
         // Tone base: a bilateral fine level on the half grid, refined at full grid, its broad
         // fit, tone guide, white level, key and clipped areas, stamped into one texture.
@@ -675,6 +629,154 @@ fn build_textures(
         coeffs,
         tone: tone_passes.map(|(textures, _)| textures),
     }
+}
+
+/// The half grid Dehaze measures its haze on, for a `width` × `height` input.
+pub fn haze_grid(width: u32, height: u32) -> (u32, u32) {
+    divided(fine_size(width, height), HZ_DIV)
+}
+
+/// Dehaze version 2's haze (decision 22): the haze passes on `probe`, the picture before
+/// positive Dehaze on the [`haze_grid`] of a `size` input (display-encoded), with the radii
+/// of that input. The veil in z, the airlight in w, both in linear display light; read at
+/// [`DISPLAY_HAZE_BINDING`].
+pub fn build_display_haze(
+    context: &GpuContext,
+    pipelines: &GuidedFilterPipelines,
+    probe: &wgpu::TextureView,
+    (width, height): (u32, u32),
+) -> wgpu::TextureView {
+    let device = &context.device;
+    let fine = fine_size(width, height);
+    let fine_short = fine.0.min(fine.1);
+    let params =
+        |base_radius: f32| guided_params(device, base_radius, HZ_GF_EPS, HZ_DIV, fine_short, 0);
+    let (patch, blur) = (params(HZ_PATCH_RADIUS), params(HZ_GF_RADIUS));
+    let (_, airlight) = guided_texture(device, "Display Haze Airlight", (AIRLIGHT_TEXELS, 1));
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("Display Haze Encoder"),
+    });
+    let mut pass = |pipeline: &wgpu::ComputePipeline,
+                    src_a: &wgpu::TextureView,
+                    src_b: &wgpu::TextureView,
+                    dst: &wgpu::TextureView,
+                    params: &wgpu::Buffer,
+                    size: (u32, u32)| {
+        pipelines.encode(
+            device,
+            &mut encoder,
+            pipeline,
+            [src_a, src_b, dst],
+            params,
+            size,
+        );
+    };
+    let haze = encode_haze(
+        device,
+        pipelines,
+        &mut pass,
+        probe,
+        haze_grid(width, height),
+        &airlight,
+        [&patch, &blur],
+    );
+    context.queue.submit(Some(encoder.finish()));
+    haze.create_view(&Default::default())
+}
+
+/// Dehaze's haze passes on `input`: the airlight from the brightest dark channel into
+/// `airlight` (texels 0 and 1), then on the grid `half` the dark channel's opening and the
+/// haze veil, an edge-aware guided filter of it (`hz_coeffs`), returned. `params`: the patch
+/// and the blur passes' parameters.
+fn encode_haze(
+    device: &wgpu::Device,
+    p: &GuidedFilterPipelines,
+    pass: &mut impl FnMut(
+        &wgpu::ComputePipeline,
+        &wgpu::TextureView,
+        &wgpu::TextureView,
+        &wgpu::TextureView,
+        &wgpu::Buffer,
+        (u32, u32),
+    ),
+    input: &wgpu::TextureView,
+    half: (u32, u32),
+    airlight: &wgpu::TextureView,
+    [patch, blur]: [&wgpu::Buffer; 2],
+) -> wgpu::Texture {
+    let half_coarse = divided(half, GF_COARSE_DIV);
+    let (_, hz_a) = guided_texture(device, "Haze Ping", half);
+    let (_, hz_b) = guided_texture(device, "Haze Pong", half);
+    let (_, hz_coarse) = guided_texture(device, "Haze Coarse", half_coarse);
+    let (haze, haze_view) = guided_texture(device, "Haze Coeffs", half);
+    pass(&p.hz_downsample, input, input, &hz_a, patch, half);
+    pass(&p.box_down, &hz_a, &hz_a, &hz_coarse, patch, half_coarse);
+    pass(
+        &p.hz_airlight,
+        &hz_coarse,
+        &hz_coarse,
+        airlight,
+        patch,
+        (1, 1),
+    );
+    pass(&p.hz_min_h, &hz_a, airlight, &hz_b, patch, half);
+    pass(&p.hz_min_v, &hz_b, &hz_b, &hz_a, patch, half);
+    pass(&p.hz_max_h, &hz_a, &hz_a, &hz_b, patch, half);
+    pass(&p.hz_max_v, &hz_b, &hz_b, &hz_a, patch, half);
+    pass(&p.blur_h, &hz_a, &hz_a, &hz_b, blur, half);
+    pass(&p.blur_v, &hz_b, &hz_b, &hz_a, blur, half);
+    pass(&p.hz_coeffs, &hz_a, airlight, &hz_b, blur, half);
+    pass(&p.blur_h, &hz_b, &hz_b, &hz_a, blur, half);
+    pass(&p.blur_v, &hz_a, &hz_a, &haze_view, blur, half);
+    haze
+}
+
+/// A guided-filter texture of `size` and its view.
+fn guided_texture(
+    device: &wgpu::Device,
+    label: &'static str,
+    (width, height): (u32, u32),
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        // COPY_SRC: the tests read the results back.
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::STORAGE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    (texture, view)
+}
+
+/// A pass's parameters: `base_radius` scaled as [`scaled_radius`] does.
+fn guided_params(
+    device: &wgpu::Device,
+    base_radius: f32,
+    eps: f32,
+    div: u32,
+    fine_short: u32,
+    is_raw: u32,
+) -> wgpu::Buffer {
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Guided Filter Params"),
+        contents: bytemuck::bytes_of(&GfParams {
+            radius: scaled_radius(base_radius, fine_short, div as f32),
+            is_raw,
+            eps,
+            _pad: 0.0,
+        }),
+        usage: wgpu::BufferUsages::UNIFORM,
+    })
 }
 
 #[cfg(test)]

@@ -17,10 +17,10 @@ const PRESET_SETTING_UNITS = Object.values(ADJUSTMENT_GROUPS).flat().flatMap(pre
 
 /**
  * Keys that only say how another value is set, so they are not an edit on their own: Reset sets
- * the aspect ratio to the photo's own, every new edit carries the current lens correction
- * version, and the curve mode only picks which curve is shown.
+ * the aspect ratio to the photo's own, every new edit carries the current lens correction and
+ * Dehaze versions, and the curve mode only picks which curve is shown.
  */
-const NOT_AN_EDIT_ALONE = new Set(['aspectRatio', 'curveMode', 'lensCorrectionVersion']);
+const NOT_AN_EDIT_ALONE = new Set(['aspectRatio', 'curveMode', 'lensCorrectionVersion', 'dehazeVersion']);
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 

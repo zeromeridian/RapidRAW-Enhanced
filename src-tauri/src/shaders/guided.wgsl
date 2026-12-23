@@ -635,5 +635,8 @@ fn hz_coeffs(@builtin(global_invocation_id) id: vec3<u32>) {
     let covariance = m.w - m.x * m.z;
     let a = covariance / (variance + params.eps);
     let b = m.z - a * m.x;
-    textureStore(dst, id.xy, vec4<f32>(a, b, 0.0, 0.0));
+    // z: the dark channel's opening, blurred (twice, after the next blur), Dehaze version 2's
+    // smooth veil; w: the airlight's luma (`src_b`, `hz_airlight`), the same everywhere.
+    let air = textureLoad(src_b, vec2<i32>(0, 0), 0).w;
+    textureStore(dst, id.xy, vec4<f32>(a, b, m.z, air));
 }

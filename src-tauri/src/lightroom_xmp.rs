@@ -8,6 +8,7 @@ use quick_xml::events::Event;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::dehaze::DehazeVersion;
 use crate::file_management::{parse_virtual_path, resolve_xmp_path};
 use crate::formats::is_raw_file;
 use crate::image_processing::{EV_SHIFT_SCALE, ImageMetadata};
@@ -1074,6 +1075,10 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             "The Lightroom profile \"{name}\" was imported as its tone curve and settings; its colors cannot be reproduced."
         ));
     }
+    // Lightroom's Dehaze is matched by version 2 (Plan item 161 decision 18).
+    if parsed.settings.contains("Dehaze") || translation.patch.get("dehaze").is_some() {
+        DehazeVersion::upgrade(&mut translation.patch);
+    }
 
     translation
 }
@@ -1340,10 +1345,10 @@ pub fn apply_approved_lightroom_xmp_edits(
 #[cfg(test)]
 mod tests {
     use super::{
-        BLACKS_RESPONSE, CLARITY_RESPONSE, HIGHLIGHTS_RESPONSE, HSL_LUMINANCE_RESPONSES,
-        ImportTarget, LightroomImportApproval, TEXTURE_RESPONSE, Translation, WHITES_RESPONSE,
-        apply_approved_lightroom_xmp_edits, merge_patch, parse_xmp, preset_adjustments,
-        preview_lightroom_xmp_edits, translate,
+        BLACKS_RESPONSE, CLARITY_RESPONSE, DehazeVersion, HIGHLIGHTS_RESPONSE,
+        HSL_LUMINANCE_RESPONSES, ImportTarget, LightroomImportApproval, TEXTURE_RESPONSE,
+        Translation, WHITES_RESPONSE, apply_approved_lightroom_xmp_edits, merge_patch, parse_xmp,
+        preset_adjustments, preview_lightroom_xmp_edits, translate,
     };
     use crate::image_processing::ImageMetadata;
     use crate::lightroom_curves::{LightroomSpline, region_curve, this_is_raw_curve};
@@ -1434,6 +1439,23 @@ mod tests {
         assert_eq!(translation.patch["temperature"], json!(12.0));
         assert_eq!(translation.patch["tint"], json!(-3.0));
         assert!(translation.patch.get("whiteBalanceVersion").is_none());
+    }
+
+    /// Lightroom's Dehaze imports onto version 2, also over a version 1 Dehaze with the same
+    /// value; an edit without Dehaze keeps its version (decision 18).
+    #[test]
+    fn lightroom_dehaze_imports_onto_version_2() {
+        let parsed = parse_xmp(&SAMPLE_XMP.replace(
+            "crs:Temperature=\"5350\"",
+            "crs:Temperature=\"5350\" crs:Dehaze=\"+20\"",
+        ))
+        .unwrap();
+        for current in [json!({}), json!({ "dehaze": 20.0 })] {
+            let translation = translate(&parsed, &current, RAW);
+            assert_eq!(translation.patch[DehazeVersion::KEY], json!(2));
+        }
+        let without = translate(&parse_xmp(SAMPLE_XMP).unwrap(), &json!({}), RAW);
+        assert!(without.patch.get(DehazeVersion::KEY).is_none());
     }
 
     /// Lightroom Classic layout for an image using the Adobe Monochrome

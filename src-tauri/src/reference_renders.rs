@@ -605,7 +605,8 @@ mod tests {
     /// (`images/tone-sweeps/`, from `tone_slider_sweeps`) and in Lightroom Classic
     /// (`lightroom_sweep_exports`), each against its own plain picture, so the apps' different
     /// base renderings drop out. Prints a table per photo, skipping settings with no Lightroom
-    /// Classic export; needs no GPU.
+    /// Classic export, with the `LocalMeasures` changes too for a local-contrast slider (detail
+    /// between each pair of `DETAIL_RADII`, colourfulness); needs no GPU.
     /// Run: `cargo test tone_sweep_responses -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs the tone sweeps and the Lightroom Classic exports in images/"]
@@ -618,7 +619,16 @@ mod tests {
             _ => open_rgb8(&lightroom(stem, label).expect("a Lightroom Classic export")),
         };
         let cell = |change: Option<f64>| change.map_or("–".to_string(), |c| format!("{c:+.1}"));
-        let bands: Vec<_> = TONE_BANDS.iter().map(|(name, _)| *name).collect();
+        let mut columns: Vec<String> = TONE_BANDS
+            .iter()
+            .map(|(name, _)| name.to_string())
+            .collect();
+        columns.extend(
+            DETAIL_RADII
+                .windows(2)
+                .map(|pair| format!("detail {}–{} px", pair[0], pair[1])),
+        );
+        columns.push("colourfulness".to_string());
 
         for name in TONE_SWEEP_PHOTOS {
             let stem = stem_of(name);
@@ -626,9 +636,13 @@ mod tests {
                 ("TIR", open("TIR", &stem, "plain")),
                 ("LrC", open("LrC", &stem, "plain")),
             ];
-            eprintln!("\n{stem}: mean luma change in levels, by tone band of the plain picture");
-            eprintln!("| Slider | App | {} |", bands.join(" | "));
-            eprintln!("|---|---|{}", "---|".repeat(bands.len()));
+            let plain_locals = plains.each_ref().map(|(_, plain)| local_measures(plain));
+            eprintln!(
+                "\n{stem}: mean luma change in levels, by tone band of the plain picture; for a \
+                 local-contrast slider detail and colourfulness change in percent"
+            );
+            eprintln!("| Slider | App | {} |", columns.join(" | "));
+            eprintln!("|---|---|{}", "---|".repeat(columns.len()));
             for (app, plain) in &plains {
                 let shares = tone_response(plain, plain).map(|(share, _)| share);
                 let shares: Vec<_> = shares
@@ -641,18 +655,661 @@ mod tests {
                 if lightroom(&stem, &label).is_none() {
                     continue;
                 }
-                for (app, plain) in &plains {
+                let local = TONE_SWEEP_SLIDERS
+                    .iter()
+                    .any(|slider| slider.detail && label.starts_with(slider.key));
+                for ((app, plain), plain_local) in plains.iter().zip(&plain_locals) {
                     let edited = open(app, &stem, &label);
                     assert_eq!(
                         plain.dimensions(),
                         edited.dimensions(),
                         "{app} {stem} {label}: size differs from its plain picture"
                     );
-                    let changes: Vec<_> = tone_response(plain, &edited)
+                    let mut cells: Vec<_> = tone_response(plain, &edited)
                         .iter()
                         .map(|(_, change)| cell(*change))
                         .collect();
-                    eprintln!("| {label} | {app} | {} |", changes.join(" | "));
+                    if local {
+                        let response = slider_response(plain, Some(plain_local), &edited);
+                        cells.extend(
+                            response[DETAIL_MEASURES.start..COLOURFULNESS_MEASURE.end]
+                                .iter()
+                                .map(|percent| format!("{percent:+.1} %")),
+                        );
+                    }
+                    eprintln!("| {label} | {app} | {} |", cells.join(" | "));
+                }
+            }
+        }
+    }
+
+    /// How a swept slider moves each pixel, in each app against its own plain picture: per
+    /// eighth of the plain picture's luma, the mean luma change in levels, its spread (the
+    /// standard deviation: 0 for a pure tone curve, larger the more the change depends on the
+    /// surroundings) and the colourfulness ratio (channel spread after / before). For a
+    /// method review (Plan item 161, Dehaze option C); the slider is `SWEEP_SLIDER`
+    /// (default `dehaze`), needs no GPU.
+    /// Run: `cargo test sweep_pixel_maps -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the tone sweeps and the Lightroom Classic exports in images/"]
+    fn sweep_pixel_maps() {
+        const BINS: usize = 8;
+        let slider = std::env::var("SWEEP_SLIDER").unwrap_or_else(|_| "dehaze".to_string());
+        let exports = lightroom_sweep_exports();
+        let open = |app: &str, stem: &str, label: &str| match app {
+            "TIR" => open_rgb8(&tir_sweep_file(stem, label)),
+            _ => open_rgb8(&exports[&(stem.to_string(), label.to_string())]),
+        };
+        let spread = |p: [f64; 3]| {
+            p.iter().cloned().fold(f64::MIN, f64::max) - p.iter().cloned().fold(f64::MAX, f64::min)
+        };
+
+        for name in TONE_SWEEP_PHOTOS {
+            let stem = stem_of(name);
+            for value in ["-100", "-50", "+50", "+100"] {
+                let label = format!("{slider}{value}");
+                if !exports.contains_key(&(stem.clone(), label.clone())) {
+                    continue;
+                }
+                eprintln!("\n{stem} {label}: luma change / spread / colour ratio by plain luma");
+                eprintln!("| Plain luma | LrC | TIR |");
+                eprintln!("|---|---|---|");
+                let maps = ["LrC", "TIR"].map(|app| {
+                    let (plain, edited) = (open(app, &stem, "plain"), open(app, &stem, &label));
+                    let mut bins = [(0u64, 0f64, 0f64, 0f64, 0f64); BINS];
+                    for (before, after) in plain.pixels().zip(edited.pixels()) {
+                        let (before, after) = (before.0.map(f64::from), after.0.map(f64::from));
+                        let level = luma(before);
+                        let bin = ((level / 256.0 * BINS as f64) as usize).min(BINS - 1);
+                        let change = luma(after) - level;
+                        let entry = &mut bins[bin];
+                        entry.0 += 1;
+                        entry.1 += change;
+                        entry.2 += change * change;
+                        entry.3 += spread(before);
+                        entry.4 += spread(after);
+                    }
+                    bins.map(|(count, sum, squares, colour_before, colour_after)| {
+                        if count < 100 {
+                            return "–".to_string();
+                        }
+                        let n = count as f64;
+                        let mean = sum / n;
+                        let deviation = (squares / n - mean * mean).max(0.0).sqrt();
+                        let ratio = if colour_before > 0.0 {
+                            colour_after / colour_before
+                        } else {
+                            1.0
+                        };
+                        format!("{mean:+.0} / {deviation:.0} / ×{ratio:.2}")
+                    })
+                });
+                for (bin, (first, second)) in maps[0].iter().zip(&maps[1]).enumerate() {
+                    let (low, high) = (bin * 256 / BINS, (bin + 1) * 256 / BINS - 1);
+                    eprintln!("| {low}–{high} | {first} | {second} |");
+                }
+            }
+        }
+    }
+
+    /// Dehaze option C, step 1 (Plan item 161, decision 15): a model of a Dehaze that also acts
+    /// on clear photos, as Lightroom Classic's does, applied to a finished picture so it can be
+    /// fitted on the CPU before the shader changes. Values in 8-bit levels.
+    #[derive(Clone, Copy, Debug)]
+    enum DehazeModel {
+        /// Positive Dehaze: the dark channel prior without guards. A pixel's haze is the box
+        /// mean of its dark channel against the airlight (`DehazeInputs::dark`), its
+        /// transmission `1 − strength × haze` (at least `DEHAZE_MODEL_T_MIN`), and the haze
+        /// model `A + (I − A) / t` removes it: bright, low-contrast areas count as hazy and
+        /// change most, dark areas least.
+        DarkChannel { strength: f64 },
+        /// Negative Dehaze: each pixel's luma moves by `flatten` (0–1) towards the local luma
+        /// (`DehazeInputs::local_luma`), which removes detail but keeps tone, then the result
+        /// blends by `amount` towards a flat mist of luma `level` (0–1), tinted by `tint` (0–1)
+        /// towards the picture's mean colour.
+        Mist {
+            level: f64,
+            tint: f64,
+            flatten: f64,
+            amount: f64,
+        },
+    }
+
+    /// The least transmission `DehazeModel::DarkChannel` uses.
+    const DEHAZE_MODEL_T_MIN: f64 = 0.1;
+
+    /// What `apply_dehaze_model` reads of the plain picture, per pixel where a slice.
+    struct DehazeInputs<'a> {
+        /// The box mean of luma (for `Mist`).
+        local_luma: &'a [f64],
+        /// The box mean of the dark channel against `airlight`, 0–1 (for `DarkChannel`).
+        dark: &'a [f64],
+        airlight: [f64; 3],
+        /// `DarkChannel` changes only channels below the airlight, as `clear_haze_v2` does.
+        below_air_only: bool,
+        mean_colour: [f64; 3],
+    }
+
+    /// The airlight of `image`: the mean colour of its pixels whose dark channel (smallest
+    /// channel) is in the top 0.1 %, as the dark channel prior estimates it.
+    fn dehaze_airlight(image: &RgbImage) -> [f64; 3] {
+        let mut pixels: Vec<[f64; 3]> = image.pixels().map(|p| p.0.map(f64::from)).collect();
+        let darkest = |p: &[f64; 3]| p[0].min(p[1]).min(p[2]);
+        pixels.sort_by(|a, b| darkest(b).total_cmp(&darkest(a)));
+        let top = &pixels[..(pixels.len() / 1000).max(1)];
+        let n = top.len() as f64;
+        std::array::from_fn(|c| (top.iter().map(|p| p[c]).sum::<f64>() / n).max(1.0))
+    }
+
+    /// Each pixel's dark channel against `airlight` (its smallest channel ratio, 0–1).
+    fn dehaze_dark_channel(image: &RgbImage, airlight: [f64; 3]) -> Vec<f64> {
+        image
+            .pixels()
+            .map(|p| {
+                (0..3)
+                    .map(|c| f64::from(p.0[c]) / airlight[c])
+                    .fold(f64::MAX, f64::min)
+                    .min(1.0)
+            })
+            .collect()
+    }
+
+    /// The shader's `HZ_GUIDE_GAMMA`, with which `clear_haze_v2` encodes its veil.
+    const DEHAZE_SHADER_GAMMA: f64 = 0.4545;
+    /// The share of pixels, those with the brightest darkest channel, whose mean colour is
+    /// the shader's airlight (`HZ_TOP_SHARE` in `guided.wgsl`).
+    const DEHAZE_SHADER_TOP_SHARE: f64 = 0.003;
+
+    /// Dehaze version 2's airlight as the shader measures it on the picture before Dehaze
+    /// (`hz_airlight`): the luma of the mean linear colour of the pixels whose darkest
+    /// channel is in the top `DEHAZE_SHADER_TOP_SHARE`, and each pixel's dark channel (its
+    /// darkest linear channel) against it, 0–1.
+    fn dehaze_shader_airlight(image: &RgbImage) -> (f64, Vec<f64>) {
+        let linear: Vec<[f64; 3]> = image
+            .pixels()
+            .map(|p| {
+                p.0.map(|c| f64::from(crate::zone_tint::srgb_to_linear(f32::from(c) / 255.0)))
+            })
+            .collect();
+        let darkest = |p: &[f64; 3]| p[0].min(p[1]).min(p[2]);
+        let mut sorted = linear.clone();
+        sorted.sort_by(|a, b| darkest(b).total_cmp(&darkest(a)));
+        let top = &sorted[..((sorted.len() as f64 * DEHAZE_SHADER_TOP_SHARE) as usize).max(1)];
+        let mean: [f64; 3] =
+            std::array::from_fn(|c| top.iter().map(|p| p[c]).sum::<f64>() / top.len() as f64);
+        let air = luma(mean).max(1.0e-6);
+        let dark = linear.iter().map(|p| (darkest(p) / air).min(1.0)).collect();
+        (air, dark)
+    }
+
+    /// Dehaze version 2's veil as the shader makes it (`hz_*` in `guided.wgsl`), from `dark`
+    /// (`dehaze_shader_airlight`, linear) of a `width` × `height` picture: the dark channel's
+    /// opening (`HZ_PATCH_RADIUS`), blurred twice (`HZ_GF_RADIUS`; box means for the
+    /// shader's Gaussian blurs), encoded as `clear_haze_v2` reads it.
+    fn dehaze_shader_veil(dark: &[f64], width: usize, height: usize) -> Vec<f64> {
+        use crate::guided_filter::{GF_SHORT_EDGE, HZ_GF_RADIUS, HZ_PATCH_RADIUS};
+        let scaled = |radius: f32| {
+            (f64::from(radius) * width.min(height) as f64 / f64::from(GF_SHORT_EDGE)).round()
+                as usize
+        };
+        let (patch, wide) = (scaled(HZ_PATCH_RADIUS), scaled(HZ_GF_RADIUS));
+        // A square minimum (or maximum) filter of `patch`, one direction at a time.
+        let morph = |values: &[f64], pick: fn(f64, f64) -> f64| {
+            let pass = |values: &[f64], horizontal: bool| -> Vec<f64> {
+                let (along, across) = if horizontal {
+                    (width, height)
+                } else {
+                    (height, width)
+                };
+                let at = |a: usize, c: usize| {
+                    if horizontal {
+                        c * width + a
+                    } else {
+                        a * width + c
+                    }
+                };
+                let mut out = vec![0.0; values.len()];
+                for c in 0..across {
+                    for a in 0..along {
+                        let window = a.saturating_sub(patch)..=(a + patch).min(along - 1);
+                        out[at(a, c)] = window.map(|w| values[at(w, c)]).reduce(pick).unwrap();
+                    }
+                }
+                out
+            };
+            pass(&pass(values, true), false)
+        };
+        let opened = morph(&morph(dark, f64::min), f64::max);
+        let blurred = box_mean(&opened, width, height, wide);
+        box_mean(&blurred, width, height, wide)
+            .iter()
+            .map(|d| d.powf(DEHAZE_SHADER_GAMMA))
+            .collect()
+    }
+
+    /// `plain` with `model` applied.
+    fn apply_dehaze_model(plain: &RgbImage, inputs: &DehazeInputs, model: DehazeModel) -> RgbImage {
+        let mean_luma = luma(inputs.mean_colour).max(1.0);
+        let tinted = |tint: f64| {
+            inputs
+                .mean_colour
+                .map(|c| 1.0 - tint + tint * c / mean_luma)
+        };
+        let mut out = plain.clone();
+        for (index, pixel) in out.pixels_mut().enumerate() {
+            let before = pixel.0.map(f64::from);
+            let after: [f64; 3] = match model {
+                DehazeModel::DarkChannel { strength } => {
+                    let t = (1.0 - strength * inputs.dark[index]).max(DEHAZE_MODEL_T_MIN);
+                    std::array::from_fn(|c| {
+                        let above_air = before[c] - inputs.airlight[c];
+                        let moved = if inputs.below_air_only {
+                            above_air.min(0.0)
+                        } else {
+                            above_air
+                        };
+                        before[c] + (1.0 / t - 1.0) * moved
+                    })
+                }
+                DehazeModel::Mist {
+                    level,
+                    tint,
+                    flatten,
+                    amount,
+                } => {
+                    let shift = flatten * (inputs.local_luma[index] - luma(before));
+                    let mist = tinted(tint).map(|c| c * 255.0 * level);
+                    std::array::from_fn(|c| {
+                        let flat = before[c] + shift;
+                        flat + amount * (mist[c] - flat)
+                    })
+                }
+            };
+            pixel.0 = after.map(|channel| channel.round().clamp(0.0, 255.0) as u8);
+        }
+        out
+    }
+
+    #[test]
+    fn the_dehaze_model_keeps_the_picture_at_rest_and_reaches_its_ends() {
+        let plain = RgbImage::from_fn(8, 8, |x, y| {
+            image::Rgb([(x * 30) as u8, (y * 30) as u8, 90])
+        });
+        let local = vec![100.0; 64];
+        // The only top-0.1 % pixel: the first whose smallest channel is the largest (90).
+        let airlight = dehaze_airlight(&plain);
+        assert_eq!(airlight, [90.0; 3]);
+        let dark = dehaze_dark_channel(&plain, airlight);
+        let mut inputs = DehazeInputs {
+            local_luma: &local,
+            dark: &dark,
+            airlight,
+            below_air_only: false,
+            mean_colour: [105.0, 105.0, 90.0],
+        };
+        let applied = |model| apply_dehaze_model(&plain, &inputs, model);
+        assert_eq!(applied(DehazeModel::DarkChannel { strength: 0.0 }), plain);
+        let mist = |flatten, amount| DehazeModel::Mist {
+            level: 1.0,
+            tint: 0.0,
+            flatten,
+            amount,
+        };
+        assert_eq!(applied(mist(0.0, 0.0)), plain);
+        assert!(applied(mist(0.5, 1.0)).pixels().all(|p| p.0 == [255; 3]));
+        // Flattening fully moves a pixel's luma to the local luma and keeps its colour
+        // differences: [90, 90, 90] becomes [100, 100, 100].
+        assert_eq!(applied(mist(1.0, 0.0)).get_pixel(3, 3).0, [100; 3]);
+        // Removing haze darkens a hazy pixel below the airlight ([60, 60, 90]: haze 2/3,
+        // transmission 0.4, so 90 + (60 − 90) / 0.4 = 15) and leaves one without haze alone.
+        let cleared = applied(DehazeModel::DarkChannel { strength: 0.9 });
+        assert_eq!(cleared.get_pixel(2, 2).0, [15, 15, 90]);
+        assert_eq!(cleared.get_pixel(0, 0).0, plain.get_pixel(0, 0).0);
+        // A channel above the airlight brightens ([120, 60, 90]: 90 + 30 / 0.4 = 165), unless
+        // only channels below it change, as in the shader.
+        assert_eq!(cleared.get_pixel(4, 2).0, [165, 15, 90]);
+        inputs.below_air_only = true;
+        let shader_cleared =
+            apply_dehaze_model(&plain, &inputs, DehazeModel::DarkChannel { strength: 0.9 });
+        assert_eq!(shader_cleared.get_pixel(4, 2).0, [120, 15, 90]);
+    }
+
+    /// Dehaze option C, step 1: fits `DehazeModel` to Lightroom Classic's Dehaze exports of
+    /// the tone sweep photos, applied to ThisIsRAW's plain renders, both at half size for speed,
+    /// each against its own app's plain picture, by tone, detail and colourfulness together
+    /// (`slider_weights`). For each dark channel radius (positive) and each mist radius,
+    /// level, follow and tint (negative) it finds the best strength or amount per Lightroom
+    /// value, and prints the best settings with their misses beside ThisIsRAW's own Dehaze at
+    /// Lightroom's value, measured the same way. Needs no GPU.
+    /// Run: `cargo test --lib dehaze_model_fit -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the tone sweeps and the Lightroom Classic exports in images/"]
+    fn dehaze_model_fit() {
+        use rayon::prelude::*;
+
+        /// Box mean radii of the fields; `None`: the shader, its veil (`dehaze_shader_veil`)
+        /// and airlight (`dehaze_shader_airlight`), positive Dehaze only.
+        const RADII: [Option<usize>; 5] = [None, Some(2), Some(8), Some(32), Some(128)];
+        const LEVELS: [f64; 2] = [0.9, 1.0];
+
+        /// A `RADII` index, the total miss, and the best model per Lightroom value with its
+        /// miss.
+        type Fit = (usize, f64, Vec<(DehazeModel, f64)>);
+        /// The settings `fit` searched (`radius` and the model's fixed parts) and the
+        /// strengths it fitted per value.
+        fn described(radius: usize, model: DehazeModel) -> (String, String) {
+            match model {
+                DehazeModel::DarkChannel { strength } => (
+                    match RADII[radius] {
+                        Some(radius) => format!("dark channel radius {radius} px"),
+                        None => "the shader".to_string(),
+                    },
+                    format!("{strength:.3}"),
+                ),
+                DehazeModel::Mist {
+                    level,
+                    tint,
+                    flatten,
+                    amount,
+                } => (
+                    format!(
+                        "radius {} px, level {level}, tint {tint}",
+                        RADII[radius].unwrap_or_default()
+                    ),
+                    format!("{flatten:.1} + {amount:.3}"),
+                ),
+            }
+        }
+
+        struct Photo {
+            stem: String,
+            plain: RgbImage,
+            local: LocalMeasures,
+            weights: Vec<f64>,
+            lightroom: Vec<(i32, Response)>,
+            luma: Vec<f64>,
+            mean_colour: [f64; 3],
+            airlight: [f64; 3],
+            /// Each pixel's dark channel against `airlight`, before the box mean.
+            dark: Vec<f64>,
+            /// The airlight and the dark channel as the shader measures them
+            /// (`dehaze_shader_airlight`).
+            shader_air: f64,
+            shader_dark: Vec<f64>,
+            /// ThisIsRAW's own Dehaze at each Lightroom value, at half size.
+            own: Vec<(i32, Response)>,
+        }
+
+        let exports = lightroom_sweep_exports();
+        let half = |image: RgbImage| {
+            let (width, height) = (image.width() / 2, image.height() / 2);
+            image::imageops::resize(&image, width, height, FilterType::Triangle)
+        };
+        let values: Vec<i32> = [-100, -50, -25, 25, 50, 100].to_vec();
+        let photos: Vec<Photo> = TONE_SWEEP_PHOTOS
+            .iter()
+            .filter_map(|name| {
+                let stem = stem_of(name);
+                let lightroom_plain =
+                    half(open_rgb8(exports.get(&(stem.clone(), "plain".into()))?));
+                let plain = half(open_rgb8(&tir_sweep_file(&stem, "plain")));
+                let lightroom_local = local_measures(&lightroom_plain);
+                let local = local_measures(&plain);
+                let response_of = |base: &RgbImage, base_local: &LocalMeasures, file: &Path| {
+                    slider_response(base, Some(base_local), &half(open_rgb8(file)))
+                };
+                let lightroom = values
+                    .iter()
+                    .filter_map(|value| {
+                        let file = exports.get(&(stem.clone(), format!("dehaze{value:+}")))?;
+                        Some((
+                            *value,
+                            response_of(&lightroom_plain, &lightroom_local, file),
+                        ))
+                    })
+                    .collect();
+                let own = values
+                    .iter()
+                    .map(|value| {
+                        let file = tir_sweep_file(&stem, &format!("dehaze{value:+}"));
+                        (*value, response_of(&plain, &local, &file))
+                    })
+                    .collect();
+                let pixels = plain.pixels().len().max(1) as f64;
+                let mean_colour = plain.pixels().fold([0.0; 3], |sum, p| {
+                    std::array::from_fn(|c| sum[c] + f64::from(p.0[c]) / pixels)
+                });
+                let airlight = dehaze_airlight(&plain);
+                let (shader_air, shader_dark) = dehaze_shader_airlight(&plain);
+                Some(Photo {
+                    stem,
+                    weights: slider_weights(&plain, &lightroom_plain, true),
+                    luma: plain.pixels().map(|p| luma(p.0.map(f64::from))).collect(),
+                    dark: dehaze_dark_channel(&plain, airlight),
+                    shader_air,
+                    shader_dark,
+                    plain,
+                    local,
+                    lightroom,
+                    mean_colour,
+                    airlight,
+                    own,
+                })
+            })
+            .collect();
+        assert!(!photos.is_empty(), "no Lightroom Classic Dehaze exports");
+
+        // The weighted root mean square over the photos with that export, of `response`'s
+        // difference from Lightroom's.
+        let miss = |value: i32, response: &dyn Fn(usize, &Photo) -> Response| {
+            let (mut sum, mut weight) = (0.0, 0.0);
+            for (index, photo) in photos.iter().enumerate() {
+                let Some((_, target)) = photo.lightroom.iter().find(|(v, _)| *v == value) else {
+                    continue;
+                };
+                let (s, w) = weighted_squares(
+                    &response(index, photo),
+                    target,
+                    &photo.weights,
+                    &ALL_MEASURES,
+                );
+                sum += s;
+                weight += w;
+            }
+            (sum / weight.max(f64::EPSILON)).sqrt()
+        };
+        let own_miss = |value: i32| {
+            miss(value, &|_, photo: &Photo| {
+                photo
+                    .own
+                    .iter()
+                    .find(|(v, _)| *v == value)
+                    .unwrap()
+                    .1
+                    .clone()
+            })
+        };
+        // Per `RADII` entry, per photo: the box means of luma and of the dark channel (or
+        // the shader's veil).
+        let fields: Vec<Vec<(Vec<f64>, Vec<f64>)>> = RADII
+            .par_iter()
+            .map(|radius| {
+                photos
+                    .iter()
+                    .map(|p| {
+                        let (width, height) = (p.plain.width() as usize, p.plain.height() as usize);
+                        match radius {
+                            Some(radius) => (
+                                box_mean(&p.luma, width, height, *radius),
+                                box_mean(&p.dark, width, height, *radius),
+                            ),
+                            // Positive only: `Mist` never reads its luma.
+                            None => (
+                                p.luma.clone(),
+                                dehaze_shader_veil(&p.shader_dark, width, height),
+                            ),
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        // `model` applied to a photo's plain picture with the fields at `RADII[radius]`.
+        let modelled = |index: usize, photo: &Photo, radius: usize, model: DehazeModel| {
+            let (local_luma, dark) = &fields[radius][index];
+            // The shader's row: its grey airlight, display-encoded, and only below it.
+            let shader = RADII[radius].is_none();
+            let shader_air = 255.0 * photo.shader_air.powf(DEHAZE_SHADER_GAMMA);
+            let inputs = DehazeInputs {
+                local_luma,
+                dark,
+                airlight: if shader {
+                    [shader_air; 3]
+                } else {
+                    photo.airlight
+                },
+                below_air_only: shader,
+                mean_colour: photo.mean_colour,
+            };
+            let rendered = apply_dehaze_model(&photo.plain, &inputs, model);
+            slider_response(&photo.plain, Some(&photo.local), &rendered)
+        };
+        // The best of `candidates` for one Lightroom value, and its miss.
+        let best = |value: i32, radius: usize, candidates: &[DehazeModel]| {
+            candidates
+                .iter()
+                .map(|model| {
+                    let response = |index, photo: &Photo| modelled(index, photo, radius, *model);
+                    (*model, miss(value, &response))
+                })
+                .min_by(|(_, a), (_, b)| a.total_cmp(b))
+                .unwrap()
+        };
+        // For each settings (a `RADII` index and the candidates for it), the best candidate
+        // per Lightroom value in `values`, sorted by their total miss.
+        let fit = |values: &[i32], settings: Vec<(usize, Vec<DehazeModel>)>| {
+            let mut fits: Vec<Fit> = settings
+                .into_par_iter()
+                .map(|(radius, candidates)| {
+                    let per_value: Vec<(DehazeModel, f64)> = values
+                        .iter()
+                        .map(|value| best(*value, radius, &candidates))
+                        .collect();
+                    let total = per_value.iter().map(|(_, m)| m).sum();
+                    (radius, total, per_value)
+                })
+                .collect();
+            fits.sort_by(|(_, a, _), (_, b, _)| a.total_cmp(b));
+            fits
+        };
+
+        let positive: Vec<i32> = values.iter().copied().filter(|v| *v > 0).collect();
+        let negative: Vec<i32> = values.iter().copied().filter(|v| *v < 0).collect();
+        let clear = fit(
+            &positive,
+            (0..RADII.len())
+                .map(|radius| {
+                    let candidates = (1..=40)
+                        .map(|step| DehazeModel::DarkChannel {
+                            strength: f64::from(step) * 0.025,
+                        })
+                        .collect();
+                    (radius, candidates)
+                })
+                .collect(),
+        );
+        let mist = fit(
+            &negative,
+            (0..RADII.len())
+                .filter(|radius| RADII[*radius].is_some())
+                .flat_map(|radius| LEVELS.map(|level| (radius, level)))
+                .map(|(radius, level)| {
+                    let candidates = (0..=8)
+                        .flat_map(|flatten| {
+                            (1..=20).map(move |amount| DehazeModel::Mist {
+                                level,
+                                tint: 0.0,
+                                flatten: f64::from(flatten) * 0.1,
+                                amount: f64::from(amount) * 0.025,
+                            })
+                        })
+                        .collect();
+                    (radius, candidates)
+                })
+                .collect(),
+        );
+
+        let print_fits = |title: &str, values: &[i32], fits: &[Fit]| {
+            let own: Vec<String> = values
+                .iter()
+                .map(|v| format!("{:.1}", own_miss(*v)))
+                .collect();
+            eprintln!(
+                "\n{title}: best model settings (misses in levels and percent, as tone_slider_fit's \"by all\")"
+            );
+            let header: Vec<String> = values
+                .iter()
+                .map(|v| format!("LrC {v:+}: fitted / miss"))
+                .collect();
+            eprintln!("| Settings | Total | {} |", header.join(" | "));
+            eprintln!("|---|---|{}", "---|".repeat(values.len()));
+            eprintln!(
+                "| ThisIsRAW's Dehaze at LrC's value | – | {} |",
+                own.join(" | ")
+            );
+            for (radius, total, per_value) in fits.iter().take(8) {
+                let settings = described(*radius, per_value[0].0).0;
+                let cells: Vec<String> = per_value
+                    .iter()
+                    .map(|(model, miss)| format!("{} / {miss:.1}", described(*radius, *model).1))
+                    .collect();
+                eprintln!("| {settings} | {total:.1} | {} |", cells.join(" | "));
+            }
+        };
+        print_fits("Positive Dehaze (fitted: strength)", &positive, &clear);
+        print_fits(
+            "Negative Dehaze (fitted: flatten + amount)",
+            &negative,
+            &mist,
+        );
+
+        // Each measure of the best settings beside Lightroom's and ThisIsRAW's own, to show
+        // what the model still misses.
+        let mut columns: Vec<String> = TONE_BANDS
+            .iter()
+            .map(|(name, _)| name.to_string())
+            .collect();
+        columns.extend(
+            DETAIL_RADII
+                .windows(2)
+                .map(|pair| format!("detail {}–{} px", pair[0], pair[1])),
+        );
+        columns.push("colourfulness".to_string());
+        eprintln!(
+            "\nThe best settings measure by measure (tone in levels, detail and colourfulness in percent)"
+        );
+        eprintln!("| Photo | LrC | Source | {} |", columns.join(" | "));
+        eprintln!("|---|---|---|{}", "---|".repeat(columns.len()));
+        for (index, photo) in photos.iter().enumerate() {
+            for (value, target) in &photo.lightroom {
+                let (side, (radius, _, per_value)) = if *value > 0 {
+                    (&positive, &clear[0])
+                } else {
+                    (&negative, &mist[0])
+                };
+                let position = side.iter().position(|v| v == value).unwrap();
+                let model_response = modelled(index, photo, *radius, per_value[position].0);
+                let own = &photo.own.iter().find(|(v, _)| v == value).unwrap().1;
+                for (source, response) in [
+                    ("LrC", target),
+                    ("model", &model_response),
+                    ("TIR now", own),
+                ] {
+                    let cells: Vec<String> = response.iter().map(|c| format!("{c:+.0}")).collect();
+                    eprintln!(
+                        "| {} | {value:+} | {source} | {} |",
+                        photo.stem,
+                        cells.join(" | ")
+                    );
                 }
             }
         }
@@ -794,12 +1451,48 @@ mod tests {
                 continue;
             };
             let response = response_at(&picture.tir, value);
-            for index in measures.clone().filter(|index| *index < target.len()) {
-                sum += picture.weights[index] * (response[index] - target[index]).powi(2);
-                weight += picture.weights[index];
-            }
+            let (picture_sum, picture_weight) =
+                weighted_squares(&response, target, &picture.weights, measures);
+            sum += picture_sum;
+            weight += picture_weight;
         }
         (sum / weight.max(f64::EPSILON)).sqrt()
+    }
+
+    /// The `SliderResponses` weights for one photo's plain pictures in the two apps, with the
+    /// detail and colourfulness measures' when `local`.
+    fn slider_weights(tir_plain: &RgbImage, lightroom_plain: &RgbImage, local: bool) -> Vec<f64> {
+        let shares = |plain: &RgbImage| tone_response(plain, plain).map(|(share, _)| share);
+        let mut weights: Vec<f64> = shares(tir_plain)
+            .iter()
+            .zip(shares(lightroom_plain))
+            .map(|(a, b)| a.min(b))
+            .collect();
+        if local {
+            let scale_weight = 1.0 / DETAIL_MEASURES.len() as f64;
+            weights.extend(DETAIL_MEASURES.map(|_| scale_weight));
+            weights.push(1.0);
+        }
+        weights
+    }
+
+    /// The weighted sum of squared differences between `response` and `target` over
+    /// `measures` (those `target` has), and the sum of their weights.
+    fn weighted_squares(
+        response: &[f64],
+        target: &[f64],
+        weights: &[f64],
+        measures: &Range<usize>,
+    ) -> (f64, f64) {
+        measures.clone().filter(|index| *index < target.len()).fold(
+            (0.0, 0.0),
+            |(sum, weight), index| {
+                (
+                    sum + weights[index] * (response[index] - target[index]).powi(2),
+                    weight + weights[index],
+                )
+            },
+        )
     }
 
     /// The whole ThisIsRAW slider value from −100 to 100 that misses Lightroom Classic at
@@ -882,7 +1575,6 @@ mod tests {
     #[ignore = "needs the tone sweeps and the Lightroom Classic exports in images/"]
     fn tone_slider_fit() {
         let exports = lightroom_sweep_exports();
-        let shares = |plain: &RgbImage| tone_response(plain, plain).map(|(share, _)| share);
         for slider in &TONE_SWEEP_SLIDERS {
             let mut photos = Vec::new();
             for name in TONE_SWEEP_PHOTOS {
@@ -920,23 +1612,12 @@ mod tests {
                         Some((*value, response))
                     })
                     .collect();
-                let (tir_shares, lightroom_shares) = (shares(&tir_plain), shares(&lightroom_plain));
-                let mut weights: Vec<f64> = tir_shares
-                    .iter()
-                    .zip(lightroom_shares)
-                    .map(|(a, b)| a.min(b))
-                    .collect();
-                if slider.detail {
-                    let scale_weight = 1.0 / DETAIL_MEASURES.len() as f64;
-                    weights.extend(DETAIL_MEASURES.map(|_| scale_weight));
-                    weights.push(1.0);
-                }
                 photos.push((
                     stem,
                     SliderResponses {
                         tir,
                         lightroom,
-                        weights,
+                        weights: slider_weights(&tir_plain, &lightroom_plain, slider.detail),
                     },
                 ));
             }

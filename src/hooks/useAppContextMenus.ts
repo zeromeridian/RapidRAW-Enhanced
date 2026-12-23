@@ -8,6 +8,7 @@ import {
   CircleStop,
   ClipboardPaste,
   Clock,
+  CloudSun,
   Copy,
   CopyPlus,
   Edit,
@@ -785,6 +786,10 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
             photoCommandOption('upgradeWhiteBalance', finalSelection, {
               label: t('contextMenus.thumbnail.upgradeWhiteBalance', { count: selectionCount }),
               icon: Thermometer,
+            }),
+            photoCommandOption('upgradeDehaze', finalSelection, {
+              label: t('contextMenus.thumbnail.upgradeDehaze', { count: selectionCount }),
+              icon: CloudSun,
             }),
             photoCommandOption('denoise', finalSelection, { label: denoiseLabel, icon: Grip }),
             ...aiBaseTools(t).map(({ icon, label, enable, remove }) => ({

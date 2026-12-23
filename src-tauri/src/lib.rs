@@ -30,6 +30,7 @@ mod color_labels;
 mod colour_profile;
 mod culling;
 mod custom_profile;
+mod dehaze;
 mod demosaic;
 mod denoising;
 mod dng_float_jxl;
@@ -3296,6 +3297,7 @@ pub fn run() {
             lens_correction::get_lens_correction_info,
             file_management::upgrade_lens_correction_for_paths,
             file_management::upgrade_white_balance_for_paths,
+            file_management::upgrade_dehaze_for_paths,
             negative_conversion::preview_negative_conversion,
             negative_conversion::convert_negatives,
             lights_out_cover::set_lights_out_cover,

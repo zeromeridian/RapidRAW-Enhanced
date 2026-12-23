@@ -1,7 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
+import { Info } from 'lucide-react';
 import Slider, { SliderChangeEvent } from '../ui/Slider';
-import { Adjustments, DetailsAdjustment } from '../../utils/adjustments';
+import Text from '../ui/Text';
+import Button from '../ui/Button';
+import { TextVariants } from '../../types/typography';
+import { Adjustments, DEHAZE_VERSION, DetailsAdjustment } from '../../utils/adjustments';
 import { AppSettings, Invokes } from '../ui/AppProperties';
 import AiEffectSection from './AiEffectSection';
 import AdjustmentSlider from './AdjustmentSlider';
@@ -58,6 +62,22 @@ export default function DetailsPanel({
         <AdjustmentTool id="presence">
           <AdjustmentSlider control={DetailsAdjustment.Clarity} {...sliderProps} />
           <AdjustmentSlider control={DetailsAdjustment.Dehaze} {...sliderProps} />
+          {!isForMask && adjustments.dehazeVersion < DEHAZE_VERSION && (
+            <div className="mb-2 p-3 bg-surface rounded-md border border-surface flex flex-col gap-2">
+              <Text as="div" variant={TextVariants.small} className="flex items-center gap-2">
+                <Info size={16} className="shrink-0" />
+                {t('adjustments.details.previousDehaze')}
+              </Text>
+              <Button
+                className="bg-surface text-text-primary w-full"
+                onClick={() =>
+                  setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, dehazeVersion: DEHAZE_VERSION }))
+                }
+              >
+                {t('adjustments.details.useUpdatedDehaze')}
+              </Button>
+            </div>
+          )}
           <AdjustmentSlider control={DetailsAdjustment.Structure} {...sliderProps} />
           {!isForMask && <AdjustmentSlider control={DetailsAdjustment.Centré} {...sliderProps} />}
         </AdjustmentTool>

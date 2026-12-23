@@ -89,7 +89,9 @@ struct GlobalAdjustments {
     white_balance_matrix: mat3x3<f32>,
 
     white_balance_on: u32,
-    _pad_cg2: f32,
+    // The edit's Dehaze: 2 `clear_haze_v2` and `add_mist_v2`, otherwise `apply_dehaze`
+    // (`dehaze.rs`).
+    dehaze_version: u32,
     _pad_cg3: f32,
     // `RenderSource::texel_scale`: how many photo pixels one input pixel spans.
     texel_scale: f32,
@@ -272,6 +274,10 @@ const HSL_RANGES: array<HslRange, 8> = array<HslRange, 8>(
 @group(0) @binding(15) var tone_base_texture: texture_2d<f32>;
 @group(0) @binding(16) var haze_texture: texture_2d<f32>;
 @group(0) @binding(17) var airlight_texture: texture_2d<f32>;
+// Dehaze version 2's haze, measured on the picture before positive Dehaze
+// (`guided_filter::build_display_haze`): the veil in z, the airlight in w, both display
+// light; a placeholder when no positive version 2 Dehaze is set.
+@group(0) @binding(18) var display_haze_texture: texture_2d<f32>;
 
 const LUMA_COEFF = vec3<f32>(0.2126, 0.7152, 0.0722);
 
@@ -1497,6 +1503,56 @@ fn apply_dehaze(color: vec3<f32>, abs_coord: vec2<u32>, local_luma: f32, amount:
     return dehazed * (lift / (1.0 + (lift - 1.0) * rolloff));
 }
 
+// Dehaze version 2 (Plan item 161, option C; `dehaze.rs`). Fitted to Lightroom Classic's
+// Dehaze on clear photos (`dehaze_model_fit` in `reference_renders.rs`), which acts on the
+// finished picture: positive values after the tone mapper (`clear_haze_v2`), negative ones
+// before Exposure in a display-like encoding against the airlight (`add_mist_v2`).
+// Dehaze arrives as slider / `SCALES.dehaze` (750); this makes it slider / 100.
+const HZ2_SLIDER: f32 = 7.5;
+const HZ2_T_MIN: f32 = 0.1;
+// Each strength at slider 25, 50 and 100 (0 at 0, straight between, held past 100).
+// Positive: how much of the haze veil is removed.
+const HZ2_CLEAR: vec3<f32> = vec3<f32>(0.25, 0.575, 0.875);
+// Negative: how far luma moves towards its local level (detail lost), then towards white.
+const HZ2_FLATTEN: vec3<f32> = vec3<f32>(0.0, 0.1, 0.4);
+const HZ2_MIST: vec3<f32> = vec3<f32>(0.1, 0.175, 0.325);
+
+fn hz2_strength(slider: f32, at: vec3<f32>) -> f32 {
+    let v = clamp(slider, 0.0, 1.0);
+    if (v <= 0.25) { return at.x * v / 0.25; }
+    if (v <= 0.5) { return mix(at.x, at.y, (v - 0.25) / 0.25); }
+    return mix(at.y, at.z, (v - 0.5) / 0.5);
+}
+
+// Positive Dehaze (`amount` > 0) on `display`, the picture after the tone mapper: the dark
+// channel prior without version 1's guards, so it also clears clear photos. Transmission
+// `1 − strength × veil` and `A + (I − A) / t` below the airlight darken bright, flat areas
+// most and add detail and colour. The airlight and the veil (the blurred dark channel,
+// without version 1's brightness guide, which darkens a texture's bright pixels more than
+// its dark ones and flattens it) are measured on this same picture without Dehaze
+// (`display_haze_texture`, decision 22): measured in the input's light, Exposure, the tone
+// sliders and the tone mapper moved them away from the picture they clear.
+fn clear_haze_v2(display: vec3<f32>, abs_coord: vec2<u32>, amount: f32) -> vec3<f32> {
+    let haze = sample_gf_tex(display_haze_texture, abs_coord);
+    let air_display = max(linear_to_srgb(vec3<f32>(haze.w)).g, 1.0e-6);
+    let veil = pow(clamp(haze.z, 0.0, 1.0), HZ_GUIDE_GAMMA);
+    let t = max(1.0 - hz2_strength(amount * HZ2_SLIDER, HZ2_CLEAR) * veil, HZ2_T_MIN);
+    return max(display + (1.0 / t - 1.0) * min(display - air_display, vec3<f32>(0.0)), vec3<f32>(0.0));
+}
+
+// Negative Dehaze (`amount` < 0), before Exposure: luma flattened towards the local level
+// (`local_luma`, as `apply_dehaze`), then a white mist, in a display-like encoding against
+// the airlight (`HZ_GUIDE_GAMMA`).
+fn add_mist_v2(color: vec3<f32>, local_luma: f32, amount: f32) -> vec3<f32> {
+    let slider = -amount * HZ2_SLIDER;
+    let air = textureLoad(airlight_texture, vec2<i32>(0, 0), 0).w;
+    let encoded = pow(max(color, vec3<f32>(0.0)) / air, vec3<f32>(HZ_GUIDE_GAMMA));
+    let local = pow(max(local_luma, 0.0) / air, HZ_GUIDE_GAMMA);
+    let flattened = encoded + hz2_strength(slider, HZ2_FLATTEN) * (local - get_luma(encoded));
+    let result = mix(flattened, vec3<f32>(1.0), hz2_strength(slider, HZ2_MIST));
+    return air * pow(max(result, vec3<f32>(0.0)), vec3<f32>(1.0 / HZ_GUIDE_GAMMA));
+}
+
 // The input at a subpixel position, bilinear between its four pixels (upstream `68504f7f`).
 // The fork interpolates the input as stored (display-encoded for non-RAW files), as its CA
 // correction always worked; upstream interpolates in its linear working space.
@@ -1916,7 +1972,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let current_ref_dim = min(full_dims.x, full_dims.y);
     let scale = max(0.1, current_ref_dim / REFERENCE_DIMENSION);
 
-    let absolute_coord = id.xy + vec2<u32>(adjustments.tile_offset_x, adjustments.tile_offset_y);
+    let is_dehaze_probe = SAMPLE_PROBE == SAMPLE_PROBE_DEHAZE_BASE;
+    let absolute_coord = select(
+        id.xy + vec2<u32>(adjustments.tile_offset_x, adjustments.tile_offset_y),
+        dehaze_probe_coord(id.xy, out_dims),
+        is_dehaze_probe
+    );
     let absolute_coord_i = vec2<i32>(absolute_coord);
 
     let ca_rc = adjustments.global.chromatic_aberration_red_cyan;
@@ -1924,6 +1985,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     var color_from_texture = textureLoad(input_texture, absolute_coord, 0).rgb;
     if (ca_rc != 0.0 || ca_by != 0.0) {
         color_from_texture = apply_ca_correction(absolute_coord, ca_rc, ca_by);
+    }
+    if (is_dehaze_probe) {
+        color_from_texture = dehaze_probe_input(id.xy, out_dims, adjustments.global.is_raw_image);
     }
     let original_alpha = textureLoad(input_texture, absolute_coord, 0).a;
 
@@ -2167,10 +2231,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         locally_contrasted_rgb *= exp2(lc_log_gain);
     }
 
-    if (t_dehaze != 0.0) {
+    // Version 2's positive Dehaze comes after the tone mapper (`clear_haze_v2`).
+    let dehaze_v2 = adjustments.global.dehaze_version >= 2u;
+    if ((t_dehaze < 0.0) || (t_dehaze > 0.0 && !dehaze_v2)) {
         let gf = sample_gf_tex(gf_coeffs_texture, absolute_coord).xy;
         let local_luma = exp2(gf.x * gf_i + gf.y);
-        locally_contrasted_rgb = apply_dehaze(locally_contrasted_rgb, absolute_coord, local_luma, t_dehaze);
+        if (dehaze_v2) {
+            locally_contrasted_rgb = add_mist_v2(locally_contrasted_rgb, local_luma, t_dehaze);
+        } else {
+            locally_contrasted_rgb = apply_dehaze(locally_contrasted_rgb, absolute_coord, local_luma, t_dehaze);
+        }
     }
 
     var processed_rgb = apply_linear_exposure(locally_contrasted_rgb, t_exposure);
@@ -2339,6 +2409,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         base_srgb = mix(srgb_emulated, contrast_curve, CONTRAST_MIX);
     } else {
         base_srgb = linear_to_srgb(composite_rgb_linear);
+    }
+
+    // Version 2's positive Dehaze measures its haze on this picture (`dehaze_probe_input`).
+    if (SAMPLE_PROBE == SAMPLE_PROBE_DEHAZE_BASE) {
+        store_output(id.xy, vec4<f32>(clamp(base_srgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0));
+        return;
+    }
+    if (t_dehaze > 0.0 && dehaze_v2) {
+        base_srgb = clear_haze_v2(base_srgb, absolute_coord, t_dehaze);
     }
 
     // The profile's own tone curve comes before the photo's, blended by the same Amount.

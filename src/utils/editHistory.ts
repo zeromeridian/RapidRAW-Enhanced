@@ -86,6 +86,7 @@ const KEY_NAMES: Record<string, string> = {
   vignetteMidpoint: 'Vignette Midpoint',
   vignetteRoundness: 'Vignette Roundness',
   dehaze: 'Dehaze',
+  dehazeVersion: 'Updated Dehaze',
   exposure: 'Exposure',
   blacks: 'Blacks',
   whites: 'Whites',
