@@ -120,8 +120,9 @@ mod tests {
     use crate::reference_edits::{
         COLOUR_CHART, EDIT_SET_VERSION, Feature, GREY_RAMP, LightroomStep, Photo, REFERENCE_EDITS,
         Size, TONE_SWEEP_PHOTOS, TONE_SWEEP_SLIDERS, TONE_SWEEP_VALUES, black_and_white_mix_steps,
-        black_and_white_steps, black_and_white_sweep, colour_grading_steps, colour_grading_sweep,
-        colour_sweep, colour_sweep_sliders, pad_limit_sweep, tone_sweep,
+        black_and_white_mix_sweep, black_and_white_steps, black_and_white_sweep,
+        colour_grading_steps, colour_grading_sweep, colour_sweep, colour_sweep_sliders,
+        pad_limit_sweep, tone_sweep,
     };
     use image::codecs::jpeg::JpegEncoder;
     use image::imageops::FilterType;
@@ -426,6 +427,22 @@ mod tests {
             &[COLOUR_CHART],
             SweepFile::FullPng,
             black_and_white_sweep,
+            |_, _, _| {},
+        );
+    }
+
+    /// Plan item 164 phase 0: the colour chart with each B&W Mix step as the import translates
+    /// it (`reference_edits::black_and_white_mix_sweep`), saved to `BW_MIX_SWEEP_FOLDER` to
+    /// compare with Lightroom Classic (`bw_mix_fit`).
+    /// Run on the Mac: `cargo test bw_mix_sweeps -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the colour chart in images/ and a GPU (HANDOFF.md)"]
+    fn bw_mix_sweeps() {
+        save_sweeps(
+            BW_MIX_SWEEP_FOLDER,
+            &[COLOUR_CHART],
+            SweepFile::FullPng,
+            black_and_white_mix_sweep,
             |_, _, _| {},
         );
     }
@@ -3490,6 +3507,9 @@ mod tests {
     /// session as phase 6 but in their own folder, so phase 6's copies stay as written. The
     /// owner exports them into `lrc-bw-mix/exports`; the fit comes when the mixer item starts.
     const BW_MIX_IMPORT_FOLDER: &str = "lrc-bw-mix/import";
+    const BW_MIX_EXPORT_FOLDER: &str = "lrc-bw-mix/exports";
+    /// Where `bw_mix_sweeps` saves ThisIsRAW's renders of the B&W Mix steps, in `images/`.
+    const BW_MIX_SWEEP_FOLDER: &str = "lrc-bw-mix/tir";
 
     /// The colour chart with Lightroom's B&W Mix steps, also plain.
     fn bw_mix_sets() -> [LightroomSet; 1] {
@@ -3771,6 +3791,222 @@ mod tests {
             moved.iter().sum::<f64>() / moved.len() as f64,
             moved.iter().copied().fold(0.0, f64::max)
         );
+    }
+
+    /// CIE L* as relative luminance Y (0–1), the inverse of `srgb_to_lab`'s lightness.
+    fn lightness_to_luminance(lightness: f64) -> f64 {
+        let edge = 6.0f64 / 29.0;
+        let f = (lightness + 16.0) / 116.0;
+        if f > edge {
+            f.powi(3)
+        } else {
+            3.0 * edge * edge * (f - 4.0 / 29.0)
+        }
+    }
+
+    /// Patches whose grey is this close to black or white (L*) are left out of `bw_mix_fit`,
+    /// where clipping hides how far a slider moves them.
+    const BW_MIX_CLIP_LIGHTNESS: f64 = 3.0;
+
+    /// Plan item 164 phase 0 (`BW_MIXER_PLAN.md` step 5). For each B&W Mix step, how many stops
+    /// it brightens or darkens each chart patch against the plain black and white, in linear
+    /// light (`log2` of the luminance ratio), in Lightroom Classic's exports and, when
+    /// `bw_mix_sweeps` has run, in ThisIsRAW as imported. Per step on the pure mid row
+    /// (saturation 1, value 0.65): the strongest patch, its hue and the width of hues moved at
+    /// least half as far. Then each slider at −100 at its Lightroom peak hue down the chart's
+    /// rows (how the effect falls off for pale and dark colours), and the strength ThisIsRAW's
+    /// `MONOCHROME_MIX_EV` would need for its ±100 to move as far as Lightroom's. Patches near
+    /// black or white are skipped. Reads the exports only; the ThisIsRAW columns need the
+    /// renders.
+    /// Run: `cargo test bw_mix_fit -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the Lightroom Classic exports in images/lrc-bw-mix/exports"]
+    fn bw_mix_fit() {
+        const PROVISIONAL_MIX_EV: f64 = 2.0;
+        let exports = lightroom_step_exports(BW_MIX_EXPORT_FOLDER, &bw_mix_sets());
+        let chart = stem_of(COLOUR_CHART);
+        let patches_of = |file: &Path| {
+            chart_patches(
+                &open_without_limits(file)
+                    .unwrap_or_else(|error| panic!("{}: {error}", file.display()))
+                    .to_rgb32f(),
+            )
+        };
+        let lightroom = |label: &str| {
+            let file = exports
+                .get(&(chart.clone(), label.to_string()))
+                .unwrap_or_else(|| panic!("no Lightroom export of {label}"));
+            patches_of(file)
+        };
+        let render_file = |label: &str| {
+            photos_dir()
+                .join(BW_MIX_SWEEP_FOLDER)
+                .join(format!("{chart}_{label}.png"))
+        };
+        let steps = black_and_white_mix_steps();
+        let has_renders = steps.iter().all(|step| render_file(&step.label).exists());
+        let tir = |label: &str| has_renders.then(|| patches_of(&render_file(label)));
+        // Stops per patch against the plain black and white; `None` near black or white.
+        let stops = |moved: &[[f64; 3]], plain: &[[f64; 3]]| -> Vec<Option<f64>> {
+            moved
+                .iter()
+                .zip(plain)
+                .map(|(moved, plain)| {
+                    let usable = |lightness: f64| {
+                        (BW_MIX_CLIP_LIGHTNESS..=100.0 - BW_MIX_CLIP_LIGHTNESS).contains(&lightness)
+                    };
+                    (usable(moved[0]) && usable(plain[0])).then(|| {
+                        (lightness_to_luminance(moved[0]) / lightness_to_luminance(plain[0])).log2()
+                    })
+                })
+                .collect()
+        };
+        let hues = CHART_HUES as usize;
+        let rows = chart_rows();
+        let mid_row = rows
+            .iter()
+            .position(|row| *row == (1.0, 0.65))
+            .expect("the chart has a pure mid row");
+        // The strongest patch of a row (its column and stops) and how many degrees of hue move
+        // at least half as far.
+        let peak = |row: &[Option<f64>]| -> Option<(usize, f64, f64)> {
+            let (column, strongest) = row
+                .iter()
+                .enumerate()
+                .filter_map(|(column, value)| value.map(|value| (column, value)))
+                .max_by(|(_, a), (_, b)| a.abs().total_cmp(&b.abs()))?;
+            let wide = row
+                .iter()
+                .flatten()
+                .filter(|value| value.abs() >= strongest.abs() / 2.0)
+                .count();
+            Some((column, strongest, wide as f64 * 360.0 / hues as f64))
+        };
+        let describe = |found: Option<(usize, f64, f64)>| match found {
+            Some((column, value, width)) => format!(
+                "{value:+.2} | {:.0}° | {width:.0}°",
+                chart_hue(column as u32)
+            ),
+            None => "– | – | –".to_string(),
+        };
+
+        let lightroom_plain = lightroom("bw");
+        let tir_plain = tir("bw");
+        let mut lightroom_peaks: HashMap<String, usize> = HashMap::new();
+        let mut ratios = Vec::new();
+        eprintln!(
+            "\nB&W Mix on the colour chart's pure mid row (saturation 1, value 0.65): stops against the plain black and white, the hue of the strongest patch and the width moved at least half as far{}",
+            if has_renders {
+                ""
+            } else {
+                " (no ThisIsRAW renders: run bw_mix_sweeps on the Mac)"
+            }
+        );
+        eprintln!(
+            "| Step | LrC stops | at | width | LrC clipped | TIR stops | at | width | LrC / TIR |"
+        );
+        eprintln!("|---|---|---|---|---|---|---|---|---|");
+        let mut lightroom_stops: HashMap<String, Vec<Option<f64>>> = HashMap::new();
+        let mut tir_stops: HashMap<String, Vec<Option<f64>>> = HashMap::new();
+        for step in steps.iter().filter(|step| step.label != "bw") {
+            let moved = stops(&lightroom(&step.label), &lightroom_plain);
+            let lightroom_peak = peak(&moved[mid_row * hues..(mid_row + 1) * hues]);
+            let tir_moved = tir(&step.label)
+                .zip(tir_plain.as_ref())
+                .map(|(moved, plain)| stops(&moved, plain));
+            let tir_peak = tir_moved
+                .as_ref()
+                .and_then(|moved| peak(&moved[mid_row * hues..(mid_row + 1) * hues]));
+            // Compared at Lightroom's peak hue, so a different reach does not hide the strength.
+            let ratio =
+                lightroom_peak
+                    .zip(tir_moved.as_ref())
+                    .and_then(|((column, value, _), moved)| {
+                        moved[mid_row * hues + column]
+                            .filter(|tir| tir.abs() > 0.01)
+                            .map(|tir| value / tir)
+                    });
+            let (slider, amount) = step.label.split_at(
+                step.label
+                    .find(['+', '-'])
+                    .expect("a step label holds its value"),
+            );
+            if amount.ends_with("100") {
+                ratios.extend(ratio);
+            }
+            // Patches the step took past black or white, so its true peak may be among them.
+            let clipped = moved[mid_row * hues..(mid_row + 1) * hues]
+                .iter()
+                .filter(|value| value.is_none())
+                .count();
+            eprintln!(
+                "| {} | {} | {clipped} | {} | {} |",
+                step.label,
+                describe(lightroom_peak),
+                describe(tir_peak),
+                ratio.map_or("–".to_string(), |ratio| format!("{ratio:.2}"))
+            );
+            if amount == "-100" {
+                if let Some((column, _, _)) = lightroom_peak {
+                    lightroom_peaks.insert(slider.to_string(), column);
+                }
+                lightroom_stops.insert(slider.to_string(), moved);
+                if let Some(moved) = tir_moved {
+                    tir_stops.insert(slider.to_string(), moved);
+                }
+            }
+        }
+
+        eprintln!(
+            "\nEach slider at −100, at its Lightroom peak hue, down the chart's rows: stops in Lightroom (ThisIsRAW)"
+        );
+        let header: Vec<String> = rows
+            .iter()
+            .map(|(saturation, value)| format!("S{saturation} V{value}"))
+            .collect();
+        eprintln!("| Slider | {} |", header.join(" | "));
+        eprintln!("|---|{}", "---|".repeat(rows.len()));
+        for step in steps.iter().filter(|step| step.label.ends_with("-100")) {
+            let slider = step.label.trim_end_matches("-100");
+            let Some(&column) = lightroom_peaks.get(slider) else {
+                continue;
+            };
+            let cells: Vec<String> = (0..rows.len())
+                .map(|row| {
+                    let patch = row * hues + column;
+                    let value = |stops: Option<&Vec<Option<f64>>>| {
+                        stops
+                            .and_then(|stops| stops[patch])
+                            .map_or("–".to_string(), |value| format!("{value:+.2}"))
+                    };
+                    match tir_stops.get(slider) {
+                        Some(_) => format!(
+                            "{} ({})",
+                            value(lightroom_stops.get(slider)),
+                            value(tir_stops.get(slider))
+                        ),
+                        None => value(lightroom_stops.get(slider)),
+                    }
+                })
+                .collect();
+            eprintln!(
+                "| {slider} at {:.0}° | {} |",
+                chart_hue(column as u32),
+                cells.join(" | ")
+            );
+        }
+
+        if !ratios.is_empty() {
+            ratios.sort_by(f64::total_cmp);
+            let median = ratios[ratios.len() / 2];
+            eprintln!(
+                "\nLrC / TIR at ±100 over {} steps: median {median:.2}, range {:.2}–{:.2}; MONOCHROME_MIX_EV {PROVISIONAL_MIX_EV} would become about {:.2}",
+                ratios.len(),
+                ratios[0],
+                ratios[ratios.len() - 1],
+                PROVISIONAL_MIX_EV * median
+            );
+        }
     }
 
     /// Phase 6's steps have unique labels within their picture, and each grading step imports

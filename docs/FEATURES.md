@@ -502,7 +502,9 @@ details are in `RELEASE_NOTES.MD`.
   are redrawn with Lightroom's shape. An enabled lens profile turns on
   ThisIsRAW's automatic lens profile with Lightroom's Distortion and
   Vignetting amounts, and Remove Chromatic Aberration turns on TCA; crop,
-  straightening and Transform are not imported (warned). Lightroom's B&W
+  straightening and Transform are not imported (warned). Edits from
+  Process Version 2010 or 2003 are warned, naming the old-process Basic
+  settings they use, which are not imported. Lightroom's B&W
   Mix imports into B&W Mix whenever the XMP holds it (black-and-white
   edits and presets; Lightroom writes none for colour photos), the
   user's values over a profile's. A preset whose profile is only named

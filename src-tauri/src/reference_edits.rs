@@ -605,6 +605,16 @@ pub(crate) fn black_and_white_sweep(file: &str) -> Vec<(String, Value)> {
     ]
 }
 
+/// The colour chart with each of [`black_and_white_mix_steps`] as the Lightroom import
+/// translates it (its `bw` step is ThisIsRAW's plain black and white), each from [`base_for`]
+/// the chart.
+pub(crate) fn black_and_white_mix_sweep(file: &str) -> Vec<(String, Value)> {
+    black_and_white_mix_steps()
+        .iter()
+        .map(|step| (step.label.clone(), step.imported_into(base_for(file))))
+        .collect()
+}
+
 /// The Orbit Blend Pad's engine limits on the photo `file` (Plan item 104): for each pad tool
 /// whose engine limit passes its slider's end, the slider alone at that end (`contrast+100`)
 /// and the same with a pad at its anchor taking it to the limit (`contrast+150`), so the owner

@@ -5,6 +5,18 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.28.2-dev-lightroom-import — 2026-12-23
+
+### Lightroom
+
+- Import Lightroom Edits now warns when a Lightroom edit was made in
+  Process Version 2010 or 2003. The warning lists the settings from
+  that older process that the edit uses and that were not imported,
+  such as Exposure, Blacks, Fill Light, Recovery or Tone Curve, and
+  suggests updating the photo to the current process version in
+  Lightroom and importing again. Before, those settings were skipped
+  without a note.
+
 ## 2.28.1-dev-lightroom-import — 2026-12-23
 
 ### Lightroom

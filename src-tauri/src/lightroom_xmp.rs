@@ -750,6 +750,60 @@ enum ImportTarget {
     Preset,
 }
 
+/// Lightroom's `crs:ProcessVersion` of Process Version 2012, the first whose Basic sliders
+/// (`Exposure2012` …) the import reads, and of Process Version 2010.
+const PROCESS_VERSION_2012: f64 = 6.7;
+const PROCESS_VERSION_2010: f64 = 5.7;
+
+/// The Basic settings of Lightroom's Process Versions 2003 and 2010 (their XMP names and
+/// Lightroom's labels), replaced from Process Version 2012 on; the import does not translate
+/// them (Plan item 161 phase 7, warning only).
+const OLD_PROCESS_SETTINGS: [(&str, &str); 8] = [
+    ("Exposure", "Exposure"),
+    ("Contrast", "Contrast"),
+    ("Brightness", "Brightness"),
+    ("Shadows", "Blacks"),
+    ("HighlightRecovery", "Recovery"),
+    ("FillLight", "Fill Light"),
+    ("Clarity", "Clarity"),
+    ("ToneCurve", "Tone Curve"),
+];
+
+/// A warning for an edit made in Lightroom's Process Version 2010 or 2003, naming its old
+/// settings that are moved from zero (or, for the tone curve, from a straight line).
+fn old_process_warning(parsed: &ParsedXmp) -> Option<String> {
+    let version = parse_number(parsed, "ProcessVersion")?;
+    if version >= PROCESS_VERSION_2012 {
+        return None;
+    }
+    let year = if version < PROCESS_VERSION_2010 {
+        2003
+    } else {
+        2010
+    };
+    let moved: Vec<&str> = OLD_PROCESS_SETTINGS
+        .iter()
+        .filter(|(field, _)| match parsed.settings.lists.get(*field) {
+            Some(points) => lightroom_spline(points).is_some_and(|curve| {
+                (0..=255).any(|level| {
+                    let level = f64::from(level);
+                    (curve.value(level) - level).abs() >= 0.5
+                })
+            }),
+            None => parse_number(parsed, field).is_some_and(|value| value != 0.0),
+        })
+        .map(|(_, label)| *label)
+        .collect();
+    let not_imported = match moved.as_slice() {
+        [] => "only its other settings were imported".to_string(),
+        [only] => format!("its {only} was not imported"),
+        [first @ .., last] => format!("its {} and {last} were not imported", first.join(", ")),
+    };
+    Some(format!(
+        "This edit uses Lightroom's Process Version {year}: {not_imported}. For a closer result, update the photo to the current process version in Lightroom and import again."
+    ))
+}
+
 fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Translation {
     let mut translation = Translation {
         patch: json!({}),
@@ -1215,6 +1269,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             .warnings
             .push("Lightroom crop, straightening and Transform were not imported.".to_string());
     }
+    translation.warnings.extend(old_process_warning(parsed));
     if let Some(name) = parsed.profile.scalars.get("Name") {
         // A preset may hold the profile as a stub, its name only; Lightroom looks up the rest.
         translation.warnings.push(if parsed.profile.contains("Parameters") {
@@ -2167,6 +2222,58 @@ mod tests {
             r#"crs:PerspectiveScale="95""#,
         ] {
             assert!(warned(used), "{used}");
+        }
+    }
+
+    /// An edit made before Process Version 2012 is warned about, naming the old settings it
+    /// moves; edits from Process Version 2012 on are not.
+    #[test]
+    fn old_process_versions_are_warned_with_their_moved_settings() {
+        let old_process = |xmp: &str| {
+            translate(&parse_xmp(xmp).unwrap(), &json!({}), RAW)
+                .warnings
+                .into_iter()
+                .find(|warning| warning.contains("Process Version"))
+        };
+        let with_curve = |settings: &str, points: &str| {
+            format!(
+                r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {settings}><crs:ToneCurve><rdf:Seq>{points}</rdf:Seq></crs:ToneCurve></rdf:Description></rdf:RDF></x:xmpmeta>"#
+            )
+        };
+        let straight = "<rdf:li>0, 0</rdf:li><rdf:li>255, 255</rdf:li>";
+        let bent = "<rdf:li>0, 0</rdf:li><rdf:li>128, 150</rdf:li><rdf:li>255, 255</rdf:li>";
+
+        let settings = r#"crs:ProcessVersion="5.7" crs:Exposure="+0.50" crs:Contrast="0" crs:Shadows="5" crs:FillLight="20" crs:Clarity="0""#;
+        assert_eq!(
+            old_process(&with_curve(settings, bent)).unwrap(),
+            "This edit uses Lightroom's Process Version 2010: its Exposure, Blacks, Fill Light and Tone Curve were not imported. For a closer result, update the photo to the current process version in Lightroom and import again."
+        );
+        assert!(
+            old_process(&with_curve(settings, straight))
+                .unwrap()
+                .contains("its Exposure, Blacks and Fill Light were not imported")
+        );
+        assert!(
+            old_process(&settings_xmp(
+                r#"crs:ProcessVersion="5.0" crs:Brightness="+50""#
+            ))
+            .unwrap()
+            .contains("Process Version 2003: its Brightness was not imported")
+        );
+        assert!(
+            old_process(&settings_xmp(
+                r#"crs:ProcessVersion="5.7" crs:Exposure="0""#
+            ))
+            .unwrap()
+            .contains("only its other settings were imported")
+        );
+        for current in [
+            r#"crs:ProcessVersion="6.7""#,
+            r#"crs:ProcessVersion="15.4""#,
+            "",
+        ] {
+            let xmp = settings_xmp(&format!(r#"{current} crs:Exposure="+1""#));
+            assert_eq!(old_process(&xmp), None, "{current}");
         }
     }
 
