@@ -5,6 +5,29 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.28.1-dev-lightroom-import — 2026-12-23
+
+### Lightroom
+
+- Lightroom presets saved with a black-and-white profile such as Adobe
+  Monochrome or B&W 01–17 now turn the photo Black & White. Lightroom
+  saves such a preset with only the profile's name, so the photo used to
+  stay in colour.
+- For such presets, the import note now says that the profile's tone
+  curve and settings were not imported, since the preset holds only its
+  name.
+
+## 2.28.0-dev-lightroom-import — 2026-12-23
+
+### Lightroom
+
+- Import Lightroom Edits and Lightroom presets now bring Lightroom's
+  B&W Mix into ThisIsRAW's B&W Mix, so a black-and-white Lightroom edit
+  opens in Black & White with its mix. A preset that holds only a B&W
+  Mix sets just the mix. When a black-and-white profile has its own
+  mix, your own values win. Lightroom does not save the mix of a colour
+  photo in its XMP file, so colour edits bring none.
+
 ## 2.27.0-dev-lightroom-import — 2026-12-23
 
 ### Develop

@@ -2590,8 +2590,11 @@ fn parse_hsl_adjustments(js_hsl: &serde_json::Value) -> [HslColor; 8] {
     hsl_array
 }
 
-/// Writes the photo's B&W Mix (`monochromeMix`, −100 to 100 per band) into `hsl`'s bands as
-/// −1 to 1 (Plan item 164).
+/// The edit's B&W Mix (Plan item 164): −100 to 100 per band of `HSL_BANDS`; a missing band or
+/// mix reads as 0.
+pub(crate) const MONOCHROME_MIX_KEY: &str = "monochromeMix";
+
+/// Writes the photo's B&W Mix (`MONOCHROME_MIX_KEY`) into `hsl`'s bands as −1 to 1.
 fn insert_monochrome_mix(hsl: &mut [HslColor; 8], js_mix: &serde_json::Value) {
     for (band, name) in hsl.iter_mut().zip(HSL_BANDS) {
         band.gray_mix = (js_mix[name].as_f64().unwrap_or(0.0) as f32 / 100.0).clamp(-1.0, 1.0);
@@ -3266,7 +3269,7 @@ fn get_global_adjustments_from_json(
             let mut hsl =
                 parse_hsl_adjustments(&js_adjustments.get("hsl").cloned().unwrap_or_default());
             if monochrome {
-                insert_monochrome_mix(&mut hsl, &js_adjustments["monochromeMix"]);
+                insert_monochrome_mix(&mut hsl, &js_adjustments[MONOCHROME_MIX_KEY]);
             }
             hsl
         } else {

@@ -129,6 +129,28 @@ tone curve and any LUT.
   exactly as before. An older ThisIsRAW opens an edit with a mix but
   shows the photo without it.
 
+## From Lightroom
+
+**Import Lightroom Edits** and Lightroom preset import bring in
+Lightroom's B&W Mix (its B&W panel's eight sliders) into B&W Mix, value
+for value:
+
+- A black-and-white Lightroom edit opens in Black & White with its mix.
+- A colour Lightroom edit brings no mix: Lightroom keeps the mix of a
+  colour photo in its catalog but does not write it into the XMP file.
+  To bring it over, turn the photo to Black & White in Lightroom, save
+  its metadata to the file (Metadata → Save Metadata to File), then
+  import.
+- A Lightroom preset saved with Treatment & Profile and a black-and-white
+  profile (Adobe Monochrome, B&W 01–17, a camera's Monochrome, ACROS or
+  Monotone profile) turns the photo Black & White, with its mix.
+- A Lightroom preset that holds only a B&W Mix sets just the mix, for
+  photos you have already turned to Black & White. A mix in a colour
+  photo does nothing until you turn on Black & White.
+- If a black-and-white profile (such as one of Adobe's B&W profiles)
+  carries a mix of its own, your own values in the edit win.
+- Importing again sets every band to Lightroom's value, also back to 0.
+
 ## Note on strength
 
 The strength of a full slider (two stops) is provisional. It will be

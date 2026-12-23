@@ -40,8 +40,9 @@ use crate::gpu_processing;
 use crate::image_loader;
 use crate::image_processing::GpuContext;
 use crate::image_processing::{
-    Crop, ImageMetadata, XmpStackMetadata, apply_coarse_rotation, apply_cpu_default_raw_processing,
-    auto_results_to_json, get_adjustments_for_file, perform_auto_analysis,
+    Crop, ImageMetadata, MONOCHROME_MIX_KEY, XmpStackMetadata, apply_coarse_rotation,
+    apply_cpu_default_raw_processing, auto_results_to_json, get_adjustments_for_file,
+    perform_auto_analysis,
 };
 use crate::lens_correction::LensCorrectionVersion;
 use crate::mask_generation::MaskDefinition;
@@ -679,7 +680,7 @@ mod output_naming_tests {
 
     use super::{
         DC_CREATOR, DC_RIGHTS, DC_SUBJECT, LOCAL_ONLY_ADJUSTMENT_KEYS, LR_HIERARCHICAL_SUBJECT,
-        XmpFolderRead, apply_preset_adjustments_to_path, apply_xmp_label,
+        MONOCHROME_MIX_KEY, XmpFolderRead, apply_preset_adjustments_to_path, apply_xmp_label,
         collect_preset_batch_folder_paths, compute_thumbnail_cache_hash,
         delete_files_from_disk_blocking, deletion_stem_for, ensure_transfer_destination_free,
         extract_app_xmp_value, extract_xmp_array, extract_xmp_label, extract_xmp_stack,
@@ -897,7 +898,11 @@ mod output_naming_tests {
 
         let turns_on_ai_result = apply_preset_adjustments_to_path(
             image.to_string_lossy().as_ref(),
-            &serde_json::json!({ "exposure": 2.5, "saturation": 18.0 }),
+            &serde_json::json!({
+                "exposure": 2.5,
+                "saturation": 18.0,
+                MONOCHROME_MIX_KEY: { "blues": -60.0 },
+            }),
             "Preset: Test",
             &settings,
             None,
@@ -918,6 +923,7 @@ mod output_naming_tests {
         assert_eq!(imported.adjustments["exposure"], 2.5);
         assert_eq!(imported.adjustments["contrast"], 12.0);
         assert_eq!(imported.adjustments["saturation"], 18.0);
+        assert_eq!(imported.adjustments[MONOCHROME_MIX_KEY]["blues"], -60.0);
     }
 
     #[test]
@@ -6299,7 +6305,7 @@ fn save_metadata_and_update_thumbnail_blocking(
 /// Sections whose every missing value reads as 0, and which edits from before
 /// them lack: B&W Mix (Plan item 164). Syncing one of their values onto such an
 /// edit must not bring the source's other values along.
-const ZERO_DEFAULT_SECTIONS: &[&str] = &["monochromeMix"];
+const ZERO_DEFAULT_SECTIONS: &[&str] = &[MONOCHROME_MIX_KEY];
 
 /// Writes the values of `complete` that `changes` selects into `target`.
 /// `changes` is a subset of `complete`: where it and both other values are

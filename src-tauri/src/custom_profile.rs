@@ -17,7 +17,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::AppState;
 use crate::image_processing::{
-    AllAdjustments, GpuContext, get_adjustments_for_file, get_all_adjustments_from_json,
+    AllAdjustments, GpuContext, MONOCHROME_MIX_KEY, get_adjustments_for_file,
+    get_all_adjustments_from_json,
 };
 
 /// The edit's profile (`ProfileData`) and its Amount (0–200, default 100).
@@ -42,9 +43,6 @@ const TABLE_CACHE_SIZE: usize = 4;
 /// after the tone mapper, outside the table) and applies before the photo's own.
 const CURVES_KEY: &str = "curves";
 const ZONE_TINT_KEY: &str = "zoneTint";
-
-/// The edit's B&W Mix (Plan item 164).
-const MONOCHROME_MIX_KEY: &str = "monochromeMix";
 
 /// The adjustment keys a profile can bake: every stage from Exposure to the tone mapper that
 /// acts on each pixel alone (shader `bake_profile`), the photo's current profile, and the

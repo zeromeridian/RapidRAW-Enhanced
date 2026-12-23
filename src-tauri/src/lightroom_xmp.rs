@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::dehaze::DehazeVersion;
 use crate::file_management::{parse_virtual_path, resolve_xmp_path};
 use crate::formats::is_raw_file;
-use crate::image_processing::{EV_SHIFT_SCALE, ImageMetadata};
+use crate::image_processing::{EV_SHIFT_SCALE, ImageMetadata, MONOCHROME_MIX_KEY};
 use crate::lens_correction::LensCorrectionVersion;
 use crate::lightroom_curves::{DEFAULT_REGION_SPLITS, LightroomSpline, fit_points, region_curve};
 use crate::tone_mapping::TONE_MAPPER_NATURAL;
@@ -606,6 +606,53 @@ fn add_tone_curves(translation: &mut Translation, parsed: &ParsedXmp, current: &
     }
 }
 
+/// Whether the Lightroom profile `name` renders black and white, for a profile whose parameters
+/// are not in the XMP (a preset's stub): Adobe Monochrome, Adobe's B&W 01–17, and the camera
+/// matching monochrome profiles (Camera Monochrome, Fujifilm's ACROS, OM System's Monotone).
+fn is_monochrome_profile(name: &str) -> bool {
+    let name = name.to_lowercase();
+    name.starts_with("b&w ")
+        || ["monochrome", "acros", "monotone"]
+            .iter()
+            .any(|word| name.contains(word))
+}
+
+/// Lightroom's B&W Mix (`crs:GrayMixerRed` …) into ThisIsRAW's (Plan item 164 phase 2), one to
+/// one until its strength is fitted against Lightroom. Imported for colour edits too (owner
+/// 2026-12-23): Lightroom keeps the mix for when the photo turns black and white, and in
+/// ThisIsRAW it acts only then. The user's value wins over the profile's. A photo's 0 where its
+/// edit has no mix yet is no change, as a missing mix reads as 0.
+fn add_monochrome_mix(
+    translation: &mut Translation,
+    parsed: &ParsedXmp,
+    current: &Value,
+    target: ImportTarget,
+) {
+    for (lightroom_color, this_is_raw_color) in HSL_COLORS {
+        let source = format!("GrayMixer{lightroom_color}");
+        let Some(value) =
+            parse_number(parsed, &source).or_else(|| number_in(&parsed.profile, &source))
+        else {
+            continue;
+        };
+        let target_path = [MONOCHROME_MIX_KEY, this_is_raw_color];
+        if value == 0.0
+            && matches!(target, ImportTarget::Photo { .. })
+            && get_nested(current, &target_path).is_none()
+        {
+            continue;
+        }
+        add_change(
+            translation,
+            current,
+            &source,
+            &target_path,
+            json!(value.clamp(-100.0, 100.0)),
+            "approximate",
+        );
+    }
+}
+
 /// Whether the Lightroom switch `field` is on (`"1"` or `"True"`).
 fn is_on(parsed: &ParsedXmp, field: &str) -> bool {
     parsed
@@ -994,6 +1041,8 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
         }
     }
 
+    add_monochrome_mix(&mut translation, parsed, current, target);
+
     for (source, target) in [
         ("ShadowTint", "shadowsTint"),
         ("RedHue", "redHue"),
@@ -1112,15 +1161,23 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
         add_lens_correction(&mut translation, parsed, current);
     }
 
-    // Black-and-white profiles such as Adobe Monochrome may set grayscale only
-    // in their own parameters; the user's setting wins when present.
-    if parsed
+    // Black-and-white profiles such as Adobe Monochrome may set grayscale only in their own
+    // parameters, or, stubbed in a preset, only by their name; the user's setting wins when
+    // present.
+    let grayscale = match parsed
         .settings
         .scalars
         .get("ConvertToGrayscale")
         .or_else(|| parsed.profile.scalars.get("ConvertToGrayscale"))
-        .is_some_and(|value| value.eq_ignore_ascii_case("true"))
     {
+        Some(value) => value.eq_ignore_ascii_case("true"),
+        None => parsed
+            .profile
+            .scalars
+            .get("Name")
+            .is_some_and(|name| is_monochrome_profile(name)),
+    };
+    if grayscale {
         add_change(
             &mut translation,
             current,
@@ -1159,9 +1216,16 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             .push("Lightroom crop, straightening and Transform were not imported.".to_string());
     }
     if let Some(name) = parsed.profile.scalars.get("Name") {
-        translation.warnings.push(format!(
-            "The Lightroom profile \"{name}\" was imported as its tone curve and settings; its colors cannot be reproduced."
-        ));
+        // A preset may hold the profile as a stub, its name only; Lightroom looks up the rest.
+        translation.warnings.push(if parsed.profile.contains("Parameters") {
+            format!(
+                "The Lightroom profile \"{name}\" was imported as its tone curve and settings; its colors cannot be reproduced."
+            )
+        } else {
+            format!(
+                "The Lightroom profile \"{name}\" is only named here, so its tone curve and settings were not imported; its colors cannot be reproduced."
+            )
+        });
     }
     // Lightroom's Dehaze is matched by version 2 (Plan item 161 decision 18).
     if parsed.settings.contains("Dehaze") || translation.patch.get("dehaze").is_some() {
@@ -1434,9 +1498,9 @@ pub fn apply_approved_lightroom_xmp_edits(
 mod tests {
     use super::{
         BLACKS_RESPONSE, CLARITY_RESPONSE, DehazeVersion, HIGHLIGHTS_RESPONSE,
-        HSL_LUMINANCE_RESPONSES, ImportTarget, LightroomImportApproval, TEXTURE_RESPONSE,
-        Translation, WHITES_RESPONSE, apply_approved_lightroom_xmp_edits, merge_patch, parse_xmp,
-        preset_adjustments, preview_lightroom_xmp_edits, translate,
+        HSL_LUMINANCE_RESPONSES, ImportTarget, LightroomImportApproval, MONOCHROME_MIX_KEY,
+        TEXTURE_RESPONSE, Translation, WHITES_RESPONSE, apply_approved_lightroom_xmp_edits,
+        merge_patch, parse_xmp, preset_adjustments, preview_lightroom_xmp_edits, translate,
     };
     use crate::image_processing::ImageMetadata;
     use crate::lightroom_curves::{LightroomSpline, region_curve, this_is_raw_curve};
@@ -1937,6 +2001,146 @@ mod tests {
         let off = r#"crs:LensProfileEnable="0" crs:LensProfileDistortionScale="80" crs:AutoLateralCA="0""#;
         assert_eq!(translated(off, RAW).patch, json!({}));
         assert_eq!(translated(on, ImportTarget::Preset).patch, json!({}));
+    }
+
+    /// Lightroom's B&W Mix imports one to one, for black-and-white and colour edits alike; a
+    /// photo's 0 where its edit has no mix is no change, a preset keeps it.
+    #[test]
+    fn black_and_white_mix_imports_one_to_one() {
+        let mix = r#"crs:GrayMixerRed="+30" crs:GrayMixerBlue="-60" crs:GrayMixerGreen="0" crs:GrayMixerOrange="-150""#;
+        let translated = |settings: &str, current: Value, target| {
+            translate(
+                &parse_xmp(&settings_xmp(settings)).unwrap(),
+                &current,
+                target,
+            )
+            .patch
+        };
+
+        let black_and_white = translated(
+            &format!(r#"crs:ConvertToGrayscale="True" {mix}"#),
+            json!({}),
+            RAW,
+        );
+        assert_eq!(black_and_white["monochrome"], true);
+        assert_eq!(
+            black_and_white[MONOCHROME_MIX_KEY],
+            json!({ "reds": 30.0, "blues": -60.0, "oranges": -100.0 })
+        );
+
+        let colour = translated(mix, json!({}), RAW);
+        assert!(colour.get("monochrome").is_none());
+        assert_eq!(
+            colour[MONOCHROME_MIX_KEY],
+            black_and_white[MONOCHROME_MIX_KEY]
+        );
+
+        // Re-importing sets a band back to Lightroom's 0.
+        let reimported = translated(mix, json!({ MONOCHROME_MIX_KEY: { "greens": 40 } }), RAW);
+        assert_eq!(reimported[MONOCHROME_MIX_KEY]["greens"], 0.0);
+        let preset = translated(mix, Value::Null, ImportTarget::Preset);
+        assert_eq!(preset[MONOCHROME_MIX_KEY]["greens"], 0.0);
+    }
+
+    /// A preset saved by Lightroom Classic 15 with Treatment & Profile (Adobe Monochrome) and
+    /// B&W Mix (owner, 2026-12-23): no `ConvertToGrayscale` anywhere, the profile a stub.
+    const STUBBED_MONOCHROME_PRESET: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   crs:PresetType="Normal" crs:SupportsAmount2="True" crs:SupportsAmount="True"
+   crs:SupportsMonochrome="True" crs:Version="19.1" crs:ProcessVersion="15.4"
+   crs:GrayMixerRed="-4" crs:GrayMixerOrange="0" crs:GrayMixerYellow="+34"
+   crs:GrayMixerGreen="+42" crs:GrayMixerAqua="0" crs:GrayMixerBlue="-50"
+   crs:GrayMixerPurple="0" crs:GrayMixerMagenta="0" crs:HasSettings="True">
+   <crs:Name><rdf:Alt><rdf:li xml:lang="x-default">bt tir test</rdf:li></rdf:Alt></crs:Name>
+   <crs:Look>
+    <rdf:Description crs:Name="Adobe Monochrome" crs:Amount="1"
+     crs:SupportsAmount="false" crs:SupportsMonochrome="false" crs:Stubbed="true">
+    <crs:Group><rdf:Alt><rdf:li xml:lang="x-default">Profiles</rdf:li></rdf:Alt></crs:Group>
+    </rdf:Description>
+   </crs:Look>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>"#;
+
+    /// A stubbed black-and-white profile turns the preset black and white by its name, and
+    /// the warning says its curve and settings were not imported.
+    #[test]
+    fn a_stubbed_monochrome_profile_turns_a_preset_black_and_white() {
+        let (name, preset) = preset_adjustments(STUBBED_MONOCHROME_PRESET).unwrap();
+        assert_eq!(name.as_deref(), Some("bt tir test"));
+        assert_eq!(preset["monochrome"], true);
+        assert_eq!(preset[MONOCHROME_MIX_KEY]["blues"], -50.0);
+        assert_eq!(preset[MONOCHROME_MIX_KEY]["greens"], 42.0);
+
+        let parsed = parse_xmp(STUBBED_MONOCHROME_PRESET).unwrap();
+        let warnings = translate(&parsed, &Value::Null, ImportTarget::Preset).warnings;
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("only named here"))
+        );
+
+        // A colour profile's stub, or the user's own "False", leaves the preset in colour.
+        let colour = STUBBED_MONOCHROME_PRESET.replace("Adobe Monochrome", "Adobe Landscape");
+        assert!(
+            preset_adjustments(&colour)
+                .unwrap()
+                .1
+                .get("monochrome")
+                .is_none()
+        );
+        let switched_off = STUBBED_MONOCHROME_PRESET.replace(
+            r#"crs:HasSettings="True""#,
+            r#"crs:HasSettings="True" crs:ConvertToGrayscale="False""#,
+        );
+        assert!(
+            preset_adjustments(&switched_off)
+                .unwrap()
+                .1
+                .get("monochrome")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn monochrome_profiles_are_known_by_name() {
+        for name in [
+            "Adobe Monochrome",
+            "B&W 03",
+            "Camera Monochrome",
+            "Camera ACROS+R Filter",
+            "Camera Monotone",
+        ] {
+            assert!(super::is_monochrome_profile(name), "{name}");
+        }
+        for name in [
+            "Adobe Standard",
+            "Adobe Color",
+            "Vintage 02",
+            "Camera Classic Chrome",
+        ] {
+            assert!(!super::is_monochrome_profile(name), "{name}");
+        }
+    }
+
+    /// A black-and-white profile's own mix counts where the user wrote none.
+    #[test]
+    fn the_users_black_and_white_mix_wins_over_the_profiles() {
+        let xmp = PROFILE_XMP
+            .replace(
+                r#"crs:ConvertToGrayscale="True">"#,
+                r#"crs:ConvertToGrayscale="True" crs:GrayMixerRed="+20" crs:GrayMixerBlue="+10">"#,
+            )
+            .replace(
+                r#"crs:Clarity2012="-34">"#,
+                r#"crs:Clarity2012="-34" crs:GrayMixerBlue="-40">"#,
+            );
+        let patch = translate(&parse_xmp(&xmp).unwrap(), &json!({}), RAW).patch;
+        assert_eq!(
+            patch[MONOCHROME_MIX_KEY],
+            json!({ "reds": 20.0, "blues": -40.0 })
+        );
     }
 
     /// Crop and Transform are not imported: the warning names them only when the edit moves
