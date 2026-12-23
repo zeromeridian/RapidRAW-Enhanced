@@ -1,8 +1,9 @@
-import { useState, useMemo, CSSProperties } from 'react';
+import { useEffect, useState, useMemo, CSSProperties } from 'react';
 import { Info, Pipette, Sliders } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import Slider from '../ui/Slider';
+import type { ParseKeys } from 'i18next';
+import Slider, { type SliderChangeEvent } from '../ui/Slider';
 import Switch from '../ui/Switch';
 import SegmentedSwitch from '../ui/SegmentedSwitch';
 import ColorWheel from '../ui/ColorWheel';
@@ -56,6 +57,15 @@ const MIXER_SWATCHES: Record<HslMixerBand, { color: string; hue: number }> = {
   blues: { color: '#60a5fa', hue: 240 },
   purples: { color: '#a78bfa', hue: 300 },
   magentas: { color: '#f472b6', hue: 340 },
+};
+
+/** The Color Mixer block's modes; B&W Mix only while the photo is in Black & White. */
+type MixerMode = 'monochromeMix' | 'mixer' | 'pointColor';
+
+const MIXER_MODE_LABELS: Record<MixerMode, ParseKeys> = {
+  monochromeMix: 'adjustments.color.monochromeMix.mode',
+  mixer: 'adjustments.color.pointColor.mixerMode',
+  pointColor: 'adjustments.color.pointColor.pointColorMode',
 };
 
 const MIXER_TRACK_PREFIX: Record<HslMixerProperty, string> = { hue: 'hue', saturation: 'sat', luminance: 'lum' };
@@ -369,10 +379,18 @@ export default function ColorPanel({
   const [isMixerExpanded, setIsMixerExpanded] = useState(false);
   const [mixerTab, setMixerTab] = useState<HslMixerProperty>('hue');
   const adjustmentVisibility = appSettings?.adjustmentVisibility || {};
-  const [mixerMode, setMixerMode] = useState<'mixer' | 'pointColor'>('mixer');
+  const [selectedMixerMode, setMixerMode] = useState<MixerMode>('mixer');
+  // B&W Mix shows only while the photo is in Black & White; leaving it keeps its values.
+  const isMonochromeMixAvailable = !isForMask && !!adjustments.monochrome;
+  const mixerMode = selectedMixerMode === 'monochromeMix' && !isMonochromeMixAvailable ? 'mixer' : selectedMixerMode;
   // Point Color is for the whole photo for now (Plan item 4); masks keep the mixer only.
   const isPointColorMode = !isForMask && mixerMode === 'pointColor';
+  const isMonochromeMixMode = mixerMode === 'monochromeMix';
   const isMixerPickerActive = useEditorStore((state) => state.targetedAdjustment?.tool === 'colorMixer');
+  const isMonochromeMixPickerActive = useEditorStore((state) => state.targetedAdjustment?.tool === 'monochromeMix');
+  const isMonochromeMixPickerDragging = useEditorStore(
+    (state) => state.targetedAdjustment?.tool === 'monochromeMix' && state.isSliderDragging,
+  );
   const isPointColorPickerActive = useEditorStore((state) => state.targetedAdjustment?.tool === 'pointColor');
   const isPointColorFull = (adjustments.pointColors?.length ?? 0) >= MAX_POINT_COLORS;
   const isMixerPickerDragging = useEditorStore(
@@ -404,10 +422,12 @@ export default function ColorPanel({
   );
 
   const hsl = { ...INITIAL_ADJUSTMENTS.hsl, ...adjustments?.hsl };
+  // B&W Mix acts before the Mixer, so its tracks show the bands' own colours.
+  const trackHsl = isMonochromeMixMode ? INITIAL_ADJUSTMENTS.hsl : hsl;
   const mixerTrackStyle = Object.fromEntries(
     HSL_MIXER_BANDS.flatMap((name) => [
-      [`--hsl-mixer-hue-${name}`, `${(((MIXER_SWATCHES[name].hue + hsl[name].hue) % 360) + 360) % 360}`],
-      [`--hsl-mixer-sat-${name}`, `${(hsl[name].saturation + 100) / 2}%`],
+      [`--hsl-mixer-hue-${name}`, `${(((MIXER_SWATCHES[name].hue + trackHsl[name].hue) % 360) + 360) % 360}`],
+      [`--hsl-mixer-sat-${name}`, `${(trackHsl[name].saturation + 100) / 2}%`],
     ]),
   ) as CSSProperties;
 
@@ -425,10 +445,22 @@ export default function ColorPanel({
   const togglePointColorPicker = () =>
     setEditor(canvasToolState(isPointColorPickerActive ? {} : { targetedAdjustment: { tool: 'pointColor' } }));
 
-  const selectMixerMode = (mode: 'mixer' | 'pointColor') => {
-    if (isMixerPickerActive || isPointColorPickerActive) setEditor({ targetedAdjustment: null });
+  const toggleMonochromeMixPicker = () =>
+    setEditor(canvasToolState(isMonochromeMixPickerActive ? {} : { targetedAdjustment: { tool: 'monochromeMix' } }));
+
+  const selectMixerMode = (mode: MixerMode) => {
+    if (isMixerPickerActive || isPointColorPickerActive || isMonochromeMixPickerActive) {
+      setEditor({ targetedAdjustment: null });
+    }
     setMixerMode(mode);
   };
+
+  // Black & White turned off (its switch, V or undo) leaves B&W Mix and ends its pipette.
+  useEffect(() => {
+    if (isMonochromeMixAvailable) return;
+    setMixerMode((mode) => (mode === 'monochromeMix' ? 'mixer' : mode));
+    if (isMonochromeMixPickerActive) setEditor({ targetedAdjustment: null });
+  }, [isMonochromeMixAvailable, isMonochromeMixPickerActive, setEditor]);
 
   const toggleMixerExpanded = () => {
     if (isMixerExpanded && isMixerPickerActive) setEditor({ targetedAdjustment: null });
@@ -456,6 +488,30 @@ export default function ColorPanel({
       },
     }));
   };
+
+  const monochromeMix = { ...INITIAL_ADJUSTMENTS.monochromeMix, ...adjustments.monochromeMix };
+
+  const handleMonochromeMixChange = (color: HslMixerBand, value: number) => {
+    setAdjustments((prev: Partial<Adjustments>) => ({
+      ...prev,
+      monochromeMix: { ...INITIAL_ADJUSTMENTS.monochromeMix, ...prev.monochromeMix, [color]: value },
+    }));
+  };
+
+  const renderMonochromeMixSlider = (color: HslMixerBand, label: string) => (
+    <Slider
+      animateValueChanges={!isMonochromeMixPickerDragging}
+      key={color}
+      label={label}
+      max={100}
+      min={-100}
+      onChange={(e: SliderChangeEvent) => handleMonochromeMixChange(color, Number(e.target.value))}
+      step={1}
+      value={monochromeMix[color]}
+      trackClassName={`${MIXER_TRACK_PREFIX.luminance}-slider-${color}`}
+      onDragStateChange={onDragStateChange}
+    />
+  );
 
   const renderMixerSlider = (color: HslMixerBand, property: HslMixerProperty, label: string) => (
     <Slider
@@ -565,6 +621,14 @@ export default function ColorPanel({
               >
                 <Pipette size={16} />
               </button>
+            ) : isMonochromeMixMode ? (
+              <button
+                onClick={toggleMonochromeMixPicker}
+                className={headerToggleClassName(isMonochromeMixPickerActive)}
+                data-tooltip={t('adjustments.color.monochromeMix.pickerTooltip')}
+              >
+                <Pipette size={16} />
+              </button>
             ) : (
               <>
                 <button
@@ -590,12 +654,20 @@ export default function ColorPanel({
           <SegmentedSwitch
             className="mb-3 compact:mb-2"
             onChange={selectMixerMode}
-            options={(['mixer', 'pointColor'] as const).map((mode) => ({
+            options={(isMonochromeMixAvailable
+              ? (['monochromeMix', 'mixer', 'pointColor'] as const)
+              : (['mixer', 'pointColor'] as const)
+            ).map((mode) => ({
               value: mode,
-              label: t(`adjustments.color.pointColor.${mode}Mode`),
+              label: t(MIXER_MODE_LABELS[mode]),
             }))}
             value={mixerMode}
           />
+        )}
+        {isMonochromeMixAvailable && mixerMode === 'mixer' && (
+          <Text as="div" variant={TextVariants.small} className="mb-3 compact:mb-2 px-1">
+            {t('adjustments.color.monochromeMix.mixerNote')}
+          </Text>
         )}
         <div style={mixerTrackStyle}>
           {isPointColorMode ? (
@@ -604,6 +676,8 @@ export default function ColorPanel({
               setAdjustments={setAdjustments}
               onDragStateChange={onDragStateChange}
             />
+          ) : isMonochromeMixMode ? (
+            HSL_COLORS.map(({ name, label }) => renderMonochromeMixSlider(name as HslMixerBand, label))
           ) : isMixerExpanded ? (
             <>
               <div className="flex items-center gap-2 mb-4 compact:mb-2 px-1">

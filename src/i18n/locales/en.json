@@ -60,6 +60,11 @@
         "reds": "Reds",
         "yellows": "Yellows"
       },
+      "monochromeMix": {
+        "mixerNote": "In Black & White, the Mixer's sliders still change how light the colors turn.",
+        "mode": "B&W Mix",
+        "pickerTooltip": "B&W Mix Picker: click and drag up or down on the photo to lighten or darken that color"
+      },
       "presence": "Presence",
       "saturation": "Saturation",
       "temperature": "Temperature",
@@ -2782,6 +2787,7 @@
         "lensCorrection": "Lens Correction",
         "lut": "LUT",
         "masks": "Masks",
+        "monochromeMix": "B&W Mix",
         "motionBlur": "Motion Blur",
         "noiseReduction": "Noise Reduction",
         "pointColor": "Point Color",

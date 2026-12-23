@@ -2205,6 +2205,20 @@ mod output_naming_tests {
     }
 
     #[test]
+    fn one_synced_monochrome_mix_value_leaves_an_older_edit_s_others_at_zero() {
+        let complete = serde_json::json!({ "monochromeMix": { "reds": 30, "blues": -60 } });
+        let changes = serde_json::json!({ "monochromeMix": { "blues": -60 } });
+
+        let mut older = serde_json::json!({ "monochrome": true });
+        super::merge_adjustment_changes(&mut older, &changes, &complete);
+        assert_eq!(older["monochromeMix"], serde_json::json!({ "blues": -60 }));
+
+        let mut pasted = serde_json::json!({ "monochrome": true });
+        super::merge_adjustment_changes(&mut pasted, &complete, &complete);
+        assert_eq!(pasted["monochromeMix"], complete["monochromeMix"]);
+    }
+
+    #[test]
     fn automatic_lens_profile_alone_is_not_an_edit() {
         let db = olympus_lens_db();
         let mut adjustments = serde_json::json!({});
@@ -6282,12 +6296,18 @@ fn save_metadata_and_update_thumbnail_blocking(
     Ok(())
 }
 
+/// Sections whose every missing value reads as 0, and which edits from before
+/// them lack: B&W Mix (Plan item 164). Syncing one of their values onto such an
+/// edit must not bring the source's other values along.
+const ZERO_DEFAULT_SECTIONS: &[&str] = &["monochromeMix"];
+
 /// Writes the values of `complete` that `changes` selects into `target`.
 /// `changes` is a subset of `complete`: where it and both other values are
 /// objects, only its keys are visited, so changing one nested control (one
 /// HSL channel, one color-grading wheel) keeps the target's other values.
 /// Everywhere else the complete value is written, so a section the target
-/// lacks or holds as `null` never receives a partial object.
+/// lacks or holds as `null` never receives a partial object; only a section in
+/// `ZERO_DEFAULT_SECTIONS`, which older edits lack, takes just the changes.
 fn merge_adjustment_changes(target: &mut Value, changes: &Value, complete: &Value) {
     match (target, changes, complete) {
         (Value::Object(target_map), Value::Object(changes_map), Value::Object(complete_map)) => {
@@ -6295,6 +6315,11 @@ fn merge_adjustment_changes(target: &mut Value, changes: &Value, complete: &Valu
                 let complete_value = complete_map.get(key).unwrap_or(change);
                 match target_map.get_mut(key) {
                     Some(existing) => merge_adjustment_changes(existing, change, complete_value),
+                    None if ZERO_DEFAULT_SECTIONS.contains(&key.as_str()) => {
+                        let mut section = Value::Object(serde_json::Map::new());
+                        merge_adjustment_changes(&mut section, change, complete_value);
+                        target_map.insert(key.clone(), section);
+                    }
                     None => {
                         target_map.insert(key.clone(), complete_value.clone());
                     }

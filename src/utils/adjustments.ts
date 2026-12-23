@@ -2,6 +2,7 @@ import { Crop } from 'react-image-crop';
 import { v4 as uuidv4 } from 'uuid';
 import { SubMask, SubMaskMode } from '../components/panel/right/Masks';
 import type { AdjustmentLayout, AppSettings } from '../components/ui/AppProperties';
+import { HSL_MIXER_BANDS, type HslMixerBand } from './hslMixer';
 
 export enum ActiveChannel {
   Blue = 'blue',
@@ -46,6 +47,7 @@ export enum ColorAdjustment {
   Hue = 'hue',
   Luminance = 'luminance',
   Monochrome = 'monochrome',
+  MonochromeMix = 'monochromeMix',
   PointColors = 'pointColors',
   Saturation = 'saturation',
   Temperature = 'temperature',
@@ -321,6 +323,7 @@ export const PROFILE_BAKE_GROUPS: Array<ProfileBakeGroup> = [
   { id: 'presence', label: 'modals.copyPaste.groups.presence', keys: ['saturation', 'vibrance'] },
   { id: 'hue', label: 'modals.copyPaste.groups.hueShift', keys: ['hue'] },
   { id: 'colorMixer', label: 'modals.copyPaste.groups.colorMixer', keys: ['hsl'] },
+  { id: 'monochromeMix', label: 'modals.copyPaste.groups.monochromeMix', keys: ['monochromeMix'] },
   { id: 'pointColor', label: 'modals.copyPaste.groups.pointColor', keys: ['pointColors'] },
   { id: 'colorCalibration', label: 'modals.copyPaste.groups.colorCalibration', keys: ['colorCalibration'] },
   { id: 'colorGrading', label: 'modals.copyPaste.groups.colorGrading', keys: ['colorGrading'] },
@@ -481,6 +484,7 @@ export interface Adjustments {
   profileAmount?: number;
   masks: Array<MaskContainer>;
   monochrome: boolean;
+  monochromeMix: MonochromeMix;
   motionBlurAmount: number;
   motionBlurAngle: number;
   motionBlurType?: MotionBlurType;
@@ -799,6 +803,14 @@ export const createZoneTint = (): ZoneTint => ({
   protect: ZONE_TINT_PROTECT.default,
   amount: ZONE_TINT_AMOUNT.default,
 });
+
+/**
+ * B&W Mix: how light each colour turns while the photo is in Black & White, −100 to 100 per
+ * band (`apply_monochrome_mix`). An edit without it loads as all 0, which changes nothing.
+ */
+export type MonochromeMix = Record<HslMixerBand, number>;
+
+const NEUTRAL_MONOCHROME_MIX = Object.fromEntries(HSL_MIXER_BANDS.map((band) => [band, 0])) as MonochromeMix;
 
 interface Hsl {
   [index: string]: HueSatLum;
@@ -1143,6 +1155,7 @@ export const INITIAL_ADJUSTMENTS: Adjustments = {
   profileAmount: 100,
   masks: [],
   monochrome: false,
+  monochromeMix: NEUTRAL_MONOCHROME_MIX,
   motionBlurAmount: 0,
   motionBlurAngle: 0,
   orientationSteps: 0,
@@ -1425,6 +1438,7 @@ export const normalizeLoadedAdjustments = (loadedAdjustments: Adjustments): any 
     curveMode: loadedAdjustments.curveMode || INITIAL_ADJUSTMENTS.curveMode,
     masks: normalizedMasks,
     monochrome: loadedAdjustments.monochrome ?? INITIAL_ADJUSTMENTS.monochrome,
+    monochromeMix: { ...INITIAL_ADJUSTMENTS.monochromeMix, ...(loadedAdjustments.monochromeMix || {}) },
     aiDenoiseAmount: loadedAdjustments.aiDenoiseAmount ?? INITIAL_ADJUSTMENTS.aiDenoiseAmount,
     aiDenoiseDetail: loadedAdjustments.aiDenoiseDetail ?? INITIAL_ADJUSTMENTS.aiDenoiseDetail,
     aiDenoiseEnabled: loadedAdjustments.aiDenoiseEnabled ?? INITIAL_ADJUSTMENTS.aiDenoiseEnabled,
@@ -1529,6 +1543,7 @@ export const ADJUSTMENT_GROUPS: Record<string, AdjustmentGroup[]> = {
       keys: [ColorAdjustment.Hue],
     },
     { label: 'modals.copyPaste.groups.colorMixer', keys: [ColorAdjustment.Hsl] },
+    { label: 'modals.copyPaste.groups.monochromeMix', keys: [ColorAdjustment.MonochromeMix] },
     { label: 'modals.copyPaste.groups.pointColor', keys: [ColorAdjustment.PointColors] },
     { label: 'modals.copyPaste.groups.colorCalibration', keys: ['colorCalibration'] },
   ],
@@ -1933,6 +1948,7 @@ export const ADJUSTMENT_SECTIONS: Sections = {
     ColorAdjustment.Vibrance,
     ColorAdjustment.Hue,
     ColorAdjustment.Hsl,
+    ColorAdjustment.MonochromeMix,
     ColorAdjustment.PointColors,
     'colorCalibration',
   ],

@@ -118,9 +118,10 @@ pub(crate) fn scene(width: u32, height: u32) -> DynamicImage {
 mod tests {
     use super::*;
     use crate::reference_edits::{
-        COLOUR_CHART, EDIT_SET_VERSION, Feature, Photo, REFERENCE_EDITS, Size, TONE_SWEEP_PHOTOS,
-        TONE_SWEEP_SLIDERS, TONE_SWEEP_VALUES, colour_sweep, colour_sweep_sliders, pad_limit_sweep,
-        tone_sweep,
+        COLOUR_CHART, EDIT_SET_VERSION, Feature, GREY_RAMP, LightroomStep, Photo, REFERENCE_EDITS,
+        Size, TONE_SWEEP_PHOTOS, TONE_SWEEP_SLIDERS, TONE_SWEEP_VALUES, black_and_white_mix_steps,
+        black_and_white_steps, black_and_white_sweep, colour_grading_steps, colour_grading_sweep,
+        colour_sweep, colour_sweep_sliders, pad_limit_sweep, tone_sweep,
     };
     use image::codecs::jpeg::JpegEncoder;
     use image::imageops::FilterType;
@@ -401,6 +402,30 @@ mod tests {
             &[COLOUR_CHART],
             SweepFile::FullPng,
             colour_sweep,
+            |_, _, _| {},
+        );
+    }
+
+    /// Plan item 161 phase 6: the grey ramp (`GREY_RAMP`) plain and with each colour grading
+    /// step as the import translates it (`reference_edits::colour_grading_sweep`), and the
+    /// colour chart plain and in black and white (`black_and_white_sweep`), saved to
+    /// `GRADING_SWEEP_FOLDER` to compare with Lightroom Classic (`colour_grading_fit`).
+    /// Run on the Mac: `cargo test colour_grading_sweeps -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the grey ramp and colour chart in images/ and a GPU (HANDOFF.md)"]
+    fn colour_grading_sweeps() {
+        save_sweeps(
+            GRADING_SWEEP_FOLDER,
+            &[GREY_RAMP],
+            SweepFile::FullPng,
+            colour_grading_sweep,
+            |_, _, _| {},
+        );
+        save_sweeps(
+            GRADING_SWEEP_FOLDER,
+            &[COLOUR_CHART],
+            SweepFile::FullPng,
+            black_and_white_sweep,
             |_, _, _| {},
         );
     }
@@ -3440,6 +3465,359 @@ mod tests {
         assert_eq!(read["AlreadyApplied"], "False");
         assert_eq!(read["ProcessVersion"], "15.4");
         assert_eq!(read["Version"], LIGHTROOM_CAMERA_RAW_VERSION);
+    }
+
+    /// Plan item 161 phase 6's files in `images/`: ThisIsRAW's renders (`colour_grading_sweeps`),
+    /// the copies for Lightroom Classic (`lightroom_grading_inputs`) and Lightroom's exports of
+    /// them (16-bit sRGB TIFFs, full size, "All Metadata").
+    const GRADING_SWEEP_FOLDER: &str = "lrc-grading/tir";
+    const GRADING_IMPORT_FOLDER: &str = "lrc-grading/import";
+    const GRADING_EXPORT_FOLDER: &str = "lrc-grading/exports";
+
+    /// A picture of `images/` (16-bit) and the Lightroom steps written onto its copies.
+    type LightroomSet = (&'static str, Vec<LightroomStep>);
+
+    /// The sweeps of phase 6: the grey ramp with the colour grading steps, the colour chart
+    /// with the black-and-white steps, each also plain.
+    fn grading_sets() -> [LightroomSet; 2] {
+        [
+            (GREY_RAMP, colour_grading_steps()),
+            (COLOUR_CHART, black_and_white_steps()),
+        ]
+    }
+
+    /// The B&W mixer plan's phase 0 copies (`BW_MIXER_PLAN.md`), measured in the same Lightroom
+    /// session as phase 6 but in their own folder, so phase 6's copies stay as written. The
+    /// owner exports them into `lrc-bw-mix/exports`; the fit comes when the mixer item starts.
+    const BW_MIX_IMPORT_FOLDER: &str = "lrc-bw-mix/import";
+
+    /// The colour chart with Lightroom's B&W Mix steps, also plain.
+    fn bw_mix_sets() -> [LightroomSet; 1] {
+        [(COLOUR_CHART, black_and_white_mix_steps())]
+    }
+
+    /// Writes a copy of each set's picture per step, plus a plain one, each carrying its
+    /// settings (`<picture>_<label>.tif` in `folder`), so Lightroom needs one import and one
+    /// export. Replaces earlier copies.
+    fn write_lightroom_copies(folder: &str, sets: &[LightroomSet]) {
+        let folder = photos_dir().join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut written = 0;
+        for (file, steps) in sets {
+            let source = photos_dir().join(file);
+            let picture = open_without_limits(&source)
+                .unwrap_or_else(|error| panic!("{}: {error}", source.display()))
+                .to_rgb16();
+            let stem = stem_of(file);
+            let plain = std::iter::once(("plain", &[][..]));
+            let moved = steps
+                .iter()
+                .map(|step| (step.label.as_str(), step.settings.as_slice()));
+            for (label, settings) in plain.chain(moved) {
+                let copy = folder.join(format!("{stem}_{label}.tif"));
+                write_file(
+                    &copy,
+                    tiff_with_xmp(&picture, &lightroom_photo_xmp(settings)),
+                );
+                written += 1;
+            }
+        }
+        eprintln!("{written} copies in {}", folder.display());
+    }
+
+    /// Plan item 161 phase 6's inputs for Lightroom Classic (`grading_sets`) in
+    /// `GRADING_IMPORT_FOLDER`. Replaces earlier copies; no GPU.
+    /// Run: `cargo test lightroom_grading_inputs -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "writes the Lightroom grading inputs into images/"]
+    fn lightroom_grading_inputs() {
+        write_lightroom_copies(GRADING_IMPORT_FOLDER, &grading_sets());
+    }
+
+    /// The B&W mixer's phase 0 inputs for Lightroom Classic (`bw_mix_sets`) in
+    /// `BW_MIX_IMPORT_FOLDER`. Replaces earlier copies; no GPU.
+    /// Run: `cargo test lightroom_bw_mix_inputs -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "writes the Lightroom B&W Mix inputs into images/"]
+    fn lightroom_bw_mix_inputs() {
+        write_lightroom_copies(BW_MIX_IMPORT_FOLDER, &bw_mix_sets());
+    }
+
+    /// Lightroom Classic's exports in `folder` of the copies of `sets`, by picture stem and
+    /// step label (`("ramp", "shadows-h40-s50")`), read from the copy each was exported from
+    /// (`crs:RawFileName`). Fails when an export does not carry its step's settings or the
+    /// owner's process version, so a wrongly imported copy is not measured.
+    fn lightroom_step_exports(
+        folder: &str,
+        sets: &[LightroomSet],
+    ) -> HashMap<(String, String), PathBuf> {
+        let folder = photos_dir().join(folder);
+        let mut exports = HashMap::new();
+        for entry in std::fs::read_dir(&folder)
+            .unwrap_or_else(|error| panic!("{}: {error}", folder.display()))
+        {
+            let file = entry.unwrap().path();
+            if !file
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("tif"))
+            {
+                continue;
+            }
+            let settings = embedded_settings(&file);
+            let copy = settings
+                .get("RawFileName")
+                .map(|name| stem_of(name))
+                .unwrap_or_else(|| panic!("{}: no RawFileName", file.display()));
+            let (picture, label) = copy
+                .split_once('_')
+                .unwrap_or_else(|| panic!("{}: {copy} is no sweep copy", file.display()));
+            let number = |text: &str| text.trim_start_matches('+').parse::<f64>().ok();
+            assert_eq!(
+                settings.get("ProcessVersion").map(String::as_str),
+                Some("15.4"),
+                "{}",
+                file.display()
+            );
+            let step = sets
+                .iter()
+                .filter(|(file, _)| stem_of(file) == picture)
+                .flat_map(|(_, steps)| steps)
+                .find(|step| step.label == label);
+            for (key, value) in step.map_or(&[][..], |step| step.settings.as_slice()) {
+                let found = settings.get(*key);
+                let same = match (found.and_then(|found| number(found)), number(value)) {
+                    (Some(found), Some(value)) => found == value,
+                    _ => found.is_some_and(|found| found.eq_ignore_ascii_case(value)),
+                };
+                assert!(
+                    same,
+                    "{}: {key} is {found:?}, the step sets {value}",
+                    file.display()
+                );
+            }
+            let key = (picture.to_string(), label.to_string());
+            if let Some(other) = exports.insert(key, file.clone()) {
+                panic!("{} and {} are both {copy}", other.display(), file.display());
+            }
+        }
+        exports
+    }
+
+    /// The bands the grey ramp is measured in, black to white.
+    const RAMP_BANDS: u32 = 16;
+
+    /// The grey ramp's mean colour in each of `RAMP_BANDS` equal bands, in CIE L*a*b*.
+    fn ramp_bands(picture: &Rgb32FImage) -> Vec<[f64; 3]> {
+        let (width, height) = picture.dimensions();
+        (0..RAMP_BANDS)
+            .map(|band| {
+                let columns = band * width / RAMP_BANDS..(band + 1) * width / RAMP_BANDS;
+                let mut sum = [0.0f64; 3];
+                for x in columns.clone() {
+                    for y in 0..height {
+                        for (total, channel) in sum.iter_mut().zip(picture.get_pixel(x, y).0) {
+                            *total += f64::from(channel);
+                        }
+                    }
+                }
+                let count = f64::from(columns.len() as u32 * height);
+                srgb_to_lab(sum.map(|total| (total / count) as f32))
+            })
+            .collect()
+    }
+
+    /// Plan item 161 phase 6 (decisions 30 and 31). For each colour grading step, what it does
+    /// to the grey ramp in Lightroom Classic and in ThisIsRAW as imported (each against its own
+    /// plain ramp, per band): its size (root mean square ΔE 1976 over the bands), the miss
+    /// between the two, the tint's hue and chroma in each app, and ΔL*, Δa*, Δb* in a shadow,
+    /// midtone and highlight band. Then black and white on the colour chart: ThisIsRAW's grey
+    /// against Lightroom's per row (mean and worst |ΔL*| and the hue of the worst), and
+    /// Lightroom with HSL Luminance moved against its plain black and white (near 0: Lightroom
+    /// ignores HSL there). Needs `colour_grading_sweeps` and the exports; no GPU.
+    /// Run: `cargo test colour_grading_fit -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the phase 6 sweeps and the Lightroom Classic exports in images/lrc-grading/"]
+    fn colour_grading_fit() {
+        let exports = lightroom_step_exports(GRADING_EXPORT_FOLDER, &grading_sets());
+        let open = |file: &Path| {
+            open_without_limits(file)
+                .unwrap_or_else(|error| panic!("{}: {error}", file.display()))
+                .to_rgb32f()
+        };
+        let export = |picture: &str, label: &str| {
+            exports
+                .get(&(picture.to_string(), label.to_string()))
+                .map(|file| open(file))
+        };
+        let render = |picture: &str, label: &str| {
+            open(
+                &photos_dir()
+                    .join(GRADING_SWEEP_FOLDER)
+                    .join(format!("{picture}_{label}.png")),
+            )
+        };
+        let change = |bands: &[[f64; 3]], plain: &[[f64; 3]]| -> Vec<[f64; 3]> {
+            bands
+                .iter()
+                .zip(plain)
+                .map(|(band, plain)| [0, 1, 2].map(|i| band[i] - plain[i]))
+                .collect()
+        };
+        let root_mean_square = |values: &mut dyn Iterator<Item = f64>| {
+            let (sum, count) =
+                values.fold((0.0, 0.0), |(sum, count), v| (sum + v * v, count + 1.0));
+            (sum / count).sqrt()
+        };
+        let tint = |change: &[[f64; 3]]| {
+            let count = change.len() as f64;
+            let a = change.iter().map(|c| c[1]).sum::<f64>() / count;
+            let b = change.iter().map(|c| c[2]).sum::<f64>() / count;
+            (b.atan2(a).to_degrees().rem_euclid(360.0), a.hypot(b))
+        };
+        let band = |c: [f64; 3]| format!("{:+.1}, {:+.1}, {:+.1}", c[0], c[1], c[2]);
+        let (shadow, midtone, highlight) = (3, 8, 13);
+
+        let ramp = stem_of(GREY_RAMP);
+        let lightroom_plain = ramp_bands(&export(&ramp, "plain").expect("a plain ramp export"));
+        let tir_plain = ramp_bands(&render(&ramp, "plain"));
+        eprintln!(
+            "\nColour grading on the grey ramp, each app against its own plain ramp (ΔL*, Δa*, Δb* at bands {shadow}, {midtone}, {highlight} of {RAMP_BANDS})"
+        );
+        eprintln!(
+            "| Step | LrC size | Miss | LrC hue | TIR hue | LrC chroma | TIR chroma | Shadows LrC | Shadows TIR | Midtones LrC | Midtones TIR | Highlights LrC | Highlights TIR |"
+        );
+        eprintln!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+        for step in colour_grading_steps() {
+            let Some(exported) = export(&ramp, &step.label) else {
+                eprintln!("| {} | no export |", step.label);
+                continue;
+            };
+            let lightroom = change(&ramp_bands(&exported), &lightroom_plain);
+            let tir = change(&ramp_bands(&render(&ramp, &step.label)), &tir_plain);
+            let size =
+                root_mean_square(&mut lightroom.iter().map(|c| c[0].hypot(c[1]).hypot(c[2])));
+            let miss = root_mean_square(
+                &mut lightroom
+                    .iter()
+                    .zip(&tir)
+                    .map(|(l, t)| (l[0] - t[0]).hypot(l[1] - t[1]).hypot(l[2] - t[2])),
+            );
+            let ((lightroom_hue, lightroom_chroma), (tir_hue, tir_chroma)) =
+                (tint(&lightroom), tint(&tir));
+            eprintln!(
+                "| {} | {size:.2} | {miss:.2} | {lightroom_hue:.0}° | {tir_hue:.0}° | {lightroom_chroma:.2} | {tir_chroma:.2} | {} | {} | {} | {} | {} | {} |",
+                step.label,
+                band(lightroom[shadow]),
+                band(tir[shadow]),
+                band(lightroom[midtone]),
+                band(tir[midtone]),
+                band(lightroom[highlight]),
+                band(tir[highlight]),
+            );
+        }
+
+        let chart = stem_of(COLOUR_CHART);
+        let lightroom_bw = chart_patches(&export(&chart, "bw").expect("a black-and-white export"));
+        let tir_bw = chart_patches(&render(&chart, "bw"));
+        let lightroom_plain =
+            chart_patches(&export(&chart, "plain").expect("a plain chart export"));
+        let tir_plain = chart_patches(&render(&chart, "plain"));
+        let hues = CHART_HUES as usize;
+        let rows = chart_rows();
+        eprintln!(
+            "\nBlack and white on the colour chart: ThisIsRAW's grey L* against Lightroom's (and the plain charts, for the starting point)"
+        );
+        eprintln!(
+            "| Saturation | Value | Mean ΔL* | Worst ΔL* | at hue | Plain mean ΔL* | Plain mean ΔE |"
+        );
+        eprintln!("|---|---|---|---|---|---|---|");
+        for (row, (saturation, value)) in rows.iter().enumerate() {
+            let patches = row * hues..(row + 1) * hues;
+            let differences: Vec<f64> = patches
+                .clone()
+                .map(|patch| tir_bw[patch][0] - lightroom_bw[patch][0])
+                .collect();
+            let (worst, worst_difference) = differences
+                .iter()
+                .enumerate()
+                .max_by(|(_, a), (_, b)| a.abs().total_cmp(&b.abs()))
+                .map(|(column, difference)| (column, *difference))
+                .unwrap();
+            let plain: Vec<[f64; 3]> = patches
+                .map(|patch| [0, 1, 2].map(|i| tir_plain[patch][i] - lightroom_plain[patch][i]))
+                .collect();
+            eprintln!(
+                "| {saturation} | {value} | {:+.2} | {worst_difference:+.2} | {:.0}° | {:+.2} | {:.2} |",
+                differences.iter().sum::<f64>() / hues as f64,
+                chart_hue(worst as u32),
+                plain.iter().map(|c| c[0]).sum::<f64>() / hues as f64,
+                plain
+                    .iter()
+                    .map(|c| c[0].hypot(c[1]).hypot(c[2]))
+                    .sum::<f64>()
+                    / hues as f64,
+            );
+        }
+        let with_hsl = chart_patches(
+            &export(&chart, "bw-hsl").expect("a black-and-white export with HSL moved"),
+        );
+        let moved: Vec<f64> = with_hsl
+            .iter()
+            .zip(&lightroom_bw)
+            .map(|(hsl, plain)| (hsl[0] - plain[0]).abs())
+            .collect();
+        eprintln!(
+            "\nLightroom's black and white with HSL Luminance moved (Reds +100, Blues −100) against without: mean |ΔL*| {:.2}, worst {:.2} (near 0: HSL is ignored in black and white)",
+            moved.iter().sum::<f64>() / moved.len() as f64,
+            moved.iter().copied().fold(0.0, f64::max)
+        );
+    }
+
+    /// Phase 6's steps have unique labels within their picture, and each grading step imports
+    /// its Lightroom values one to one into ThisIsRAW's Colour Grading.
+    #[test]
+    fn grading_steps_are_unique_and_import_one_to_one() {
+        for (file, steps) in grading_sets().into_iter().chain(bw_mix_sets()) {
+            let mut labels: Vec<&str> = steps.iter().map(|step| step.label.as_str()).collect();
+            labels.push("plain");
+            let count = labels.len();
+            labels.sort_unstable();
+            labels.dedup();
+            assert_eq!(labels.len(), count, "{file}");
+        }
+        let sweep = colour_grading_sweep(GREY_RAMP);
+        assert_eq!(sweep.len(), colour_grading_steps().len() + 1);
+        let (label, edit) = &sweep[1];
+        assert_eq!(label, "shadows-h40-s50");
+        assert_eq!(edit["colorGrading"]["shadows"]["hue"], 40.0);
+        assert_eq!(edit["colorGrading"]["shadows"]["saturation"], 50.0);
+        let (_, split) = sweep
+            .iter()
+            .find(|(label, _)| label == "split-balance-50")
+            .unwrap();
+        assert_eq!(split["colorGrading"]["balance"], -50.0);
+        assert_eq!(split["colorGrading"]["highlights"]["hue"], 40.0);
+    }
+
+    /// The B&W Mix steps: plain black and white, then each slider alone at ±50 and ±100; a copy
+    /// carries its step's settings where Lightroom reads them.
+    #[test]
+    fn bw_mix_copies_move_one_slider() {
+        let steps = black_and_white_mix_steps();
+        assert_eq!(steps.len(), 1 + 8 * 4);
+        let step = steps
+            .iter()
+            .find(|step| step.label == "blue-100")
+            .expect("a Blues −100 step");
+        let xmp = lightroom_photo_xmp(&step.settings);
+        let bytes = tiff_with_xmp(&colour_chart(), &xmp);
+        assert_eq!(xmp_packet(&bytes).as_deref(), Some(xmp.trim_end()));
+        let read = crate::lightroom_xmp::imported_edit(&xmp, &json!({}), false)
+            .unwrap()
+            .settings;
+        assert_eq!(read["ConvertToGrayscale"], "True");
+        assert_eq!(read["GrayMixerBlue"], "-100");
+        assert_eq!(read["GrayMixerAqua"], "0");
     }
 
     /// The chart's patches are measured as written; a colour response reads a pure hue turn

@@ -1,6 +1,6 @@
 /**
- * Targeted adjustments: click a spot in the photo and drag to change the colour mixer bands
- * or the tone curve at that spot, as Lightroom Classic's targeted adjustment tool does.
+ * Targeted adjustments: click a spot in the photo and drag to change the colour mixer bands,
+ * the B&W Mix or the tone curve at that spot, as Lightroom Classic's targeted adjustment tool does.
  * This file holds the edit logic; `useTargetedAdjustment` runs the pointer and sampling.
  */
 import {
@@ -12,7 +12,7 @@ import {
   INITIAL_MASK_ADJUSTMENTS,
   MaskAdjustments,
 } from './adjustments';
-import { HslMixerBand, HslMixerProperty, sampleHslPresence } from './hslMixer';
+import { HslMixerBand, HslMixerProperty, HslPresenceMode, sampleHslPresence } from './hslMixer';
 import {
   MAX_CURVE_POINTS,
   ParametricRegion,
@@ -23,6 +23,8 @@ import {
 
 export type TargetedAdjustment =
   | { tool: 'colorMixer'; property: HslMixerProperty }
+  /** B&W Mix: drags the photo's bands under the cursor, as `colorMixer` does (not in masks). */
+  | { tool: 'monochromeMix' }
   | { tool: 'toneCurve'; channel: ActiveChannel }
   | { tool: 'pointColor' }
   /** Zone Color Grading: a click selects the zone under the cursor, `area` drags a rectangle instead. */
@@ -31,6 +33,11 @@ export type TargetedAdjustment =
   | { tool: 'whiteBalance' };
 
 type ClickPickTarget = Extract<TargetedAdjustment, { tool: 'pointColor' | 'zoneTint' | 'whiteBalance' }>;
+/** The targets that move the mixer's eight bands. */
+type BandTarget = Extract<TargetedAdjustment, { tool: 'colorMixer' | 'monochromeMix' }>;
+
+const isBandTarget = (target: TargetedAdjustment): target is BandTarget =>
+  target.tool === 'colorMixer' || target.tool === 'monochromeMix';
 
 /** The render stage a target samples (`gpu_processing::SampleProbe`). */
 export type SampleProbe = 'hsl' | 'curve' | 'maskCurve' | ClickPickTarget['tool'];
@@ -71,7 +78,7 @@ const withTargetAdjustments = (
     : { ...adjustments, ...change };
 
 export const getSampleProbe = (target: TargetedAdjustment, maskId: string | null): SampleProbe => {
-  if (target.tool === 'colorMixer') return 'hsl';
+  if (isBandTarget(target)) return 'hsl';
   if (isClickPickTarget(target)) return target.tool;
   return maskId ? 'maskCurve' : 'curve';
 };
@@ -89,6 +96,36 @@ const withHslValues = (
     hsl[band] = { ...hsl[band], [property]: value };
   });
   return withTargetAdjustments(adjustments, maskId, { hsl });
+};
+
+const presenceMode = (target: BandTarget): HslPresenceMode =>
+  target.tool === 'monochromeMix' ? 'monochrome' : target.property;
+
+/** The bands' current values that `target` moves. */
+const bandValues = (target: BandTarget, adjustments: Adjustments, maskId: string | null) => {
+  if (target.tool === 'monochromeMix') return { ...INITIAL_ADJUSTMENTS.monochromeMix, ...adjustments.monochromeMix };
+  const hsl = { ...INITIAL_ADJUSTMENTS.hsl, ...getTargetAdjustments(adjustments, maskId).hsl };
+  return Object.fromEntries(Object.entries(hsl).map(([band, values]) => [band, values[target.property]])) as Record<
+    HslMixerBand,
+    number
+  >;
+};
+
+const withBandValues = (
+  target: BandTarget,
+  adjustments: Adjustments,
+  maskId: string | null,
+  values: Array<[HslMixerBand, number]>,
+): Adjustments => {
+  if (target.tool === 'colorMixer') return withHslValues(adjustments, maskId, target.property, values);
+  return {
+    ...adjustments,
+    monochromeMix: {
+      ...INITIAL_ADJUSTMENTS.monochromeMix,
+      ...adjustments.monochromeMix,
+      ...Object.fromEntries(values),
+    },
+  };
 };
 
 /** The mean of one channel (0–255) of an RGBA8 `curve` probe. */
@@ -150,29 +187,27 @@ export const beginTargetedDrag = (
   pixels: Uint8Array,
   adjustments: Adjustments,
 ): TargetedDrag | null => {
-  const current = getTargetAdjustments(adjustments, maskId);
-
-  if (target.tool === 'colorMixer') {
-    const { property } = target;
-    const presence = Object.entries(sampleHslPresence(pixels, property)) as Array<[HslMixerBand, number]>;
+  if (isBandTarget(target)) {
+    const presence = Object.entries(sampleHslPresence(pixels, presenceMode(target))) as Array<[HslMixerBand, number]>;
     if (!presence.length) return null;
-    const hsl = { ...INITIAL_ADJUSTMENTS.hsl, ...current.hsl };
+    const values = bandValues(target, adjustments, maskId);
     // The strongest band reaches the slider ends exactly; weaker bands follow in proportion.
     const [dominant] = presence.find(([, weight]) => weight === 1) ?? presence[0];
-    const dominantValue = hsl[dominant][property];
+    const dominantValue = values[dominant];
     return {
       range: [-SLIDER_LIMIT - dominantValue, SLIDER_LIMIT - dominantValue],
       apply: (next, offset) =>
-        withHslValues(
+        withBandValues(
+          target,
           next,
           maskId,
-          property,
-          presence.map(([band, weight]) => [band, clampToSlider(hsl[band][property] + offset * weight)]),
+          presence.map(([band, weight]) => [band, clampToSlider(values[band] + offset * weight)]),
         ),
     };
   }
 
   if (isClickPickTarget(target)) return null;
+  const current = getTargetAdjustments(adjustments, maskId);
   const { channel } = target;
   const tone = sampledTone(pixels, channel);
   if (tone === null) return null;
@@ -218,13 +253,13 @@ export const resetTargetedAdjustment = (
   pixels: Uint8Array,
   adjustments: Adjustments,
 ): Adjustments | null => {
-  if (target.tool === 'colorMixer') {
-    const bands = Object.keys(sampleHslPresence(pixels, target.property)) as Array<HslMixerBand>;
+  if (isBandTarget(target)) {
+    const bands = Object.keys(sampleHslPresence(pixels, presenceMode(target))) as Array<HslMixerBand>;
     return bands.length
-      ? withHslValues(
+      ? withBandValues(
+          target,
           adjustments,
           maskId,
-          target.property,
           bands.map((band) => [band, 0]),
         )
       : null;

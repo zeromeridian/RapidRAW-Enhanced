@@ -104,6 +104,7 @@ const KEY_NAMES: Record<string, string> = {
   vibrance: 'Vibrance',
   hsl: 'HSL',
   monochrome: 'Black & White',
+  monochromeMix: 'B&W Mix',
   curves: 'Curves',
   crop: 'Crop',
   masks: 'Masks',
@@ -245,6 +246,7 @@ export function describeHistoryChange(before: Adjustments, after: Adjustments): 
         return [formatKey(key)];
       case 'colorGrading':
       case 'colorCalibration':
+      case 'monochromeMix':
         return nestedChanges(formatKey(key), prev[key], next[key]);
       default:
         return [withValue(formatKey(key), next[key])];

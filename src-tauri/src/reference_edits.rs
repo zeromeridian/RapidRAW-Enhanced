@@ -422,6 +422,189 @@ pub(crate) fn colour_sweep(file: &str) -> Vec<(String, Value)> {
     sweep
 }
 
+/// The neutral grey ramp Lightroom Classic's curves were measured on (Plan item 161 phase 3),
+/// also colour grading's target (phase 6): a 16-bit TIFF in `images/`, 1024 columns from black
+/// to white.
+pub(crate) const GREY_RAMP: &str = "lrc-ramp/ramp.tif";
+
+/// One step of a Lightroom Classic sweep that moves several settings together: the label its
+/// files carry and the Lightroom settings it sets (`crs:` names, as written in an XMP).
+pub(crate) struct LightroomStep {
+    pub label: String,
+    pub settings: Vec<(&'static str, String)>,
+}
+
+impl LightroomStep {
+    fn new(label: String, settings: &[(&'static str, &str)]) -> Self {
+        Self {
+            label,
+            settings: settings
+                .iter()
+                .map(|(key, value)| (*key, value.to_string()))
+                .collect(),
+        }
+    }
+
+    /// The step's settings as an XMP holding just them.
+    fn xmp(&self) -> String {
+        let attributes: String = self
+            .settings
+            .iter()
+            .map(|(key, value)| format!(" crs:{key}=\"{value}\""))
+            .collect();
+        format!(
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"{attributes}/></rdf:RDF></x:xmpmeta>"#
+        )
+    }
+
+    /// `edit` with the step's settings as the Lightroom import translates them.
+    fn imported_into(&self, edit: Value) -> Value {
+        let (_, patch) = crate::lightroom_xmp::preset_adjustments(&self.xmp())
+            .unwrap_or_else(|error| panic!("{}: {error}", self.label));
+        with(edit, patch)
+    }
+}
+
+/// The colour grading steps measured on the grey ramp (Plan item 161 phase 6, decision 31):
+/// each region (and Global) at an orange and a blue hue with saturation 50 and 100, each
+/// region's luminance at ±50, and a split tone (blue shadows, orange highlights) at the default
+/// Blending and Balance, at Blending 0 and 100, and at Balance ±50.
+pub(crate) fn colour_grading_steps() -> Vec<LightroomStep> {
+    let mut steps = Vec::new();
+    for (region, hue, saturation) in [
+        (
+            "shadows",
+            "SplitToningShadowHue",
+            "SplitToningShadowSaturation",
+        ),
+        ("midtones", "ColorGradeMidtoneHue", "ColorGradeMidtoneSat"),
+        (
+            "highlights",
+            "SplitToningHighlightHue",
+            "SplitToningHighlightSaturation",
+        ),
+        ("global", "ColorGradeGlobalHue", "ColorGradeGlobalSat"),
+    ] {
+        for hue_value in ["40", "220"] {
+            for saturation_value in ["50", "100"] {
+                steps.push(LightroomStep::new(
+                    format!("{region}-h{hue_value}-s{saturation_value}"),
+                    &[(hue, hue_value), (saturation, saturation_value)],
+                ));
+            }
+        }
+    }
+    for (region, luminance) in [
+        ("shadows", "ColorGradeShadowLum"),
+        ("midtones", "ColorGradeMidtoneLum"),
+        ("highlights", "ColorGradeHighlightLum"),
+        ("global", "ColorGradeGlobalLum"),
+    ] {
+        for value in ["-50", "+50"] {
+            steps.push(LightroomStep::new(
+                format!("{region}-lum{value}"),
+                &[(luminance, value)],
+            ));
+        }
+    }
+    let split = [
+        ("SplitToningShadowHue", "220"),
+        ("SplitToningShadowSaturation", "50"),
+        ("SplitToningHighlightHue", "40"),
+        ("SplitToningHighlightSaturation", "50"),
+    ];
+    steps.push(LightroomStep::new("split".to_string(), &split));
+    for (label, setting) in [
+        ("split-blend0", ("ColorGradeBlending", "0")),
+        ("split-blend100", ("ColorGradeBlending", "100")),
+        ("split-balance-50", ("SplitToningBalance", "-50")),
+        ("split-balance+50", ("SplitToningBalance", "+50")),
+    ] {
+        let mut settings = split.to_vec();
+        settings.push(setting);
+        steps.push(LightroomStep::new(label.to_string(), &settings));
+    }
+    steps
+}
+
+/// Lightroom's B&W Mix sliders and the start of their sweep labels.
+const GRAY_MIXER: [(&str, &str); 8] = [
+    ("GrayMixerRed", "red"),
+    ("GrayMixerOrange", "orange"),
+    ("GrayMixerYellow", "yellow"),
+    ("GrayMixerGreen", "green"),
+    ("GrayMixerAqua", "aqua"),
+    ("GrayMixerBlue", "blue"),
+    ("GrayMixerPurple", "purple"),
+    ("GrayMixerMagenta", "magenta"),
+];
+
+/// Lightroom's plain black and white: grayscale on, every B&W Mix slider at 0.
+fn plain_black_and_white() -> Vec<(&'static str, &'static str)> {
+    std::iter::once(("ConvertToGrayscale", "True"))
+        .chain(GRAY_MIXER.iter().map(|(key, _)| (*key, "0")))
+        .collect()
+}
+
+/// The black-and-white steps measured on the colour chart (decision 30): Lightroom's plain
+/// black and white (its B&W Mix at 0), and the same with HSL Luminance moved, to see whether
+/// Lightroom ignores HSL in black and white.
+pub(crate) fn black_and_white_steps() -> Vec<LightroomStep> {
+    let plain = plain_black_and_white();
+    let mut with_hsl = plain.clone();
+    with_hsl.extend([
+        ("LuminanceAdjustmentRed", "+100"),
+        ("LuminanceAdjustmentBlue", "-100"),
+    ]);
+    vec![
+        LightroomStep::new("bw".to_string(), &plain),
+        LightroomStep::new("bw-hsl".to_string(), &with_hsl),
+    ]
+}
+
+/// The B&W mixer plan's phase 0 steps on the colour chart (`BW_MIXER_PLAN.md`): Lightroom's
+/// plain black and white, then each B&W Mix slider alone at −100, −50, +50 and +100 (`bw`,
+/// `red-100`, `blue+50`).
+pub(crate) fn black_and_white_mix_steps() -> Vec<LightroomStep> {
+    let plain = plain_black_and_white();
+    let mut steps = vec![LightroomStep::new("bw".to_string(), &plain)];
+    for (key, label) in GRAY_MIXER {
+        for value in ["-100", "-50", "+50", "+100"] {
+            let settings: Vec<(&'static str, &str)> = plain
+                .iter()
+                .map(|(name, plain_value)| (*name, if *name == key { value } else { plain_value }))
+                .collect();
+            steps.push(LightroomStep::new(format!("{label}{value}"), &settings));
+        }
+    }
+    steps
+}
+
+/// The grey ramp's colour grading sweep: its plain render, then each of
+/// [`colour_grading_steps`] as the Lightroom import translates it, each from [`base_for`] the
+/// ramp.
+pub(crate) fn colour_grading_sweep(file: &str) -> Vec<(String, Value)> {
+    std::iter::once(("plain".to_string(), base_for(file)))
+        .chain(
+            colour_grading_steps()
+                .iter()
+                .map(|step| (step.label.clone(), step.imported_into(base_for(file)))),
+        )
+        .collect()
+}
+
+/// The colour chart plain and in ThisIsRAW's black and white, for [`black_and_white_steps`]'
+/// plain step (the HSL step needs no render: it checks Lightroom against itself).
+pub(crate) fn black_and_white_sweep(file: &str) -> Vec<(String, Value)> {
+    vec![
+        ("plain".to_string(), base_for(file)),
+        (
+            "bw".to_string(),
+            with(base_for(file), json!({ "monochrome": true })),
+        ),
+    ]
+}
+
 /// The Orbit Blend Pad's engine limits on the photo `file` (Plan item 104): for each pad tool
 /// whose engine limit passes its slider's end, the slider alone at that end (`contrast+100`)
 /// and the same with a pad at its anchor taking it to the limit (`contrast+150`), so the owner

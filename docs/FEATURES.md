@@ -990,6 +990,15 @@ details are in `RELEASE_NOTES.MD`.
   luminance strip to refine the picked colour, before/after swatches,
   Hue/Saturation/Luminance range bars, and Visualize Range. Points travel
   with the edit (XMP, copy/paste, presets).
+- **B&W Mix** in the Color Mixer, like Lightroom Classic's B&W panel
+  (whole photo, Black & White only): a third mode beside Mixer and Point
+  Color with eight sliders (−100 to +100) for how light each colour
+  turns, and a pipette that drags the colours under the cursor. Neutral
+  greys never move; the colour stays a colour until the usual Black &
+  White conversion at the end, so all sliders at 0 render as before.
+  Values stay when Black & White goes off and travel with the edit (XMP,
+  copy/paste, presets, sync, custom profiles). Guide:
+  `BW_MIXER_GUIDE.md`.
 - **Range bars drawn as in Lightroom Classic** (Point Color ranges,
   Luminance range mask, Depth Range of Lens Blur and depth masks): a box
   over the fully selected span (drag to move, drag a side to resize), a

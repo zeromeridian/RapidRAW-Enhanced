@@ -43,6 +43,9 @@ const TABLE_CACHE_SIZE: usize = 4;
 const CURVES_KEY: &str = "curves";
 const ZONE_TINT_KEY: &str = "zoneTint";
 
+/// The edit's B&W Mix (Plan item 164).
+const MONOCHROME_MIX_KEY: &str = "monochromeMix";
+
 /// The adjustment keys a profile can bake: every stage from Exposure to the tone mapper that
 /// acts on each pixel alone (shader `bake_profile`), the photo's current profile, and the
 /// tone curve and Zone Editor, which the profile carries.
@@ -59,6 +62,7 @@ pub const BAKEABLE_KEYS: &[&str] = &[
     "whites",
     "blacks",
     "colorCalibration",
+    MONOCHROME_MIX_KEY,
     "hsl",
     "pointColors",
     "hue",
@@ -496,6 +500,13 @@ impl Bake {
         }
         if let Some(visibility) = edit.get("sectionVisibility") {
             table_keys.insert("sectionVisibility".into(), visibility.clone());
+        }
+        // B&W Mix acts only while the photo is in Black & White, so it bakes as the photo shows
+        // it, whether or not Black & White is ticked.
+        if is_ticked(MONOCHROME_MIX_KEY)
+            && let Some(monochrome) = edit.get("monochrome")
+        {
+            table_keys.insert("monochrome".into(), monochrome.clone());
         }
         let table_json = Value::Object(table_keys);
 

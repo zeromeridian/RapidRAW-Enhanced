@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.27.0-dev-lightroom-import — 2026-12-23
+
+### Develop
+
+- New B&W Mix: while a photo is in Black & White, the Color Mixer gets a
+  third mode, B&W Mix, with eight sliders that set how light each color
+  turns, as Lightroom's B&W panel does. Lower Blues to darken a sky
+  while the clouds stay white, or raise Oranges to brighten skin. Grey
+  areas never change, and its pipette lets you drag on the photo to
+  lighten or darken the colors under the cursor.
+- B&W Mix is kept when Black & White is turned off and on again, and it
+  goes with presets, copy and paste, sync and custom profiles. Existing
+  Black & White edits look exactly as before.
+- The strength of B&W Mix is provisional: it will be matched to
+  Lightroom Classic in a later update, which may change how strongly a
+  slider acts.
+
 ## 2.26.0-dev-lightroom-import — 2026-12-23
 
 ### Lightroom

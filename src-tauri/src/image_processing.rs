@@ -2042,7 +2042,9 @@ pub struct HslColor {
     hue: f32,
     saturation: f32,
     luminance: f32,
-    _pad: f32,
+    /// The B&W Mix of this colour band, −1 to 1 (`monochromeMix`, Plan item 164): the photo's
+    /// only, and 0 unless Black & White is on; mask bands keep 0.
+    gray_mix: f32,
 }
 
 /// Point Colors per photo, as in Lightroom Classic (`MAX_POINT_COLORS` in `utils/adjustments.ts`).
@@ -2562,34 +2564,38 @@ fn parse_point_colors(
     (settings, count as u32)
 }
 
+/// The Color Mixer's eight bands in the shader's order (`HSL_RANGES`), by their key in `hsl`
+/// and `monochromeMix`.
+const HSL_BANDS: [&str; 8] = [
+    "reds", "oranges", "yellows", "greens", "aquas", "blues", "purples", "magentas",
+];
+
 fn parse_hsl_adjustments(js_hsl: &serde_json::Value) -> [HslColor; 8] {
     let mut hsl_array = [HslColor::default(); 8];
     if let Some(hsl_map) = js_hsl.as_object() {
-        let color_map = [
-            ("reds", 0),
-            ("oranges", 1),
-            ("yellows", 2),
-            ("greens", 3),
-            ("aquas", 4),
-            ("blues", 5),
-            ("purples", 6),
-            ("magentas", 7),
-        ];
-        for (name, index) in color_map.iter() {
-            if let Some(color_data) = hsl_map.get(*name) {
-                hsl_array[*index] = HslColor {
+        for (band, name) in hsl_array.iter_mut().zip(HSL_BANDS) {
+            if let Some(color_data) = hsl_map.get(name) {
+                *band = HslColor {
                     hue: color_data["hue"].as_f64().unwrap_or(0.0) as f32
                         * SCALES.hsl_hue_multiplier,
                     saturation: color_data["saturation"].as_f64().unwrap_or(0.0) as f32
                         / SCALES.hsl_saturation,
                     luminance: color_data["luminance"].as_f64().unwrap_or(0.0) as f32
                         / SCALES.hsl_luminance,
-                    _pad: 0.0,
+                    gray_mix: 0.0,
                 };
             }
         }
     }
     hsl_array
+}
+
+/// Writes the photo's B&W Mix (`monochromeMix`, −100 to 100 per band) into `hsl`'s bands as
+/// −1 to 1 (Plan item 164).
+fn insert_monochrome_mix(hsl: &mut [HslColor; 8], js_mix: &serde_json::Value) {
+    for (band, name) in hsl.iter_mut().zip(HSL_BANDS) {
+        band.gray_mix = (js_mix[name].as_f64().unwrap_or(0.0) as f32 / 100.0).clamp(-1.0, 1.0);
+    }
 }
 
 fn parse_color_grade_settings(js_cg: &serde_json::Value) -> ColorGradeSettings {
@@ -3255,8 +3261,14 @@ fn get_global_adjustments_from_json(
 
         color_calibration: color_cal_settings,
 
+        // The B&W Mix acts only on a Black & White photo, and hides with the Color Mixer's eye.
         hsl: if is_visible("colorMixer") {
-            parse_hsl_adjustments(&js_adjustments.get("hsl").cloned().unwrap_or_default())
+            let mut hsl =
+                parse_hsl_adjustments(&js_adjustments.get("hsl").cloned().unwrap_or_default());
+            if monochrome {
+                insert_monochrome_mix(&mut hsl, &js_adjustments["monochromeMix"]);
+            }
+            hsl
         } else {
             [HslColor::default(); 8]
         },
@@ -5332,6 +5344,34 @@ mod tests {
         assert!(is_image_edited(&colour, true, None));
         let neutral = json!({ "zoneTint": { "zones": [{ "hue": 30, "strength": 0 }] }, "toneMapper": "natural" });
         assert!(!is_image_edited(&neutral, true, None));
+    }
+
+    #[test]
+    fn the_monochrome_mix_reaches_the_shader_only_in_black_and_white() {
+        let mix = json!({ "blues": -60, "reds": 150 });
+        let gray_mix = |edit: &serde_json::Value| -> Vec<f32> {
+            crate::image_processing::get_all_adjustments_from_json(edit, true, None)
+                .global
+                .hsl
+                .iter()
+                .map(|band| band.gray_mix)
+                .collect()
+        };
+        let black_and_white = json!({ "monochrome": true, "monochromeMix": mix });
+        assert_eq!(
+            gray_mix(&black_and_white),
+            [1.0, 0.0, 0.0, 0.0, 0.0, -0.6, 0.0, 0.0]
+        );
+
+        let colour = json!({ "monochromeMix": mix, "toneMapper": "natural" });
+        assert_eq!(gray_mix(&colour), [0.0; 8]);
+        assert!(!is_image_edited(&colour, true, None));
+        let mixer_hidden = json!({
+            "monochrome": true,
+            "monochromeMix": mix,
+            "sectionVisibility": { "colorMixer": false },
+        });
+        assert_eq!(gray_mix(&mixer_hidden), [0.0; 8]);
     }
 
     #[test]

@@ -74,6 +74,7 @@ fn bake_profile(@builtin(global_invocation_id) id: vec3<u32>) {
     if (!has_profile) {
         color = apply_color_calibration(color, g.color_calibration);
     }
+    color = apply_monochrome_mix(color, g.hsl);
     color = apply_hsl_panel(color, g.hsl, vec2<i32>(0));
     color = apply_point_colors(color, point_color_coords(color));
     color = apply_hue_shift(color, g.hue);

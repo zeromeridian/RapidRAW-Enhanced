@@ -12,7 +12,7 @@ struct HslColor {
     hue: f32,
     saturation: f32,
     luminance: f32,
-    _pad: f32,
+    gray_mix: f32,
 }
 
 struct ColorGradeSettings {
@@ -2323,6 +2323,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         store_output(id.xy, hsl_probe(composite_rgb_linear));
         return;
     }
+    composite_rgb_linear = apply_monochrome_mix(composite_rgb_linear, adjustments.global.hsl);
     composite_rgb_linear = apply_hsl_panel(composite_rgb_linear, final_hsl, absolute_coord_i);
     let point_coords = point_color_coords(composite_rgb_linear);
     if (SAMPLE_PROBE == SAMPLE_PROBE_POINT_COLOR) {
