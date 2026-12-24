@@ -2416,7 +2416,18 @@ mod tests {
         crisp: Option<f64>,
         /// The render reduced to `ACCURACY_LONG_EDGE`.
         render: Rgb32FImage,
+        /// Each shown imported mask's area, by the mask's name.
+        masks: Vec<(String, MaskAccuracy)>,
         notes: Vec<String>,
+    }
+
+    /// How close the import is inside one mask's area (`accuracy_within`).
+    struct MaskAccuracy {
+        /// The share of the picture the mask covers, its strength counted.
+        coverage: f64,
+        delta_e: f64,
+        /// Render minus Lightroom, in 8-bit levels.
+        luma: f64,
     }
 
     /// A Lightroom slider and where the import puts it in ThisIsRAW's edit.
@@ -2512,18 +2523,20 @@ mod tests {
         )
         .map_err(|error| format!("{stem}: cannot import the XMP: {error}"))?;
         put_back_one_to_one(&mut imported.adjustments, xmp, one_to_one);
-        let render = renderer.load(&path).and_then(|decoded| {
-            renderer.render(
+        let rendered = renderer.load(&path).and_then(|decoded| {
+            let render = renderer.render(
                 &path,
                 &decoded,
                 &imported.adjustments,
                 RenderOutputPrecision::SixteenBit,
-            )
+            )?;
+            let areas = mask_areas(&decoded, &path, &imported.adjustments, render.dimensions());
+            Ok((render, areas))
         });
         renderer.forget_sources();
-        let mut render = render
-            .map_err(|error| format!("{stem}: render failed: {error}"))?
-            .to_rgb32f();
+        let (render, mut areas) =
+            rendered.map_err(|error| format!("{stem}: render failed: {error}"))?;
+        let mut render = render.to_rgb32f();
         let mut notes = Vec::new();
         if imported.adjustments["crop"].is_null()
             && let Some([left, top, right, bottom]) = lightroom_crop(&imported.settings)
@@ -2534,6 +2547,9 @@ mod tests {
             let w = ((right - left) * width).round() as u32;
             let h = ((bottom - top) * height).round() as u32;
             render = image::imageops::crop_imm(&render, x, y, w, h).to_image();
+            for (_, area) in &mut areas {
+                *area = image::imageops::crop_imm(area, x, y, w, h).to_image();
+            }
             let angle = imported.settings.get("CropAngle").map(String::as_str);
             if angle.and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0) != 0.0 {
                 notes.push(format!("{stem}: Lightroom's crop angle is not applied"));
@@ -2571,12 +2587,89 @@ mod tests {
             image::imageops::resize(image, width, height, FilterType::Triangle)
         };
         let (lightroom, render) = (reduce(&lightroom), reduce(&render));
+        let masks = areas
+            .iter()
+            .filter_map(|(name, area)| {
+                let area = image::imageops::resize(area, width, height, FilterType::Triangle);
+                accuracy_within(&lightroom, &render, &area).map(|result| (name.clone(), result))
+            })
+            .collect();
         Ok(Measured {
             result: accuracy(&lightroom, &render),
             imported,
             crisp,
             render,
+            masks,
             notes,
+        })
+    }
+
+    /// The area each shown mask of `adjustments` covers in a render of `size` of `decoded`,
+    /// by the mask's name (Plan item 162: how close the import is inside each mask).
+    fn mask_areas(
+        decoded: &DynamicImage,
+        path: &str,
+        adjustments: &Value,
+        (width, height): (u32, u32),
+    ) -> Vec<(String, GrayImage)> {
+        let definitions: Vec<MaskDefinition> = adjustments["masks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|mask| serde_json::from_value(mask.clone()).ok())
+            .filter(|mask: &MaskDefinition| mask.visible)
+            .collect();
+        let photo = definitions
+            .iter()
+            .any(MaskDefinition::requires_warped_image)
+            .then(|| {
+                crate::mask_generation::MaskPhoto::full(Arc::new(crate::full_warped_image(
+                    decoded,
+                    is_raw_file(path),
+                    adjustments,
+                )))
+            });
+        let scale = width as f32 / decoded.width() as f32;
+        definitions
+            .iter()
+            .filter_map(|mask| {
+                crate::mask_generation::generate_mask_bitmap(
+                    mask,
+                    width,
+                    height,
+                    scale,
+                    (0.0, 0.0),
+                    photo.as_ref(),
+                )
+                .map(|area| (mask.name.clone(), area))
+            })
+            .collect()
+    }
+
+    /// How close a mask's area is: the share of the picture it covers and its CIEDE2000 and
+    /// luma differences, each pixel weighted by the mask's strength; `None` for an empty mask.
+    fn accuracy_within(
+        lightroom: &Rgb32FImage,
+        render: &Rgb32FImage,
+        area: &GrayImage,
+    ) -> Option<MaskAccuracy> {
+        let levels = |pixel: &image::Rgb<f32>| pixel.0.map(|value| f64::from(value) * 255.0);
+        let (mut weight, mut delta_e, mut luma_sum) = (0.0, 0.0, 0.0);
+        for ((expected, actual), strength) in
+            lightroom.pixels().zip(render.pixels()).zip(area.pixels())
+        {
+            let w = f64::from(strength.0[0]) / 255.0;
+            if w == 0.0 {
+                continue;
+            }
+            weight += w;
+            delta_e += w * delta_e_2000(srgb_to_lab(expected.0), srgb_to_lab(actual.0));
+            luma_sum += w * (luma(levels(actual)) - luma(levels(expected)));
+        }
+        (weight > 0.0).then(|| MaskAccuracy {
+            coverage: weight / f64::from(area.width() * area.height()),
+            delta_e: delta_e / weight,
+            luma: luma_sum / weight,
         })
     }
 
@@ -2637,7 +2730,8 @@ mod tests {
 
     /// Plan item 161: how close Import Lightroom Edits comes to Lightroom Classic. Each photo
     /// of the corpus is measured with `measure_import`. Prints a table per photo and the means
-    /// with and without the masked photos (item 162's baseline), saves each reduced render to
+    /// without, with and over all masked photos (item 162's score) and the accuracy inside each
+    /// shown imported mask's area, saves each reduced render to
     /// `images/lrc-corpus/tir/` to look at beside the export, and for each photo with a look
     /// compares it without the look's curve and without the look's sliders (phase 3,
     /// decision 2: a look's part is kept only where it brings the import closer), and for each
@@ -2653,6 +2747,7 @@ mod tests {
         assert!(!photos.is_empty(), "no photos in the corpus");
         let (mut rows, mut failures, mut notes) = (Vec::new(), Vec::new(), Vec::new());
         let mut look_rows = Vec::new();
+        let mut mask_rows = Vec::new();
         let table_groups = measured_table_groups();
         let mut table_rows = Vec::new();
         let mut results: Vec<(bool, Accuracy)> = Vec::new();
@@ -2677,9 +2772,18 @@ mod tests {
                 result,
                 crisp,
                 render,
+                masks,
                 notes: photo_notes,
             } = measured;
             notes.extend(photo_notes);
+            mask_rows.extend(masks.iter().map(|(name, area)| {
+                format!(
+                    "| {stem} | {name} | {:.1} % | {:.1} | {:+.1} |",
+                    area.coverage * 100.0,
+                    area.delta_e,
+                    area.luma
+                )
+            }));
             DynamicImage::ImageRgb32F(render)
                 .to_rgb8()
                 .save(saved.join(format!("{stem}.jpg")))
@@ -2765,10 +2869,14 @@ mod tests {
         eprintln!("| Photo | Masks | As imported | {} |", names.join(" | "));
         eprintln!("|---|---|---|{}", "---|".repeat(names.len()));
         eprintln!("{}", table_rows.join("\n"));
-        let mean = |include_masked: bool| {
+        eprintln!("\nEach shown imported mask's area (ΔE2000 and luma weighted by its strength)");
+        eprintln!("| Photo | Mask | Covers | ΔE2000 | Luma |");
+        eprintln!("|---|---|---|---|---|");
+        eprintln!("{}", mask_rows.join("\n"));
+        let mean = |include: fn(bool) -> bool| {
             let chosen: Vec<&Accuracy> = results
                 .iter()
-                .filter(|(masked, _)| include_masked || !masked)
+                .filter(|(masked, _)| include(*masked))
                 .map(|(_, result)| result)
                 .collect();
             let n = chosen.len().max(1) as f64;
@@ -2787,11 +2895,12 @@ mod tests {
                 absolute(|r| r.quantiles[2]),
             )
         };
-        eprintln!("\nWithout masks (item 161's score): {}", mean(false));
         eprintln!(
-            "All (masked photos are item 162's baseline): {}",
-            mean(true)
+            "\nWithout masks (item 161's score): {}",
+            mean(|masked| !masked)
         );
+        eprintln!("With masks (item 162's score): {}", mean(|masked| masked));
+        eprintln!("All: {}", mean(|_| true));
         if !notes.is_empty() {
             eprintln!("\n{}", notes.join("\n"));
         }

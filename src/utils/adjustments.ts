@@ -883,6 +883,11 @@ export interface MaskContainer {
   adjustments: MaskAdjustments;
   blendMode: MaskBlendMode;
   id?: any;
+  /**
+   * The Lightroom mask (`crs:CorrectionSyncID`) this one was imported from, so importing again
+   * replaces it (`LIGHTROOM_ID_KEY` in `lightroom_masks.rs`); a copy of the mask drops it.
+   */
+  lightroomId?: string;
   invert: boolean;
   name: string;
   opacity: number;

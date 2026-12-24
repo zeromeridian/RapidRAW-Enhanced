@@ -5,6 +5,24 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.30.0-dev-lightroom-masks — 2026-12-24
+
+### Lightroom
+
+- Import Lightroom Edits now brings Lightroom's masks. Radial and linear
+  gradients come in as ThisIsRAW masks, with their add and subtract
+  parts, inversion and opacity. Each mask's local sliders (Exposure,
+  Contrast, Highlights, Shadows, Whites, Blacks, Texture, Clarity,
+  Dehaze, Temperature, Tint, Saturation, Sharpness, Noise) are
+  converted and scaled by the mask's Amount.
+- Masks that use a part ThisIsRAW cannot import yet (brush strokes,
+  range masks, AI masks) come in hidden, with a warning that names the
+  missing part, so they don't change the photo until you check them.
+- Importing a photo's Lightroom edit again replaces only the masks that
+  came from Lightroom. Masks you made yourself stay, and an unchanged
+  edit proposes no mask changes.
+- Each imported, replaced or removed mask is listed in the review.
+
 ## 2.29.1-dev-lightroom-import — 2026-12-24
 
 ### Develop

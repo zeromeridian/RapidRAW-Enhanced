@@ -633,6 +633,7 @@ export default function MasksPanel() {
     const clonedContainer = JSON.parse(JSON.stringify(container));
 
     clonedContainer.id = uuidv4();
+    delete clonedContainer.lightroomId;
     clonedContainer.invert = options.invert ? !clonedContainer.invert : clonedContainer.invert;
     clonedContainer.name =
       options.rename === false ? clonedContainer.name : t('editor.masks.patches.copyName', { name: container.name });

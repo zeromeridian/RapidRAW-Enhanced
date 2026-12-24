@@ -191,12 +191,13 @@ export const toPortableMasks = (masks: MaskContainer[], sourceSize?: ImageDimens
 
 /**
  * Portable masks with new ids, to apply to a photo: the backend restores a missing bitmap by its
- * component's id (`hydrate_sub_masks`), so a kept id could bring back another photo's. With
- * `targetSize`, the photo's mask size (`maskImageSize`), their shapes are fitted to it.
+ * component's id (`hydrate_sub_masks`), so a kept id could bring back another photo's, and a
+ * kept `lightroomId` would let importing Lightroom edits replace them. With `targetSize`, the
+ * photo's mask size (`maskImageSize`), their shapes are fitted to it.
  */
 export const masksForApplying = (masks: MaskContainer[], targetSize?: ImageDimensions | null): MaskContainer[] =>
   mapSubMasks(fitMasksToImage(toPortableMasks(masks), targetSize), (subMask) => ({ ...subMask, id: uuidv4() })).map(
-    (container) => ({ ...container, id: uuidv4() }),
+    ({ lightroomId: _lightroomId, ...container }) => ({ ...container, id: uuidv4() }),
   );
 
 /** `adjustments` with its masks changed by `change` (`toPortableMasks`, `masksForApplying`); as is without masks. */

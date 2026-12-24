@@ -14,6 +14,7 @@ use crate::formats::is_raw_file;
 use crate::image_processing::{EV_SHIFT_SCALE, ImageMetadata, MONOCHROME_MIX_KEY};
 use crate::lens_correction::LensCorrectionVersion;
 use crate::lightroom_curves::{DEFAULT_REGION_SPLITS, LightroomSpline, fit_points, region_curve};
+use crate::lightroom_masks::{self, Correction, PhotoFrame};
 use crate::monochrome_mix;
 use crate::tone_mapping::TONE_MAPPER_NATURAL;
 use crate::white_balance;
@@ -78,6 +79,8 @@ impl XmpProperties {
 struct ParsedXmp {
     settings: XmpProperties,
     profile: XmpProperties,
+    /// The photo's own masks (Plan item 162).
+    masks: Vec<Correction>,
 }
 
 /// Selects which properties a `rdf:Description` holds from its element path.
@@ -134,7 +137,7 @@ struct Translation {
 
 /// How a Lightroom value becomes ThisIsRAW's.
 #[derive(Clone, Copy)]
-enum Scale {
+pub(crate) enum Scale {
     /// Multiplied by this.
     Linear(f64),
     /// Read linearly between measured (Lightroom, ThisIsRAW) points, sorted by Lightroom value
@@ -146,9 +149,9 @@ enum Scale {
 }
 
 impl Scale {
-    const ONE: Self = Self::Linear(1.0);
+    pub(crate) const ONE: Self = Self::Linear(1.0);
 
-    fn apply(self, value: f64) -> f64 {
+    pub(crate) fn apply(self, value: f64) -> f64 {
         match self {
             Self::Linear(factor) => value * factor,
             Self::Above { default, factor } => (value - default) * factor,
@@ -189,22 +192,27 @@ const fn sweep_response(values: [f64; 6]) -> [(f64, f64); 7] {
 
 /// Lightroom's Highlights is about 2.5× gentler. The photos disagree (a dark dusk scene wants
 /// nearly one to one).
-const HIGHLIGHTS_RESPONSE: [(f64, f64); 7] = sweep_response([-40.0, -20.0, -10.0, 9.0, 18.0, 32.0]);
+pub(crate) const HIGHLIGHTS_RESPONSE: [(f64, f64); 7] =
+    sweep_response([-40.0, -20.0, -10.0, 9.0, 18.0, 32.0]);
 
 /// Lightroom's Whites is gentler, most of all in small brightening steps; at +100 ThisIsRAW
 /// still falls short (the dusk scene wants less).
-const WHITES_RESPONSE: [(f64, f64); 7] = sweep_response([-62.0, -36.0, -18.0, 9.0, 26.0, 88.0]);
+pub(crate) const WHITES_RESPONSE: [(f64, f64); 7] =
+    sweep_response([-62.0, -36.0, -18.0, 9.0, 26.0, 88.0]);
 
 /// Lightroom's Blacks is much gentler near 0 and steepens towards −100.
-const BLACKS_RESPONSE: [(f64, f64); 7] = sweep_response([-73.0, -18.0, -7.0, 7.0, 20.0, 52.0]);
+pub(crate) const BLACKS_RESPONSE: [(f64, f64); 7] =
+    sweep_response([-73.0, -18.0, -7.0, 7.0, 20.0, 52.0]);
 
 /// Lightroom's Clarity lowers about twice as strongly and raises one to one (fitted on tone,
 /// detail and colourfulness together); at −100 ThisIsRAW still falls short.
-const CLARITY_RESPONSE: [(f64, f64); 7] = sweep_response([-100.0, -93.0, -48.0, 25.0, 53.0, 100.0]);
+pub(crate) const CLARITY_RESPONSE: [(f64, f64); 7] =
+    sweep_response([-100.0, -93.0, -48.0, 25.0, 53.0, 100.0]);
 
 /// Lightroom's Texture lowers more strongly and raises about half as strongly as ThisIsRAW's
 /// Structure (the Fuji photo wants more when raised).
-const TEXTURE_RESPONSE: [(f64, f64); 7] = sweep_response([-100.0, -76.0, -40.0, 14.0, 26.0, 45.0]);
+pub(crate) const TEXTURE_RESPONSE: [(f64, f64); 7] =
+    sweep_response([-100.0, -76.0, -40.0, 14.0, 26.0, 45.0]);
 
 /// Lightroom's HSL Luminance per colour, in the order of `HSL_COLORS`: Reds about one to one,
 /// most others gentler. Greens and Purples +25 measured slightly negative on a flat fit and
@@ -245,7 +253,7 @@ pub(crate) const HSL_COMPONENTS: [(&str, &str); 3] = [
 const LIGHTROOM_RAW_SHARPENING: f64 = 40.0;
 const LIGHTROOM_RAW_COLOR_NOISE_REDUCTION: f64 = 25.0;
 /// ThisIsRAW's Sharpening per point of Lightroom's.
-const SHARPENING_SCALE: f64 = 2.0 / 3.0;
+pub(crate) const SHARPENING_SCALE: f64 = 2.0 / 3.0;
 
 /// The Lightroom Amount that `source` only shapes: while that Amount is 0 (or not written),
 /// `source` changes nothing and is not imported.
@@ -268,7 +276,7 @@ struct NumberMapping<'a> {
     confidence: &'static str,
 }
 
-fn local_name(name: &[u8]) -> String {
+pub(crate) fn local_name(name: &[u8]) -> String {
     let local = name.rsplit(|byte| *byte == b':').next().unwrap_or(name);
     String::from_utf8_lossy(local).into_owned()
 }
@@ -336,6 +344,7 @@ fn parse_xmp(content: &str) -> Result<ParsedXmp, String> {
         }
     }
 
+    parsed.masks = lightroom_masks::parse_corrections(content)?;
     Ok(parsed)
 }
 
@@ -884,6 +893,81 @@ fn old_process_warning(parsed: &ParsedXmp) -> Option<String> {
     ))
 }
 
+/// The Lightroom masks merged into the edit's masks (Plan item 162): a review line per mask
+/// added, replaced or removed, the masks themselves in the patch. Returns whether a mask uses
+/// Dehaze.
+fn add_masks(
+    translation: &mut Translation,
+    parsed: &ParsedXmp,
+    current: &Value,
+    target: ImportTarget,
+) -> bool {
+    let frame = match target {
+        ImportTarget::Photo { .. } => PhotoFrame::from_settings(&parsed.settings.scalars),
+        ImportTarget::Preset => Some(PhotoFrame::preset()),
+    };
+    let (imported, warnings) = lightroom_masks::translate_corrections(&parsed.masks, frame);
+    translation.warnings.extend(warnings);
+    let uses_dehaze = lightroom_masks::uses_dehaze(&imported);
+
+    let existing = current.get("masks");
+    let before: Vec<&Value> = existing
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .collect();
+    let lightroom_mask = |masks: &[&Value], id: &Value| {
+        masks
+            .iter()
+            .copied()
+            .find(|mask| mask.get(lightroom_masks::LIGHTROOM_ID_KEY) == Some(id))
+            .cloned()
+    };
+    let mut lines = Vec::new();
+    for mask in &imported {
+        let id = &mask[lightroom_masks::LIGHTROOM_ID_KEY];
+        let previous = lightroom_mask(&before, id);
+        if previous.as_ref() != Some(mask) {
+            lines.push((
+                mask["name"].as_str().unwrap_or_default().to_string(),
+                previous.map(|previous| json!(lightroom_masks::describe(&previous))),
+                json!(lightroom_masks::describe(mask)),
+            ));
+        }
+    }
+    let imported_refs: Vec<&Value> = imported.iter().collect();
+    for mask in &before {
+        if let Some(id) = mask.get(lightroom_masks::LIGHTROOM_ID_KEY)
+            && lightroom_mask(&imported_refs, id).is_none()
+        {
+            lines.push((
+                mask["name"].as_str().unwrap_or_default().to_string(),
+                Some(json!(lightroom_masks::describe(mask))),
+                Value::Null,
+            ));
+        }
+    }
+    if lines.is_empty() {
+        return uses_dehaze;
+    }
+
+    insert_nested(
+        &mut translation.patch,
+        &["masks"],
+        Value::Array(lightroom_masks::merge_masks(existing, imported)),
+    );
+    for (name, previous, proposed) in lines {
+        translation.changes.push(LightroomAdjustmentChange {
+            source: format!("Mask \"{name}\""),
+            target: "masks".to_string(),
+            previous: previous.unwrap_or(Value::Null),
+            proposed,
+            confidence: "approximate",
+        });
+    }
+    uses_dehaze
+}
+
 fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Translation {
     let mut translation = Translation {
         patch: json!({}),
@@ -1311,6 +1395,8 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
         add_lens_correction(&mut translation, parsed, current);
     }
 
+    let masks_use_dehaze = add_masks(&mut translation, parsed, current, target);
+
     if grayscale {
         add_change(
             &mut translation,
@@ -1330,10 +1416,6 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
             } else {
                 "The Lightroom camera profile cannot be reproduced exactly."
             },
-        ),
-        (
-            "MaskGroupBasedCorrections",
-            "Lightroom AI and local masks were not imported.",
         ),
         (
             "RetouchAreas",
@@ -1363,7 +1445,10 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
         });
     }
     // Lightroom's Dehaze is matched by version 2 (Plan item 161 decision 18).
-    if parsed.settings.contains("Dehaze") || translation.patch.get("dehaze").is_some() {
+    if parsed.settings.contains("Dehaze")
+        || translation.patch.get("dehaze").is_some()
+        || masks_use_dehaze
+    {
         DehazeVersion::upgrade(&mut translation.patch);
     }
 
@@ -2318,6 +2403,44 @@ mod tests {
         let colour = translated(hsl);
         assert_eq!(colour.patch["hsl"]["blues"]["saturation"], 40.0);
         assert!(!note(&colour));
+    }
+
+    /// Lightroom's masks join the edit with a review line each (Plan item 162); importing the
+    /// same edit again proposes nothing, and the user's own masks stay.
+    #[test]
+    fn masks_import_once_beside_the_users_own() {
+        let xmp = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" xmlns:tiff="http://ns.adobe.com/tiff/1.0/"
+ crs:ProcessVersion="15.4" tiff:ImageWidth="6000" tiff:ImageLength="4000" tiff:Orientation="1">
+<crs:MaskGroupBasedCorrections><rdf:Seq><rdf:li><rdf:Description crs:What="Correction" crs:CorrectionName="Sky" crs:CorrectionSyncID="S1" crs:LocalDehaze="0.2">
+<crs:CorrectionMasks><rdf:Seq><rdf:li crs:What="Mask/Gradient" crs:MaskBlendMode="0" crs:MaskValue="1" crs:ZeroX="0.5" crs:ZeroY="0.6" crs:FullX="0.5" crs:FullY="0.2"/></rdf:Seq></crs:CorrectionMasks>
+</rdf:Description></rdf:li></rdf:Seq></crs:MaskGroupBasedCorrections></rdf:Description></rdf:RDF></x:xmpmeta>"#;
+        let parsed = parse_xmp(xmp).unwrap();
+        let current = json!({ "masks": [{ "id": "mine", "name": "My mask" }] });
+        let translation = translate(&parsed, &current, RAW);
+        assert!(
+            !translation.warnings.iter().any(|w| w.contains("mask")),
+            "{:?}",
+            translation.warnings
+        );
+        let masks = translation.patch["masks"].as_array().unwrap();
+        assert_eq!(masks.len(), 2);
+        assert_eq!(masks[0]["id"], json!("mine"));
+        assert_eq!(masks[1]["subMasks"][0]["type"], json!("linear"));
+        let line = translation
+            .changes
+            .iter()
+            .find(|change| change.target == "masks")
+            .unwrap();
+        assert_eq!(line.source, "Mask \"Sky\"");
+        assert_eq!(line.proposed, json!("linear"));
+        assert_eq!(translation.patch[DehazeVersion::KEY], json!(2));
+
+        let mut imported = current.clone();
+        merge_patch(&mut imported, &translation.patch);
+        let again = translate(&parsed, &imported, RAW);
+        assert!(again.patch.get("masks").is_none());
+        assert!(!again.changes.iter().any(|change| change.target == "masks"));
     }
 
     /// Crop and Transform are not imported: the warning names them only when the edit moves

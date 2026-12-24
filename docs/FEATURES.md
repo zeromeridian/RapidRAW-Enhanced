@@ -514,7 +514,12 @@ details are in `RELEASE_NOTES.MD`.
   (a stub) turns black and white when that profile is one of Adobe's or
   a camera's monochrome profiles. Lightroom presets (`.xmp`, `.lrtemplate`) go through the same
   translation, so a preset and an imported edit with the same settings
-  render alike; presets take no lens or geometry settings. Each image's detailed proposed mappings and confidence are
+  render alike; presets take no lens or geometry settings. Lightroom's
+  masks import as masks: radial and linear gradients with their add,
+  subtract, invert and opacity, and each mask's local sliders scaled by
+  its Amount. A mask with a part not imported yet (brush, range, AI)
+  comes in hidden with a warning. Importing again replaces only the
+  masks that came from Lightroom; the user's own masks stay. Each image's detailed proposed mappings and confidence are
   available from a collapsed review disclosure,
   leaves `.tirdata` and Lightroom XMP untouched until explicit approval, then
   merges only approved supported fields while preserving ThisIsRAW-only edits.
