@@ -515,10 +515,10 @@ details are in `RELEASE_NOTES.MD`.
   a camera's monochrome profiles. Lightroom presets (`.xmp`, `.lrtemplate`) go through the same
   translation, so a preset and an imported edit with the same settings
   render alike; presets take no lens or geometry settings. Lightroom's
-  masks import as masks: radial and linear gradients with their add,
-  subtract, invert and opacity, and each mask's local sliders scaled by
-  its Amount. A mask with a part not imported yet (brush, range, AI)
-  comes in hidden with a warning. Importing again replaces only the
+  masks import as masks: radial and linear gradients and luminance
+  ranges with their add, subtract, invert and opacity, and each mask's
+  local sliders scaled by its Amount. A mask with a part not imported
+  yet (brush, AI, colour or depth range) comes in hidden with a warning. Importing again replaces only the
   masks that came from Lightroom; the user's own masks stay. Each image's detailed proposed mappings and confidence are
   available from a collapsed review disclosure,
   leaves `.tirdata` and Lightroom XMP untouched until explicit approval, then

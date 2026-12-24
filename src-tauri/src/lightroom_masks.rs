@@ -110,11 +110,18 @@ pub(crate) struct Correction {
 #[derive(Debug, Default)]
 struct Component {
     fields: HashMap<String, String>,
+    /// Its range settings (`crs:CorrectionRangeMask`): a range component's tones or colours,
+    /// or, written by Lightroom before its masking panel, the range a shape is limited to.
+    range: Option<HashMap<String, String>>,
 }
 
 fn component(item: &Node) -> Component {
+    let resource = item.resource();
     Component {
-        fields: item.resource().fields,
+        range: resource
+            .property("CorrectionRangeMask")
+            .map(|range| range.resource().fields),
+        fields: resource.fields,
     }
 }
 
@@ -350,6 +357,47 @@ fn linear_parameters(fields: &HashMap<String, String>, frame: PhotoFrame) -> Opt
     }))
 }
 
+/// A Lightroom range component's settings as a `luminance` component, or why they cannot be
+/// drawn. `LumRange` holds four tones from 0 (black) to 1 (white): where the selection starts
+/// to fade in, where it is full from and to, and where it has faded out; ThisIsRAW's range is
+/// the full part in percent, with each fade's width.
+fn luminance_parameters(
+    range: Option<&HashMap<String, String>>,
+    frame: PhotoFrame,
+) -> Result<Value, String> {
+    let range = range.ok_or("its range settings are missing")?;
+    match range.get("Type").map(String::as_str) {
+        Some("2") => {}
+        Some("1") => return Err("colour range parts are not supported".to_string()),
+        Some("3") => return Err("depth range parts are not supported".to_string()),
+        _ => return Err("its range kind is not supported".to_string()),
+    }
+    let tones: Vec<f64> = range
+        .get("LumRange")
+        .map(|value| {
+            value
+                .split_whitespace()
+                .filter_map(|tone| tone.parse().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let [fade_start, full_from, full_to, fade_end] = tones[..] else {
+        return Err("its luminance range could not be read".to_string());
+    };
+    let (width, height) = frame.upright_size();
+    Ok(json!({
+        // Where the range was picked matters only without a range (Tolerance masks).
+        "targetX": width / 2.0,
+        "targetY": height / 2.0,
+        "minLuminance": full_from * 100.0,
+        "maxLuminance": full_to * 100.0,
+        "minFade": (full_from - fade_start).max(0.0) * 100.0,
+        "maxFade": (fade_end - full_to).max(0.0) * 100.0,
+        "feather": 0.0,
+        "imageSize": frame.image_size(),
+    }))
+}
+
 /// What a component is called in warnings: its Lightroom name, else its kind.
 fn component_label(correction_name: &str, fields: &HashMap<String, String>) -> String {
     let kind = fields.get("What").map_or("component", String::as_str);
@@ -377,22 +425,34 @@ fn sub_mask(
             fields.get("MaskBlendMode").map_or("?", String::as_str)
         )
     })?;
+    let range = item.range.as_ref();
+    let shape = |parameters: Option<Value>| {
+        // Before its masking panel, Lightroom limited a shape to a range by these settings.
+        if range.is_some_and(|range| range.get("Type").is_some_and(|kind| kind != "0")) {
+            return Err("its range limit (older Lightroom) is not imported yet".to_string());
+        }
+        parameters.ok_or_else(|| "its position could not be read".to_string())
+    };
     let (kind, parameters) = match what {
-        "Mask/CircularGradient" => ("radial", radial_parameters(fields, frame, warnings, label)),
-        "Mask/Gradient" => ("linear", linear_parameters(fields, frame)),
-        "Mask/RangeMask" => return Err("range masks are not imported yet".to_string()),
+        "Mask/CircularGradient" => (
+            "radial",
+            shape(radial_parameters(fields, frame, warnings, label))?,
+        ),
+        "Mask/Gradient" => ("linear", shape(linear_parameters(fields, frame))?),
+        "Mask/RangeMask" => ("luminance", luminance_parameters(range, frame)?),
         "Mask/Aggregate" | "Mask/Paint" => {
             return Err("brush parts are not imported yet".to_string());
         }
         "Mask/Image" => return Err("AI parts are not imported yet".to_string()),
         other => return Err(format!("\"{other}\" parts are not supported")),
     };
-    let parameters = parameters.ok_or("its position could not be read")?;
     // Inverted: `MaskInverted` since Lightroom's masking panel; older radial filters wrote
-    // only `Flipped`, false for an effect outside the ellipse.
+    // only `Flipped`, false for an effect outside the ellipse. A range's own `Invert` selects
+    // the tones outside it.
     let invert = is_true(fields, "MaskInverted").unwrap_or_else(|| {
         what == "Mask/CircularGradient" && is_true(fields, "Flipped") == Some(false)
-    });
+    }) != (kind == "luminance"
+        && range.is_some_and(|range| is_true(range, "Invert") == Some(true)));
     // A subtracting component writes `MaskValue` 0: it removes at full strength.
     let value = number(fields, "MaskValue").unwrap_or(1.0);
     let opacity = if mode == "subtractive" && value == 0.0 {
@@ -821,6 +881,75 @@ mod tests {
         assert!(close(&parts[1]["opacity"], 100.0));
         assert!(close(&parts[2]["opacity"], 40.0));
         assert_eq!(parts[3]["invert"], json!(true));
+    }
+
+    fn range_xml(blend: &str, value: &str, kind: &str, invert: &str, tones: &str) -> String {
+        format!(
+            r#"<rdf:li><rdf:Description crs:What="Mask/RangeMask" crs:MaskName="Range" crs:MaskBlendMode="{blend}" crs:MaskInverted="false" crs:MaskValue="{value}">
+<crs:CorrectionRangeMask crs:Version="3" crs:Type="{kind}" crs:Invert="{invert}" crs:SampleType="0" crs:LumRange="{tones}" crs:LuminanceDepthSampleInfo="0 0.5 0.5"/>
+</rdf:Description></rdf:li>"#
+        )
+    }
+
+    #[test]
+    fn a_luminance_range_becomes_a_luminance_component() {
+        // As `250921`'s "Dark+Mids": full from black to 0.74, fading out to white.
+        let dark = range_xml(
+            "0",
+            "1",
+            "2",
+            "false",
+            "0.000000 0.000000 0.738859 1.000000",
+        );
+        // As `260131`'s subtracting range, inverted by its own `Invert`.
+        let removed = range_xml("1", "0", "2", "true", "0.1 0.2 0.327214 0.683051");
+        let (masks, warnings) =
+            translated(&xmp(1, &correction_xml("", &format!("{dark}{removed}"))));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(masks[0]["visible"], json!(true));
+        let parts = &masks[0]["subMasks"];
+        assert_eq!(parts[0]["type"], json!("luminance"));
+        assert_eq!(parts[0]["invert"], json!(false));
+        let parameters = &parts[0]["parameters"];
+        assert!(close(&parameters["minLuminance"], 0.0));
+        assert!(close(&parameters["maxLuminance"], 73.8859));
+        assert!(close(&parameters["minFade"], 0.0));
+        assert!(close(&parameters["maxFade"], 26.1141));
+        assert!(close(&parameters["feather"], 0.0));
+        assert!(close(&parameters["targetX"], 3000.0));
+        let parameters = &parts[1]["parameters"];
+        assert_eq!(parts[1]["mode"], json!("subtractive"));
+        assert!(close(&parts[1]["opacity"], 100.0));
+        assert_eq!(parts[1]["invert"], json!(true));
+        assert!(close(&parameters["minLuminance"], 20.0));
+        assert!(close(&parameters["minFade"], 10.0));
+        assert!(close(&parameters["maxFade"], 35.5837));
+    }
+
+    #[test]
+    fn colour_and_depth_ranges_and_older_range_limits_hide_the_mask() {
+        for (kind, reason) in [("1", "colour range"), ("3", "depth range")] {
+            let range = range_xml("0", "1", kind, "false", "0 0 1 1");
+            let (masks, warnings) = translated(&xmp(1, &correction_xml("", &range)));
+            assert_eq!(masks[0]["visible"], json!(false));
+            assert!(warnings.iter().any(|w| w.contains(reason)), "{warnings:?}");
+        }
+        let limited = RADIAL.replace(
+            "/>",
+            r#"><crs:CorrectionRangeMask crs:Type="2" crs:LumRange="0 0.2 0.8 1"/></rdf:li>"#,
+        );
+        let (masks, warnings) = translated(&xmp(1, &correction_xml("", &limited)));
+        assert_eq!(masks[0]["visible"], json!(false));
+        assert!(
+            warnings.iter().any(|w| w.contains("range limit")),
+            "{warnings:?}"
+        );
+        // A shape's empty range settings (`Type` 0) limit nothing.
+        let unlimited =
+            RADIAL.replace("/>", r#"><crs:CorrectionRangeMask crs:Type="0"/></rdf:li>"#);
+        let (masks, warnings) = translated(&xmp(1, &correction_xml("", &unlimited)));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(masks[0]["visible"], json!(true));
     }
 
     #[test]

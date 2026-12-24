@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.31.0-dev-lightroom-masks — 2026-12-24
+
+### Lightroom
+
+- Lightroom's Luminance Range masks now import as Luminance masks, with
+  their range, both fades, inversion, and add or subtract.
+- Masks with a Color Range or Depth Range part, or with a range limit
+  saved by Lightroom versions before its Masking panel, come in hidden
+  with a warning.
+
 ## 2.30.0-dev-lightroom-masks — 2026-12-24
 
 ### Lightroom
