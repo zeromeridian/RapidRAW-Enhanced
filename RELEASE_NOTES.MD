@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.33.0-dev-lightroom-masks — 2026-12-24
+
+### Lightroom
+
+- A Lightroom mask's tone curve now imports as the mask's point curve.
+- A mask's Color swatch now imports as the mask's Color Grading global
+  wheel. The review marks it as approximate, since the tint may differ
+  a little from Lightroom's.
+- A mask's Amount also scales its curve and its Color swatch.
+
 ## 2.32.0-dev-lightroom-masks — 2026-12-24
 
 ### Lightroom

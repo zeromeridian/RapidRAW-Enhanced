@@ -22,7 +22,7 @@ use crate::image_processing::EV_SHIFT_SCALE;
 use crate::lightroom_acr::AcrMasks;
 use crate::lightroom_xmp::{
     BLACKS_RESPONSE, CLARITY_RESPONSE, HIGHLIGHTS_RESPONSE, SHARPENING_SCALE, Scale,
-    TEXTURE_RESPONSE, WHITES_RESPONSE, local_name,
+    TEXTURE_RESPONSE, WHITES_RESPONSE, curve_points, lightroom_spline, local_name,
 };
 use crate::mask_generation::bilinear_mask_value;
 
@@ -109,6 +109,8 @@ pub(crate) struct Correction {
     fields: HashMap<String, String>,
     /// Its tone curve's points (`crs:MainCurve`), when it has one.
     curve: Vec<String>,
+    /// The names of its other curves (`…Curve` properties), which are not imported yet.
+    other_curves: Vec<String>,
     components: Vec<Component>,
 }
 
@@ -161,6 +163,12 @@ fn correction(item: &Node) -> Correction {
     let list = |name: &str| resource.property(name).into_iter().flat_map(Node::items);
     Correction {
         curve: list("MainCurve").map(|point| point.text.clone()).collect(),
+        other_curves: resource
+            .properties
+            .iter()
+            .map(|property| property.name.clone())
+            .filter(|name| name.ends_with("Curve") && name != "MainCurve")
+            .collect(),
         components: list("CorrectionMasks").map(component).collect(),
         fields: resource.fields,
     }
@@ -649,12 +657,11 @@ const LOCAL_SLIDERS: [LocalSlider; 14] = [
 ];
 
 /// Local settings ThisIsRAW does not import yet, warned by their Lightroom names when not 0.
-const UNIMPORTED_LOCAL_SETTINGS: [(&str, &str); 10] = [
+const UNIMPORTED_LOCAL_SETTINGS: [(&str, &str); 9] = [
     ("LocalHue", "Hue"),
     ("LocalMoire", "Moiré"),
     ("LocalDefringe", "Defringe"),
     ("LocalGrain", "Grain"),
-    ("LocalToningSaturation", "Color"),
     ("LocalCorrectedDepth", "depth correction"),
     ("LocalExposure", "Exposure (process 2010)"),
     ("LocalContrast", "Contrast (process 2010)"),
@@ -662,8 +669,11 @@ const UNIMPORTED_LOCAL_SETTINGS: [(&str, &str); 10] = [
     ("LocalBrightness", "Brightness (process 2010)"),
 ];
 
-/// The mask's sliders: each Lightroom local slider times the mask's Amount
-/// (`crs:CorrectionAmount`, owner decision 6), scaled into ThisIsRAW's.
+/// The mask's sliders, tone curve and Color swatch, each as strong as the mask's Amount
+/// (`crs:CorrectionAmount`, owner decision 6) makes it: the sliders scaled into ThisIsRAW's,
+/// the curve as the global one is (`crs:MainCurve` is written as `crs:ToneCurvePV2012`), the
+/// swatch on the mask's Color Grading global wheel, as the global wheel is imported (owner,
+/// 2026-12-24; Lightroom's swatch is a tint kept in black and white, as that wheel's is).
 fn mask_adjustments(correction: &Correction, warnings: &mut Vec<String>, name: &str) -> Value {
     let fields = &correction.fields;
     let amount = number(fields, "CorrectionAmount").unwrap_or(1.0);
@@ -689,9 +699,34 @@ fn mask_adjustments(correction: &Correction, warnings: &mut Vec<String>, name: &
             unimported.join(", ")
         ));
     }
-    if correction.has_local_curve() {
+    if let Some(spline) =
+        lightroom_spline(&correction.curve).filter(|_| correction.has_local_curve())
+    {
+        let points = curve_points(|x| x + amount * (spline.value(x) - x));
+        adjustments.insert("curves".to_string(), json!({ "luma": points }));
+        adjustments.insert("pointCurves".to_string(), json!({ "luma": points }));
+        adjustments.insert("curveMode".to_string(), json!("point"));
+    }
+    for curve in &correction.other_curves {
         warnings.push(format!(
-            "Lightroom mask \"{name}\": its tone curve is not imported yet."
+            "Lightroom mask \"{name}\": its curve {curve} is not imported yet."
+        ));
+    }
+    let tint = number(fields, "LocalToningSaturation").unwrap_or(0.0) * amount;
+    if tint != 0.0 {
+        let hue = number(fields, "LocalToningHue")
+            .unwrap_or(0.0)
+            .rem_euclid(360.0);
+        adjustments.insert(
+            "colorGrading".to_string(),
+            json!({ "global": {
+                "hue": hue,
+                "saturation": (tint * 100.0).clamp(0.0, 100.0),
+                "luminance": 0.0,
+            } }),
+        );
+        warnings.push(format!(
+            "Lightroom mask \"{name}\": its Color swatch is approximated by the mask's Color Grading global wheel, so the tint may differ."
         ));
     }
     Value::Object(adjustments)
@@ -715,8 +750,7 @@ impl Correction {
             .unwrap_or_else(|| format!("index-{index}"))
     }
 
-    /// Whether its tone curve (`crs:MainCurve`, `"x, y"` points) bends; the curve itself is
-    /// imported in phase 5.
+    /// Whether its tone curve (`crs:MainCurve`, `"x, y"` points) bends.
     fn has_local_curve(&self) -> bool {
         let straight = |point: &String| {
             let mut values = point.split(',').map(|value| value.trim().parse::<f64>());
@@ -1295,6 +1329,52 @@ mod tests {
         assert!(close(&adjustments["whites"], 26.0));
         assert!(adjustments.get("structure").is_none());
         assert!(close(&adjustments["lumaNoiseReduction"], 0.0));
+    }
+
+    #[test]
+    fn the_tone_curve_and_color_swatch_follow_the_amount() {
+        let curves = |main: &str| {
+            format!(
+                "<crs:MainCurve><rdf:Seq>{main}</rdf:Seq></crs:MainCurve>\
+                 <crs:RedCurve><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255, 200</rdf:li></rdf:Seq></crs:RedCurve>\
+                 <crs:CorrectionMasks>"
+            )
+        };
+        let mask = |attributes: &str, main: &str| {
+            correction_xml(attributes, RADIAL).replace("<crs:CorrectionMasks>", &curves(main))
+        };
+        let (masks, warnings) = translated(&xmp(
+            1,
+            &mask(
+                r#"crs:CorrectionAmount="0.5" crs:LocalToningHue="400" crs:LocalToningSaturation="0.6""#,
+                "<rdf:li>0,0</rdf:li><rdf:li>255,243</rdf:li>",
+            ),
+        ));
+        let adjustments = &masks[0]["adjustments"];
+        // Half of Lightroom's 255 → 243 lowers white to 249, a straight line.
+        assert_eq!(
+            adjustments["curves"]["luma"],
+            json!([{ "x": 0.0, "y": 0.0 }, { "x": 255.0, "y": 249.0 }])
+        );
+        assert_eq!(adjustments["pointCurves"], adjustments["curves"]);
+        assert_eq!(adjustments["curveMode"], "point");
+        let wheel = &adjustments["colorGrading"]["global"];
+        assert!(close(&wheel["hue"], 40.0));
+        assert!(close(&wheel["saturation"], 30.0));
+        assert!(warnings.iter().any(|w| w.contains("curve RedCurve")));
+        assert!(warnings.iter().any(|w| w.contains("Color swatch")));
+
+        let (masks, warnings) = translated(&xmp(
+            1,
+            &mask(
+                r#"crs:LocalToningHue="75" crs:LocalToningSaturation="0""#,
+                "<rdf:li>0,0</rdf:li><rdf:li>255,255</rdf:li>",
+            ),
+        ));
+        let adjustments = &masks[0]["adjustments"];
+        assert!(adjustments.get("curves").is_none());
+        assert!(adjustments.get("colorGrading").is_none());
+        assert!(!warnings.iter().any(|w| w.contains("Color swatch")));
     }
 
     fn ai_xml(attributes: &str, gesture: &str) -> String {

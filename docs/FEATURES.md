@@ -518,7 +518,8 @@ details are in `RELEASE_NOTES.MD`.
   masks import as masks: radial and linear gradients, luminance ranges
   and AI parts (Subject, Objects with their box, landscape parts, Sky)
   with their add, subtract, invert and opacity, and each mask's local
-  sliders scaled by its Amount. AI parts take Lightroom's own bitmaps
+  sliders, tone curve and Color swatch (as its Color Grading global
+  wheel, approximate) scaled by its Amount. AI parts take Lightroom's own bitmaps
   from the photo's `.acr` sidecar, else ThisIsRAW's AI makes them on
   import (said in the review). A mask with a part not imported (brush,
   People, colour or depth range) comes in hidden with a warning. Importing again replaces only the

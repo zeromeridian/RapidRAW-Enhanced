@@ -497,7 +497,7 @@ fn add_number(
 
 /// Lightroom's curve written as `points` (`"x, y"` items), sorted and without repeated inputs;
 /// `None` below two points.
-fn lightroom_spline(points: &[String]) -> Option<LightroomSpline> {
+pub(crate) fn lightroom_spline(points: &[String]) -> Option<LightroomSpline> {
     let mut parsed_points: Vec<(f64, f64)> = points
         .iter()
         .filter_map(|point| {
@@ -580,10 +580,7 @@ fn add_tone_curves(translation: &mut Translation, parsed: &ParsedXmp, current: &
             }
             user.as_ref().map_or(y, |user| user.value(y))
         };
-        let points: Vec<Value> = fit_points(curve)
-            .into_iter()
-            .map(|(x, y)| json!({ "x": x, "y": (y * 100.0).round() / 100.0 }))
-            .collect();
+        let points = curve_points(curve);
         let sources: Vec<&str> = [
             look.as_ref().map(|_| "Look"),
             regions.map(|_| "Parametric"),
@@ -599,7 +596,7 @@ fn add_tone_curves(translation: &mut Translation, parsed: &ParsedXmp, current: &
                 current,
                 &source,
                 &[target, channel],
-                Value::Array(points.clone()),
+                points.clone(),
                 "close",
             );
         }
@@ -615,6 +612,14 @@ fn add_tone_curves(translation: &mut Translation, parsed: &ParsedXmp, current: &
             "close",
         );
     }
+}
+
+/// The stored ThisIsRAW points of a curve that follows `curve` (Lightroom's levels, 0–255).
+pub(crate) fn curve_points(curve: impl Fn(f64) -> f64) -> Value {
+    fit_points(curve)
+        .into_iter()
+        .map(|(x, y)| json!({ "x": x, "y": (y * 100.0).round() / 100.0 }))
+        .collect()
 }
 
 /// Whether the Lightroom profile `name` renders black and white, for a profile whose parameters
