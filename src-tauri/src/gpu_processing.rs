@@ -1113,6 +1113,7 @@ const IMAGE_SHADER_FILES: [&str; 11] = [
 /// The image-processing shader with the constants it shares with Rust.
 pub(crate) fn image_shader_source() -> String {
     let mut source = crate::tone_mapping::natural_wgsl_constants();
+    source.push_str(&crate::monochrome_mix::wgsl_constants());
     for file in IMAGE_SHADER_FILES {
         source.push('\n');
         source.push_str(file);

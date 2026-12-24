@@ -528,7 +528,7 @@ pub(crate) fn colour_grading_steps() -> Vec<LightroomStep> {
 }
 
 /// Lightroom's B&W Mix sliders and the start of their sweep labels.
-const GRAY_MIXER: [(&str, &str); 8] = [
+pub(crate) const GRAY_MIXER: [(&str, &str); 8] = [
     ("GrayMixerRed", "red"),
     ("GrayMixerOrange", "orange"),
     ("GrayMixerYellow", "yellow"),

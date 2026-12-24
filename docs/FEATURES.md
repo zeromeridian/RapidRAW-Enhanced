@@ -506,8 +506,11 @@ details are in `RELEASE_NOTES.MD`.
   Process Version 2010 or 2003 are warned, naming the old-process Basic
   settings they use, which are not imported. Lightroom's B&W
   Mix imports into B&W Mix whenever the XMP holds it (black-and-white
-  edits and presets; Lightroom writes none for colour photos), the
-  user's values over a profile's. A preset whose profile is only named
+  edits and presets; Lightroom writes none for colour photos), converted
+  per colour through tables measured from Lightroom exports, the user's
+  values over a profile's; black-and-white imports add a Blues lift to
+  match Lightroom's plain conversion and leave the Color Mixer's HSL out
+  (Lightroom ignores it in black and white, warned). A preset whose profile is only named
   (a stub) turns black and white when that profile is one of Adobe's or
   a camera's monochrome profiles. Lightroom presets (`.xmp`, `.lrtemplate`) go through the same
   translation, so a preset and an imported edit with the same settings
@@ -1000,8 +1003,10 @@ details are in `RELEASE_NOTES.MD`.
 - **B&W Mix** in the Color Mixer, like Lightroom Classic's B&W panel
   (whole photo, Black & White only): a third mode beside Mixer and Point
   Color with eight sliders (−100 to +100) for how light each colour
-  turns, and a pipette that drags the colours under the cursor. Neutral
-  greys never move; the colour stays a colour until the usual Black &
+  turns, and a pipette that drags the colours under the cursor. Even
+  steps in stops: −100 takes a strong colour 6 stops darker (nearly
+  black), +100 3½ stops lighter; pale colours take less by hue (pale
+  skin tones least, a pale sky still responds). Neutral greys never move; the colour stays a colour until the usual Black &
   White conversion at the end, so all sliders at 0 render as before.
   Values stay when Black & White goes off and travel with the edit (XMP,
   copy/paste, presets, sync, custom profiles). Guide:

@@ -14,6 +14,7 @@ use crate::formats::is_raw_file;
 use crate::image_processing::{EV_SHIFT_SCALE, ImageMetadata, MONOCHROME_MIX_KEY};
 use crate::lens_correction::LensCorrectionVersion;
 use crate::lightroom_curves::{DEFAULT_REGION_SPLITS, LightroomSpline, fit_points, region_curve};
+use crate::monochrome_mix;
 use crate::tone_mapping::TONE_MAPPER_NATURAL;
 use crate::white_balance;
 
@@ -617,37 +618,108 @@ fn is_monochrome_profile(name: &str) -> bool {
             .any(|word| name.contains(word))
 }
 
-/// Lightroom's B&W Mix (`crs:GrayMixerRed` …) into ThisIsRAW's (Plan item 164 phase 2), one to
-/// one until its strength is fitted against Lightroom. Imported for colour edits too (owner
-/// 2026-12-23): Lightroom keeps the mix for when the photo turns black and white, and in
-/// ThisIsRAW it acts only then. The user's value wins over the profile's. A photo's 0 where its
-/// edit has no mix yet is no change, as a missing mix reads as 0.
+/// A Lightroom B&W Mix slider's measured response: the stops it gives a fully saturated colour
+/// at −100, −50, +50 and +100, with 0 at 0, for `Scale::Measured`.
+const fn gray_mixer_response(values: [f64; 4]) -> [(f64, f64); 5] {
+    let [minus_100, minus_50, plus_50, plus_100] = values;
+    [
+        (-100.0, minus_100),
+        (-50.0, minus_50),
+        (0.0, 0.0),
+        (50.0, plus_50),
+        (100.0, plus_100),
+    ]
+}
+
+/// Lightroom's black, where its −100 took the pure colour past what the chart can measure:
+/// ThisIsRAW's own −100.
+const GRAY_MIXER_BLACK: f64 = -monochrome_mix::DARKEN_EV;
+
+/// Lightroom's B&W Mix in stops on a fully saturated colour, per band in `HSL_COLORS`' order,
+/// measured on the colour chart (`reference_renders` `bw_mix_fit`, owner's exports
+/// 2026-12-23). Lightroom's steps are uneven (its −50 nearly as strong as its −100); ThisIsRAW's
+/// are even, so the import converts through these.
+const GRAY_MIXER_RESPONSES: [[(f64, f64); 5]; 8] = [
+    gray_mixer_response([GRAY_MIXER_BLACK, -3.43, 1.57, 2.55]),
+    gray_mixer_response([GRAY_MIXER_BLACK, -3.31, 1.24, 1.94]),
+    gray_mixer_response([GRAY_MIXER_BLACK, -3.69, 0.91, 1.35]),
+    gray_mixer_response([GRAY_MIXER_BLACK, -2.82, 0.83, 1.27]),
+    gray_mixer_response([-2.55, -1.07, 0.55, 0.95]),
+    gray_mixer_response([GRAY_MIXER_BLACK, -2.33, 2.14, 3.28]),
+    gray_mixer_response([GRAY_MIXER_BLACK, -2.23, 1.95, 2.92]),
+    gray_mixer_response([GRAY_MIXER_BLACK, -1.92, 1.41, 2.37]),
+];
+
+/// How much lighter (in stops) Lightroom's plain black and white renders each band's pure
+/// colour than ThisIsRAW's (`bw_mix_fit`, at the band's centre): ThisIsRAW keeps its own
+/// conversion (owner 2026-12-23) and an imported black-and-white edit adds these to its mix,
+/// so it looks as in Lightroom. Differences under a tenth of a stop are left at 0.
+const PLAIN_BLACK_AND_WHITE_LIFTS: [f64; 8] = [-0.15, 0.0, 0.0, 0.0, -0.13, 0.49, 0.0, 0.0];
+
+/// Whether the Lightroom edit renders black and white. Black-and-white profiles such as Adobe
+/// Monochrome may set grayscale only in their own parameters, or, stubbed in a preset, only by
+/// their name; the user's setting wins when present.
+fn turns_grayscale(parsed: &ParsedXmp) -> bool {
+    match parsed
+        .settings
+        .scalars
+        .get("ConvertToGrayscale")
+        .or_else(|| parsed.profile.scalars.get("ConvertToGrayscale"))
+    {
+        Some(value) => value.eq_ignore_ascii_case("true"),
+        None => parsed
+            .profile
+            .scalars
+            .get("Name")
+            .is_some_and(|name| is_monochrome_profile(name)),
+    }
+}
+
+/// Lightroom's B&W Mix (`crs:GrayMixerRed` …) into ThisIsRAW's (Plan item 164): each value
+/// becomes the ThisIsRAW value giving the same stops (`GRAY_MIXER_RESPONSES`), and a
+/// black-and-white edit adds the plain conversion's difference (`PLAIN_BLACK_AND_WHITE_LIFTS`).
+/// Imported for colour edits too (owner 2026-12-23): Lightroom keeps the mix for when the photo
+/// turns black and white, and in ThisIsRAW it acts only then. The user's value wins over the
+/// profile's. A photo's 0 where its edit has no mix yet is no change, as a missing mix reads
+/// as 0.
 fn add_monochrome_mix(
     translation: &mut Translation,
     parsed: &ParsedXmp,
     current: &Value,
     target: ImportTarget,
+    grayscale: bool,
 ) {
-    for (lightroom_color, this_is_raw_color) in HSL_COLORS {
+    for (((lightroom_color, this_is_raw_color), response), lift) in HSL_COLORS
+        .into_iter()
+        .zip(&GRAY_MIXER_RESPONSES)
+        .zip(PLAIN_BLACK_AND_WHITE_LIFTS)
+    {
         let source = format!("GrayMixer{lightroom_color}");
-        let Some(value) =
-            parse_number(parsed, &source).or_else(|| number_in(&parsed.profile, &source))
-        else {
+        let value = parse_number(parsed, &source).or_else(|| number_in(&parsed.profile, &source));
+        let lift = if grayscale { lift } else { 0.0 };
+        if value.is_none() && lift == 0.0 {
             continue;
-        };
+        }
+        let stops = Scale::Measured(response).apply(value.unwrap_or(0.0).clamp(-100.0, 100.0));
+        let proposed = monochrome_mix::value_for_stops(stops + lift).round();
         let target_path = [MONOCHROME_MIX_KEY, this_is_raw_color];
-        if value == 0.0
+        if proposed == 0.0
             && matches!(target, ImportTarget::Photo { .. })
             && get_nested(current, &target_path).is_none()
         {
             continue;
         }
+        let source = match (value, lift != 0.0) {
+            (Some(_), true) => format!("{source} + black and white conversion"),
+            (Some(_), false) => source,
+            (None, _) => "Black and white conversion".to_string(),
+        };
         add_change(
             translation,
             current,
             &source,
             &target_path,
-            json!(value.clamp(-100.0, 100.0)),
+            json!(proposed),
             "approximate",
         );
     }
@@ -1068,8 +1140,24 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
         }
     }
 
-    for ((lightroom_color, this_is_raw_color), luminance) in
-        HSL_COLORS.into_iter().zip(&HSL_LUMINANCE_RESPONSES)
+    // Lightroom ignores the colour mixer in black and white (Plan item 161 decision 30, measured
+    // on the colour chart), while ThisIsRAW applies it before the grey, so it is left out.
+    let grayscale = turns_grayscale(parsed);
+    let moved_hsl = HSL_COLORS.iter().any(|(lightroom_color, _)| {
+        HSL_COMPONENTS.iter().any(|(prefix, _)| {
+            parse_number(parsed, &format!("{prefix}{lightroom_color}"))
+                .is_some_and(|value| value != 0.0)
+        })
+    });
+    if grayscale && moved_hsl {
+        translation.warnings.push(
+            "Lightroom ignores the Color Mixer in black and white, so its HSL settings were not imported.".to_string(),
+        );
+    }
+    for ((lightroom_color, this_is_raw_color), luminance) in HSL_COLORS
+        .into_iter()
+        .zip(&HSL_LUMINANCE_RESPONSES)
+        .filter(|_| !grayscale)
     {
         for (prefix, component) in HSL_COMPONENTS {
             let source = format!("{prefix}{lightroom_color}");
@@ -1095,7 +1183,7 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
         }
     }
 
-    add_monochrome_mix(&mut translation, parsed, current, target);
+    add_monochrome_mix(&mut translation, parsed, current, target, grayscale);
 
     for (source, target) in [
         ("ShadowTint", "shadowsTint"),
@@ -1215,22 +1303,6 @@ fn translate(parsed: &ParsedXmp, current: &Value, target: ImportTarget) -> Trans
         add_lens_correction(&mut translation, parsed, current);
     }
 
-    // Black-and-white profiles such as Adobe Monochrome may set grayscale only in their own
-    // parameters, or, stubbed in a preset, only by their name; the user's setting wins when
-    // present.
-    let grayscale = match parsed
-        .settings
-        .scalars
-        .get("ConvertToGrayscale")
-        .or_else(|| parsed.profile.scalars.get("ConvertToGrayscale"))
-    {
-        Some(value) => value.eq_ignore_ascii_case("true"),
-        None => parsed
-            .profile
-            .scalars
-            .get("Name")
-            .is_some_and(|name| is_monochrome_profile(name)),
-    };
     if grayscale {
         add_change(
             &mut translation,
@@ -2058,10 +2130,12 @@ mod tests {
         assert_eq!(translated(on, ImportTarget::Preset).patch, json!({}));
     }
 
-    /// Lightroom's B&W Mix imports one to one, for black-and-white and colour edits alike; a
-    /// photo's 0 where its edit has no mix is no change, a preset keeps it.
+    /// Lightroom's B&W Mix imports as the ThisIsRAW values giving the same stops
+    /// (`GRAY_MIXER_RESPONSES`), for black-and-white and colour edits alike; a black-and-white
+    /// edit adds the plain conversion's lifts. A photo's 0 where its edit has no mix is no
+    /// change, a preset keeps it.
     #[test]
-    fn black_and_white_mix_imports_one_to_one() {
+    fn black_and_white_mix_imports_through_measured_responses() {
         let mix = r#"crs:GrayMixerRed="+30" crs:GrayMixerBlue="-60" crs:GrayMixerGreen="0" crs:GrayMixerOrange="-150""#;
         let translated = |settings: &str, current: Value, target| {
             translate(
@@ -2078,16 +2152,21 @@ mod tests {
             RAW,
         );
         assert_eq!(black_and_white["monochrome"], true);
+        // Red +30: 0.94 stops (3/5 of +50's 1.57), less the red lift 0.15, is 0.79 of
+        // +3.5 stops: 23. Blue −60: −3.06 stops (a fifth of the way from −50's −2.33 to −100's
+        // black), plus the blue lift 0.49, is −2.57 of −6: −43. Orange's −150 clamps to −100,
+        // black. Aqua has no slider but a lift of −0.13 stops: −2.
         assert_eq!(
             black_and_white[MONOCHROME_MIX_KEY],
-            json!({ "reds": 30.0, "blues": -60.0, "oranges": -100.0 })
+            json!({ "reds": 23.0, "blues": -43.0, "oranges": -100.0, "aquas": -2.0 })
         );
 
+        // A colour edit takes no lifts.
         let colour = translated(mix, json!({}), RAW);
         assert!(colour.get("monochrome").is_none());
         assert_eq!(
             colour[MONOCHROME_MIX_KEY],
-            black_and_white[MONOCHROME_MIX_KEY]
+            json!({ "reds": 27.0, "blues": -51.0, "oranges": -100.0 })
         );
 
         // Re-importing sets a band back to Lightroom's 0.
@@ -2125,8 +2204,9 @@ mod tests {
         let (name, preset) = preset_adjustments(STUBBED_MONOCHROME_PRESET).unwrap();
         assert_eq!(name.as_deref(), Some("bt tir test"));
         assert_eq!(preset["monochrome"], true);
-        assert_eq!(preset[MONOCHROME_MIX_KEY]["blues"], -50.0);
-        assert_eq!(preset[MONOCHROME_MIX_KEY]["greens"], 42.0);
+        // Blue −50: −2.33 stops plus the lift 0.49 is −1.84 of −6; Green +42: 0.70 of +3.5.
+        assert_eq!(preset[MONOCHROME_MIX_KEY]["blues"], -31.0);
+        assert_eq!(preset[MONOCHROME_MIX_KEY]["greens"], 20.0);
 
         let parsed = parse_xmp(STUBBED_MONOCHROME_PRESET).unwrap();
         let warnings = translate(&parsed, &Value::Null, ImportTarget::Preset).warnings;
@@ -2192,10 +2272,43 @@ mod tests {
                 r#"crs:Clarity2012="-34" crs:GrayMixerBlue="-40">"#,
             );
         let patch = translate(&parse_xmp(&xmp).unwrap(), &json!({}), RAW).patch;
+        // The profile's Red +20 (0.63 stops less the lift 0.15: 14) and the user's Blue −40
+        // (−1.86 stops plus the lift 0.49: −23); aqua takes its lift alone.
         assert_eq!(
             patch[MONOCHROME_MIX_KEY],
-            json!({ "reds": 20.0, "blues": -40.0 })
+            json!({ "reds": 14.0, "blues": -23.0, "aquas": -2.0 })
         );
+    }
+
+    /// Lightroom ignores the Color Mixer in black and white, so a black-and-white import leaves
+    /// its HSL out, with a note when any was moved; a colour import keeps it.
+    #[test]
+    fn black_and_white_imports_leave_hsl_out() {
+        let hsl = r#"crs:SaturationAdjustmentBlue="+40" crs:LuminanceAdjustmentRed="-20""#;
+        let translated = |settings: &str| {
+            translate(
+                &parse_xmp(&settings_xmp(settings)).unwrap(),
+                &json!({}),
+                RAW,
+            )
+        };
+        let note = |translation: &Translation| {
+            translation
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("ignores the Color Mixer"))
+        };
+
+        let black_and_white = translated(&format!(r#"crs:ConvertToGrayscale="True" {hsl}"#));
+        assert!(black_and_white.patch.get("hsl").is_none());
+        assert!(note(&black_and_white));
+
+        let plain = translated(r#"crs:ConvertToGrayscale="True" crs:SaturationAdjustmentBlue="0""#);
+        assert!(!note(&plain));
+
+        let colour = translated(hsl);
+        assert_eq!(colour.patch["hsl"]["blues"]["saturation"], 40.0);
+        assert!(!note(&colour));
     }
 
     /// Crop and Transform are not imported: the warning names them only when the edit moves

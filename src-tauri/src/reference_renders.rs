@@ -118,11 +118,11 @@ pub(crate) fn scene(width: u32, height: u32) -> DynamicImage {
 mod tests {
     use super::*;
     use crate::reference_edits::{
-        COLOUR_CHART, EDIT_SET_VERSION, Feature, GREY_RAMP, LightroomStep, Photo, REFERENCE_EDITS,
-        Size, TONE_SWEEP_PHOTOS, TONE_SWEEP_SLIDERS, TONE_SWEEP_VALUES, black_and_white_mix_steps,
-        black_and_white_mix_sweep, black_and_white_steps, black_and_white_sweep,
-        colour_grading_steps, colour_grading_sweep, colour_sweep, colour_sweep_sliders,
-        pad_limit_sweep, tone_sweep,
+        COLOUR_CHART, EDIT_SET_VERSION, Feature, GRAY_MIXER, GREY_RAMP, LightroomStep, Photo,
+        REFERENCE_EDITS, Size, TONE_SWEEP_PHOTOS, TONE_SWEEP_SLIDERS, TONE_SWEEP_VALUES,
+        black_and_white_mix_steps, black_and_white_mix_sweep, black_and_white_steps,
+        black_and_white_sweep, colour_grading_steps, colour_grading_sweep, colour_sweep,
+        colour_sweep_sliders, pad_limit_sweep, tone_sweep,
     };
     use image::codecs::jpeg::JpegEncoder;
     use image::imageops::FilterType;
@@ -1606,6 +1606,33 @@ mod tests {
         }
     }
 
+    /// How each tone band (`TONE_BANDS`) moves at each of `slider`'s Lightroom Classic values,
+    /// in Lightroom and in ThisIsRAW at the same value, per picture, in levels: shows where in
+    /// the tonal range a fit that looks close on average still misses.
+    fn print_band_responses(slider: &str, pictures: &[(String, SliderResponses)]) {
+        let bands: Vec<&str> = TONE_BANDS.iter().map(|(name, _)| *name).collect();
+        eprintln!(
+            "\n{slider}: each tone band's change, Lightroom (ThisIsRAW at the same value), in levels"
+        );
+        eprintln!("| Picture | LrC | {} |", bands.join(" | "));
+        eprintln!("|---|---|{}", "---|".repeat(bands.len()));
+        for (name, picture) in pictures {
+            for (value, lightroom) in &picture.lightroom {
+                let Some((_, tir)) = picture
+                    .tir
+                    .iter()
+                    .find(|(swept, _)| *swept == f64::from(*value))
+                else {
+                    continue;
+                };
+                let cells: Vec<String> = TONE_MEASURES
+                    .map(|band| format!("{:+.1} ({:+.1})", lightroom[band], tir[band]))
+                    .collect();
+                eprintln!("| {name} | {value:+} | {} |", cells.join(" | "));
+            }
+        }
+    }
+
     /// Plan item 161 phase 4: for each Lightroom Classic value of each swept slider, the
     /// ThisIsRAW value whose response (`slider_response`, each app against its own plain
     /// picture) matches it best over all `TONE_SWEEP_PHOTOS` (`print_slider_fit`). Tone
@@ -1675,6 +1702,7 @@ mod tests {
                 }
             } else {
                 print_slider_fit(slider.key, "levels", &photos, &TONE_MEASURES);
+                print_band_responses(slider.key, &photos);
             }
         }
     }
@@ -3804,6 +3832,9 @@ mod tests {
         }
     }
 
+    /// The Color Mixer bands' centre hues, red to magenta, as `HSL_RANGES` in `shader.wgsl`.
+    const BW_MIX_BAND_CENTRES: [f64; 8] = [358.0, 25.0, 60.0, 115.0, 180.0, 225.0, 280.0, 330.0];
+
     /// Patches whose grey is this close to black or white (L*) are left out of `bw_mix_fit`,
     /// where clipping hides how far a slider moves them.
     const BW_MIX_CLIP_LIGHTNESS: f64 = 3.0;
@@ -3814,15 +3845,15 @@ mod tests {
     /// `bw_mix_sweeps` has run, in ThisIsRAW as imported. Per step on the pure mid row
     /// (saturation 1, value 0.65): the strongest patch, its hue and the width of hues moved at
     /// least half as far. Then each slider at −100 at its Lightroom peak hue down the chart's
-    /// rows (how the effect falls off for pale and dark colours), and the strength ThisIsRAW's
-    /// `MONOCHROME_MIX_EV` would need for its ±100 to move as far as Lightroom's. Patches near
+    /// rows (how the effect falls off for pale and dark colours), and how far ThisIsRAW's
+    /// imported ±100 moves against Lightroom's (near 1 when the import matches). Last, the
+    /// constants `monochrome_mix.rs` and the import's tables are fitted from. Patches near
     /// black or white are skipped. Reads the exports only; the ThisIsRAW columns need the
-    /// renders.
+    /// renders (`bw_mix_sweeps`, which render each step as imported).
     /// Run: `cargo test bw_mix_fit -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs the Lightroom Classic exports in images/lrc-bw-mix/exports"]
     fn bw_mix_fit() {
-        const PROVISIONAL_MIX_EV: f64 = 2.0;
         let exports = lightroom_step_exports(BW_MIX_EXPORT_FOLDER, &bw_mix_sets());
         let chart = stem_of(COLOUR_CHART);
         let patches_of = |file: &Path| {
@@ -3891,6 +3922,7 @@ mod tests {
         };
 
         let lightroom_plain = lightroom("bw");
+        let lightroom_colour = lightroom("plain");
         let tir_plain = tir("bw");
         let mut lightroom_peaks: HashMap<String, usize> = HashMap::new();
         let mut ratios = Vec::new();
@@ -3994,17 +4026,103 @@ mod tests {
                 chart_hue(column as u32),
                 cells.join(" | ")
             );
+            // The same patches' colourfulness in Lightroom's plain colour export (CIE C*ab), to
+            // tell whether Lightroom spares pale colours by their chroma or by their hue.
+            let chroma: Vec<String> = (0..rows.len())
+                .map(|row| {
+                    let [_, a, b] = lightroom_colour[row * hues + column];
+                    format!("C* {:.0}", a.hypot(b))
+                })
+                .collect();
+            eprintln!("| (chroma) | {} |", chroma.join(" | "));
         }
+
+        // The constants of `monochrome_mix.rs`, fitted from Lightroom's exports.
+        let mid_value_rows: Vec<(f64, usize)> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, value))| *value == 0.65)
+            .map(|(row, (saturation, _))| (*saturation, row))
+            .collect();
+        let mut exponents = Vec::new();
+        let mut responses = Vec::new();
+        for (_, slider) in GRAY_MIXER {
+            // How fast pale colours fade out: Lightroom's change at each saturation against the
+            // pure colour's, at −50 (where the pure colour does not clip), fitted as
+            // saturation^k by least squares in logs.
+            let moved = stops(&lightroom(&format!("{slider}-50")), &lightroom_plain);
+            let (column, _, _) =
+                peak(&moved[mid_row * hues..(mid_row + 1) * hues]).expect("a measurable −50 peak");
+            let pure = moved[mid_row * hues + column].expect("the pure colour is measurable");
+            let (mut numerator, mut denominator) = (0.0, 0.0);
+            for (saturation, row) in &mid_value_rows {
+                let Some(pale) = moved[row * hues + column] else {
+                    continue;
+                };
+                let share = pale / pure;
+                if *saturation < 1.0 && share > 0.003 {
+                    numerator += share.ln() * saturation.ln();
+                    denominator += saturation.ln().powi(2);
+                }
+            }
+            exponents.push(format!("{:.1}", numerator / denominator));
+            // Lightroom's response in stops at its peak on the pure mid row; a clipped −100
+            // reads as black, ThisIsRAW's own −100.
+            let at = |amount: &str| {
+                let label = format!("{slider}{amount}");
+                let moved = stops(&lightroom(&label), &lightroom_plain);
+                let row = &moved[mid_row * hues..(mid_row + 1) * hues];
+                let clipped = row.iter().any(Option::is_none);
+                match peak(row) {
+                    Some(_) if clipped && amount == "-100" => -crate::monochrome_mix::DARKEN_EV,
+                    Some((_, value, _)) => value,
+                    None => 0.0,
+                }
+            };
+            responses.push(format!(
+                "[{:.2}, {:.2}, {:.2}, {:.2}]",
+                at("-100"),
+                at("-50"),
+                at("+50"),
+                at("+100")
+            ));
+        }
+        // The plain black and white's difference at each band's centre on the pure mid row.
+        let lifts: Vec<String> = BW_MIX_BAND_CENTRES
+            .iter()
+            .map(|centre| {
+                let column = ((centre / 10.0).round() as usize) % hues;
+                let patch = mid_row * hues + column;
+                match tir_plain.as_ref() {
+                    Some(tir) => format!(
+                        "{:.2}",
+                        (lightness_to_luminance(lightroom_plain[patch][0])
+                            / lightness_to_luminance(tir[patch][0]))
+                        .log2()
+                    ),
+                    None => "–".to_string(),
+                }
+            })
+            .collect();
+        eprintln!("\nFitted for monochrome_mix.rs (bands red … magenta):");
+        eprintln!("PALE_COLOUR_EXPONENTS = [{}]", exponents.join(", "));
+        eprintln!(
+            "LIGHTROOM_RESPONSES (stops at −100, −50, +50, +100) = [{}]",
+            responses.join(", ")
+        );
+        eprintln!(
+            "PLAIN_BLACK_AND_WHITE_LIFTS (stops LrC over TIR at the band centre; renders made with the import's lifts show what is left) = [{}]",
+            lifts.join(", ")
+        );
 
         if !ratios.is_empty() {
             ratios.sort_by(f64::total_cmp);
             let median = ratios[ratios.len() / 2];
             eprintln!(
-                "\nLrC / TIR at ±100 over {} steps: median {median:.2}, range {:.2}–{:.2}; MONOCHROME_MIX_EV {PROVISIONAL_MIX_EV} would become about {:.2}",
+                "\nLrC / TIR (as imported) at ±100 over {} steps: median {median:.2}, range {:.2}–{:.2} (1 = the import matches Lightroom)",
                 ratios.len(),
                 ratios[0],
                 ratios[ratios.len() - 1],
-                PROVISIONAL_MIX_EV * median
             );
         }
     }

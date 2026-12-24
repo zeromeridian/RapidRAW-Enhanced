@@ -72,6 +72,7 @@ mod lut_processing;
 mod lut_studio;
 mod mask_generation;
 mod models_location;
+mod monochrome_mix;
 mod motion_blur;
 mod multi_exposure;
 mod naming;

@@ -21,8 +21,9 @@ never change, because they have no colour to work on.
 2. In **Color → Color Mixer**, the mode switch now reads **B&W Mix |
    Mixer | Point Color**. Choose **B&W Mix**.
 3. Eight sliders appear: Reds, Oranges, Yellows, Greens, Aquas, Blues,
-   Purples and Magentas. Each runs from −100 (much darker) to +100 (much
-   lighter); 0 changes nothing.
+   Purples and Magentas. Each runs from −100 (a strong colour turns
+   nearly black) to +100 (a strong colour turns 3½ stops lighter); 0
+   changes nothing.
 
 B&W Mix shows only while the photo is in Black & White. It is for the
 whole photo; masks do not have it (a mask's Color Mixer Luminance can
@@ -40,9 +41,40 @@ A slider acts most on its own colour and less on the colours next to it.
 A colour between two bands, such as a yellow-orange, takes part of each,
 so the change is always smooth across the colours of the photo.
 
-Pale and very dark colours take less of the change than strong colours.
-This keeps colour noise in shadows and almost-grey areas from turning
-into blotches.
+### How strong a slider is
+
+The steps are even: every 10 points change a strong colour by the same
+amount, measured in stops (one stop is twice or half as light).
+
+| Slider | Strong colour |
+| --- | --- |
+| −100 | 6 stops darker: nearly black |
+| −50 | 3 stops darker |
+| −25 | 1½ stops darker |
+| +25 | about ⅞ stop lighter |
+| +50 | 1¾ stops lighter |
+| +100 | 3½ stops lighter |
+
+Darkening reaches further than lightening on purpose. Taking a colour to
+black is a real look (a deep red filter turns a blue sky nearly black),
+while a colour lightened much past 3½ stops would only run into white.
+
+### Pale colours
+
+Pale colours take less of the change than strong ones, and how much less
+depends on the hue. Pale skin colours (reds, oranges and, a little less,
+magentas) are spared more, so pulling Reds down to darken lips or a red
+dress does not make skin blotchy. Pale cool colours (aquas, purples,
+greens, yellows) still respond well, so a hazy, pale sky darkens too.
+
+How much of the change a half-saturated colour takes:
+
+| Reds | Oranges | Yellows | Greens | Aquas | Blues | Purples | Magentas |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 31 % | 29 % | 47 % | 50 % | 62 % | 41 % | 54 % | 35 % |
+
+Greys never change, and very dark colours take less of the change, so
+colour noise in shadows does not turn into blotches.
 
 ## The pipette
 
@@ -61,32 +93,36 @@ Pointing at a grey area does nothing, as B&W Mix never changes greys.
 
 ## Worked examples
 
-These use a photo with no other edits; your tone mapper and other
-settings change the exact levels a little. Levels run from 0 (black) to
-255 (white).
+The changes below are in stops and come from the strengths and the
+pale-colour shares above; the exact grey also depends on your tone
+mapper and other settings.
 
-| Colour in the photo | Grey today | Settings | Grey with B&W Mix |
-| --- | --- | --- | --- |
-| Blue sky | 152 | Blues −60, Aquas −30 | 105 (darker) |
-| Pale sky near the horizon | 203 | Blues −60, Aquas −30 | 147 (darker) |
-| Skin | 170 | Oranges +40 | 211 (lighter) |
-| Strong red | 95 | Reds +100 | 156 (lighter) |
-| Foliage | 106 | Yellows +50, Greens +30 | 129 (lighter) |
-| Grey | 128 | any | 128 (unchanged) |
+| Colour in the photo | Settings | Change |
+| --- | --- | --- |
+| Deep blue sky (strong) | Blues −40 | about 2 stops darker |
+| Pale sky near the horizon (half-saturated) | Blues −40 | about 1 stop darker |
+| Typical skin (a little under half saturated) | Oranges +60 | about ½ stop lighter |
+| Strong red | Reds −100 | nearly black |
+| Strong red | Reds +100 | 3½ stops lighter |
+| Grey | any | unchanged |
 
 ### Example 1: a dramatic sky
 
 A landscape with a blue sky and white clouds looks flat in Black & White
 because the sky turns a light grey, close to the clouds. Set Blues to
-−60 and Aquas to −30. The sky darkens by about two thirds of a stop to a
-full stop, the clouds stay white, and the contrast between them returns,
-as with a red or orange filter on film.
+−40 (and Aquas to −20 if the sky turns cyan near the horizon). The deep
+blue overhead darkens by about 2 stops, the paler sky lower down by
+about a stop, the clouds stay white, and the contrast between them
+returns, as with an orange or red filter on film. Blues −100 gives the
+near-black sky of a deep red filter.
 
 ### Example 2: brighter skin
 
 A portrait looks heavy because skin turns a middle grey. Raise Oranges
-to +40 (and Reds a little if the skin is ruddy). Skin turns lighter and
-smoother, while blue clothing or a green background keeps its grey.
+to +60 (and Reds a little if the skin is ruddy). Skin turns about half a
+stop lighter and smoother, while blue clothing or a green background
+keeps its grey. Skin moves less than strong colours by design, so it
+stays clean.
 
 ### Example 3: using the pipette on foliage
 
@@ -107,8 +143,8 @@ The Mixer's sliders (Hue, Saturation, Luminance) keep working on a Black
 & White photo too, as they always have: its Luminance sliders also make
 colours lighter or darker. In Black & White, Mixer mode shows a short
 note about this. B&W Mix is the better tool for it: it works in stops,
-reaches pale colours, and can make a colour up to four times as light or
-dark.
+reaches pale colours, and can take a strong colour from nearly black
+(6 stops darker) to 3½ stops lighter.
 
 B&W Mix acts first, then the Mixer, then Point Color and the rest of the
 colour tools; the conversion to grey comes at the very end, after the
@@ -132,8 +168,21 @@ tone curve and any LUT.
 ## From Lightroom
 
 **Import Lightroom Edits** and Lightroom preset import bring in
-Lightroom's B&W Mix (its B&W panel's eight sliders) into B&W Mix, value
-for value:
+Lightroom's B&W Mix (its B&W panel's eight sliders) into B&W Mix. The
+values are converted, not copied: Lightroom's steps are uneven and its
+strength differs per colour, so each band goes through a table measured
+from Lightroom exports, and the imported photo comes out about as light
+or dark as in Lightroom. A Lightroom −60 may become a ThisIsRAW −50, for
+example.
+
+- Lightroom's plain black-and-white conversion turns blues lighter than
+  ThisIsRAW's, so a black-and-white import adds a small Blues lift (and a
+  very small Reds and Aquas pull) on top of the converted sliders. A
+  Lightroom edit with every B&W slider at 0 can therefore import with a
+  few bands moved.
+- Lightroom ignores its Color Mixer (HSL) in black and white, so a
+  black-and-white import leaves the Mixer's sliders out and says so in
+  its notes.
 
 - A black-and-white Lightroom edit opens in Black & White with its mix.
 - A colour Lightroom edit brings no mix: Lightroom keeps the mix of a
@@ -149,10 +198,5 @@ for value:
   photo does nothing until you turn on Black & White.
 - If a black-and-white profile (such as one of Adobe's B&W profiles)
   carries a mix of its own, your own values in the edit win.
-- Importing again sets every band to Lightroom's value, also back to 0.
-
-## Note on strength
-
-The strength of a full slider (two stops) is provisional. It will be
-measured against Lightroom Classic so that the same value means the same
-in both, and a later update may change how strongly a slider acts.
+- Importing again sets every band to its converted Lightroom value, also
+  back to 0.

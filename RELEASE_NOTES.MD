@@ -5,6 +5,31 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.29.0-dev-lightroom-import — 2026-12-23
+
+### Develop
+
+- B&W Mix now has its full strength, set from measurements against
+  Lightroom Classic. The steps are even: −100 takes a strong colour
+  6 stops darker, nearly black (the look of a deep red filter on a blue
+  sky), and +100 makes it 3½ stops lighter. Before, a full slider moved
+  a colour only 2 stops either way, so a mix made in 2.28 now looks
+  stronger.
+- Pale colours now take less of the change by hue: pale skin tones are
+  spared most, so darkening Reds or Oranges no longer makes skin blotchy,
+  while a pale, hazy sky still responds to Blues and Aquas.
+
+### Lightroom
+
+- Lightroom's B&W Mix is now converted rather than copied value for
+  value, so an imported black-and-white photo comes out about as light
+  or dark as in Lightroom for each colour.
+- Black-and-white imports also match Lightroom's plain conversion, which
+  renders blues lighter, by adding a small Blues lift to B&W Mix.
+- Black-and-white imports no longer bring in the Color Mixer's HSL
+  settings, which Lightroom ignores in black and white; the import notes
+  say so when the edit has any.
+
 ## 2.28.2-dev-lightroom-import — 2026-12-23
 
 ### Lightroom
