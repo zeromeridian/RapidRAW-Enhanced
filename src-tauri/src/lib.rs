@@ -65,6 +65,7 @@ mod layered_tiff;
 mod lens_blur;
 mod lens_correction;
 mod library_catalog;
+mod lightroom_acr;
 mod lightroom_curves;
 mod lightroom_masks;
 mod lightroom_xmp;

@@ -22,7 +22,7 @@ use crate::image_processing::pipeline_rgb_to_rec2020_matrix;
 /// TIFF SampleFormat of IEEE floating point samples.
 const SAMPLE_FORMAT_FLOAT: u32 = 3;
 /// DNG Compression of JPEG XL.
-const COMPRESSION_JPEG_XL: u32 = 52546;
+pub(crate) const COMPRESSION_JPEG_XL: u32 = 52546;
 
 /// The raw image of a floating-point JPEG XL DNG, `None` for any other file.
 pub fn raw_image(
@@ -41,39 +41,46 @@ pub fn raw_image(
     }
     // Everything but the samples, which rawler cannot decode.
     let mut raw_image = decoder.raw_image(source, &RawDecodeParams::default(), true)?;
+    let channels = raw_image.cpp;
     let samples = decode_tiles(
         &ifd,
         file_bytes,
         raw_image.width,
         raw_image.height,
-        raw_image.cpp,
+        channels,
+        |bytes| decode_tile(bytes, channels),
     )?;
     raw_image.data = RawImageData::Float(samples);
     Ok(Some(raw_image))
 }
 
-/// The samples of a tiled image, interleaved, cropped to `width` × `height`. Each row of tiles
-/// is decoded in parallel into its own band of the result.
-fn decode_tiles(
+/// The samples of a tiled image, interleaved, cropped to `width` × `height`; `decode` turns one
+/// tile's bytes into its samples and width. Each row of tiles is decoded in parallel into its
+/// own band of the result. Also reads Lightroom's AI mask bitmaps (`lightroom_acr`).
+pub(crate) fn decode_tiles(
     ifd: &IFD,
     file_bytes: &[u8],
     width: usize,
     height: usize,
     channels: usize,
+    decode: impl Fn(&[u8]) -> Result<(Vec<f32>, usize)> + Sync,
 ) -> Result<Vec<f32>> {
     let entry = |tag: TiffCommonTag| {
         ifd.get_entry(tag)
-            .with_context(|| format!("The DNG has no {tag:?}"))
+            .with_context(|| format!("The TIFF has no {tag:?}"))
     };
     let tile_width = entry(TiffCommonTag::TileWidth)?.force_usize(0);
     let tile_height = entry(TiffCommonTag::TileLength)?.force_usize(0);
     let offsets = entry(TiffCommonTag::TileOffsets)?;
     let lengths = entry(TiffCommonTag::TileByteCounts)?;
-    ensure!(tile_width > 0 && tile_height > 0, "The DNG has empty tiles");
+    ensure!(
+        tile_width > 0 && tile_height > 0,
+        "The TIFF has empty tiles"
+    );
     let across = width.div_ceil(tile_width);
     ensure!(
         offsets.count() as usize >= across * height.div_ceil(tile_height),
-        "The DNG lists too few tiles"
+        "The TIFF lists too few tiles"
     );
 
     let row = width * channels;
@@ -88,8 +95,8 @@ fn decode_tiles(
                 let start = offsets.force_usize(index);
                 let bytes = file_bytes
                     .get(start..start + lengths.force_usize(index))
-                    .context("A DNG tile lies outside the file")?;
-                let (tile, rendered_width) = decode_tile(bytes, channels)?;
+                    .context("A TIFF tile lies outside the file")?;
+                let (tile, rendered_width) = decode(bytes)?;
                 let left = tile_column * tile_width;
                 let copied = rendered_width.min(width - left) * channels;
                 for (y, tile_line) in tile

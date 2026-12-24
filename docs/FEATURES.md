@@ -515,10 +515,13 @@ details are in `RELEASE_NOTES.MD`.
   a camera's monochrome profiles. Lightroom presets (`.xmp`, `.lrtemplate`) go through the same
   translation, so a preset and an imported edit with the same settings
   render alike; presets take no lens or geometry settings. Lightroom's
-  masks import as masks: radial and linear gradients and luminance
-  ranges with their add, subtract, invert and opacity, and each mask's
-  local sliders scaled by its Amount. A mask with a part not imported
-  yet (brush, AI, colour or depth range) comes in hidden with a warning. Importing again replaces only the
+  masks import as masks: radial and linear gradients, luminance ranges
+  and AI parts (Subject, Objects with their box, landscape parts, Sky)
+  with their add, subtract, invert and opacity, and each mask's local
+  sliders scaled by its Amount. AI parts take Lightroom's own bitmaps
+  from the photo's `.acr` sidecar, else ThisIsRAW's AI makes them on
+  import (said in the review). A mask with a part not imported (brush,
+  People, colour or depth range) comes in hidden with a warning. Importing again replaces only the
   masks that came from Lightroom; the user's own masks stay. Each image's detailed proposed mappings and confidence are
   available from a collapsed review disclosure,
   leaves `.tirdata` and Lightroom XMP untouched until explicit approval, then

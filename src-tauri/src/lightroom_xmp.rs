@@ -13,6 +13,7 @@ use crate::file_management::{parse_virtual_path, resolve_xmp_path};
 use crate::formats::is_raw_file;
 use crate::image_processing::{EV_SHIFT_SCALE, ImageMetadata, MONOCHROME_MIX_KEY};
 use crate::lens_correction::LensCorrectionVersion;
+use crate::lightroom_acr::AcrMasks;
 use crate::lightroom_curves::{DEFAULT_REGION_SPLITS, LightroomSpline, fit_points, region_curve};
 use crate::lightroom_masks::{self, Correction, PhotoFrame};
 use crate::monochrome_mix;
@@ -927,7 +928,10 @@ fn add_masks(
     for mask in &imported {
         let id = &mask[lightroom_masks::LIGHTROOM_ID_KEY];
         let previous = lightroom_mask(&before, id);
-        if previous.as_ref() != Some(mask) {
+        if !previous
+            .as_ref()
+            .is_some_and(|previous| lightroom_masks::same_mask(previous, mask))
+        {
             lines.push((
                 mask["name"].as_str().unwrap_or_default().to_string(),
                 previous.map(|previous| json!(lightroom_masks::describe(&previous))),
@@ -1613,7 +1617,16 @@ fn build_preview(path: String) -> LightroomImportPreview {
     let target = ImportTarget::Photo {
         is_raw: is_raw_file(&source_path),
     };
-    let translation = translate(&parsed, &metadata.adjustments, target);
+    let mut translation = translate(&parsed, &metadata.adjustments, target);
+    if translation.patch.get("masks").is_some() {
+        let acr = AcrMasks::read(&acr_path(&xmp_path)).ok().flatten();
+        translation
+            .warnings
+            .extend(lightroom_masks::missing_bitmaps(
+                &parsed.masks,
+                acr.as_ref(),
+            ));
+    }
     let process_version = parsed.settings.scalars.get("ProcessVersion").cloned();
     let error = if translation.changes.is_empty() {
         Some(
@@ -1642,11 +1655,78 @@ pub fn preview_lightroom_xmp_edits(paths: Vec<String>) -> Vec<LightroomImportPre
 }
 
 /// Writes the approved Lightroom edits into the sidecars, each recorded in the photo's history
-/// as the step `history_label`.
+/// as the step `history_label`. Imported AI masks get their bitmaps first: Lightroom's own from
+/// the photo's `.acr`, else ThisIsRAW's AI makes them (Plan item 162, owner decision 1).
 #[tauri::command]
-pub fn apply_approved_lightroom_xmp_edits(
+pub async fn apply_approved_lightroom_xmp_edits(
     approvals: Vec<LightroomImportApproval>,
     history_label: String,
+    app_handle: tauri::AppHandle,
+) -> Result<LightroomApplyResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
+        let models = crate::ai_commands::blocking_ai_models(&app_handle);
+        apply_approved(approvals, &history_label, |path, adjustments, previous| {
+            crate::ai_commands::prepare_masks_for_photo(
+                path,
+                adjustments,
+                previous,
+                false,
+                &settings,
+                &models,
+            );
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// The photo's `.acr` sidecar beside its XMP, where Lightroom keeps its AI mask bitmaps.
+fn acr_path(xmp_path: &Path) -> std::path::PathBuf {
+    xmp_path.with_extension("acr")
+}
+
+/// Gives the imported AI masks in `adjustments` Lightroom's own bitmaps from the `.acr` beside
+/// the XMP at `xmp_path` (`lightroom_masks::fill_lightroom_bitmaps`). Returns what could not
+/// be read; ThisIsRAW makes those parts itself.
+fn add_lightroom_bitmaps(
+    parsed: &ParsedXmp,
+    adjustments: &mut Value,
+    xmp_path: &Path,
+) -> Vec<String> {
+    let Some(frame) = PhotoFrame::from_settings(&parsed.settings.scalars) else {
+        return Vec::new();
+    };
+    match AcrMasks::read(&acr_path(xmp_path)) {
+        Ok(Some(acr)) => {
+            lightroom_masks::fill_lightroom_bitmaps(adjustments, &parsed.masks, frame, &acr)
+        }
+        Ok(None) => Vec::new(),
+        Err(error) => vec![error.to_string()],
+    }
+}
+
+/// `adjustments`, an edit `imported_edit` made from the XMP `xmp` at `xmp_path`, with its AI
+/// masks' bitmaps from Lightroom's `.acr`, as applying the import adds them.
+#[cfg(test)]
+pub(crate) fn add_imported_bitmaps(
+    xmp: &str,
+    adjustments: &mut Value,
+    xmp_path: &Path,
+) -> Result<Vec<String>, String> {
+    Ok(add_lightroom_bitmaps(
+        &parse_xmp(xmp)?,
+        adjustments,
+        xmp_path,
+    ))
+}
+
+/// `apply_approved_lightroom_xmp_edits` with `prepare_masks`, which makes the AI bitmaps an
+/// edit (its first argument the photo's file) still lacks, given the photo's edit before.
+fn apply_approved(
+    approvals: Vec<LightroomImportApproval>,
+    history_label: &str,
+    mut prepare_masks: impl FnMut(&str, &mut Value, &Value),
 ) -> Result<LightroomApplyResult, String> {
     let mut applied = 0;
     let mut skipped = 0;
@@ -1674,31 +1754,50 @@ pub fn apply_approved_lightroom_xmp_edits(
             ));
         }
         let parsed = parse_xmp(&content)?;
-        // The check and the write under the photo's lock, so no change slips in between.
-        let changed = crate::sidecar_store::with_stem_locks(&[&source_path], || {
-            let (mut metadata, sidecar_digest) = read_metadata_without_writing(&sidecar_path)?;
-            if sidecar_digest != approval.sidecar_digest {
-                return Err(format!(
-                    "The ThisIsRAW sidecar for {} changed after preview. Review it again before applying.",
-                    approval.path
-                ));
+        let changed_after_preview = || {
+            format!(
+                "The ThisIsRAW sidecar for {} changed after preview. Review it again before applying.",
+                approval.path
+            )
+        };
+        // The edit is made outside the photo's lock, since AI masks may take a while; the
+        // write checks under the lock that the sidecar is still the one reviewed.
+        let (metadata, sidecar_digest) = read_metadata_without_writing(&sidecar_path)?;
+        if sidecar_digest != approval.sidecar_digest {
+            return Err(changed_after_preview());
+        }
+        let target = ImportTarget::Photo {
+            is_raw: is_raw_file(&source_path),
+        };
+        let translation = translate(&parsed, &metadata.adjustments, target);
+        let changed = !translation.changes.is_empty() && {
+            let mut adjustments = metadata.adjustments.clone();
+            merge_patch(&mut adjustments, &translation.patch);
+            if translation.patch.get("masks").is_some() {
+                for warning in add_lightroom_bitmaps(&parsed, &mut adjustments, &xmp_path) {
+                    log::warn!("{}: {warning}", approval.path);
+                }
+                prepare_masks(
+                    &source_path.to_string_lossy(),
+                    &mut adjustments,
+                    &metadata.adjustments,
+                );
             }
-            let target = ImportTarget::Photo {
-                is_raw: is_raw_file(&source_path),
-            };
-            let translation = translate(&parsed, &metadata.adjustments, target);
-            if translation.changes.is_empty() {
-                return Ok(false);
-            }
-            crate::edit_history::start_change(&mut metadata);
-            merge_patch(&mut metadata.adjustments, &translation.patch);
-            crate::edit_history::record_change(&mut metadata, &history_label);
-            crate::sidecar_store::update(&approval.path, None, |stored| {
-                *stored = metadata;
+            crate::sidecar_store::with_stem_locks(&[&source_path], || {
+                let (mut metadata, sidecar_digest) = read_metadata_without_writing(&sidecar_path)?;
+                if sidecar_digest != approval.sidecar_digest {
+                    return Err(changed_after_preview());
+                }
+                crate::edit_history::start_change(&mut metadata);
+                metadata.adjustments = adjustments;
+                crate::edit_history::record_change(&mut metadata, history_label);
+                crate::sidecar_store::update(&approval.path, None, |stored| {
+                    *stored = metadata;
+                    Ok(true)
+                })?;
                 Ok(true)
-            })?;
-            Ok(true)
-        })?;
+            })?
+        };
         if changed {
             applied += 1;
             applied_paths.push(approval.path);
@@ -1719,8 +1818,8 @@ mod tests {
     use super::{
         BLACKS_RESPONSE, CLARITY_RESPONSE, DehazeVersion, HIGHLIGHTS_RESPONSE,
         HSL_LUMINANCE_RESPONSES, ImportTarget, LightroomImportApproval, MONOCHROME_MIX_KEY,
-        TEXTURE_RESPONSE, Translation, WHITES_RESPONSE, apply_approved_lightroom_xmp_edits,
-        merge_patch, parse_xmp, preset_adjustments, preview_lightroom_xmp_edits, translate,
+        TEXTURE_RESPONSE, Translation, WHITES_RESPONSE, apply_approved, merge_patch, parse_xmp,
+        preset_adjustments, preview_lightroom_xmp_edits, translate,
     };
     use crate::image_processing::ImageMetadata;
     use crate::lightroom_curves::{LightroomSpline, region_curve, this_is_raw_curve};
@@ -2556,13 +2655,14 @@ mod tests {
         assert_eq!(fs::read(&sidecar).unwrap(), original_sidecar);
         assert_eq!(fs::read(&xmp).unwrap(), original_xmp);
 
-        let result = apply_approved_lightroom_xmp_edits(
+        let result = apply_approved(
             vec![LightroomImportApproval {
                 path: image.to_string_lossy().into_owned(),
                 xmp_digest: preview.xmp_digest.unwrap(),
                 sidecar_digest: preview.sidecar_digest.unwrap(),
             }],
-            "Lightroom import".to_string(),
+            "Lightroom import",
+            |_, _, _| panic!("no masks to prepare"),
         )
         .unwrap();
         assert_eq!(result.applied, 1);
@@ -2578,5 +2678,66 @@ mod tests {
         assert_eq!(history.steps[1].label, "Lightroom import");
         assert_eq!(history.position, 1);
         assert_eq!(fs::read(&xmp).unwrap(), original_xmp);
+    }
+
+    /// An AI mask without Lightroom's bitmap beside the photo is warned in the review, made by
+    /// ThisIsRAW when applied, and not proposed again once its bitmap is stored.
+    #[test]
+    fn ai_masks_get_a_bitmap_when_applied() {
+        let folder = tempfile::tempdir().unwrap();
+        let image = folder.path().join("photo.dng");
+        let xmp = folder.path().join("photo.xmp");
+        fs::write(&image, []).unwrap();
+        fs::write(
+            &xmp,
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" xmlns:tiff="http://ns.adobe.com/tiff/1.0/"
+ crs:ProcessVersion="15.4" tiff:ImageWidth="6000" tiff:ImageLength="4000" tiff:Orientation="1">
+<crs:MaskGroupBasedCorrections><rdf:Seq><rdf:li><rdf:Description crs:What="Correction" crs:CorrectionName="Subject" crs:CorrectionSyncID="S1" crs:LocalExposure2012="0.25">
+<crs:CorrectionMasks><rdf:Seq><rdf:li crs:What="Mask/Image" crs:MaskName="Subject 1" crs:MaskSubType="1" crs:MaskValue="1" crs:MaskDigest="AB12"/></rdf:Seq></crs:CorrectionMasks>
+</rdf:Description></rdf:li></rdf:Seq></crs:MaskGroupBasedCorrections></rdf:Description></rdf:RDF></x:xmpmeta>"#,
+        )
+        .unwrap();
+        let path = image.to_string_lossy().into_owned();
+        let preview = preview_lightroom_xmp_edits(vec![path.clone()])
+            .pop()
+            .unwrap();
+        assert!(
+            preview
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("ThisIsRAW's AI makes it")),
+            "{:?}",
+            preview.warnings
+        );
+        let mut prepared = 0;
+        let result = apply_approved(
+            vec![LightroomImportApproval {
+                path: path.clone(),
+                xmp_digest: preview.xmp_digest.unwrap(),
+                sidecar_digest: preview.sidecar_digest.unwrap(),
+            }],
+            "Lightroom import",
+            |photo, adjustments, _| {
+                prepared += 1;
+                assert_eq!(photo, path);
+                let part = &mut adjustments["masks"][0]["subMasks"][0]["parameters"];
+                part["maskDataBase64"] = json!("data:made");
+            },
+        )
+        .unwrap();
+        assert_eq!((result.applied, prepared), (1, 1));
+        let sidecar = folder.path().join("photo.dng.tirdata");
+        let stored: ImageMetadata = serde_json::from_slice(&fs::read(&sidecar).unwrap()).unwrap();
+        let part = &stored.adjustments["masks"][0]["subMasks"][0];
+        assert_eq!(part["type"], json!("ai-foreground"));
+        assert_eq!(part["parameters"]["maskDataBase64"], json!("data:made"));
+
+        let again = preview_lightroom_xmp_edits(vec![path]).pop().unwrap();
+        assert!(
+            !again.changes.iter().any(|change| change.target == "masks"),
+            "{:?}",
+            again.changes
+        );
     }
 }

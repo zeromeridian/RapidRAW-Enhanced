@@ -9,16 +9,22 @@
 
 use std::collections::HashMap;
 
+use image::GrayImage;
 use quick_xml::Reader;
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
+use rayon::prelude::*;
 use serde_json::{Map, Value, json};
 
+use crate::adjustment_utils::SUB_MASK_DATA_KEYS;
+use crate::ai_commands::{MASK_GEOMETRY_PARAMETERS, MaskGeometry, encode_to_base64_png};
 use crate::image_processing::EV_SHIFT_SCALE;
+use crate::lightroom_acr::AcrMasks;
 use crate::lightroom_xmp::{
     BLACKS_RESPONSE, CLARITY_RESPONSE, HIGHLIGHTS_RESPONSE, SHARPENING_SCALE, Scale,
     TEXTURE_RESPONSE, WHITES_RESPONSE, local_name,
 };
+use crate::mask_generation::bilinear_mask_value;
 
 /// The stored `MaskContainer` field that names the Lightroom mask (`crs:CorrectionSyncID`) a
 /// ThisIsRAW mask was imported from, so importing again replaces it and keeps the user's own
@@ -113,15 +119,40 @@ struct Component {
     /// Its range settings (`crs:CorrectionRangeMask`): a range component's tones or colours,
     /// or, written by Lightroom before its masking panel, the range a shape is limited to.
     range: Option<HashMap<String, String>>,
+    /// The corners of the box drawn for an AI Object (`crs:Gesture`, a `Mask/Polygon`), in
+    /// fractions of the sensor's picture.
+    polygon: Vec<(f64, f64)>,
 }
 
 fn component(item: &Node) -> Component {
     let resource = item.resource();
+    let polygon = resource
+        .property("Gesture")
+        .into_iter()
+        .flat_map(Node::items)
+        .flat_map(|gesture| {
+            let gesture = gesture.resource();
+            if gesture.fields.get("What").map(String::as_str) != Some("Mask/Polygon") {
+                return Vec::new();
+            }
+            let points: Vec<(f64, f64)> = gesture
+                .property("Points")
+                .into_iter()
+                .flat_map(Node::items)
+                .filter_map(|point| {
+                    let point = point.resource().fields;
+                    Some((number(&point, "X")?, number(&point, "Y")?))
+                })
+                .collect();
+            points
+        })
+        .collect();
     Component {
         range: resource
             .property("CorrectionRangeMask")
             .map(|range| range.resource().fields),
         fields: resource.fields,
+        polygon,
     }
 }
 
@@ -260,12 +291,30 @@ impl PhotoFrame {
         }
     }
 
+    /// A vector in the upright photo's pixels as it points on the sensor: `turn` undone.
+    fn unturn(self, (x, y): (f64, f64)) -> (f64, f64) {
+        match self.orientation {
+            6 => (y, -x),
+            8 => (-y, x),
+            // The other turns and mirrors undo themselves.
+            _ => self.turn((x, y)),
+        }
+    }
+
     /// A point in fractions of the sensor's picture in pixels of the upright photo.
     fn place(self, (x, y): (f64, f64)) -> (f64, f64) {
         let (width, height) = self.upright_size();
         // The vector from the middle turns; the middle stays the middle.
         let (dx, dy) = self.turn(((x - 0.5) * self.width, (y - 0.5) * self.height));
         (width / 2.0 + dx, height / 2.0 + dy)
+    }
+
+    /// A point in pixels of the upright photo in fractions of the sensor's picture: `place`
+    /// undone.
+    fn locate(self, (x, y): (f64, f64)) -> (f64, f64) {
+        let (width, height) = self.upright_size();
+        let (dx, dy) = self.unturn((x - width / 2.0, y - height / 2.0));
+        (dx / self.width + 0.5, dy / self.height + 0.5)
     }
 
     fn image_size(self) -> Value {
@@ -398,6 +447,59 @@ fn luminance_parameters(
     }))
 }
 
+/// The parameter naming the Lightroom AI mask (`crs:MaskDigest`) a component came from: its
+/// bitmap is taken from the photo's `.acr` when the edit is applied (`fill_lightroom_bitmaps`),
+/// and a changed Lightroom mask (a new digest) is imported again.
+const LIGHTROOM_DIGEST_KEY: &str = "lightroomMaskDigest";
+
+/// A Lightroom AI component (`Mask/Image`) as a ThisIsRAW AI component without its bitmap,
+/// which applying the edit adds: Lightroom's own, else one ThisIsRAW makes (owner decision 1).
+/// `crs:MaskSubType` 1 is Select Subject (ThisIsRAW's Foreground); 0 is an Object, from the box
+/// drawn for it (Subject), or a landscape part (`crs:MaskSubCategoryID`), found again by its
+/// name (Text); 2 is Select Sky, by an Adobe community report (no corpus sample yet).
+fn ai_parameters(item: &Component, frame: PhotoFrame) -> Result<(&'static str, Value), String> {
+    let fields = &item.fields;
+    let mut parameters = Map::new();
+    let kind = match fields.get("MaskSubType").map(String::as_str) {
+        Some("1") => "ai-foreground",
+        Some("2") => "ai-sky",
+        Some("0") if !item.polygon.is_empty() => {
+            let corners: Vec<(f64, f64)> = item
+                .polygon
+                .iter()
+                .map(|&point| frame.place(point))
+                .collect();
+            let fold = |pick: fn(f64, f64) -> f64, axis: fn(&(f64, f64)) -> f64| {
+                corners.iter().map(axis).reduce(pick).unwrap_or_default()
+            };
+            parameters.insert("startX".to_string(), json!(fold(f64::min, |p| p.0)));
+            parameters.insert("startY".to_string(), json!(fold(f64::min, |p| p.1)));
+            parameters.insert("endX".to_string(), json!(fold(f64::max, |p| p.0)));
+            parameters.insert("endY".to_string(), json!(fold(f64::max, |p| p.1)));
+            parameters.insert("imageSize".to_string(), frame.image_size());
+            "ai-subject"
+        }
+        Some("0") if fields.contains_key("MaskSubCategoryID") => {
+            let name = fields
+                .get("MaskName")
+                .filter(|name| !name.trim().is_empty())
+                .ok_or("its landscape part has no name to find it by")?;
+            parameters.insert("prompt".to_string(), json!(name.trim().to_lowercase()));
+            "ai-text"
+        }
+        other => {
+            return Err(format!(
+                "AI parts of this kind ({}) are not supported",
+                other.unwrap_or("?")
+            ));
+        }
+    };
+    if let Some(digest) = fields.get("MaskDigest").filter(|digest| !digest.is_empty()) {
+        parameters.insert(LIGHTROOM_DIGEST_KEY.to_string(), json!(digest));
+    }
+    Ok((kind, Value::Object(parameters)))
+}
+
 /// What a component is called in warnings: its Lightroom name, else its kind.
 fn component_label(correction_name: &str, fields: &HashMap<String, String>) -> String {
     let kind = fields.get("What").map_or("component", String::as_str);
@@ -443,7 +545,7 @@ fn sub_mask(
         "Mask/Aggregate" | "Mask/Paint" => {
             return Err("brush parts are not imported yet".to_string());
         }
-        "Mask/Image" => return Err("AI parts are not imported yet".to_string()),
+        "Mask/Image" => ai_parameters(item, frame)?,
         other => return Err(format!("\"{other}\" parts are not supported")),
     };
     // Inverted: `MaskInverted` since Lightroom's masking panel; older radial filters wrote
@@ -624,6 +726,21 @@ impl Correction {
     }
 }
 
+/// The id of the ThisIsRAW component made from a Lightroom one. An AI component's id also
+/// names its bitmap (`crs:MaskDigest`): ThisIsRAW keeps bitmaps by component id
+/// (`hydrate_sub_masks`), and Lightroom gives photos whose settings were synced the same mask
+/// ids, so two photos must never share one.
+fn component_id(lightroom_id: &str, part: usize, item: &Component) -> String {
+    match item
+        .fields
+        .get("MaskDigest")
+        .filter(|digest| !digest.is_empty())
+    {
+        Some(digest) => format!("lightroom-{lightroom_id}-{part}-{digest}"),
+        None => format!("lightroom-{lightroom_id}-{part}"),
+    }
+}
+
 /// The Lightroom masks as ThisIsRAW masks, with a warning for each part left out.
 pub(crate) fn translate_corrections(
     corrections: &[Correction],
@@ -639,7 +756,7 @@ pub(crate) fn translate_corrections(
         let mut complete = true;
         for (part, item) in correction.components.iter().enumerate() {
             let label = component_label(&name, &item.fields);
-            let id = format!("lightroom-{lightroom_id}-{part}");
+            let id = component_id(&lightroom_id, part, item);
             let drawn = match frame {
                 Some(frame) => sub_mask(item, id, frame, &mut warnings, &label),
                 None => Err("the XMP does not give the photo's size".to_string()),
@@ -699,6 +816,176 @@ pub(crate) fn merge_masks(current: Option<&Value>, imported: Vec<Value>) -> Vec<
         .collect();
     merged.extend(imported.into_iter().flatten());
     merged
+}
+
+/// Whether `current`, a mask in the photo's edit, is `imported` as the import would write it:
+/// equal but for the bitmaps applying gave its AI parts, and the orientation they record.
+pub(crate) fn same_mask(current: &Value, imported: &Value) -> bool {
+    let without_bitmaps = |mask: &Value| {
+        let mut mask = mask.clone();
+        for sub_mask in mask["subMasks"].as_array_mut().into_iter().flatten() {
+            if let Some(parameters) = sub_mask["parameters"].as_object_mut()
+                && parameters.contains_key(LIGHTROOM_DIGEST_KEY)
+            {
+                for key in SUB_MASK_DATA_KEYS.iter().chain(&MASK_GEOMETRY_PARAMETERS) {
+                    parameters.remove(*key);
+                }
+            }
+        }
+        mask
+    };
+    without_bitmaps(current) == without_bitmaps(imported)
+}
+
+/// The numbers of a field written `"a,b,…"`, each a decimal or a fraction `n/d`.
+fn numbers(fields: &HashMap<String, String>, key: &str) -> Option<Vec<f64>> {
+    fields
+        .get(key)?
+        .split(',')
+        .map(|value| {
+            let value = value.trim();
+            match value.split_once('/') {
+                Some((numerator, denominator)) => {
+                    let denominator: f64 = denominator.trim().parse().ok()?;
+                    (denominator != 0.0)
+                        .then_some(numerator.trim().parse::<f64>().ok()? / denominator)
+                }
+                None => value.parse().ok(),
+            }
+        })
+        .collect()
+}
+
+/// A Lightroom AI bitmap (`tile`) on the upright photo, at its full size: the bitmap covers
+/// the box at `crs:Origin` in `crs:FullMaskSize`, whose `crs:WholeImageArea` (top, left,
+/// bottom, right) is the photo; the sensor's picture is turned upright as the photo is.
+fn upright_bitmap(
+    tile: &GrayImage,
+    fields: &HashMap<String, String>,
+    frame: PhotoFrame,
+) -> Option<GrayImage> {
+    let origin = numbers(fields, "Origin").filter(|values| values.len() == 2)?;
+    let full = numbers(fields, "FullMaskSize").filter(|values| values.len() == 2)?;
+    let [top, left, bottom, right] = numbers(fields, "WholeImageArea")
+        .and_then(|area| <[f64; 4]>::try_from(area).ok())
+        .unwrap_or([0.0, 0.0, full[1], full[0]]);
+    let (width, height) = frame.upright_size();
+    let (width, height) = (width.round() as u32, height.round() as u32);
+    let (tile_width, tile_height) = (f64::from(tile.width()), f64::from(tile.height()));
+    let mut placed = GrayImage::new(width, height);
+    placed
+        .par_chunks_mut(width as usize)
+        .enumerate()
+        .for_each(|(y, row)| {
+            for (x, pixel) in row.iter_mut().enumerate() {
+                let (u, v) = frame.locate((x as f64 + 0.5, y as f64 + 0.5));
+                let tile_x = left + u * (right - left) - origin[0];
+                let tile_y = top + v * (bottom - top) - origin[1];
+                if (0.0..tile_width).contains(&tile_x) && (0.0..tile_height).contains(&tile_y) {
+                    *pixel = bilinear_mask_value(tile, tile_x as f32 - 0.5, tile_y as f32 - 0.5);
+                }
+            }
+        });
+    Some(placed)
+}
+
+/// Gives each imported AI component in `adjustments` that has no bitmap Lightroom's own from
+/// the photo's `.acr` (owner decision 1), drawn in the photo's present orientation. Returns
+/// a warning for each that could not be read; those and the ones the sidecar lacks are left
+/// for ThisIsRAW to make (`prepare_masks_for_photo`).
+pub(crate) fn fill_lightroom_bitmaps(
+    adjustments: &mut Value,
+    corrections: &[Correction],
+    frame: PhotoFrame,
+    acr: &AcrMasks,
+) -> Vec<String> {
+    let geometry = MaskGeometry::of(adjustments);
+    let parts: HashMap<String, &Component> = corrections
+        .iter()
+        .enumerate()
+        .flat_map(|(index, correction)| {
+            let lightroom_id = correction.lightroom_id(index);
+            correction
+                .components
+                .iter()
+                .enumerate()
+                .map(move |(part, item)| (component_id(&lightroom_id, part, item), item))
+        })
+        .collect();
+    let mut warnings = Vec::new();
+    let sub_masks = adjustments["masks"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter_map(|mask| mask["subMasks"].as_array_mut())
+        .flatten();
+    for sub_mask in sub_masks {
+        let Some(item) = sub_mask["id"].as_str().and_then(|id| parts.get(id)) else {
+            continue;
+        };
+        let Some(parameters) = sub_mask["parameters"].as_object_mut() else {
+            continue;
+        };
+        let has_bitmap = SUB_MASK_DATA_KEYS
+            .iter()
+            .any(|key| parameters.get(*key).is_some_and(|data| !data.is_null()));
+        let Some(digest) = parameters
+            .get(LIGHTROOM_DIGEST_KEY)
+            .and_then(Value::as_str)
+            .filter(|_| !has_bitmap)
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let made = acr
+            .mask(&digest)
+            .map_err(|error| error.to_string())
+            .and_then(|tile| {
+                let Some(tile) = tile else {
+                    return Ok(None);
+                };
+                let placed = upright_bitmap(&tile, &item.fields, frame)
+                    .ok_or("its place in the photo could not be read")?;
+                encode_to_base64_png(&placed).map(Some)
+            });
+        match made {
+            Ok(Some(data)) => geometry.store_mask_data(parameters, data),
+            Ok(None) => {}
+            Err(error) => warnings.push(format!(
+                "Lightroom's bitmap for the AI part \"{}\" could not be read ({error}); ThisIsRAW makes it again.",
+                item.fields.get("MaskName").map_or("", String::as_str)
+            )),
+        }
+    }
+    warnings
+}
+
+/// A warning for each Lightroom AI part whose bitmap the photo's `.acr` (`acr`, `None` without
+/// one) does not hold, so ThisIsRAW's AI makes it when the edit is applied.
+pub(crate) fn missing_bitmaps(corrections: &[Correction], acr: Option<&AcrMasks>) -> Vec<String> {
+    corrections
+        .iter()
+        .enumerate()
+        .flat_map(|(index, correction)| {
+            let name = correction.name(index);
+            correction
+                .components
+                .iter()
+                .filter(|item| item.fields.get("What").map(String::as_str) == Some("Mask/Image"))
+                .filter(|item| {
+                    !item
+                        .fields
+                        .get("MaskDigest")
+                        .is_some_and(|digest| acr.is_some_and(|acr| acr.has(digest)))
+                })
+                .map(move |item| {
+                    format!(
+                        "{}: Lightroom's AI bitmap is not beside the photo (.acr), so ThisIsRAW's AI makes it; its area may differ.",
+                        component_label(&name, &item.fields)
+                    )
+                })
+        })
+        .collect()
 }
 
 /// One line for the import review: the mask's kinds of part, and whether it is hidden.
@@ -1008,6 +1295,193 @@ mod tests {
         assert!(close(&adjustments["whites"], 26.0));
         assert!(adjustments.get("structure").is_none());
         assert!(close(&adjustments["lumaNoiseReduction"], 0.0));
+    }
+
+    fn ai_xml(attributes: &str, gesture: &str) -> String {
+        format!(
+            r#"<rdf:li><rdf:Description crs:What="Mask/Image" crs:MaskName="Part" crs:MaskBlendMode="0" crs:MaskInverted="false" crs:MaskValue="1" crs:MaskDigest="D06304E6C37CFC8993D060F45FBC78E0" crs:Origin="613,274" crs:FullMaskSize="2880,1922" {attributes}>{gesture}</rdf:Description></rdf:li>"#
+        )
+    }
+
+    /// `260131`'s Object: a box drawn tall on the sensor, on a photo turned upright by
+    /// orientation 8.
+    const OBJECT_GESTURE: &str = r#"<crs:Gesture><rdf:Seq><rdf:li><rdf:Description crs:What="Mask/Polygon" crs:MaskValue="1">
+<crs:Points><rdf:Seq><rdf:li crs:X="0.5" crs:Y="0.125"/><rdf:li crs:X="0.5" crs:Y="0.875"/><rdf:li crs:X="0.25" crs:Y="0.125"/><rdf:li crs:X="0.25" crs:Y="0.875"/></rdf:Seq></crs:Points>
+</rdf:Description></rdf:li></rdf:Seq></crs:Gesture>"#;
+
+    #[test]
+    fn ai_parts_become_ai_components_named_by_their_bitmap() {
+        let object = ai_xml(r#"crs:MaskSubType="0""#, OBJECT_GESTURE);
+        let (masks, warnings) = translated(&xmp(8, &correction_xml("", &object)));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(masks[0]["visible"], json!(true));
+        let part = &masks[0]["subMasks"][0];
+        assert_eq!(part["type"], json!("ai-subject"));
+        assert_eq!(
+            part["id"],
+            json!("lightroom-C1-0-D06304E6C37CFC8993D060F45FBC78E0")
+        );
+        let parameters = &part["parameters"];
+        assert_eq!(
+            parameters[LIGHTROOM_DIGEST_KEY],
+            json!("D06304E6C37CFC8993D060F45FBC78E0")
+        );
+        // Sensor (x, y) lands upright at (y × 4000, (1 − x) × 6000): x 0.25–0.5, y 0.125–0.875.
+        assert!(close(&parameters["startX"], 500.0));
+        assert!(close(&parameters["endX"], 3500.0));
+        assert!(close(&parameters["startY"], 3000.0));
+        assert!(close(&parameters["endY"], 4500.0));
+        assert!(parameters.get("maskDataBase64").is_none());
+
+        for (attributes, kind) in [
+            (r#"crs:MaskSubType="1""#, "ai-foreground"),
+            (r#"crs:MaskSubType="2""#, "ai-sky"),
+            (
+                r#"crs:MaskSubType="0" crs:MaskSubCategoryID="50008""#,
+                "ai-text",
+            ),
+        ] {
+            let (masks, warnings) =
+                translated(&xmp(1, &correction_xml("", &ai_xml(attributes, ""))));
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!(masks[0]["subMasks"][0]["type"], json!(kind));
+        }
+        let (masks, _) = translated(&xmp(
+            1,
+            &correction_xml(
+                "",
+                &ai_xml(r#"crs:MaskSubType="0" crs:MaskSubCategoryID="50008""#, "")
+                    .replace(r#"crs:MaskName="Part""#, r#"crs:MaskName=" Snow ""#),
+            ),
+        ));
+        assert_eq!(
+            masks[0]["subMasks"][0]["parameters"]["prompt"],
+            json!("snow")
+        );
+
+        // People, and an Object without its box, come in hidden (owner decisions 4 and 9).
+        for attributes in [r#"crs:MaskSubType="3""#, r#"crs:MaskSubType="0""#] {
+            let (masks, warnings) =
+                translated(&xmp(1, &correction_xml("", &ai_xml(attributes, ""))));
+            assert_eq!(masks[0]["visible"], json!(false));
+            assert!(
+                warnings.iter().any(|w| w.contains("not supported")),
+                "{warnings:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lightroom_bitmap_lands_on_the_upright_photo() {
+        // A 4 × 2 bitmap in a 40 × 20 mask frame, white only in its right half, at (8, 4).
+        let tile = GrayImage::from_fn(4, 2, |x, _| image::Luma([if x >= 2 { 255 } else { 0 }]));
+        let fields = HashMap::from([
+            ("Origin".to_string(), "8,4".to_string()),
+            ("FullMaskSize".to_string(), "40,20".to_string()),
+        ]);
+        let frame = |orientation| PhotoFrame {
+            width: 400.0,
+            height: 200.0,
+            orientation,
+        };
+        let placed = upright_bitmap(&tile, &fields, frame(1)).unwrap();
+        assert_eq!(placed.dimensions(), (400, 200));
+        // The bitmap covers sensor pixels x 80–120, y 40–60; white from x 100.
+        assert_eq!(placed.get_pixel(115, 50)[0], 255);
+        assert_eq!(placed.get_pixel(85, 50)[0], 0);
+        assert_eq!(placed.get_pixel(150, 50)[0], 0);
+        assert_eq!(placed.get_pixel(115, 70)[0], 0);
+
+        // Orientation 8: sensor (x, y) shows upright at (y, 400 − x).
+        let placed = upright_bitmap(&tile, &fields, frame(8)).unwrap();
+        assert_eq!(placed.dimensions(), (200, 400));
+        assert_eq!(placed.get_pixel(50, 400 - 115)[0], 255);
+        assert_eq!(placed.get_pixel(50, 400 - 85)[0], 0);
+
+        // `WholeImageArea` (top, left, bottom, right) puts the photo inside the mask frame.
+        let mut inset = fields.clone();
+        inset.insert(
+            "WholeImageArea".to_string(),
+            "2/1,4/1,18/1,36/1".to_string(),
+        );
+        let placed = upright_bitmap(&tile, &inset, frame(1)).unwrap();
+        // Mask frame x 10 (bitmap x 2, white) is sensor x (10 − 4) / 32 × 400 = 75; one mask
+        // pixel is 12.5 photo pixels, over which sampling blends the edge.
+        assert_eq!(placed.get_pixel(90, 30)[0], 255);
+        assert_eq!(placed.get_pixel(60, 30)[0], 0);
+    }
+
+    #[test]
+    fn a_stored_bitmap_does_not_count_as_a_change() {
+        let imported = json!({ "subMasks": [{ "id": "s", "type": "ai-sky",
+            "parameters": { LIGHTROOM_DIGEST_KEY: "D1" } }] });
+        let mut stored = imported.clone();
+        let parameters = stored["subMasks"][0]["parameters"].as_object_mut().unwrap();
+        MaskGeometry::of(&json!({ "rotation": 2.0 })).store_mask_data(parameters, "data:x".into());
+        assert!(same_mask(&stored, &imported));
+        let mut changed = imported.clone();
+        changed["subMasks"][0]["parameters"][LIGHTROOM_DIGEST_KEY] = json!("D2");
+        assert!(!same_mask(&stored, &changed));
+        // A shape keeps every parameter in the comparison.
+        let shape = json!({ "subMasks": [{ "parameters": { "rotation": 1.0 } }] });
+        let turned = json!({ "subMasks": [{ "parameters": { "rotation": 2.0 } }] });
+        assert!(!same_mask(&shape, &turned));
+    }
+
+    #[test]
+    fn a_missing_bitmap_is_warned_in_the_review() {
+        let object = ai_xml(r#"crs:MaskSubType="0""#, OBJECT_GESTURE);
+        let corrections = parse_corrections(&xmp(8, &correction_xml("", &object))).unwrap();
+        let warnings = missing_bitmaps(&corrections, None);
+        assert_eq!(warnings.len(), 1);
+        assert!(
+            warnings[0].contains("ThisIsRAW's AI makes it"),
+            "{warnings:?}"
+        );
+    }
+
+    /// `260131`'s Objects from the corpus `.acr`: the board they select sits in the lower half
+    /// of the upright photo, across most of its width.
+    #[test]
+    #[ignore = "needs the Lightroom Classic corpus in images/lrc-corpus/"]
+    fn corpus_bitmaps_land_on_the_board() {
+        let corpus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../images/lrc-corpus");
+        let content = std::fs::read_to_string(corpus.join("260131-1065-R7-RAW.xmp")).unwrap();
+        let corrections = parse_corrections(&content).unwrap();
+        let frame = PhotoFrame {
+            width: 6960.0,
+            height: 4640.0,
+            orientation: 8,
+        };
+        let (masks, _) = translate_corrections(&corrections, Some(frame));
+        let mut adjustments = json!({ "masks": masks });
+        let acr = AcrMasks::read(&corpus.join("260131-1065-R7-RAW.acr"))
+            .unwrap()
+            .unwrap();
+        let warnings = fill_lightroom_bitmaps(&mut adjustments, &corrections, frame, &acr);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let object = adjustments["masks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|mask| mask["subMasks"].as_array().unwrap())
+            .find(|part| part["type"] == json!("ai-subject"))
+            .expect("an Object");
+        let data = object["parameters"]["maskDataBase64"].as_str().unwrap();
+        let bitmap = image::load_from_memory(
+            &base64::Engine::decode(
+                &base64::engine::general_purpose::STANDARD,
+                data.split_once(',').unwrap().1,
+            )
+            .unwrap(),
+        )
+        .unwrap()
+        .to_luma8();
+        assert_eq!(bitmap.dimensions(), (4640, 6960));
+        let at = |x: f64, y: f64| bitmap.get_pixel((x * 4640.0) as u32, (y * 6960.0) as u32)[0];
+        // In the export the board spans x 0.15–0.91 and y 0.47–0.78.
+        assert!(at(0.5, 0.6) > 250, "{}", at(0.5, 0.6));
+        assert!(at(0.5, 0.3) < 5 && at(0.5, 0.9) < 5 && at(0.05, 0.6) < 5);
     }
 
     #[test]

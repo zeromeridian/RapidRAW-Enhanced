@@ -205,7 +205,7 @@ fn subject_embeddings(
 
 /// The photo's orientation an AI mask is drawn and made in; its parameters record it.
 #[derive(Clone, Copy)]
-struct MaskGeometry {
+pub(crate) struct MaskGeometry {
     rotation: f32,
     flip_horizontal: bool,
     flip_vertical: bool,
@@ -213,13 +213,32 @@ struct MaskGeometry {
 }
 
 impl MaskGeometry {
-    fn of(adjustments: &serde_json::Value) -> Self {
+    pub(crate) fn of(adjustments: &serde_json::Value) -> Self {
         Self {
             rotation: adjustments["rotation"].as_f64().unwrap_or(0.0) as f32,
             flip_horizontal: adjustments["flipHorizontal"].as_bool().unwrap_or(false),
             flip_vertical: adjustments["flipVertical"].as_bool().unwrap_or(false),
             orientation_steps: adjustments["orientationSteps"].as_u64().unwrap_or(0) as u8,
         }
+    }
+
+    /// Gives an AI component the bitmap `data` made in this orientation.
+    pub(crate) fn store_mask_data(
+        self,
+        parameters: &mut serde_json::Map<String, Value>,
+        data: String,
+    ) {
+        for key in SUB_MASK_DATA_KEYS {
+            parameters.remove(key);
+        }
+        parameters.insert("maskDataBase64".to_string(), data.into());
+        parameters.insert("rotation".to_string(), self.rotation.into());
+        parameters.insert("flipHorizontal".to_string(), self.flip_horizontal.into());
+        parameters.insert("flipVertical".to_string(), self.flip_vertical.into());
+        parameters.insert(
+            "orientationSteps".to_string(),
+            self.orientation_steps.into(),
+        );
     }
 }
 
@@ -706,7 +725,7 @@ pub async fn test_ai_connector_connection(address: String) -> Result<(), String>
 }
 
 /// The parameters beside its bitmap that say which orientation of the photo an AI mask was made in.
-const MASK_GEOMETRY_PARAMETERS: [&str; 4] = [
+pub(crate) const MASK_GEOMETRY_PARAMETERS: [&str; 4] = [
     "rotation",
     "flipHorizontal",
     "flipVertical",
@@ -903,22 +922,7 @@ fn fill_ai_mask_data(
                     }
                 }
             }
-            (None, Some(Ok(data))) => {
-                for key in SUB_MASK_DATA_KEYS {
-                    parameters.remove(key);
-                }
-                parameters.insert("maskDataBase64".to_string(), data.into());
-                parameters.insert("rotation".to_string(), geometry.rotation.into());
-                parameters.insert(
-                    "flipHorizontal".to_string(),
-                    geometry.flip_horizontal.into(),
-                );
-                parameters.insert("flipVertical".to_string(), geometry.flip_vertical.into());
-                parameters.insert(
-                    "orientationSteps".to_string(),
-                    geometry.orientation_steps.into(),
-                );
-            }
+            (None, Some(Ok(data))) => geometry.store_mask_data(parameters, data),
             (None, Some(Err(error))) => log::warn!("AI mask not made for this photo: {error}"),
             (None, None) => {}
         }

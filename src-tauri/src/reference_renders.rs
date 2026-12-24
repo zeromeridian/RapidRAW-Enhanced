@@ -2523,6 +2523,15 @@ mod tests {
         )
         .map_err(|error| format!("{stem}: cannot import the XMP: {error}"))?;
         put_back_one_to_one(&mut imported.adjustments, xmp, one_to_one);
+        // AI masks take Lightroom's bitmaps as applying the import does; without them (no
+        // `.acr`) they stay empty here, since the test runs no AI.
+        let unread = crate::lightroom_xmp::add_imported_bitmaps(
+            xmp,
+            &mut imported.adjustments,
+            &file.with_extension("xmp"),
+        )
+        .map_err(|error| format!("{stem}: cannot read the XMP's masks: {error}"))?;
+        imported.warnings.extend(unread);
         let rendered = renderer.load(&path).and_then(|decoded| {
             let render = renderer.render(
                 &path,

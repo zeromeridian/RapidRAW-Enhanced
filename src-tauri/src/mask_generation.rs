@@ -1248,7 +1248,7 @@ fn transform_full_mask(
 
 /// The mask at pixel-centre coordinates `x`, `y`, interpolated between its four neighbours,
 /// edges clamped.
-fn bilinear_mask_value(mask: &GrayImage, x: f32, y: f32) -> u8 {
+pub(crate) fn bilinear_mask_value(mask: &GrayImage, x: f32, y: f32) -> u8 {
     let (w, h) = mask.dimensions();
     let x = x.clamp(0.0, (w - 1) as f32);
     let y = y.clamp(0.0, (h - 1) as f32);

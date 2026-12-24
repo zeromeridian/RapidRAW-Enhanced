@@ -5,6 +5,22 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.32.0-dev-lightroom-masks — 2026-12-24
+
+### Lightroom
+
+- Lightroom's AI masks now import: Select Subject as a Foreground mask,
+  Objects as Subject masks with the box you drew, landscape parts (such
+  as Snow) as Text masks named after the part, and Select Sky as a Sky
+  mask.
+- When Lightroom's own mask is saved beside the photo (its `.acr`
+  file), ThisIsRAW uses exactly that area. Otherwise ThisIsRAW's AI
+  makes the mask while importing, and the review says so, since its
+  area may differ a little from Lightroom's.
+- Imported AI masks are ordinary ThisIsRAW AI masks: an Object keeps
+  its box and a landscape part its words, as if you had made them.
+- Masks with People parts still come in hidden with a warning.
+
 ## 2.31.0-dev-lightroom-masks — 2026-12-24
 
 ### Lightroom
