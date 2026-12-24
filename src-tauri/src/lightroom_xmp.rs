@@ -656,6 +656,12 @@ const GRAY_MIXER_RESPONSES: [[(f64, f64); 5]; 8] = [
 /// so it looks as in Lightroom. Differences under a tenth of a stop are left at 0.
 const PLAIN_BLACK_AND_WHITE_LIFTS: [f64; 8] = [-0.15, 0.0, 0.0, 0.0, -0.13, 0.49, 0.0, 0.0];
 
+/// The share of a value's stops ThisIsRAW gives each band's pure colour at its own peak, per band
+/// in `HSL_COLORS`' order (`bw_mix_fit`, owner's renders 2026-12-24): neighbouring bands share a
+/// hue, as in the colour mixer, so reds and yellows take less than their slider's full stops.
+/// The same in both directions and at every brightness, so the import divides by it.
+const BAND_PEAK_SHARES: [f64; 8] = [0.79, 0.96, 0.88, 1.0, 0.93, 0.97, 0.99, 0.95];
+
 /// Whether the Lightroom edit renders black and white. Black-and-white profiles such as Adobe
 /// Monochrome may set grayscale only in their own parameters, or, stubbed in a preset, only by
 /// their name; the user's setting wins when present.
@@ -676,8 +682,9 @@ fn turns_grayscale(parsed: &ParsedXmp) -> bool {
 }
 
 /// Lightroom's B&W Mix (`crs:GrayMixerRed` …) into ThisIsRAW's (Plan item 164): each value
-/// becomes the ThisIsRAW value giving the same stops (`GRAY_MIXER_RESPONSES`), and a
-/// black-and-white edit adds the plain conversion's difference (`PLAIN_BLACK_AND_WHITE_LIFTS`).
+/// becomes the ThisIsRAW value giving the same stops (`GRAY_MIXER_RESPONSES`, through the band's
+/// `BAND_PEAK_SHARES`), and a black-and-white edit adds the plain conversion's difference
+/// (`PLAIN_BLACK_AND_WHITE_LIFTS`).
 /// Imported for colour edits too (owner 2026-12-23): Lightroom keeps the mix for when the photo
 /// turns black and white, and in ThisIsRAW it acts only then. The user's value wins over the
 /// profile's. A photo's 0 where its edit has no mix yet is no change, as a missing mix reads
@@ -689,10 +696,11 @@ fn add_monochrome_mix(
     target: ImportTarget,
     grayscale: bool,
 ) {
-    for (((lightroom_color, this_is_raw_color), response), lift) in HSL_COLORS
+    for ((((lightroom_color, this_is_raw_color), response), lift), share) in HSL_COLORS
         .into_iter()
         .zip(&GRAY_MIXER_RESPONSES)
         .zip(PLAIN_BLACK_AND_WHITE_LIFTS)
+        .zip(BAND_PEAK_SHARES)
     {
         let source = format!("GrayMixer{lightroom_color}");
         let value = parse_number(parsed, &source).or_else(|| number_in(&parsed.profile, &source));
@@ -701,7 +709,7 @@ fn add_monochrome_mix(
             continue;
         }
         let stops = Scale::Measured(response).apply(value.unwrap_or(0.0).clamp(-100.0, 100.0));
-        let proposed = monochrome_mix::value_for_stops(stops + lift).round();
+        let proposed = monochrome_mix::value_for_stops((stops + lift) / share).round();
         let target_path = [MONOCHROME_MIX_KEY, this_is_raw_color];
         if proposed == 0.0
             && matches!(target, ImportTarget::Photo { .. })
@@ -2131,7 +2139,7 @@ mod tests {
     }
 
     /// Lightroom's B&W Mix imports as the ThisIsRAW values giving the same stops
-    /// (`GRAY_MIXER_RESPONSES`), for black-and-white and colour edits alike; a black-and-white
+    /// (`GRAY_MIXER_RESPONSES` over `BAND_PEAK_SHARES`), for black-and-white and colour edits alike; a black-and-white
     /// edit adds the plain conversion's lifts. A photo's 0 where its edit has no mix is no
     /// change, a preset keeps it.
     #[test]
@@ -2152,13 +2160,13 @@ mod tests {
             RAW,
         );
         assert_eq!(black_and_white["monochrome"], true);
-        // Red +30: 0.94 stops (3/5 of +50's 1.57), less the red lift 0.15, is 0.79 of
-        // +3.5 stops: 23. Blue −60: −3.06 stops (a fifth of the way from −50's −2.33 to −100's
-        // black), plus the blue lift 0.49, is −2.57 of −6: −43. Orange's −150 clamps to −100,
-        // black. Aqua has no slider but a lift of −0.13 stops: −2.
+        // Red +30: 0.94 stops (3/5 of +50's 1.57), less the red lift 0.15, over red's peak
+        // share 0.79, is 1.0 of +3.5 stops: 29. Blue −60: −3.06 stops (a fifth of the way from
+        // −50's −2.33 to −100's black), plus the blue lift 0.49, over 0.97, is −2.65 of −6: −44.
+        // Orange's −150 clamps to −100, black. Aqua has no slider but a lift of −0.13 stops: −2.
         assert_eq!(
             black_and_white[MONOCHROME_MIX_KEY],
-            json!({ "reds": 23.0, "blues": -43.0, "oranges": -100.0, "aquas": -2.0 })
+            json!({ "reds": 29.0, "blues": -44.0, "oranges": -100.0, "aquas": -2.0 })
         );
 
         // A colour edit takes no lifts.
@@ -2166,7 +2174,7 @@ mod tests {
         assert!(colour.get("monochrome").is_none());
         assert_eq!(
             colour[MONOCHROME_MIX_KEY],
-            json!({ "reds": 27.0, "blues": -51.0, "oranges": -100.0 })
+            json!({ "reds": 34.0, "blues": -53.0, "oranges": -100.0 })
         );
 
         // Re-importing sets a band back to Lightroom's 0.
@@ -2204,8 +2212,9 @@ mod tests {
         let (name, preset) = preset_adjustments(STUBBED_MONOCHROME_PRESET).unwrap();
         assert_eq!(name.as_deref(), Some("bt tir test"));
         assert_eq!(preset["monochrome"], true);
-        // Blue −50: −2.33 stops plus the lift 0.49 is −1.84 of −6; Green +42: 0.70 of +3.5.
-        assert_eq!(preset[MONOCHROME_MIX_KEY]["blues"], -31.0);
+        // Blue −50: −2.33 stops plus the lift 0.49, over blue's share 0.97, is −1.90 of −6;
+        // Green +42: 0.70 of +3.5 (green's share is 1).
+        assert_eq!(preset[MONOCHROME_MIX_KEY]["blues"], -32.0);
         assert_eq!(preset[MONOCHROME_MIX_KEY]["greens"], 20.0);
 
         let parsed = parse_xmp(STUBBED_MONOCHROME_PRESET).unwrap();
@@ -2272,11 +2281,11 @@ mod tests {
                 r#"crs:Clarity2012="-34" crs:GrayMixerBlue="-40">"#,
             );
         let patch = translate(&parse_xmp(&xmp).unwrap(), &json!({}), RAW).patch;
-        // The profile's Red +20 (0.63 stops less the lift 0.15: 14) and the user's Blue −40
-        // (−1.86 stops plus the lift 0.49: −23); aqua takes its lift alone.
+        // The profile's Red +20 (0.63 stops less the lift 0.15, over 0.79: 17) and the user's
+        // Blue −40 (−1.86 stops plus the lift 0.49, over 0.97: −24); aqua takes its lift alone.
         assert_eq!(
             patch[MONOCHROME_MIX_KEY],
-            json!({ "reds": 14.0, "blues": -23.0, "aquas": -2.0 })
+            json!({ "reds": 17.0, "blues": -24.0, "aquas": -2.0 })
         );
     }
 

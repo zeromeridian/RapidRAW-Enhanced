@@ -5,6 +5,25 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.29.1-dev-lightroom-import — 2026-12-24
+
+### Develop
+
+- B&W Mix now lightens bright colours as much as dark ones. Before, a
+  lift on a bright, strongly coloured area (a red flower, a purple
+  dress) stopped well short of its setting because the colour ran into
+  white; Reds +100 on a bright red gave about half a stop instead of
+  3½. Darkening and photos with all sliders at 0 look exactly as before.
+- The B&W Mix pipette now weighs pale colours the way the sliders treat
+  them, so dragging on pale skin or a pale sky moves the bands that
+  actually change there.
+
+### Lightroom
+
+- Imported Lightroom B&W Mix values now allow for how much of a slider
+  ThisIsRAW's reds, yellows and other colours take at their own hue, so
+  imported reds and yellows come out as light or dark as in Lightroom.
+
 ## 2.29.0-dev-lightroom-import — 2026-12-23
 
 ### Develop

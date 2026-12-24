@@ -33,6 +33,11 @@ const HSL_RANGES: Array<[number, number]> = [
   [330, 50],
 ];
 
+/** `PALE_COLOUR_EXPONENTS` in `monochrome_mix.rs`, in `HSL_RANGES`' order. */
+const MONOCHROME_MIX_PALE_EXPONENTS = [1.7, 1.8, 1.1, 1.0, 0.7, 1.3, 0.9, 1.5];
+/** `MONOCHROME_MIX_SATURATION_GAMMA` in `monochrome_mix.wgsl`. */
+const MONOCHROME_MIX_SATURATION_GAMMA = 2.2;
+
 /** Bands weaker than this (relative to the strongest) are left alone. */
 const MIN_PRESENCE = 0.03;
 
@@ -47,15 +52,26 @@ const bandInfluence = (hue: number, center: number, width: number) => {
   return Math.exp(-1.5 * falloff * falloff);
 };
 
-const presenceGate = (saturation: number, value: number, mode: HslPresenceMode) => {
-  if (mode === 'monochrome') return smoothstep(0.05, 0.4, saturation) * smoothstep(0, 0.1, saturation * value);
+/**
+ * `monochrome_mix_gate`: the saturation read at gamma 2.2 (the probe's HSV saturation gives
+ * min / max = 1 − saturation) raised to the hue's pale-colour exponent (the bands' exponents
+ * weighed by their influence), faded out for greys and dark pixels.
+ */
+const monochromeGate = (saturation: number, value: number, raw: number[], total: number) => {
+  const encoded = 1 - Math.pow(1 - saturation, 1 / MONOCHROME_MIX_SATURATION_GAMMA);
+  const exponent = raw.reduce((sum, v, band) => sum + v * MONOCHROME_MIX_PALE_EXPONENTS[band], 0) / total;
+  return Math.pow(encoded, exponent) * smoothstep(0.02, 0.08, encoded) * smoothstep(0, 0.1, saturation * value);
+};
+
+const presenceGate = (saturation: number, value: number, mode: HslPresenceMode, raw: number[], total: number) => {
+  if (mode === 'monochrome') return monochromeGate(saturation, value, raw, total);
   return mode === 'luminance' ? smoothstep(0, 1, saturation) : smoothstep(0.05, 0.2, saturation);
 };
 
 const hslBandWeights = (hue: number, saturation: number, value: number, mode: HslPresenceMode): number[] => {
-  const gate = presenceGate(saturation, value, mode);
   const raw = HSL_RANGES.map(([center, width]) => bandInfluence(hue, center, width));
   const total = raw.reduce((sum, v) => sum + v, 0);
+  const gate = presenceGate(saturation, value, mode, raw, total);
   return raw.map((v) => (v / total) * gate);
 };
 

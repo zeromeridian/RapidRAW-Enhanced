@@ -59,6 +59,15 @@ Darkening reaches further than lightening on purpose. Taking a colour to
 black is a real look (a deep red filter turns a blue sky nearly black),
 while a colour lightened much past 3½ stops would only run into white.
 
+Lightening works the same on dark and bright colours: a bright red flower
+gets its full lift, just like a dark red one, until it reaches white.
+ThisIsRAW keeps the colour's grey rising by the full amount instead of
+letting the colour's strongest channel stop at white.
+
+Reds and yellows share their hues with the neighbouring bands (as in the
+Mixer), so even a strong red takes about four fifths of the table's
+change, and a strong yellow about nine tenths.
+
 ### Pale colours
 
 Pale colours take less of the change than strong ones, and how much less

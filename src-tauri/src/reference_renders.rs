@@ -366,7 +366,16 @@ mod tests {
                             .unwrap();
                         inspect(&stem, &label, &small);
                     }
-                    SweepFile::FullPng => render.to_rgb16().save(&file).unwrap(),
+                    SweepFile::FullPng => {
+                        render.to_rgb16().save(&file).unwrap();
+                        // The adjustments beside the measured picture, so a fit reads what it
+                        // was rendered with, not what the code imports by then.
+                        std::fs::write(
+                            file.with_extension("json"),
+                            serde_json::to_string_pretty(&adjustments).unwrap(),
+                        )
+                        .unwrap();
+                    }
                 }
                 eprintln!("{}", file.display());
             }
@@ -3940,6 +3949,7 @@ mod tests {
         eprintln!("|---|---|---|---|---|---|---|---|---|");
         let mut lightroom_stops: HashMap<String, Vec<Option<f64>>> = HashMap::new();
         let mut tir_stops: HashMap<String, Vec<Option<f64>>> = HashMap::new();
+        let mut tir_all: HashMap<String, Vec<Option<f64>>> = HashMap::new();
         for step in steps.iter().filter(|step| step.label != "bw") {
             let moved = stops(&lightroom(&step.label), &lightroom_plain);
             let lightroom_peak = peak(&moved[mid_row * hues..(mid_row + 1) * hues]);
@@ -3978,6 +3988,9 @@ mod tests {
                 describe(tir_peak),
                 ratio.map_or("–".to_string(), |ratio| format!("{ratio:.2}"))
             );
+            if let Some(moved) = &tir_moved {
+                tir_all.insert(step.label.clone(), moved.clone());
+            }
             if amount == "-100" {
                 if let Some((column, _, _)) = lightroom_peak {
                     lightroom_peaks.insert(slider.to_string(), column);
@@ -4035,6 +4048,89 @@ mod tests {
                 })
                 .collect();
             eprintln!("| (chroma) | {} |", chroma.join(" | "));
+        }
+
+        // ThisIsRAW's own response as imported: the value each step sets on its band and the
+        // stops it gives at ThisIsRAW's peak on the pure rows, dark to bright, against the
+        // nominal stops of that value (net of the plain black and white's own value).
+        if has_renders {
+            let pure_rows: Vec<(f64, usize)> = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, (saturation, _))| *saturation == 1.0)
+                .map(|(row, (_, value))| (*value, row))
+                .collect();
+            // The band's value the render was made with (saved beside it by `save_sweeps`).
+            let band_value = |label: &str, band: &str| -> Option<f64> {
+                let saved = std::fs::read_to_string(render_file(label).with_extension("json"));
+                let adjustments: serde_json::Value = serde_json::from_str(&saved.ok()?).ok()?;
+                Some(
+                    adjustments[crate::image_processing::MONOCHROME_MIX_KEY][band]
+                        .as_f64()
+                        .unwrap_or(0.0),
+                )
+            };
+            let nominal = |value: f64| {
+                value / 100.0
+                    * if value < 0.0 {
+                        crate::monochrome_mix::DARKEN_EV
+                    } else {
+                        crate::monochrome_mix::LIGHTEN_EV
+                    }
+            };
+            eprintln!(
+                "\nThisIsRAW as imported: the band's value and its stops at ThisIsRAW's peak (mid row), then on the pure rows by value, against the nominal stops"
+            );
+            let header: Vec<String> = pure_rows
+                .iter()
+                .map(|(value, _)| format!("V{value}"))
+                .collect();
+            eprintln!("| Step | value | nominal | {} |", header.join(" | "));
+            eprintln!("|---|---|---|{}", "---|".repeat(pure_rows.len()));
+            let mut shares = Vec::new();
+            for step in steps.iter().filter(|step| step.label != "bw") {
+                let Some(moved) = tir_all.get(&step.label) else {
+                    continue;
+                };
+                let slider = &step.label[..step.label.find(['+', '-']).expect("a value")];
+                let band = format!("{slider}s");
+                let (Some(value), Some(plain)) =
+                    (band_value(&step.label, &band), band_value("bw", &band))
+                else {
+                    eprintln!(
+                        "| {} | renders without their adjustments: run bw_mix_sweeps |",
+                        step.label
+                    );
+                    continue;
+                };
+                let net = nominal(value) - nominal(plain);
+                let Some((column, realised, _)) =
+                    peak(&moved[mid_row * hues..(mid_row + 1) * hues])
+                else {
+                    continue;
+                };
+                // −50 neither clips nor runs into white, so it shows the band's own share.
+                if step.label.ends_with("-50") {
+                    shares.push(format!("{:.2}", realised / net));
+                }
+                let cells: Vec<String> = pure_rows
+                    .iter()
+                    .map(|(_, row)| {
+                        moved[row * hues + column]
+                            .map_or("–".to_string(), |stops| format!("{stops:+.2}"))
+                    })
+                    .collect();
+                eprintln!(
+                    "| {} at {:.0}° | {value:+.0} | {net:+.2} | {} |",
+                    step.label,
+                    chart_hue(column as u32),
+                    cells.join(" | ")
+                );
+            }
+            eprintln!(
+                "BAND_PEAK_SHARES (lightroom_xmp.rs; stops given / nominal at −50) = [{}]",
+                shares.join(", ")
+            );
         }
 
         // The constants of `monochrome_mix.rs`, fitted from Lightroom's exports.

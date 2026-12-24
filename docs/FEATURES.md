@@ -1005,7 +1005,7 @@ details are in `RELEASE_NOTES.MD`.
   Color with eight sliders (−100 to +100) for how light each colour
   turns, and a pipette that drags the colours under the cursor. Even
   steps in stops: −100 takes a strong colour 6 stops darker (nearly
-  black), +100 3½ stops lighter; pale colours take less by hue (pale
+  black), +100 3½ stops lighter (bright colours too, until white); pale colours take less by hue (pale
   skin tones least, a pale sky still responds). Neutral greys never move; the colour stays a colour until the usual Black &
   White conversion at the end, so all sliders at 0 render as before.
   Values stay when Black & White goes off and travel with the edit (XMP,

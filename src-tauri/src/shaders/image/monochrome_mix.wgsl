@@ -21,9 +21,33 @@ fn monochrome_mix_gate(color: vec3<f32>, hsv: vec3<f32>, pale_exponent: f32) -> 
     return pow(saturation, pale_exponent) * neutral * dark;
 }
 
+// The linear level the tone mapper shows as white, in the light the mix sees (as
+// `highlight_ceiling`, without its margin and the tone sliders' reference).
+fn monochrome_mix_white() -> f32 {
+    return exp2(highlight_ceiling() - HIGHLIGHT_CEILING - tone_reference_ev());
+}
+
+// `color` made `gain` times as light (gain > 1) without any channel passing white: a lifted
+// saturated colour's strongest channel would be cut there before the conversion to grey, so its
+// grey would rise far less than the slider says. Where it would pass, the colour moves toward its
+// own grey just enough to stay under white, which keeps the full rise in luminance (the grey is
+// all a Black & White photo shows). A colour already past white is held at its own level.
+fn monochrome_mix_lift(color: vec3<f32>, gain: f32) -> vec3<f32> {
+    let lifted = color * gain;
+    let ceiling = max(monochrome_mix_white(), max(color.r, max(color.g, color.b)));
+    let grey = get_luma(lifted);
+    let spread = lifted - vec3<f32>(grey);
+    let top = max(spread.r, max(spread.g, spread.b));
+    if (top <= 0.0 || grey + top <= ceiling) {
+        return lifted;
+    }
+    return vec3<f32>(grey) + spread * clamp((ceiling - grey) / top, 0.0, 1.0);
+}
+
 // Brightens or darkens `color` by its hue's B&W Mix sliders (`HslColor.gray_mix`, -1 to 1),
 // weighed by the colour mixer's bands: -1 darkens a fully saturated colour by
-// MONOCHROME_MIX_DARKEN_EV stops, 1 lightens it by MONOCHROME_MIX_LIGHTEN_EV, in even steps.
+// MONOCHROME_MIX_DARKEN_EV stops, 1 lightens it by MONOCHROME_MIX_LIGHTEN_EV (until white), in
+// even steps.
 // The colour stays a colour; the conversion to grey at the end of `main` makes it grey, so all
 // sliders at 0 leave the photo exactly as before.
 fn apply_monochrome_mix(color: vec3<f32>, hsl: array<HslColor, 8>) -> vec3<f32> {
@@ -53,6 +77,8 @@ fn apply_monochrome_mix(color: vec3<f32>, hsl: array<HslColor, 8>) -> vec3<f32> 
         return color;
     }
     let mix = weighted_mix / total_influence;
-    let strength = select(MONOCHROME_MIX_LIGHTEN_EV, MONOCHROME_MIX_DARKEN_EV, mix < 0.0);
-    return color * exp2(mix * gate * strength);
+    if (mix > 0.0) {
+        return monochrome_mix_lift(color, exp2(mix * gate * MONOCHROME_MIX_LIGHTEN_EV));
+    }
+    return color * exp2(mix * gate * MONOCHROME_MIX_DARKEN_EV);
 }
