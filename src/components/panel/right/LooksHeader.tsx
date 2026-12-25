@@ -7,6 +7,7 @@ import SegmentedSwitch from '../../ui/SegmentedSwitch';
 import { LooksKind, Panel } from '../../ui/AppProperties';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { useUIStore } from '../../../store/useUIStore';
+import { revealDevelopSection, toggleDevelopSection } from '../../../utils/developLeftPanel';
 
 const LOOKS_KINDS: ReadonlyArray<LooksKind> = ['presets', 'profiles', 'luts'];
 
@@ -23,13 +24,36 @@ const setLooksKind = (looksKind: LooksKind) => {
   if (appSettings) handleSettingsChange({ ...appSettings, looksKind });
 };
 
-/** Opens Looks on `kind` from a tool row, with a Back pill to the panel it came from. */
+/**
+ * Opens Looks on `kind` from a tool row: its left panel section at the selected item, or in the compact
+ * layout the Looks tab with a Back pill to the panel it came from.
+ */
 export const openLooks = (kind: LooksKind) => {
+  const { activeRightPanel, hasDevelopLeftPanel, setRightPanel, setUI } = useUIStore.getState();
+  if (hasDevelopLeftPanel) {
+    revealDevelopSection(kind);
+    return;
+  }
   setLooksKind(kind);
-  const { activeRightPanel, setRightPanel, setUI } = useUIStore.getState();
   if (activeRightPanel === Panel.Presets) return;
   setRightPanel(Panel.Presets);
   setUI({ looksReturnPanel: activeRightPanel });
+};
+
+/**
+ * P and the Tools menu's look entries: open or close the kind's left panel section, or in the compact
+ * layout show the Looks tab on it (another kind shown switches to it, the same kind closes the tab).
+ */
+export const toggleLooks = (kind: LooksKind) => {
+  const { activeRightPanel, hasDevelopLeftPanel, setRightPanel } = useUIStore.getState();
+  if (hasDevelopLeftPanel) {
+    toggleDevelopSection(kind);
+    return;
+  }
+  const isOtherKindShown =
+    activeRightPanel === Panel.Presets && (useSettingsStore.getState().appSettings?.looksKind ?? 'presets') !== kind;
+  setLooksKind(kind);
+  if (!isOtherKindShown) setRightPanel(Panel.Presets);
 };
 
 interface LooksHeaderProps {

@@ -22,6 +22,12 @@ interface CollapsibleSectionProps {
   titleIcon?: ReactNode;
   /** A faint accent tint on the header: the section edits a mask, not the whole photo. */
   isTinted?: boolean;
+  /** Buttons at the header's right, before the chevron; their clicks do not open or close the section. */
+  headerActions?: ReactNode;
+  /** A press on the header (not on its buttons), e.g. to start dragging the section into a new place. */
+  onHeaderPointerDown?(event: React.PointerEvent): void;
+  /** The content sets its own padding (a Looks browser in Develop's left panel). */
+  isFlush?: boolean;
 }
 
 export default function CollapsibleSection({
@@ -37,6 +43,9 @@ export default function CollapsibleSection({
   titleAddon,
   titleIcon,
   isTinted = false,
+  headerActions,
+  onHeaderPointerDown,
+  isFlush = false,
 }: CollapsibleSectionProps) {
   const { t } = useTranslation();
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -79,8 +88,14 @@ export default function CollapsibleSection({
           isTinted && 'bg-accent/10',
         )}
         onClick={onToggle}
+        onPointerDown={
+          onHeaderPointerDown &&
+          ((event) => {
+            if (!(event.target as Element).closest('button')) onHeaderPointerDown(event);
+          })
+        }
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           {canToggleVisibility && (
             // Always shown at the left edge, as in Lightroom Classic: dimmed while on, lit when off (Plan item 106).
             <button
@@ -118,15 +133,23 @@ export default function CollapsibleSection({
           </Text>
           {titleAddon}
         </div>
-        <ChevronDown
-          className={clsx('text-accent transition-transform duration-300 compact:size-4', { 'rotate-180': isOpen })}
-          size={20}
-        />
+        <div className="flex items-center gap-1 shrink-0">
+          {headerActions && (
+            <div className="-my-2 flex items-center" onClick={(event) => event.stopPropagation()}>
+              {headerActions}
+            </div>
+          )}
+          <ChevronDown
+            className={clsx('text-accent transition-transform duration-300 compact:size-4', { 'rotate-180': isOpen })}
+            size={20}
+          />
+        </div>
       </div>
       <div ref={wrapperRef} className="overflow-hidden transition-all duration-300 ease-in-out">
         <div
           className={clsx(
-            'px-4 pb-4 compact:px-3 compact:pb-2.5 transition-opacity duration-300',
+            'transition-opacity duration-300',
+            !isFlush && 'px-4 pb-4 compact:px-3 compact:pb-2.5',
             !isContentVisible && 'opacity-30 pointer-events-none',
           )}
           ref={contentRef}

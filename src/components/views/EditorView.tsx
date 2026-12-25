@@ -21,6 +21,7 @@ import HistoryPanel from '../panel/right/HistoryPanel';
 import LookDialogHost from '../modals/LookDialogHost';
 import ExportPanel from '../panel/right/ExportPanel';
 import AutoSyncFooter from '../panel/right/AutoSyncFooter';
+import DevelopLeftPanel from '../panel/DevelopLeftPanel';
 
 import { type SnapshotSummary, useEditorStore } from '../../store/useEditorStore';
 import { useUIStore } from '../../store/useUIStore';
@@ -54,6 +55,8 @@ interface EditorViewProps {
   isResizing: boolean;
   isCompactPortrait: boolean;
   isAndroid: boolean;
+  /** Looks shows in the left panel, not as a right panel tab (Plan item 49; `UIState.hasDevelopLeftPanel`). */
+  hasDevelopLeftPanel: boolean;
   compactEditorPanelHeight: number;
   compactEditorPanelCollapsedHeight: number;
   thumbnailAspectRatio: ThumbnailAspectRatio;
@@ -85,6 +88,7 @@ export default function EditorView({
   isResizing,
   isCompactPortrait,
   isAndroid,
+  hasDevelopLeftPanel,
   compactEditorPanelHeight,
   compactEditorPanelCollapsedHeight,
   thumbnailAspectRatio,
@@ -164,6 +168,11 @@ export default function EditorView({
       handleSettingsChange: state.handleSettingsChange,
     })),
   );
+
+  const handleNavigateToCommunity = () => {
+    handleBackToLibrary();
+    setUI({ activeView: 'community' });
+  };
 
   const editorNode = (
     <Editor
@@ -258,14 +267,7 @@ export default function EditorView({
             {renderedRightPanel === Panel.Crop && <CropPanel />}
             {renderedRightPanel === Panel.LensGeometry && <LensGeometryPanel />}
             {renderedRightPanel === Panel.Masks && <MasksPanel />}
-            {renderedRightPanel === Panel.Presets && (
-              <LooksPanel
-                onNavigateToCommunity={() => {
-                  handleBackToLibrary();
-                  setUI({ activeView: 'community' });
-                }}
-              />
-            )}
+            {renderedRightPanel === Panel.Presets && <LooksPanel onNavigateToCommunity={handleNavigateToCommunity} />}
             {renderedRightPanel === Panel.History && <HistoryPanel onCreateSnapshotCopy={createSnapshotCopy} />}
             {renderedRightPanel === Panel.Export && (
               <ExportPanel
@@ -289,6 +291,14 @@ export default function EditorView({
   return (
     <div className={clsx('flex grow h-full min-h-0', isCompactPortrait ? 'flex-col gap-2' : 'flex-row')}>
       <LookDialogHost />
+      {hasDevelopLeftPanel && (
+        <DevelopLeftPanel
+          createResizeHandler={createResizeHandler}
+          createResizeResetHandler={createResizeResetHandler}
+          isResizing={isResizing}
+          onNavigateToCommunity={handleNavigateToCommunity}
+        />
+      )}
       <div className={clsx('flex-1 flex flex-col min-w-0', isCompactPortrait && 'min-h-0')}>
         {editorNode}
         {!isCompactPortrait && editorBottomBarNode}
@@ -329,6 +339,7 @@ export default function EditorView({
                 activePanel={activeRightPanel}
                 onPanelSelect={handleRightPanelSelect}
                 isInstantTransition={isInstantTransition}
+                hasLooksTab={!hasDevelopLeftPanel}
               />
             </div>
             <div className="shrink-0 border-t border-surface">{editorBottomBarComponent}</div>
@@ -356,6 +367,7 @@ export default function EditorView({
                       activePanel={activeRightPanel}
                       onPanelSelect={(panel) => panel !== activeRightPanel && handleRightPanelSelect(panel)}
                       isInstantTransition={isInstantTransition}
+                      hasLooksTab={!hasDevelopLeftPanel}
                     />
                   </div>
                   <div className="min-h-0 flex-1">{editorRightPanelContent}</div>

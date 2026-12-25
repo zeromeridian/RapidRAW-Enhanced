@@ -476,6 +476,18 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     section: 'panels',
   },
   {
+    action: 'toggle_profiles',
+    description: 'settings.keybinds.actions.toggle_profiles',
+    defaultCombo: [],
+    section: 'panels',
+  },
+  {
+    action: 'toggle_luts',
+    description: 'settings.keybinds.actions.toggle_luts',
+    defaultCombo: [],
+    section: 'panels',
+  },
+  {
     action: 'toggle_history',
     description: 'settings.keybinds.actions.toggle_history',
     defaultCombo: ['KeyH'],

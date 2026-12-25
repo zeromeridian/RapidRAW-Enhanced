@@ -119,14 +119,28 @@ const getOpenFolder = () => {
   return currentFolderPath && !isCollectionView(currentFolderPath) ? currentFolderPath : null;
 };
 
-const visibilityToggle = (key: 'bottomToolbar' | 'filmstrip' | 'focusPoint' | 'folderTree'): MenuCommandHandler => ({
-  canRun: () => true,
-  isChecked: () => Boolean(useUIStore.getState().uiVisibility[key]),
-  run: () =>
-    useUIStore
-      .getState()
-      .setUI((state) => ({ uiVisibility: { ...state.uiVisibility, [key]: !state.uiVisibility[key] } })),
-});
+type VisibilityKey = 'bottomToolbar' | 'developLeftPanel' | 'filmstrip' | 'focusPoint' | 'folderTree';
+
+/** Shows or hides a part of the window; `key` may depend on the module shown. */
+const visibilityToggle = (key: VisibilityKey | (() => VisibilityKey)): MenuCommandHandler => {
+  const getKey = typeof key === 'function' ? key : () => key;
+  return {
+    canRun: () => true,
+    isChecked: () => Boolean(useUIStore.getState().uiVisibility[getKey()]),
+    run: () => {
+      const shownKey = getKey();
+      useUIStore
+        .getState()
+        .setUI((state) => ({ uiVisibility: { ...state.uiVisibility, [shownKey]: !state.uiVisibility[shownKey] } }));
+    },
+  };
+};
+
+/** F7 and Window → Left Panel: Develop's own left panel there (Plan item 49), the folder tree elsewhere. */
+const leftPanelKey = (): VisibilityKey =>
+  useEditorStore.getState().selectedImage && useUIStore.getState().hasDevelopLeftPanel
+    ? 'developLeftPanel'
+    : 'folderTree';
 
 /** The open album when it publishes (Plan item 123's entries act on it, as the Publish bar does). */
 const getOpenPublishedAlbumId = () => {
@@ -229,7 +243,7 @@ export function useMenuBar({
     focusPoint: visibilityToggle('focusPoint'),
     toolbar: visibilityToggle('bottomToolbar'),
     keyboardShortcuts: openSettingsPage('shortcuts'),
-    leftPanel: visibilityToggle('folderTree'),
+    leftPanel: visibilityToggle(leftPanelKey),
     lensGeometry: toolPanel(Panel.LensGeometry),
     lutStudioAddPhotos: lutStudioCommand(pickPreviewPhotos),
     lutStudioAfter: compareModeCommand('after'),

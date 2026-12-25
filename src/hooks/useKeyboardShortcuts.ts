@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { toast } from 'react-toastify';
-import { ImageFile, Panel, ExifOverlay, LibraryDisplayMode, stepBrushSize } from '../components/ui/AppProperties';
+import {
+  ImageFile,
+  Panel,
+  ExifOverlay,
+  LibraryDisplayMode,
+  LooksKind,
+  stepBrushSize,
+} from '../components/ui/AppProperties';
+import { toggleLooks } from '../components/panel/right/LooksHeader';
 import { brushKindForPanel, updateBrushSettings } from '../utils/brushSettings';
 import i18n from 'i18next';
 import {
@@ -51,6 +59,15 @@ import { KEYWORD_SET_SIZE, getActiveKeywordSet, getKeywordSets } from '../utils/
 
 /** While Speed Edit is on, Q and E step to the previous and next photo. */
 const SPEED_EDIT_IMAGE_DIRECTIONS: Record<string, number> = { KeyQ: -1, KeyE: 1 };
+
+/** P and the Tools menu's look entries: the left panel's sections, or the Looks tab in the compact layout (Plan item 49). */
+const looksToggle = (kind: LooksKind) => ({
+  shouldFire: () => !!useEditorStore.getState().selectedImage,
+  execute: (e: KeyboardEvent) => {
+    e.preventDefault();
+    toggleLooks(kind);
+  },
+});
 
 /** What a shortcut action gets when the menu bar runs it: no key, no Caps Lock auto-advance. */
 const MENU_EVENT = {
@@ -657,13 +674,9 @@ export const useKeyboardShortcuts = ({
           s.ui.setRightPanel(Panel.Ai);
         },
       },
-      toggle_presets: {
-        shouldFire: (s: any) => !!s.editor.selectedImage,
-        execute: (e: any, s: any) => {
-          e.preventDefault();
-          s.ui.setRightPanel(Panel.Presets);
-        },
-      },
+      toggle_presets: looksToggle('presets'),
+      toggle_profiles: looksToggle('profiles'),
+      toggle_luts: looksToggle('luts'),
       toggle_history: {
         shouldFire: (s: ReturnType<typeof getStoreState>) => !!s.editor.selectedImage,
         execute: (e: KeyboardEvent, s: ReturnType<typeof getStoreState>) => {

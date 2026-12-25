@@ -5,6 +5,28 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.34.0-dev-develop-left-panel — 2026-12-24
+
+### Develop
+
+- Presets, Profiles and LUTs now sit in a panel on the left of the
+  photo, as in Lightroom Classic, so you can use them while Adjust,
+  Crop or Masks stays open on the right. Each is its own section that
+  opens and closes, and you can drag the sections into any order.
+  Right-click a section for Focus Mode and Reset Section Order.
+- The panel has its own width. F7 and Window → Left Panel show or
+  hide it in Develop.
+- P opens or closes the Presets section. The Tools menu has Presets,
+  Profiles and LUTs; Profiles and LUTs can get their own keys in
+  Settings → Keyboard Shortcuts. Clicking the profile name in Basic
+  opens Profiles at the current profile.
+- The folder tree, pinned folders and albums now show only in the
+  Library. Coming back from Develop, the tree keeps its search and
+  scroll position.
+- While Crop is open, hovering a look no longer previews it. A preset
+  that holds a crop or transform closes Crop first, keeping its crop.
+- In a narrow portrait window, Looks stays a tab of the right panel.
+
 ## 2.33.1-dev-develop-left-panel — 2026-12-24
 
 ### Looks

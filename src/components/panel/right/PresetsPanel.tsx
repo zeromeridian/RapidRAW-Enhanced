@@ -12,6 +12,7 @@ import {
 } from '@dnd-kit/core';
 import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
+import clsx from 'clsx';
 import {
   findPresetFolderId,
   isCustomPresetOrder,
@@ -52,13 +53,13 @@ import RenameFolderModal from '../../modals/RenameFolderModal';
 import Button from '../../ui/Button';
 import Text from '../../ui/Text';
 import Slider from '../../ui/Slider';
-import LooksHeader from './LooksHeader';
 import BrowserSection from '../../ui/LooksBrowser/BrowserSection';
 import BrowserToolbar, { matchesQuery } from '../../ui/LooksBrowser/BrowserToolbar';
 import { BrowserItemProps, BrowserItems, BrowserRow, BrowserTile } from '../../ui/LooksBrowser/BrowserItem';
 import { NO_GROUP } from '../../ui/LooksBrowser/GroupPicker';
 import { useLooksBrowser } from '../../ui/LooksBrowser/useLooksBrowser';
 import { cancelPreviews, queuePreviews } from '../../ui/LooksBrowser/previewQueue';
+import { useLooksFrame } from '../../ui/LooksBrowser/LooksFrame';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
 import { Adjustments, INITIAL_ADJUSTMENTS, MaskContainer } from '../../../utils/adjustments';
 import { mixPresetAdjustments } from '../../../utils/presetMix';
@@ -69,7 +70,7 @@ import { describePresetSettings, presetHoldsSection } from '../../../utils/prese
 import { Invokes, OPTION_SEPARATOR, Panel, Preset } from '../../ui/AppProperties';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { useUIStore } from '../../../store/useUIStore';
-import { makeAiMasksFor, openPhotoMaskSize, useEditorActions } from '../../../hooks/useEditorActions';
+import { applyCrop, makeAiMasksFor, openPhotoMaskSize, useEditorActions } from '../../../hooks/useEditorActions';
 import { openLookDialog } from '../../../hooks/useLookDialog';
 
 /** New Group: on its own, or for Move to Group of `presetId`. */
@@ -233,7 +234,7 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
   const { t } = useTranslation();
   const selectedImage = useEditorStore((s) => s.selectedImage);
   const adjustments = useEditorStore((s) => s.adjustments);
-  const activePanel = useUIStore((s) => s.activeRightPanel);
+  const frame = useLooksFrame();
   const setEditor = useEditorStore((s) => s.setEditor);
   const { setAdjustments } = useEditorActions();
   const { favorites, toggleFavorite, isGrid, setGrid, isSectionOpen, toggleSection } = useLooksBrowser('presets');
@@ -465,9 +466,10 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
     }
   }, [clearAppliedPreset, selectedImage?.isReady, selectedImage?.path]);
 
-  // The presets of open sections render one by one, through the queue shared with profiles and LUTs.
+  // The presets of open sections render one by one, through the queue shared with profiles and LUTs,
+  // while the browser can be seen (the Looks tab, or an open left panel section).
   useEffect(() => {
-    if (activePanel !== Panel.Presets || !selectedImage?.isReady) return;
+    if (!frame.isOpen || !selectedImage?.isReady) return;
     queuePreviews(
       PREVIEW_OWNER,
       wantedPresets
@@ -475,7 +477,7 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
         .map((preset) => ({ key: preset.id, run: () => renderPresetPreview(preset) })),
     );
     return () => cancelPreviews(PREVIEW_OWNER);
-  }, [activePanel, renderPresetPreview, selectedImage?.isReady, selectedImage?.path, wantedPresets]);
+  }, [frame.isOpen, renderPresetPreview, selectedImage?.isReady, selectedImage?.path, wantedPresets]);
 
   // The preset stops being applied once one of its own settings changes elsewhere (a slider,
   // Undo, a history step, a snapshot); other settings may change freely (owner decision 7).
@@ -486,6 +488,9 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
 
   const handleApplyPreset = async (preset: Preset) => {
     const request = ++fitRequest.current;
+    // A preset with crop or transform leaves Crop first, keeping its crop, so Escape there cannot
+    // undo the preset's crop or its removal (owner decision 8 of Plan item 49).
+    if (presetHoldsSection(preset, 'geometry') && useUIStore.getState().activeRightPanel === Panel.Crop) applyCrop();
     if (activePresetId === preset.id) {
       // Clicking it again puts back only the settings it replaced.
       if (replacedValues) setAdjustments((prev: Adjustments) => ({ ...prev, ...replacedValues }));
@@ -890,140 +895,141 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
 
   return (
     <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <div className="flex flex-col h-full">
-        <LooksHeader
-          actions={
-            <>
-              <button
-                className="p-2 rounded-full hover:bg-surface transition-colors"
-                onClick={toggleCustomOrder}
-                data-tooltip={t(
-                  isCustomOrder ? 'editor.presets.tooltips.customOrder' : 'editor.presets.tooltips.sortedByName',
-                )}
-              >
-                {isCustomOrder ? <GripVertical size={18} /> : <ArrowDownAZ size={18} />}
-              </button>
-              <button
-                className="p-2 rounded-full hover:bg-surface transition-colors"
-                onClick={onNavigateToCommunity}
-                data-tooltip={t('editor.presets.tooltips.explore')}
-              >
-                <Users size={18} />
-              </button>
-              <button
-                className="p-2 rounded-full hover:bg-surface transition-colors"
-                disabled={isLoading}
-                onClick={handleImportPresets}
-                data-tooltip={t('editor.presets.tooltips.import')}
-              >
-                <FileUp size={18} />
-              </button>
-              <button
-                className="p-2 rounded-full hover:bg-surface transition-colors"
-                disabled={presets.length === 0 || isLoading}
-                onClick={handleExportAllPresets}
-                data-tooltip={t('editor.presets.tooltips.export')}
-              >
-                <FileDown size={18} />
-              </button>
-              <button
-                className="p-2 rounded-full hover:bg-surface transition-colors"
-                disabled={isLoading}
-                onClick={() => openLookDialog({ mode: 'new', type: 'preset' })}
-                data-tooltip={t('editor.presets.tooltips.saveNew')}
-              >
-                <Plus size={18} />
-              </button>
-            </>
-          }
-        />
-
-        {presets.length > 0 && (
-          <BrowserToolbar
-            query={query}
-            onQueryChange={setQuery}
-            placeholder={t('editor.looks.searchPresets')}
-            isGrid={isGrid}
-            onGridChange={setGrid}
-          />
-        )}
-
-        <div
-          className={`grow overflow-y-auto p-4 compact:p-2 space-y-2 compact:space-y-1 rounded-lg transition-colors ${
-            isRootOver ? 'bg-surface-hover' : ''
-          }`}
-          onContextMenu={handleBackgroundContextMenu}
-          onMouseLeave={endPreview}
-          ref={setRootNodeRef}
-        >
-          {isLoading && presets.length === 0 && (
-            <Text
-              as="div"
-              variant={TextVariants.heading}
-              color={TextColors.secondary}
-              weight={TextWeights.normal}
-              className="text-center mt-4"
+      <div className={clsx('flex flex-col', frame.scrolls && 'h-full')}>
+        {frame.render(
+          <>
+            <button
+              className="p-2 rounded-full hover:bg-surface transition-colors"
+              onClick={toggleCustomOrder}
+              data-tooltip={t(
+                isCustomOrder ? 'editor.presets.tooltips.customOrder' : 'editor.presets.tooltips.sortedByName',
+              )}
             >
-              <Loader2 size={14} className="animate-spin inline-block mr-2" /> {t('editor.presets.status.loading')}
-            </Text>
-          )}
-          {!isLoading && presets.length === 0 ? (
-            <div className="text-center text-text-secondary flex flex-col items-center gap-4 compact:gap-2 pt-4 compact:pt-2">
-              <Text className="max-w-xs">{t('editor.presets.status.empty')}</Text>
-              <Button variant="secondary" onClick={onNavigateToCommunity}>
-                <Users size={16} className="mr-2" />
-                {t('editor.presets.status.getCommunity')}
-              </Button>
-            </div>
-          ) : isSearching && sections.length === 0 ? (
-            <Text color={TextColors.secondary} className="text-center pt-4">
-              {t('editor.looks.noMatches')}
-            </Text>
-          ) : hasOnlyUngrouped ? (
-            renderSectionItems(sections[0])
-          ) : (
-            sections.map((section) => {
-              const sectionIsOpen = isOpen(section);
-              const onToggle = () => toggleSection(section.key, section.defaultOpen);
-              if (section.folder) {
-                return (
-                  <FolderSection
-                    key={section.key}
-                    folder={section.folder}
-                    isDraggable={isCustomOrder}
-                    isOpen={sectionIsOpen}
-                    onToggle={onToggle}
-                    onContextMenu={(event) => handleFolderContextMenu(event, section.folder!)}
-                  >
-                    {section.presets.length > 0 ? (
-                      renderSectionItems(section)
-                    ) : (
-                      <Text variant={TextVariants.small} color={TextColors.secondary} className="px-2">
-                        {t('editor.looks.emptyGroup')}
-                      </Text>
-                    )}
-                  </FolderSection>
-                );
-              }
-              return (
-                <BrowserSection
-                  key={section.key}
-                  count={section.presets.length}
-                  icon={
-                    section.key === FAVORITES_SECTION ? (
-                      <Star size={14} className="text-accent" fill="currentColor" />
-                    ) : undefined
-                  }
-                  isOpen={sectionIsOpen}
-                  onToggle={onToggle}
-                  title={section.title}
+              {isCustomOrder ? <GripVertical size={18} /> : <ArrowDownAZ size={18} />}
+            </button>
+            <button
+              className="p-2 rounded-full hover:bg-surface transition-colors"
+              onClick={onNavigateToCommunity}
+              data-tooltip={t('editor.presets.tooltips.explore')}
+            >
+              <Users size={18} />
+            </button>
+            <button
+              className="p-2 rounded-full hover:bg-surface transition-colors"
+              disabled={isLoading}
+              onClick={handleImportPresets}
+              data-tooltip={t('editor.presets.tooltips.import')}
+            >
+              <FileUp size={18} />
+            </button>
+            <button
+              className="p-2 rounded-full hover:bg-surface transition-colors"
+              disabled={presets.length === 0 || isLoading}
+              onClick={handleExportAllPresets}
+              data-tooltip={t('editor.presets.tooltips.export')}
+            >
+              <FileDown size={18} />
+            </button>
+            <button
+              className="p-2 rounded-full hover:bg-surface transition-colors"
+              disabled={isLoading}
+              onClick={() => openLookDialog({ mode: 'new', type: 'preset' })}
+              data-tooltip={t('editor.presets.tooltips.saveNew')}
+            >
+              <Plus size={18} />
+            </button>
+          </>,
+          <>
+            {presets.length > 0 && (
+              <BrowserToolbar
+                query={query}
+                onQueryChange={setQuery}
+                placeholder={t('editor.looks.searchPresets')}
+                isGrid={isGrid}
+                onGridChange={setGrid}
+              />
+            )}
+
+            <div
+              className={clsx(
+                'p-4 compact:p-2 space-y-2 compact:space-y-1 rounded-lg transition-colors',
+                frame.scrolls && 'grow overflow-y-auto',
+                isRootOver && 'bg-surface-hover',
+              )}
+              onContextMenu={handleBackgroundContextMenu}
+              onMouseLeave={endPreview}
+              ref={setRootNodeRef}
+            >
+              {isLoading && presets.length === 0 && (
+                <Text
+                  as="div"
+                  variant={TextVariants.heading}
+                  color={TextColors.secondary}
+                  weight={TextWeights.normal}
+                  className="text-center mt-4"
                 >
-                  {renderSectionItems(section)}
-                </BrowserSection>
-              );
-            })
-          )}
-        </div>
+                  <Loader2 size={14} className="animate-spin inline-block mr-2" /> {t('editor.presets.status.loading')}
+                </Text>
+              )}
+              {!isLoading && presets.length === 0 ? (
+                <div className="text-center text-text-secondary flex flex-col items-center gap-4 compact:gap-2 pt-4 compact:pt-2">
+                  <Text className="max-w-xs">{t('editor.presets.status.empty')}</Text>
+                  <Button variant="secondary" onClick={onNavigateToCommunity}>
+                    <Users size={16} className="mr-2" />
+                    {t('editor.presets.status.getCommunity')}
+                  </Button>
+                </div>
+              ) : isSearching && sections.length === 0 ? (
+                <Text color={TextColors.secondary} className="text-center pt-4">
+                  {t('editor.looks.noMatches')}
+                </Text>
+              ) : hasOnlyUngrouped ? (
+                renderSectionItems(sections[0])
+              ) : (
+                sections.map((section) => {
+                  const sectionIsOpen = isOpen(section);
+                  const onToggle = () => toggleSection(section.key, section.defaultOpen);
+                  if (section.folder) {
+                    return (
+                      <FolderSection
+                        key={section.key}
+                        folder={section.folder}
+                        isDraggable={isCustomOrder}
+                        isOpen={sectionIsOpen}
+                        onToggle={onToggle}
+                        onContextMenu={(event) => handleFolderContextMenu(event, section.folder!)}
+                      >
+                        {section.presets.length > 0 ? (
+                          renderSectionItems(section)
+                        ) : (
+                          <Text variant={TextVariants.small} color={TextColors.secondary} className="px-2">
+                            {t('editor.looks.emptyGroup')}
+                          </Text>
+                        )}
+                      </FolderSection>
+                    );
+                  }
+                  return (
+                    <BrowserSection
+                      key={section.key}
+                      count={section.presets.length}
+                      icon={
+                        section.key === FAVORITES_SECTION ? (
+                          <Star size={14} className="text-accent" fill="currentColor" />
+                        ) : undefined
+                      }
+                      isOpen={sectionIsOpen}
+                      onToggle={onToggle}
+                      title={section.title}
+                    >
+                      {renderSectionItems(section)}
+                    </BrowserSection>
+                  );
+                })
+              )}
+            </div>
+          </>,
+        )}
 
         <CreateFolderModal
           isOpen={newGroupState.isOpen}

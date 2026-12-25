@@ -340,6 +340,9 @@ export enum Panel {
 /** What the Looks tab (`Panel.Presets`) shows: presets, custom profiles or LUTs. */
 export type LooksKind = 'presets' | 'profiles' | 'luts';
 
+/** A section of Develop's left panel (Plan item 49): each look kind. */
+export type DevelopSection = LooksKind;
+
 /**
  * The file types the Library's Quick Filter and Select By tell apart. Other
  * formats (PNG, WebP, …) have none and show only while no type is chosen.
@@ -866,6 +869,12 @@ export interface UiVisibility {
   metadataFilterBar?: boolean;
   /** View → Show Focus Point: the camera's AF area over the photo in Develop. */
   focusPoint?: boolean;
+  /** Develop's left panel (Plan item 49), shown or collapsed to its strip; F7 in Develop. */
+  developLeftPanel?: boolean;
+  // Its sections, open or closed (`utils/developLeftPanel.ts`)
+  developPresets?: boolean;
+  developProfiles?: boolean;
+  developLuts?: boolean;
 }
 
 export interface WaveformData {

@@ -1,7 +1,7 @@
 import { ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Edit, FolderInput, FolderPlus, Star, Trash2 } from 'lucide-react';
-import LooksHeader from '../../panel/right/LooksHeader';
+import clsx from 'clsx';
 import CreateFolderModal from '../../modals/CreateFolderModal';
 import RenameFolderModal from '../../modals/RenameFolderModal';
 import Text from '../Text';
@@ -10,6 +10,7 @@ import BrowserToolbar, { matchesQuery } from './BrowserToolbar';
 import { BrowserItemProps, BrowserItems, BrowserRow, BrowserTile } from './BrowserItem';
 import { useLooksBrowser } from './useLooksBrowser';
 import { usePreviews } from './usePreviews';
+import { useLooksFrame } from './LooksFrame';
 import { groupNamesOf } from './GroupPicker';
 import { LooksKind, OPTION_SEPARATOR, Option } from '../AppProperties';
 import { TextColors } from '../../../types/typography';
@@ -129,14 +130,17 @@ export default function GroupedBrowser<T extends GroupedItem>({
 
   const isOpen = (section: Section<T>) => isSearching || isSectionOpen(section.key, true);
 
-  // Only the items of open sections are rendered, one at a time through the shared queue.
+  // Only the items of open sections are rendered, one at a time through the shared queue, and none
+  // while the browser cannot be seen (a closed left panel section keeps the previews it has).
+  const frame = useLooksFrame();
   const shownItems = useMemo(() => {
+    if (!frame.isOpen) return [];
     const shown = new Map<string, T>();
     sections
       .filter((section) => isSearching || isSectionOpen(section.key, true))
       .forEach((section) => section.items.forEach((item) => shown.set(getKey(item), item)));
     return [...shown.values()];
-  }, [getKey, isSearching, isSectionOpen, sections]);
+  }, [frame.isOpen, getKey, isSearching, isSectionOpen, sections]);
   const previews = usePreviews(kind, shownItems, getKey, renderPreview, previewContext);
 
   // The strength slider shows once: in the first open section that lists the applied item.
@@ -229,9 +233,8 @@ export default function GroupedBrowser<T extends GroupedItem>({
 
   const hasOnlyUngrouped = sections.length === 1 && sections[0].key === UNGROUPED_SECTION;
 
-  return (
-    <div className="flex flex-col h-full" onMouseEnter={onPointerEnter}>
-      <LooksHeader actions={headerActions} />
+  const content = (
+    <>
       {items.length > 0 && (
         <BrowserToolbar
           query={query}
@@ -242,7 +245,10 @@ export default function GroupedBrowser<T extends GroupedItem>({
         />
       )}
       {topContent && <div className="px-4 compact:px-3 pt-2 empty:hidden">{topContent}</div>}
-      <div className="grow overflow-y-auto p-4 compact:p-2 space-y-2 compact:space-y-1" onMouseLeave={onHoverEnd}>
+      <div
+        className={clsx('p-4 compact:p-2 space-y-2 compact:space-y-1', frame.scrolls && 'grow overflow-y-auto')}
+        onMouseLeave={onHoverEnd}
+      >
         {items.length === 0 ? (
           <Text color={TextColors.secondary} className="text-center pt-4">
             {emptyText}
@@ -276,6 +282,12 @@ export default function GroupedBrowser<T extends GroupedItem>({
           })
         )}
       </div>
+    </>
+  );
+
+  return (
+    <div className={clsx('flex flex-col', frame.scrolls && 'h-full')} onMouseEnter={onPointerEnter}>
+      {frame.render(headerActions, content)}
       <CreateFolderModal
         isOpen={groupDialog?.mode === 'new'}
         onClose={() => setGroupDialog(null)}

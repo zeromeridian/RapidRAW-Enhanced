@@ -27,6 +27,7 @@ import { ContextMenuProvider } from './context/ContextMenuContext';
 import { useSettingsStore } from './store/useSettingsStore';
 import {
   DEFAULT_BOTTOM_PANEL_HEIGHT,
+  DEFAULT_DEVELOP_LEFT_PANEL_WIDTH,
   DEFAULT_LEFT_PANEL_WIDTH,
   DEFAULT_RIGHT_PANEL_WIDTH,
   getLibraryPanel,
@@ -244,10 +245,12 @@ function App() {
   useEffect(() => {
     if (!savedUiState) return;
     const leftWidth = readUiState(savedUiState, 'leftPanelWidth');
+    const developLeftWidth = readUiState(savedUiState, 'developLeftPanelWidth');
     const rightWidth = readUiState(savedUiState, 'rightPanelWidth');
     const filmstripHeight = readUiState(savedUiState, 'filmstripHeight');
     setUI({
       ...(leftWidth !== undefined ? { leftPanelWidth: leftWidth } : {}),
+      ...(developLeftWidth !== undefined ? { developLeftPanelWidth: developLeftWidth } : {}),
       ...(rightWidth !== undefined ? { rightPanelWidth: rightWidth } : {}),
       ...(filmstripHeight !== undefined ? { bottomPanelHeight: filmstripHeight } : {}),
     });
@@ -314,6 +317,15 @@ function App() {
   const isPortraitViewport = viewportSize.width > 0 && viewportSize.height > viewportSize.width;
   const isCompactPortrait =
     viewportSize.width > 0 && viewportSize.width <= COMPACT_EDITOR_MAX_WIDTH && isPortraitViewport;
+  // Develop's left panel holds Looks except in compact portrait and on Android (Plan item 49); a Looks tab
+  // open when the window becomes wide gives way to Adjustments.
+  const hasDevelopLeftPanel = !isCompactPortrait && !isAndroid;
+  useEffect(() => {
+    setUI({ hasDevelopLeftPanel });
+    if (hasDevelopLeftPanel && useUIStore.getState().activeRightPanel === Panel.Presets) {
+      setRightPanel(Panel.Adjustments);
+    }
+  }, [hasDevelopLeftPanel, setRightPanel, setUI]);
 
   const compactEditorPanelMinHeight = 220;
   const compactEditorPanelMaxHeight =
@@ -710,8 +722,9 @@ function App() {
   }, [aiConnectorAddress, setEditor]);
 
   const rememberPanelSize = (stateKey: string) => {
-    const { leftPanelWidth, rightPanelWidth, bottomPanelHeight } = useUIStore.getState();
+    const { leftPanelWidth, developLeftPanelWidth, rightPanelWidth, bottomPanelHeight } = useUIStore.getState();
     if (stateKey === 'left') rememberUiState({ leftPanelWidth });
+    else if (stateKey === 'developLeft') rememberUiState({ developLeftPanelWidth });
     else if (stateKey === 'right') rememberUiState({ rightPanelWidth });
     else if (stateKey === 'bottom') rememberUiState({ filmstripHeight: bottomPanelHeight });
   };
@@ -740,6 +753,10 @@ function App() {
 
       if (stateKey === 'left') {
         setUI({ leftPanelWidth: clampUiState('leftPanelWidth', startSize + (moveEvent.clientX - startX)) });
+      } else if (stateKey === 'developLeft') {
+        setUI({
+          developLeftPanelWidth: clampUiState('developLeftPanelWidth', startSize + (moveEvent.clientX - startX)),
+        });
       } else if (stateKey === 'right') {
         setUI({ rightPanelWidth: clampUiState('rightPanelWidth', startSize - (moveEvent.clientX - startX)) });
       } else if (stateKey === 'bottom') {
@@ -783,6 +800,11 @@ function App() {
       setUI((state) => ({
         leftPanelWidth: DEFAULT_LEFT_PANEL_WIDTH,
         uiVisibility: { ...state.uiVisibility, folderTree: true },
+      }));
+    } else if (stateKey === 'developLeft') {
+      setUI((state) => ({
+        developLeftPanelWidth: DEFAULT_DEVELOP_LEFT_PANEL_WIDTH,
+        uiVisibility: { ...state.uiVisibility, developLeftPanel: true },
       }));
     } else if (stateKey === 'right') {
       setUI({ rightPanelWidth: DEFAULT_RIGHT_PANEL_WIDTH });
@@ -855,6 +877,9 @@ function App() {
 
   const renderFolderTree = () => {
     if (!hasRoots) return null;
+    // Develop has its own left panel (Plan item 49): the tree folds away there but stays mounted, keeping its
+    // search, scroll position and loaded albums for the return to the Library.
+    const isFolded = isFullScreen || Boolean(selectedImage);
 
     return (
       <div
@@ -862,9 +887,10 @@ function App() {
           'flex h-full overflow-hidden shrink-0',
           !isResizing && !isInstantTransition && 'transition-all duration-300 ease-in-out',
         )}
+        inert={Boolean(selectedImage)}
         style={{
-          maxWidth: isFullScreen ? '0px' : '1000px',
-          opacity: isFullScreen ? 0 : 1,
+          maxWidth: isFolded ? '0px' : '1000px',
+          opacity: isFolded ? 0 : 1,
         }}
       >
         <FolderTree
@@ -963,6 +989,7 @@ function App() {
                     isResizing={isResizing}
                     isCompactPortrait={isCompactPortrait}
                     isAndroid={isAndroid}
+                    hasDevelopLeftPanel={hasDevelopLeftPanel}
                     compactEditorPanelHeight={compactEditorPanelHeight}
                     compactEditorPanelCollapsedHeight={compactEditorPanelCollapsedHeight}
                     thumbnailAspectRatio={thumbnailAspectRatio}

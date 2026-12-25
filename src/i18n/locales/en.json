@@ -1011,6 +1011,10 @@
       "exporting": "Exporting…",
       "savesTo": "External edit — saves to"
     },
+    "leftPanel": {
+      "expand": "Show Left Panel",
+      "resetOrder": "Reset Section Order"
+    },
     "looks": {
       "backToAdjustments": "Back to Adjustments",
       "deleteGroup": "Delete Group",
@@ -2646,7 +2650,6 @@
       "lightsOut": "Lights Out",
       "lightsOutBack": "Lights Out, Previous Step",
       "list": "List",
-      "looks": "Looks",
       "lutStudioModule": "LUT Studio",
       "mapLabels": "Map Labels…",
       "markUpToDate": "Mark as Up-to-Date",
@@ -3706,7 +3709,9 @@
         "toggle_mask_overlay": "Toggle mask overlay",
         "toggle_metadata": "Toggle Metadata panel",
         "toggle_metadata_filter": "Toggle metadata filter bar",
-        "toggle_presets": "Toggle Looks panel",
+        "toggle_presets": "Toggle Presets",
+        "toggle_profiles": "Toggle Profiles",
+        "toggle_luts": "Toggle LUTs",
         "toggle_history": "Toggle History panel",
         "undo": "Undo adjustment",
         "zoom_100": "Zoom to 100%",

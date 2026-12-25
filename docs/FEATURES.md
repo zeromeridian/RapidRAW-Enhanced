@@ -980,8 +980,21 @@ details are in `RELEASE_NOTES.MD`.
   have an Edge slider (0–100) that tightens the border around the same
   outline; new ones also reach much further with Feather. Masks made
   before keep their look.
-- **Looks tab** (formerly Presets, key P): a Presets · Profiles · LUTs
-  switch shows one kind at a time. Presets, profiles and LUTs share one
+- **Develop's left panel**: Presets, Profiles and LUTs are sections of
+  one scrolling column left of the photo, as in Lightroom Classic, beside
+  any right-panel tool (Adjust, Crop, Masks). Sections open and close
+  (Focus Mode opens one at a time), are dragged into any order (Reset
+  Section Order in their right-click menu), and show their buttons while
+  open; the panel has its own width and F7 / Window → Left Panel
+  collapses it. P, Tools → Presets / Profiles / LUTs (the last two
+  without a default key) and Basic → Profile's name open their section
+  and scroll to it. The folder tree, pinned folders and albums are
+  Library only, and keep their search and scroll position. While Crop is
+  open, looks do not preview on hover; a preset with crop or transform
+  leaves Crop first, keeping the crop.
+- **Looks tab** (compact portrait window and Android, key P): a
+  Presets · Profiles · LUTs switch shows one kind at a time. Presets,
+  profiles and LUTs share one
   browser: a grid of previews or a list, Favorites (star) listed first,
   name search, groups that open and close and stay so, a group picker
   when saving, Move to Group, Rename Group, and Delete Group that keeps
@@ -997,8 +1010,8 @@ details are in `RELEASE_NOTES.MD`.
   edit when the pointer comes back to the browser. Clicking the applied
   preset again puts back only the settings it changed; it stops counting
   as applied once one of its own settings changes elsewhere (other
-  edits keep it). Basic → Profile's name opens Looks with a Back to Adjustments
-  button. The LUT lives only in Looks → LUTs (Intensity and an eye to
+  edits keep it). In the Looks tab, Basic → Profile's name opens Looks
+  with a Back to Adjustments button. The LUT lives only in Looks → LUTs (Intensity and an eye to
   hide it under the applied LUT), not in Adjustments. LUT groups are subfolders of the
   LUT folder (a group's menu can import straight into it; Save as LUT
   can save into one); edits that only name a LUT's file still find it

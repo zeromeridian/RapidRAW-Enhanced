@@ -32,6 +32,8 @@ interface RightPanelSwitcherProps {
   activePanel: Panel | null;
   onPanelSelect(id: Panel): void;
   isInstantTransition: boolean;
+  /** Looks is a tab here only without Develop's left panel (compact portrait, Android; Plan item 49). */
+  hasLooksTab: boolean;
 }
 
 /** Develop's tools: adjust and frame the photo, grade it, local work, then presets and history (owner's order). */
@@ -73,9 +75,13 @@ export default function RightPanelSwitcher({
   activePanel,
   onPanelSelect,
   isInstantTransition,
+  hasLooksTab,
 }: RightPanelSwitcherProps) {
   const { t } = useTranslation();
-  const panelGroups = useIsTitleBarShown() ? editingPanelGroups : panelGroupsWithoutTopBar;
+  const allGroups = useIsTitleBarShown() ? editingPanelGroups : panelGroupsWithoutTopBar;
+  const panelGroups = hasLooksTab
+    ? allGroups
+    : allGroups.map((group) => group.filter(({ id }) => id !== Panel.Presets));
 
   return (
     <LayoutGroup id="right-panel-switcher">

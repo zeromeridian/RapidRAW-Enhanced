@@ -2,6 +2,9 @@ import { Fragment, ReactNode, useEffect, useRef, useState } from 'react';
 import { ImageOff, Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
+import { Panel } from '../AppProperties';
+import { useUIStore } from '../../../store/useUIStore';
+import { useLooksFrame } from './LooksFrame';
 
 /** Columns of the grid layout. */
 const GRID_COLUMNS = 3;
@@ -25,23 +28,41 @@ export interface BrowserItemProps {
   tooltip?: string;
 }
 
+/** How long a left panel section takes to open (`CollapsibleSection`), before its item can be scrolled to. */
+const SECTION_OPEN_MS = 300;
+
 /**
- * `onMouseEnter` for a hover preview, skipped while a button is held: dragging a slider or a
- * mask's handle across the browser must not show the item on the photo.
+ * `onMouseEnter` for a hover preview, skipped while a button is held (dragging a slider or a mask's
+ * handle across the browser must not show the item on the photo) and while Crop is open, whose
+ * render leaves hover previews out (owner decision 8 of Plan item 49).
  */
 const hoverHandler = (onMouseEnter: (() => void) | undefined) =>
   onMouseEnter &&
   ((event: React.MouseEvent) => {
-    if (event.buttons === 0) onMouseEnter();
+    if (event.buttons === 0 && useUIStore.getState().activeRightPanel !== Panel.Crop) onMouseEnter();
   });
 
-/** Scrolls the item into view when it appears selected, e.g. the current profile as Looks opens. */
+/**
+ * Scrolls the selected item into view as the Looks tab opens (the current profile), or in the left
+ * panel when its section is revealed (Basic → Profile's name), once the section has opened.
+ */
 function useRevealWhenSelected(isSelected: boolean) {
+  const { revealRequest } = useLooksFrame();
   const ref = useRef<HTMLDivElement>(null);
-  const [wasSelectedAtMount] = useState(isSelected);
+  const isSelectedRef = useRef(isSelected);
+  const [requestAtMount] = useState(revealRequest);
   useEffect(() => {
-    if (wasSelectedAtMount) ref.current?.scrollIntoView({ block: 'nearest' });
-  }, [wasSelectedAtMount]);
+    isSelectedRef.current = isSelected;
+  }, [isSelected]);
+  useEffect(() => {
+    if (!isSelectedRef.current || (revealRequest !== null && revealRequest === requestAtMount)) return;
+    if (revealRequest === null) {
+      ref.current?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    const timer = setTimeout(() => ref.current?.scrollIntoView({ block: 'nearest' }), SECTION_OPEN_MS);
+    return () => clearTimeout(timer);
+  }, [requestAtMount, revealRequest]);
   return ref;
 }
 

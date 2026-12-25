@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   CollapsibleSectionsState,
+  DevelopSection,
   ImageFile,
   LibraryViewMode,
   Panel,
@@ -198,6 +199,7 @@ interface UIState {
 
   // Dimensions
   leftPanelWidth: number;
+  developLeftPanelWidth: number;
   rightPanelWidth: number;
   bottomPanelHeight: number;
   compactEditorPanelHeightOverride: number | null;
@@ -209,6 +211,13 @@ interface UIState {
   lastEditingPanel: Panel;
   /** The panel a tool row opened Looks from (Basic → Profile), for Looks' Back pill; cleared on leaving Looks. */
   looksReturnPanel: Panel | null;
+  /**
+   * Develop has its left panel with Presets, Profiles and LUTs (Plan item 49): not in compact portrait or on
+   * Android, which keep Looks as a right panel tab. Set by the App from the window's shape.
+   */
+  hasDevelopLeftPanel: boolean;
+  /** Counts per left panel section the requests to scroll to its selected item (Basic → Profile's name). */
+  developSectionReveals: Partial<Record<DevelopSection, number>>;
   slideDirection: number;
   collapsibleSectionsState: CollapsibleSectionsState;
 
@@ -294,6 +303,7 @@ export const isModalOpen = (ui: UIState) =>
   ui.negativeModalState.isOpen;
 
 export const DEFAULT_LEFT_PANEL_WIDTH = 240;
+export const DEFAULT_DEVELOP_LEFT_PANEL_WIDTH = 280;
 export const DEFAULT_RIGHT_PANEL_WIDTH = 296;
 export const DEFAULT_BOTTOM_PANEL_HEIGHT = 144;
 
@@ -304,7 +314,16 @@ export const useUIStore = create<UIState>((set, get) => ({
   isInstantTransition: false,
   isLayoutReady: false,
   mainPaneBounds: null,
-  uiVisibility: { folderTree: true, filmstrip: true, bottomToolbar: true, quickFilter: false, editorExif: true },
+  uiVisibility: {
+    folderTree: true,
+    filmstrip: true,
+    bottomToolbar: true,
+    quickFilter: false,
+    editorExif: true,
+    developLeftPanel: true,
+    // Presets is the section open the first time (owner decision 9; History joins it in phase 2).
+    developPresets: true,
+  },
   isLibraryExportPanelVisible: false,
   exportAlbumId: null,
   publishSetupAlbumId: null,
@@ -313,6 +332,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   lightsOutMode: 'off',
 
   leftPanelWidth: DEFAULT_LEFT_PANEL_WIDTH,
+  developLeftPanelWidth: DEFAULT_DEVELOP_LEFT_PANEL_WIDTH,
   rightPanelWidth: DEFAULT_RIGHT_PANEL_WIDTH,
   bottomPanelHeight: DEFAULT_BOTTOM_PANEL_HEIGHT,
   compactEditorPanelHeightOverride: null,
@@ -321,6 +341,8 @@ export const useUIStore = create<UIState>((set, get) => ({
   renderedRightPanel: Panel.Adjustments,
   lastEditingPanel: Panel.Adjustments,
   looksReturnPanel: null,
+  hasDevelopLeftPanel: true,
+  developSectionReveals: {},
   slideDirection: 1,
   collapsibleSectionsState: {
     light: true,
@@ -411,7 +433,9 @@ export const useUIStore = create<UIState>((set, get) => ({
       uiVisibility: { ...state.uiVisibility, metadataFilterBar: !state.uiVisibility.metadataFilterBar },
     })),
 
-  setRightPanel: (panelId) => {
+  setRightPanel: (requestedPanel) => {
+    // With the left panel, Looks is no right panel tab: its sections are opened through `toggleLooks`.
+    const panelId = requestedPanel === Panel.Presets && get().hasDevelopLeftPanel ? Panel.Adjustments : requestedPanel;
     const current = get().activeRightPanel;
     updateCropSession(current, panelId === current ? null : panelId);
     if (panelId !== Panel.Presets) set({ looksReturnPanel: null });

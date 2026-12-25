@@ -11,6 +11,8 @@ const BRUSH_FEATHER_RANGE = { min: 0, max: BRUSH_FEATHER_MAX } as const;
  */
 export const UI_STATE_RANGES = {
   leftPanelWidth: { min: 200, max: 500 },
+  /** Develop's left panel (Presets, Profiles, LUTs; Plan item 49), apart from the Library's folder tree. */
+  developLeftPanelWidth: { min: 240, max: 500 },
   rightPanelWidth: { min: 280, max: 600 },
   filmstripHeight: { min: 100, max: 400 },
   maskBrushSize: BRUSH_SIZE_RANGE,
@@ -35,10 +37,12 @@ export const UI_STATE_CHOICES = {
   lutStudioReadouts: ['words', 'numbers'],
 } as const;
 
-/** Entries that hold a short list of names, newest first, with their longest length; add new ones here. */
+/** Entries that hold a short list of names (recent files, an order), with their longest length; add new ones here. */
 export const UI_STATE_LISTS = {
   /** LUT Studio's File → Open Recent: project paths (Plan item 140). */
   lutStudioRecent: { max: 10 },
+  /** The order of Develop's left panel sections, as dragged (Plan item 49); read with `developSectionOrder`. */
+  developSectionOrder: { max: 10 },
 } as const;
 
 export type UiStateRangeKey = keyof typeof UI_STATE_RANGES;
