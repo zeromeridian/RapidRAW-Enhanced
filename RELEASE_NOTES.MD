@@ -5,6 +5,33 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.38.1-dev-iptc-editor — 2026-12-25
+
+### Library
+
+- The Metadata panel's preset menu keeps showing the applied preset
+  after switching to another photo and back, and shows a preset on any
+  photo that holds all of its fields.
+
+## 2.38.0-dev-iptc-editor — 2026-12-25
+
+### Library
+
+- Metadata presets, as in Lightroom Classic: at the top of the Metadata
+  panel's IPTC section, save the shown photo's fields as a preset,
+  choosing which groups it keeps (Contact and Copyright at first).
+  Picking a preset writes its fields to the photo, or to every selected
+  photo in the Library; fields the preset leaves empty keep each
+  photo's own. Presets can be updated, renamed, deleted, exported and
+  imported like other presets.
+
+### Import
+
+- The Import dialog picks a metadata preset in place of the Author and
+  Copyright fields, and Import Presets keep that choice. Author and
+  Copyright you had set before become a metadata preset named after
+  the author, already picked where you used them.
+
 ## 2.37.0-dev-iptc-editor — 2026-12-25
 
 ### Library

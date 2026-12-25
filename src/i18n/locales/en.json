@@ -1162,7 +1162,6 @@
       },
       "fields": {
         "address": "Address",
-        "author": "Author",
         "caption": "Caption",
         "captionWriter": "Description Writer",
         "city": "City",
@@ -1217,6 +1216,19 @@
           "status": "Status"
         },
         "title": "IPTC"
+      },
+      "presets": {
+        "deleteMessage": "Delete metadata preset \"{{name}}\"? This cannot be undone.",
+        "deleteTitle": "Delete Metadata Preset",
+        "fileName": "Metadata Presets",
+        "importNone": "The file contains no metadata presets.",
+        "imported": "Metadata presets imported: {{count}}",
+        "includeGroups": "Keep the shown photo's fields of:",
+        "nameConflict": "A metadata preset with this name already exists.",
+        "placeholder": "Metadata preset",
+        "renameTitle": "Rename Metadata Preset",
+        "save": "Save Preset",
+        "saveTitle": "Save Metadata Preset"
       },
       "organization": {
         "addTagPlaceholder": "Add keyword…",
@@ -2989,7 +3001,9 @@
       "keywords": "Keywords",
       "keywordsPlaceholder": "Add keywords, separated by commas (Places > Berlin for a hierarchy)",
       "metadata": "Metadata",
-      "metadataHelp": "Given to every imported photo. Author and copyright are remembered; leave them empty to keep the photos' own.",
+      "metadataHelp": "Given to every imported photo. The metadata preset is remembered; its empty fields keep the photos' own. Make presets in the Metadata panel.",
+      "metadataPreset": "Metadata Preset",
+      "metadataPresetNone": "None",
       "modeCopy": "Copy",
       "modeMove": "Move",
       "nameClash": "If a name is already taken",

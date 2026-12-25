@@ -914,7 +914,6 @@
         "title": "EXIF Estesi"
       },
       "fields": {
-        "author": "Autore",
         "comments": "Commenti",
         "copyright": "Copyright",
         "title": "Titolo"
@@ -1643,7 +1642,6 @@
       "keywords": "Parole chiave",
       "keywordsPlaceholder": "Aggiungi parole chiave separate da virgole (Luoghi > Berlino per una gerarchia)",
       "metadata": "Metadati",
-      "metadataHelp": "Per ogni foto importata. Autore e copyright vengono ricordati; lasciali vuoti per mantenere quelli delle foto.",
       "modeCopy": "Copia",
       "modeMove": "Sposta",
       "nameClash": "Se un nome è già in uso",

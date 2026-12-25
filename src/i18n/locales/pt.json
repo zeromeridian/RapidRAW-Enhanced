@@ -914,7 +914,6 @@
         "title": "EXIF Estendido"
       },
       "fields": {
-        "author": "Autor",
         "comments": "Comentários",
         "copyright": "Direitos Autorais",
         "title": "Título"
@@ -1643,7 +1642,6 @@
       "keywords": "Palavras-chave",
       "keywordsPlaceholder": "Adicione palavras-chave separadas por vírgulas (Lugares > Berlim para uma hierarquia)",
       "metadata": "Metadados",
-      "metadataHelp": "Para cada foto importada. Autor e direitos autorais são lembrados; deixe vazio para manter os das fotos.",
       "modeCopy": "Copiar",
       "modeMove": "Mover",
       "nameClash": "Se um nome já estiver em uso",

@@ -34,9 +34,11 @@ export interface LastImportSettings {
   includeSubfolders: boolean;
   /** Don't import suspected duplicates (owner 2026-12-18: an option, off at first). */
   skipDuplicates: boolean;
-  /** Given to every imported photo; remembered, unlike the keywords (decision 9). */
-  creator: string;
-  copyright: string;
+  /**
+   * The metadata preset given to every imported photo; remembered, unlike the keywords (decision 9). Its Author and
+   * Copyright of before Plan item 148 became a metadata preset (Rust `app_settings::migrate_import_metadata`).
+   */
+  metadataPresetId: string | null;
   /** The Import Preset last imported with, loaded again on opening (decision 20). */
   presetId: string | null;
 }
@@ -55,8 +57,7 @@ export const readLastImportSettings = (value: unknown): LastImportSettings => {
     nameClash: saved.nameClash === ImportNameClash.Skip ? ImportNameClash.Skip : ImportNameClash.AddSuffix,
     includeSubfolders: saved.includeSubfolders !== false,
     skipDuplicates: saved.skipDuplicates === true,
-    creator: typeof saved.creator === 'string' ? saved.creator : '',
-    copyright: typeof saved.copyright === 'string' ? saved.copyright : '',
+    metadataPresetId: isNonEmptyString(saved.metadataPresetId) ? saved.metadataPresetId : null,
     presetId: isNonEmptyString(saved.presetId) ? saved.presetId : null,
   };
 };

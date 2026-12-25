@@ -1,9 +1,10 @@
 /**
  * Import Presets (Plan item 64 phase 4, `docs/IMPORT_PLAN.md` decisions 19 and 20): named sets of
- * the Import dialog's keywords, author, copyright, file name template with its Custom Texts and
+ * the Import dialog's keywords, metadata preset, file name template with its Custom Texts and
  * "Don't import suspected duplicates" switch, kept in the app settings (`importPresets`). The
  * template part is a `FilenameTemplate`'s, stored as text, so the template helpers apply to it
- * unchanged.
+ * unchanged. Their Author and Copyright of before Plan item 148 became metadata presets (Rust
+ * `app_settings::migrate_import_metadata`).
  */
 import { presetIdentities } from './namedPresets';
 import { FilenameTemplate, isFilenameTemplateDirty, normalizeCustomTexts, withTemplate } from './filenameTemplates';
@@ -12,8 +13,8 @@ import { USER_TAG_PREFIX, isSameKeyword } from './keywords';
 export interface ImportPreset extends FilenameTemplate {
   /** Stored tags (`user:Places|Berlin`). */
   keywords: Array<string>;
-  creator: string;
-  copyright: string;
+  /** The metadata preset (`MetadataPreset`) given to the imported photos; absent for none. */
+  metadataPresetId?: string;
   /** Absent in presets saved before the switch existed, which then leave the dialog's as it is. */
   skipDuplicates?: boolean;
   /**
@@ -26,8 +27,8 @@ export interface ImportPreset extends FilenameTemplate {
 /** The Import dialog's fields a preset holds. */
 export interface ImportPresetFields {
   keywords: Array<string>;
-  creator: string;
-  copyright: string;
+  /** The metadata preset picked, or null. */
+  metadataPresetId: string | null;
   template: string;
   /** One per `{text}`, `{text2}`, `{text3}`. */
   texts: Array<string>;
@@ -43,8 +44,7 @@ const withFields = (
 ): ImportPreset => ({
   ...withTemplate({ id, name }, fields.template.trim(), fields.texts),
   keywords: [...fields.keywords],
-  creator: fields.creator.trim(),
-  copyright: fields.copyright.trim(),
+  ...(fields.metadataPresetId ? { metadataPresetId: fields.metadataPresetId } : {}),
   ...(fields.skipDuplicates === undefined ? {} : { skipDuplicates: fields.skipDuplicates }),
   ...(fields.templateId ? { templateId: fields.templateId } : {}),
 });
@@ -70,8 +70,7 @@ export const applyImportPreset = (
   const hasTemplate = preset.template.trim() !== '';
   return {
     keywords: pick(preset.keywords, preset.keywords.length === 0, current.keywords),
-    creator: pick(preset.creator, !preset.creator, current.creator),
-    copyright: pick(preset.copyright, !preset.copyright, current.copyright),
+    metadataPresetId: pick(preset.metadataPresetId ?? null, !preset.metadataPresetId, current.metadataPresetId),
     template: hasTemplate ? preset.template : current.template,
     // Like picking a saved template: its own texts when it has some, else the dialog's.
     texts: hasTemplate && preset.texts !== undefined ? normalizeCustomTexts(preset.texts) : current.texts,
@@ -89,8 +88,7 @@ export const isImportPresetDirty = (preset: ImportPreset, current: ImportPresetF
   const applied = applyImportPreset(preset, current, clearsEmpty);
   return (
     !sameKeywords(applied.keywords, current.keywords) ||
-    applied.creator !== current.creator.trim() ||
-    applied.copyright !== current.copyright.trim() ||
+    applied.metadataPresetId !== current.metadataPresetId ||
     applied.skipDuplicates !== current.skipDuplicates ||
     isFilenameTemplateDirty(
       { id: preset.id, name: preset.name, template: applied.template.trim(), texts: applied.texts },
@@ -127,8 +125,7 @@ export const sanitizeImportPresets = (values: unknown, existing: Array<ImportPre
     presets.push(
       withFields(identity(candidate.id, candidate.name), {
         keywords: sanitizeKeywords(candidate.keywords),
-        creator: text(candidate.creator),
-        copyright: text(candidate.copyright),
+        metadataPresetId: text(candidate.metadataPresetId) || null,
         template: text(candidate.template),
         texts: normalizeCustomTexts(candidate.texts),
         skipDuplicates: typeof candidate.skipDuplicates === 'boolean' ? candidate.skipDuplicates : undefined,

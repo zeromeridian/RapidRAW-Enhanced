@@ -861,7 +861,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
 
   /**
    * Keeps an open Previous Import current: while an import runs only its new photos are read; once it ends
-   * (`rereadShown`) all are, with the keywords and creator the import gave them.
+   * (`rereadShown`) all are, with the keywords and metadata the import gave them.
    */
   const refreshPreviousImportView = useCallback(
     async (rereadShown: boolean) => {

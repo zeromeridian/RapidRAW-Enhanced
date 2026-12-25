@@ -179,6 +179,8 @@ export enum Invokes {
   ImportZoneTintPresets = 'import_zone_tint_presets',
   ExportLibraryFilterPresets = 'export_library_filter_presets',
   ImportLibraryFilterPresets = 'import_library_filter_presets',
+  ExportMetadataPresets = 'export_metadata_presets',
+  ImportMetadataPresets = 'import_metadata_presets',
   ExportExportPresets = 'export_export_presets',
   ImportExportPresets = 'import_export_presets',
   ExportColorLabelSets = 'export_color_label_sets',
@@ -618,6 +620,8 @@ export interface AppSettings {
   lastImportSettings?: unknown;
   /** Import Presets as saved; read them through `sanitizeImportPresets`. */
   importPresets?: Array<unknown>;
+  /** Metadata presets as saved; read them through `sanitizeMetadataPresets`. */
+  metadataPresets?: Array<unknown>;
   /** Whether picking an Import Preset clears the fields it leaves empty; absent means on. */
   importPresetClearsEmpty?: boolean;
   /** Whether connecting a memory card or camera drive opens the Import dialog; absent means on. */

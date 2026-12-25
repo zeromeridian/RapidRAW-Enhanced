@@ -3193,6 +3193,8 @@ pub fn run() {
             zone_tint::import_zone_tint_presets,
             preset_file::export_library_filter_presets,
             preset_file::import_library_filter_presets,
+            preset_file::export_metadata_presets,
+            preset_file::import_metadata_presets,
             preset_file::export_export_presets,
             preset_file::import_export_presets,
             preset_file::export_color_label_sets,

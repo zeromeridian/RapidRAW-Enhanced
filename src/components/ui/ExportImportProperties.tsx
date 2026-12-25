@@ -237,9 +237,8 @@ export interface ImportSettings {
   monthNames?: Array<string>;
   /** Keywords for every imported photo, as stored tags (`user:Places|Berlin`). */
   keywords?: Array<string>;
-  /** Creator and copyright for every imported photo; empty keeps the photo's own. */
-  creator?: string;
-  copyright?: string;
+  /** The picked metadata preset's fields for every imported photo; an empty one keeps the photo's own. */
+  metadata?: Record<string, string>;
 }
 
 /** Rust `ImportCandidate`: a photo an import source holds. */

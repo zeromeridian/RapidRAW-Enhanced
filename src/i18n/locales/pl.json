@@ -939,7 +939,6 @@
         "title": "Rozszerzony EXIF"
       },
       "fields": {
-        "author": "Autor",
         "comments": "Komentarze",
         "copyright": "Prawa autorskie",
         "title": "Tytuł"
@@ -1678,7 +1677,6 @@
       "keywords": "Słowa kluczowe",
       "keywordsPlaceholder": "Dodaj słowa kluczowe oddzielone przecinkami (Miejsca > Berlin dla hierarchii)",
       "metadata": "Metadane",
-      "metadataHelp": "Dla każdego importowanego zdjęcia. Autor i prawa autorskie są zapamiętywane; zostaw puste, aby zachować te ze zdjęć.",
       "modeCopy": "Kopiuj",
       "modeMove": "Przenieś",
       "nameClash": "Gdy nazwa jest już zajęta",

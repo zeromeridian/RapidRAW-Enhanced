@@ -887,7 +887,6 @@
         "title": "擴充 EXIF"
       },
       "fields": {
-        "author": "作者",
         "comments": "備註",
         "copyright": "版權",
         "title": "標題"
@@ -1606,7 +1605,6 @@
       "keywords": "關鍵字",
       "keywordsPlaceholder": "以逗號分隔新增關鍵字（階層寫作 地點 > 柏林）",
       "metadata": "中繼資料",
-      "metadataHelp": "套用於每張匯入的照片。作者和版權會被記住；留空則保留照片本身的資訊。",
       "modeCopy": "複製",
       "modeMove": "移動",
       "nameClash": "如果名稱已被使用",

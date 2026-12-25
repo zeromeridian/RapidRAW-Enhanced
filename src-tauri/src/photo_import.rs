@@ -319,17 +319,15 @@ pub struct ImportSettings {
     /// Keywords for every imported photo, as stored tags (`user:Places|Berlin`).
     #[serde(default)]
     pub keywords: Vec<String>,
-    /// Creator and copyright for every imported photo (EXIF `Artist` and
-    /// `Copyright`, `dc:creator` and `dc:rights` in XMP); empty keeps the photo's.
+    /// The fields of the metadata preset picked for every imported photo (Plan item 148), keyed
+    /// as in the Metadata panel (`Artist`, `IptcCity`…); an empty one keeps the photo's.
     #[serde(default)]
-    pub creator: String,
-    #[serde(default)]
-    pub copyright: String,
+    pub metadata: HashMap<String, String>,
 }
 
-/// Gives the imported photos the import's creator and copyright and its
-/// keywords, through the Metadata panel's and the Tagging panel's own paths
-/// (sidecar, then XMP when XMP sync is on).
+/// Gives the imported photos the import's metadata preset and its keywords,
+/// through the Metadata panel's and the Tagging panel's own paths (sidecar,
+/// then XMP when XMP sync is on).
 fn apply_import_metadata(
     paths: &[String],
     settings: &ImportSettings,
@@ -338,14 +336,12 @@ fn apply_import_metadata(
     if paths.is_empty() {
         return Ok(());
     }
-    let updates: HashMap<String, String> = [
-        ("Artist", &settings.creator),
-        ("Copyright", &settings.copyright),
-    ]
-    .into_iter()
-    .filter(|(_, value)| !value.trim().is_empty())
-    .map(|(key, value)| (key.to_string(), value.trim().to_string()))
-    .collect();
+    let updates: HashMap<String, String> = settings
+        .metadata
+        .iter()
+        .filter(|(_, value)| !value.trim().is_empty())
+        .map(|(key, value)| (key.clone(), value.trim().to_string()))
+        .collect();
     if !updates.is_empty() {
         let xmp = xmp_sync_mode(app_handle);
         paths
@@ -1121,7 +1117,7 @@ pub async fn import_files(
             .map(|file| file.destination.clone())
             .collect();
         if let Err(error) = apply_import_metadata(&imported_paths, &settings, &app_handle) {
-            log::warn!("Could not add the import's keywords or creator: {error}");
+            log::warn!("Could not add the import's keywords or metadata: {error}");
             report.issues.push(ImportIssue {
                 source: destination_folder.clone(),
                 kind: ImportIssueKind::MetadataNotApplied,

@@ -26,6 +26,7 @@ import CustomLabelChip from '../../ui/CustomLabelChip';
 import Dropdown from '../../ui/Dropdown';
 import PanelHeader from '../../ui/PanelHeader';
 import KeywordChipLabel from '../../ui/KeywordChipLabel';
+import MetadataPresetBar from './MetadataPresetBar';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
 import { IconAperture, IconShutter, IconIso, IconFocalLength, IconLens, IconCamera } from '../editor/ExifIcons';
 import { useEditorStore } from '../../../store/useEditorStore';
@@ -714,6 +715,11 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
                 {t('editor.metadata.iptc.title')}
               </Text>
               <div className="flex flex-col gap-2">
+                <MetadataPresetBar
+                  path={selectedImage.path}
+                  exif={selectedImage.exif}
+                  onApply={(fields) => handleUpdateExif(targetPaths, fields)}
+                />
                 {IPTC_GROUPS.map(({ group, fields }) => {
                   const GroupIcon = IPTC_GROUP_ICONS[group];
                   return (

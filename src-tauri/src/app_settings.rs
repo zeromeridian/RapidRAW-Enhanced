@@ -1123,6 +1123,10 @@ pub struct AppSettings {
     /// Named Import Presets (`ImportPreset` in `utils/importPresets.ts`), cleaned there.
     #[serde(default)]
     pub import_presets: Vec<Value>,
+    /// Named metadata presets (`MetadataPreset` in `utils/metadataPresets.ts`, Plan item 148),
+    /// cleaned there; applied in the Metadata panel and picked in Import.
+    #[serde(default)]
+    pub metadata_presets: Vec<Value>,
     /// Whether picking an Import Preset clears the dialog's fields the preset leaves empty
     /// (else they keep what the dialog holds); absent means on.
     #[serde(default)]
@@ -1363,6 +1367,7 @@ impl Default for AppSettings {
             filename_custom_texts: Vec::new(),
             last_import_settings: None,
             import_presets: Vec::new(),
+            metadata_presets: Vec::new(),
             import_preset_clears_empty: None,
             import_on_card_connect: None,
             show_favorite_adjustments: false,
@@ -1552,8 +1557,102 @@ fn migrate_settings(settings: &mut AppSettings) -> bool {
     settings_modified |= migrate_keyword_sets(settings);
     settings_modified |= migrate_adjustment_layout(&mut settings.adjustment_layout);
     settings_modified |= migrate_ui_state(settings);
+    settings_modified |= migrate_import_metadata(settings);
 
     settings_modified
+}
+
+/// Moves the Import dialog's Author and Copyright, in its last choices and in every Import
+/// Preset, into metadata presets (Plan item 148, decision 3): each different pair becomes one
+/// preset, which the dialog or the Import Preset then picks.
+fn migrate_import_metadata(settings: &mut AppSettings) -> bool {
+    let mut modified = false;
+    if let Some(Value::Object(last)) = settings.last_import_settings.as_mut() {
+        modified |= move_import_author(last, &mut settings.metadata_presets);
+    }
+    for preset in &mut settings.import_presets {
+        if let Value::Object(preset) = preset {
+            modified |= move_import_author(preset, &mut settings.metadata_presets);
+        }
+    }
+    modified
+}
+
+/// Replaces `creator` and `copyright` in `fields` with the id of the metadata preset holding
+/// them (none when both are empty); false when `fields` had neither.
+fn move_import_author(
+    fields: &mut serde_json::Map<String, Value>,
+    metadata_presets: &mut Vec<Value>,
+) -> bool {
+    if !fields.contains_key("creator") && !fields.contains_key("copyright") {
+        return false;
+    }
+    let mut take = |key: &str| {
+        fields
+            .remove(key)
+            .and_then(|value| value.as_str().map(|text| text.trim().to_string()))
+            .unwrap_or_default()
+    };
+    let creator = take("creator");
+    let copyright = take("copyright");
+    if !creator.is_empty() || !copyright.is_empty() {
+        let id = metadata_preset_for(metadata_presets, &creator, &copyright);
+        fields.insert("metadataPresetId".to_string(), Value::from(id));
+    }
+    true
+}
+
+/// The id of the metadata preset holding exactly this creator and copyright, added when none
+/// does: named after the creator (else the copyright), with " 2", " 3"… when that name is taken.
+fn metadata_preset_for(presets: &mut Vec<Value>, creator: &str, copyright: &str) -> String {
+    let mut fields = serde_json::Map::new();
+    let mut groups = Vec::new();
+    if !creator.is_empty() {
+        fields.insert("Artist".to_string(), Value::from(creator));
+        groups.push("contact");
+    }
+    if !copyright.is_empty() {
+        fields.insert("Copyright".to_string(), Value::from(copyright));
+        groups.push("copyright");
+    }
+    let fields = Value::Object(fields);
+    if let Some(id) = presets
+        .iter()
+        .find(|preset| preset.get("fields") == Some(&fields))
+        .and_then(|preset| preset.get("id"))
+        .and_then(Value::as_str)
+    {
+        return id.to_string();
+    }
+
+    let base = if creator.is_empty() {
+        copyright
+    } else {
+        creator
+    };
+    let is_taken = |name: &str| {
+        presets.iter().any(|preset| {
+            preset
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|taken| taken.trim().to_lowercase() == name.to_lowercase())
+        })
+    };
+    let mut name = base.to_string();
+    for suffix in 2.. {
+        if !is_taken(&name) {
+            break;
+        }
+        name = format!("{base} {suffix}");
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    presets.push(serde_json::json!({
+        "id": id,
+        "name": name,
+        "groups": groups,
+        "fields": fields,
+    }));
+    id
 }
 
 /// Moves the panel widths saved before `ui_state` existed into it; a value already in
@@ -1624,10 +1723,61 @@ pub fn save_settings(mut settings: AppSettings, app_handle: AppHandle) -> Result
 #[cfg(test)]
 mod tests {
     use super::{
-        AppSettings, HIDDEN_BY_DEFAULT_TOOLBAR_ITEMS, KEYWORD_SET_SIZE, migrate_keyword_sets,
-        migrate_settings, settings_from_json,
+        AppSettings, HIDDEN_BY_DEFAULT_TOOLBAR_ITEMS, KEYWORD_SET_SIZE, migrate_import_metadata,
+        migrate_keyword_sets, migrate_settings, settings_from_json,
     };
     use serde_json::json;
+
+    /// Plan item 148: Import's Author and Copyright move into metadata presets once; the same
+    /// pair shares one preset, a clashing name gets a number, empty ones just go.
+    #[test]
+    fn import_author_and_copyright_move_into_metadata_presets() {
+        let mut settings = AppSettings {
+            last_import_settings: Some(json!({
+                "destination": "/photos",
+                "creator": " Ann ",
+                "copyright": "© Ann",
+            })),
+            import_presets: vec![
+                json!({ "id": "a", "name": "Same", "creator": "Ann", "copyright": "© Ann" }),
+                json!({ "id": "b", "name": "Other", "creator": "Ann", "copyright": "" }),
+                json!({ "id": "c", "name": "None", "creator": "", "copyright": "" }),
+            ],
+            ..AppSettings::default()
+        };
+
+        assert!(migrate_import_metadata(&mut settings));
+        let presets = &settings.metadata_presets;
+        assert_eq!(presets.len(), 2);
+        assert_eq!(presets[0]["name"], "Ann");
+        assert_eq!(presets[0]["groups"], json!(["contact", "copyright"]));
+        assert_eq!(
+            presets[0]["fields"],
+            json!({ "Artist": "Ann", "Copyright": "© Ann" })
+        );
+        assert_eq!(presets[1]["name"], "Ann 2");
+        assert_eq!(presets[1]["fields"], json!({ "Artist": "Ann" }));
+
+        let last = settings.last_import_settings.as_ref().unwrap();
+        assert_eq!(last["metadataPresetId"], presets[0]["id"]);
+        assert_eq!(last["destination"], "/photos");
+        assert!(last.get("creator").is_none());
+        assert_eq!(
+            settings.import_presets[0]["metadataPresetId"],
+            presets[0]["id"]
+        );
+        assert_eq!(
+            settings.import_presets[1]["metadataPresetId"],
+            presets[1]["id"]
+        );
+        assert_eq!(
+            settings.import_presets[2],
+            json!({ "id": "c", "name": "None" })
+        );
+
+        assert!(!migrate_import_metadata(&mut settings));
+        assert_eq!(settings.metadata_presets.len(), 2);
+    }
 
     /// One setting of the wrong type falls back to its default; every other setting is kept.
     #[test]

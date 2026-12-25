@@ -64,7 +64,10 @@ details are in `RELEASE_NOTES.MD`.
   Caption as EXIF `ImageDescription`, Creator as `Artist`, and Copyright
   Status), rating and labels, GPS map, and the full EXIF of the active
   photo. Edits apply to the whole Library selection and are kept in XMP
-  with XMP sync on; IPTC written by Lightroom is read in.
+  with XMP sync on; IPTC written by Lightroom is read in. **Metadata
+  presets** (shared preset bar) save the shown photo's fields of the
+  groups picked, apply to the selection (empty fields keep the photos'
+  own) and are picked in Import.
 - Labelled **Info**, **Tagging**, **Export**, and **Develop** switches at the
   top right of the top bar, always shown in Library and Develop, with the
   open panel highlighted. Library: one right panel at a time; Develop opens
@@ -432,13 +435,13 @@ details are in `RELEASE_NOTES.MD`.
   name is `{filename}_edited`; a photo imported under a new name
   remembers its camera name.
 - Lightroom Classic-style import (Plan item 64, phases 1–4): Import
-  Presets of keywords, author, copyright and file naming, including
+  Presets of keywords, metadata preset and file naming, including
   which saved file name template was picked, shown by name (shared
   preset bar: save, update, rename, delete, export, import; the last
   one used loads again; a switch decides whether a preset's empty
-  fields clear the dialog's); keywords,
-  author and copyright for every imported photo (keyword suggestions
-  from the Library; author and copyright remembered), XMP sidecars
+  fields clear the dialog's); keywords and a metadata preset for every
+  imported photo (keyword suggestions from the Library; the metadata
+  preset remembered), XMP sidecars
   imported with their photos; an Import
   button in the Library header and Cmd/Ctrl+Shift+I; a source of a
   folder (subfolders optional), single files, or a card or camera drive

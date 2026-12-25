@@ -887,7 +887,6 @@
         "title": "拡張EXIF"
       },
       "fields": {
-        "author": "作成者",
         "comments": "コメント",
         "copyright": "著作権",
         "title": "タイトル"
@@ -1606,7 +1605,6 @@
       "keywords": "キーワード",
       "keywordsPlaceholder": "キーワードをカンマ区切りで追加 (階層は 場所 > ベルリン)",
       "metadata": "メタデータ",
-      "metadataHelp": "読み込むすべての写真に付けます。作成者と著作権は記憶されます。空欄なら写真のものを保持します。",
       "modeCopy": "コピー",
       "modeMove": "移動",
       "nameClash": "名前が既に使われている場合",

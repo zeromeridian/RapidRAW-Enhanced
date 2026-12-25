@@ -887,7 +887,6 @@
         "title": "확장 EXIF"
       },
       "fields": {
-        "author": "작성자",
         "comments": "설명",
         "copyright": "저작권",
         "title": "제목"
@@ -1606,7 +1605,6 @@
       "keywords": "키워드",
       "keywordsPlaceholder": "키워드를 쉼표로 구분해 추가 (계층은 장소 > 베를린)",
       "metadata": "메타데이터",
-      "metadataHelp": "가져오는 모든 사진에 적용됩니다. 작성자와 저작권은 기억되며, 비워 두면 사진의 기존 값을 유지합니다.",
       "modeCopy": "복사",
       "modeMove": "이동",
       "nameClash": "이름이 이미 있으면",

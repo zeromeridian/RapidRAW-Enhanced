@@ -42,6 +42,8 @@ import {
   readLastImportSettings,
 } from '../../utils/importSettings';
 import { isPathWithin } from '../../utils/libraryViews';
+import { sanitizeMetadataPresets } from '../../utils/metadataPresets';
+import { presetDropdownOptions, sortPresetsByName } from '../../utils/namedPresets';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 
@@ -118,8 +120,7 @@ export default function ImportSettingsModal({
   const [customTexts, setCustomTexts] = useState<Array<string> | null>(null);
   const [nameClash, setNameClash] = useState(ImportNameClash.AddSuffix);
   const [keywords, setKeywords] = useState<Array<string>>([]);
-  const [creator, setCreator] = useState('');
-  const [copyright, setCopyright] = useState('');
+  const [metadataPresetId, setMetadataPresetId] = useState<string | null>(null);
   const [presetId, setPresetId] = useState<string | null>(null);
   const [exampleFolder, setExampleFolder] = useState('');
   const [skipDuplicates, setSkipDuplicates] = useState(false);
@@ -132,6 +133,10 @@ export default function ImportSettingsModal({
   const presets = useMemo(() => sanitizeImportPresets(savedPresets), [savedPresets]);
   const clearsEmpty = useSettingsStore((state) => state.appSettings?.importPresetClearsEmpty !== false);
   const selectedPreset = presets.find((preset) => preset.id === presetId) ?? null;
+  const savedMetadataPresets = useSettingsStore((state) => state.appSettings?.metadataPresets);
+  const metadataPresets = useMemo(() => sanitizeMetadataPresets(savedMetadataPresets), [savedMetadataPresets]);
+  // A deleted metadata preset gives nothing, as None does.
+  const metadataPreset = metadataPresets.find((preset) => preset.id === metadataPresetId) ?? null;
 
   // `checked` keeps the ticks a left-out duplicate had, so turning the switch off brings them back.
   const selectedPaths = useMemo(
@@ -147,8 +152,7 @@ export default function ImportSettingsModal({
   const filenameTexts = textsForTemplate(template, shownTexts);
   const presetFields: ImportPresetFields = {
     keywords,
-    creator,
-    copyright,
+    metadataPresetId: metadataPreset?.id ?? null,
     template,
     texts: shownTexts,
     skipDuplicates,
@@ -184,8 +188,7 @@ export default function ImportSettingsModal({
       const noTexts: Array<string> = [];
       const opened: ImportPresetFields = {
         keywords: [],
-        creator: last.creator,
-        copyright: last.copyright,
+        metadataPresetId: last.metadataPresetId,
         template: last.filenameTemplate,
         texts: noTexts,
         skipDuplicates: last.skipDuplicates,
@@ -208,8 +211,7 @@ export default function ImportSettingsModal({
       setTemplateId(fields.templateId);
       setCustomTexts(fields.texts === noTexts ? null : fields.texts);
       setKeywords(fields.keywords);
-      setCreator(fields.creator);
-      setCopyright(fields.copyright);
+      setMetadataPresetId(fields.metadataPresetId);
       setSkipDuplicates(fields.skipDuplicates);
       setPresetId(lastPreset?.id ?? null);
       setIsMounted(true);
@@ -323,8 +325,7 @@ export default function ImportSettingsModal({
           nameClash,
           includeSubfolders,
           skipDuplicates,
-          creator: creator.trim(),
-          copyright: copyright.trim(),
+          metadataPresetId: metadataPreset?.id ?? null,
           presetId: selectedPreset?.id ?? null,
         },
       });
@@ -339,8 +340,7 @@ export default function ImportSettingsModal({
         nameClash,
         monthNames: months,
         keywords,
-        creator: creator.trim(),
-        copyright: copyright.trim(),
+        metadata: metadataPreset?.fields ?? {},
       },
       destination,
       selectedPaths,
@@ -348,8 +348,7 @@ export default function ImportSettingsModal({
     onClose();
   }, [
     keywords,
-    creator,
-    copyright,
+    metadataPreset,
     canImport,
     onSave,
     onClose,
@@ -371,8 +370,7 @@ export default function ImportSettingsModal({
 
   const setPresetFields = (fields: ImportPresetFields) => {
     setKeywords(fields.keywords);
-    setCreator(fields.creator);
-    setCopyright(fields.copyright);
+    setMetadataPresetId(fields.metadataPresetId);
     setFilenameTemplate(fields.template);
     setTemplateId(fields.templateId);
     setCustomTexts(fields.texts);
@@ -689,22 +687,19 @@ export default function ImportSettingsModal({
                   </Text>
                   <ImportKeywordField keywords={keywords} onChange={setKeywords} />
                 </div>
-                {[
-                  { label: t('editor.metadata.fields.author'), value: creator, onChange: setCreator },
-                  { label: t('editor.metadata.fields.copyright'), value: copyright, onChange: setCopyright },
-                ].map((field) => (
-                  <label className="block" key={field.label}>
-                    <Text as="span" variant={TextVariants.label} className="block mb-1">
-                      {field.label}
-                    </Text>
-                    <input
-                      className={FIELD_CLASS}
-                      onChange={(e) => field.onChange(e.target.value)}
-                      type="text"
-                      value={field.value}
-                    />
-                  </label>
-                ))}
+                <div>
+                  <Text variant={TextVariants.label} className="block mb-1">
+                    {t('modals.importSettings.metadataPreset')}
+                  </Text>
+                  <Dropdown<string>
+                    onChange={(id) => setMetadataPresetId(id || null)}
+                    options={[
+                      { value: '', label: t('modals.importSettings.metadataPresetNone') },
+                      ...presetDropdownOptions(sortPresetsByName(metadataPresets)),
+                    ]}
+                    value={metadataPreset?.id ?? ''}
+                  />
+                </div>
                 <Text variant={TextVariants.small}>{t('modals.importSettings.metadataHelp')}</Text>
               </PanelSection>
             </div>

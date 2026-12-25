@@ -542,7 +542,7 @@ export function useTauriListeners({
           if (currentPath && !isCollectionView(currentPath)) {
             refs.current.handleSelectSubfolder(currentPath, false);
           }
-          // Read again with the keywords and creator the import gave its photos at the end.
+          // Read again with the keywords and metadata the import gave its photos at the end.
           void refreshPreviousImport().then(() => refs.current.refreshPreviousImportView(true));
         }
       }),

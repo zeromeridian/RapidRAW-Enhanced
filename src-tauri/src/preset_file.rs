@@ -1,9 +1,9 @@
 //! Files of named tool presets (the Orbit Blend Pad's, Zone Color Grading's, file-name
-//! templates, Library filter presets, export presets, colour label sets). The frontend builds
-//! and cleans the presets (`utils/blendPad.ts`, `utils/zoneTint.ts`,
+//! templates, Library filter presets, export presets, colour label sets, metadata presets).
+//! The frontend builds and cleans the presets (`utils/blendPad.ts`, `utils/zoneTint.ts`,
 //! `utils/filenameTemplates.ts`, `utils/libraryFilterPresets.ts`, `store/useExportStore.ts`,
-//! `utils/colorLabels.ts`); this only wraps them with a file's format and version, and reads
-//! them back.
+//! `utils/colorLabels.ts`, `utils/metadataPresets.ts`); this only wraps them with a file's
+//! format and version, and reads them back.
 
 use serde_json::Value;
 
@@ -15,6 +15,19 @@ pub const VERSION: u32 = 1;
 const LIBRARY_FILTER_PRESET_FORMAT: &str = "ThisIsRAW Library filter presets";
 const EXPORT_PRESET_FORMAT: &str = "ThisIsRAW export presets";
 const COLOR_LABEL_SET_FORMAT: &str = "ThisIsRAW colour label sets";
+const METADATA_PRESET_FORMAT: &str = "ThisIsRAW metadata presets";
+
+/// Writes metadata presets (Plan item 148) to a JSON file.
+#[tauri::command]
+pub fn export_metadata_presets(presets: Vec<Value>, file_path: String) -> Result<(), String> {
+    write(METADATA_PRESET_FORMAT, presets, &file_path)
+}
+
+/// Reads the presets of a metadata preset file; the Metadata panel cleans every one.
+#[tauri::command]
+pub fn import_metadata_presets(file_path: String) -> Result<Vec<Value>, String> {
+    read(&file_path)
+}
 
 /// Writes Library filter presets (Plan item 70) to a JSON file.
 #[tauri::command]
