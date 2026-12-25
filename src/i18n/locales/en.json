@@ -2241,8 +2241,6 @@
       "unknownSize": "Unknown"
     },
     "match": {
-      "added": "Added as a Layer",
-      "addedNote": "An ordinary Grade layer at the end: edit it, lower its opacity or turn it off to compare.",
       "addLayer": "Add as Layer",
       "band": {
         "colour": {

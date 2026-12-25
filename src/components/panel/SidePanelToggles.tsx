@@ -71,10 +71,11 @@ export function SidePanelToggles({
   const developPanelToggle = (Object.keys(DEVELOP_PANEL_BY_LIBRARY_PANEL) as LibraryPanel[]).find(
     (panel) => DEVELOP_PANEL_BY_LIBRARY_PANEL[panel] === activeRightPanel,
   );
-  const shownToggle: SidePanelToggle | null = isLutStudio
+  // In Develop its switch stays highlighted with the right panel closed; Info, Tagging or Export take it over.
+  const shownToggle: SidePanelToggle = isLutStudio
     ? 'lutStudio'
     : isEditing
-      ? activeRightPanel && (developPanelToggle ?? 'develop')
+      ? (developPanelToggle ?? 'develop')
       : (libraryPanel ?? 'library');
 
   const select = (toggle: SidePanelToggle) => {

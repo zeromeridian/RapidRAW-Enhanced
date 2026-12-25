@@ -340,8 +340,8 @@ export enum Panel {
 /** What the Looks tab (`Panel.Presets`) shows: presets, custom profiles or LUTs. */
 export type LooksKind = 'presets' | 'profiles' | 'luts';
 
-/** A section of Develop's left panel (Plan item 49): each look kind. */
-export type DevelopSection = LooksKind;
+/** A section of Develop's left panel (Plan item 49): each look kind, Snapshots and History. */
+export type DevelopSection = LooksKind | 'snapshots' | 'history';
 
 /**
  * The file types the Library's Quick Filter and Select By tell apart. Other
@@ -875,6 +875,8 @@ export interface UiVisibility {
   developPresets?: boolean;
   developProfiles?: boolean;
   developLuts?: boolean;
+  developSnapshots?: boolean;
+  developHistory?: boolean;
 }
 
 export interface WaveformData {

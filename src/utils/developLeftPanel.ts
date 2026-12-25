@@ -1,24 +1,30 @@
 import { useMemo } from 'react';
-import { DevelopSection, UiVisibility } from '../components/ui/AppProperties';
+import { DevelopSection, LooksKind, UiVisibility } from '../components/ui/AppProperties';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
 import { readUiState, rememberUiState } from './uiState';
 
 /**
  * Develop's left panel (Plan item 49, `docs/DEVELOP_LEFT_PANEL_PLAN.md`): which sections are open, their
- * order, and the keys and rows that open them. In compact portrait and on Android Looks stays a right
- * panel tab (`hasDevelopLeftPanel`).
+ * order, and the keys and rows that open them. In compact portrait and on Android Looks and History stay
+ * right panel tabs (`hasDevelopLeftPanel`).
  */
 
 /** The sections in their default order (owner decision 5). */
-export const DEVELOP_SECTIONS: ReadonlyArray<DevelopSection> = ['presets', 'profiles', 'luts'];
+export const DEVELOP_SECTIONS: ReadonlyArray<DevelopSection> = ['presets', 'profiles', 'luts', 'snapshots', 'history'];
 
 /** Where each section's open state is kept. */
 const OPEN_KEYS: Record<DevelopSection, keyof UiVisibility> = {
   presets: 'developPresets',
   profiles: 'developProfiles',
   luts: 'developLuts',
+  snapshots: 'developSnapshots',
+  history: 'developHistory',
 };
+
+/** The sections that hold a look browser (their header buttons show only while open). */
+export const isLooksSection = (section: DevelopSection): section is LooksKind =>
+  section === 'presets' || section === 'profiles' || section === 'luts';
 
 export const isDevelopSectionOpen = (uiVisibility: UiVisibility, section: DevelopSection) =>
   Boolean(uiVisibility[OPEN_KEYS[section]]);

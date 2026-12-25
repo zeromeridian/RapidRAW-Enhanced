@@ -1,6 +1,7 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
+import { type PointerEvent as ReactPointerEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Reorder, useDragControls } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import type { ParseKeys } from 'i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { ChevronRight, RotateCcw } from 'lucide-react';
 import clsx from 'clsx';
@@ -10,14 +11,18 @@ import { LooksFrame, LooksFrameContext } from '../ui/LooksBrowser/LooksFrame';
 import PresetsPanel from './right/PresetsPanel';
 import ProfilesBrowser from './right/ProfilesBrowser';
 import LutsBrowser from './right/LutsBrowser';
+import { ClearHistoryButton, Snapshots } from './right/HistoryPanel';
+import HistoryList from './editor/HistoryList';
 import { focusModeMenuOption } from './right/AdjustmentSectionsSubMenu';
 import { DevelopSection, Orientation } from '../ui/AppProperties';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import { useReorderableList } from '../../hooks/useReorderableList';
+import { type SnapshotSummary } from '../../store/useEditorStore';
 import { useUIStore } from '../../store/useUIStore';
 import {
   DEVELOP_SECTIONS,
   isDevelopSectionOpen,
+  isLooksSection,
   rememberDevelopSectionOrder,
   setDevelopSectionOpen,
   useDevelopSectionOrder,
@@ -27,6 +32,7 @@ interface DevelopLeftPanelProps {
   isResizing: boolean;
   createResizeHandler: (stateKey: string, startSize: number) => (e: ReactPointerEvent<HTMLDivElement>) => void;
   createResizeResetHandler: (stateKey: string) => () => void;
+  onCreateSnapshotCopy(snapshot: SnapshotSummary): void;
   onNavigateToCommunity(): void;
 }
 
@@ -36,11 +42,27 @@ interface SectionItemProps {
   isPanelShown: boolean;
   isDefaultOrder: boolean;
   onDragEnd(): void;
+  onCreateSnapshotCopy(snapshot: SnapshotSummary): void;
   onNavigateToCommunity(): void;
 }
 
-/** One section: a look browser under a header that opens it, holds its buttons and drags it to a new place. */
-function SectionItem({ section, isPanelShown, isDefaultOrder, onDragEnd, onNavigateToCommunity }: SectionItemProps) {
+const SECTION_TITLES: Record<DevelopSection, ParseKeys> = {
+  presets: 'editor.looks.kinds.presets',
+  profiles: 'editor.looks.kinds.profiles',
+  luts: 'editor.looks.kinds.luts',
+  snapshots: 'editor.snapshots.title',
+  history: 'editor.history.title',
+};
+
+/** One section under a header that opens it, holds its buttons and drags it to a new place. */
+function SectionItem({
+  section,
+  isPanelShown,
+  isDefaultOrder,
+  onDragEnd,
+  onCreateSnapshotCopy,
+  onNavigateToCommunity,
+}: SectionItemProps) {
   const { t } = useTranslation();
   const { showContextMenu } = useContextMenu();
   const dragControls = useDragControls();
@@ -54,7 +76,7 @@ function SectionItem({ section, isPanelShown, isDefaultOrder, onDragEnd, onNavig
   // A drag that ends over the header would also click it; that click must not open or close the section.
   const wasDraggedRef = useRef(false);
 
-  // P, the Tools menu and Basic → Profile's name scroll the column to the section they open.
+  // P, H, the Tools menu and Basic → Profile's name scroll the column to the section they open.
   const [revealAtMount] = useState(revealRequest);
   useEffect(() => {
     if (revealRequest !== revealAtMount) ref.current?.scrollIntoView({ block: 'start' });
@@ -89,25 +111,29 @@ function SectionItem({ section, isPanelShown, isDefaultOrder, onDragEnd, onNavig
     ]);
   };
 
-  const frame: LooksFrame = {
+  // Look browsers set their own padding and show their buttons only while open; Snapshots and History
+  // keep theirs (＋, Clear History) always.
+  const isLooks = isLooksSection(section);
+  const renderSection = (actions: ReactNode, content: ReactNode) => (
+    <CollapsibleSection
+      canToggleVisibility={false}
+      headerActions={isOpen || !isLooks ? actions : undefined}
+      isContentVisible
+      isFlush={isLooks}
+      isOpen={isOpen}
+      onContextMenu={handleContextMenu}
+      onHeaderPointerDown={handleHeaderPointerDown}
+      onToggle={handleToggle}
+      title={t(SECTION_TITLES[section])}
+    >
+      {content}
+    </CollapsibleSection>
+  );
+  const looksFrame: LooksFrame = {
     isOpen: isOpen && isPanelShown,
     scrolls: false,
     revealRequest,
-    render: (actions, content) => (
-      <CollapsibleSection
-        canToggleVisibility={false}
-        headerActions={isOpen ? actions : undefined}
-        isContentVisible
-        isFlush
-        isOpen={isOpen}
-        onContextMenu={handleContextMenu}
-        onHeaderPointerDown={handleHeaderPointerDown}
-        onToggle={handleToggle}
-        title={t(`editor.looks.kinds.${section}`)}
-      >
-        {content}
-      </CollapsibleSection>
-    ),
+    render: renderSection,
   };
 
   return (
@@ -124,24 +150,28 @@ function SectionItem({ section, isPanelShown, isDefaultOrder, onDragEnd, onNavig
       transition={{ duration: 0 }}
       value={section}
     >
-      <LooksFrameContext.Provider value={frame}>
+      <LooksFrameContext.Provider value={looksFrame}>
         {section === 'presets' && <PresetsPanel onNavigateToCommunity={onNavigateToCommunity} />}
         {section === 'profiles' && <ProfilesBrowser />}
         {section === 'luts' && <LutsBrowser />}
       </LooksFrameContext.Provider>
+      {section === 'snapshots' && <Snapshots onCreateSnapshotCopy={onCreateSnapshotCopy} frame={renderSection} />}
+      {/* An edit does not scroll the column to the new step (problem 8); the newest step is on top anyway. */}
+      {section === 'history' && renderSection(<ClearHistoryButton />, <HistoryList followsCurrentStep={false} />)}
     </Reorder.Item>
   );
 }
 
 /**
- * Develop's left panel (Plan item 49): Presets, Profiles and LUTs as sections of one scrolling column,
- * in the user's order, with its own width; F7 collapses it to a strip, full screen hides it. Collapsed,
- * the sections stay mounted (search text, previews) but render nothing new.
+ * Develop's left panel (Plan item 49): Presets, Profiles, LUTs, Snapshots and History as sections of one
+ * scrolling column, in the user's order, with its own width; F7 collapses it to a strip, full screen hides
+ * it. Collapsed, the sections stay mounted (search text, previews) but render nothing new.
  */
 export default function DevelopLeftPanel({
   isResizing,
   createResizeHandler,
   createResizeResetHandler,
+  onCreateSnapshotCopy,
   onNavigateToCommunity,
 }: DevelopLeftPanelProps) {
   const { t } = useTranslation();
@@ -196,6 +226,7 @@ export default function DevelopLeftPanel({
                 isPanelShown={isVisible && !isFullScreen}
                 key={section}
                 onDragEnd={sections.handleDragEnd}
+                onCreateSnapshotCopy={onCreateSnapshotCopy}
                 onNavigateToCommunity={onNavigateToCommunity}
                 section={section}
               />

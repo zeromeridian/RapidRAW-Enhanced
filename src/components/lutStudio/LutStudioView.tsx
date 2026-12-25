@@ -166,12 +166,10 @@ const bakeWithSuggestion = ({ project, view }: Suggestion) => {
   return bake(suggested, suggested.export.size);
 };
 
-/** The shown match's view, while matching and before its suggestion is added. */
+/** The shown match's view, while matching. */
 const shownMatchView = (state: ReturnType<typeof useLutStudioStore.getState>) => {
   const { match } = state;
-  return state.isMatching && !state.isMatchAdded && match !== null && match !== 'running' && match.kind === 'matched'
-    ? match
-    : null;
+  return state.isMatching && match !== null && match !== 'running' && match.kind === 'matched' ? match : null;
 };
 
 /** What the preview shows instead of the look: a layer's tone range ("Show where it applies"), or the look

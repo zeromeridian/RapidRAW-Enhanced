@@ -53,6 +53,9 @@ const RIGHT_PANEL_ORDER = [
   Panel.Export,
 ];
 
+/** Right panel tabs whose content Develop's left panel holds when it exists (`hasDevelopLeftPanel`). */
+export const LEFT_PANEL_TABS: ReadonlyArray<Panel> = [Panel.Presets, Panel.History];
+
 /** `frameless` is full Lights Out without its border around the photo. */
 export type LightsOutMode = 'off' | 'dim' | 'out' | 'frameless';
 
@@ -212,8 +215,8 @@ interface UIState {
   /** The panel a tool row opened Looks from (Basic → Profile), for Looks' Back pill; cleared on leaving Looks. */
   looksReturnPanel: Panel | null;
   /**
-   * Develop has its left panel with Presets, Profiles and LUTs (Plan item 49): not in compact portrait or on
-   * Android, which keep Looks as a right panel tab. Set by the App from the window's shape.
+   * Develop has its left panel with Looks, Snapshots and History (Plan item 49): not in compact portrait or on
+   * Android, which keep `LEFT_PANEL_TABS` as right panel tabs. Set by the App from the window's shape.
    */
   hasDevelopLeftPanel: boolean;
   /** Counts per left panel section the requests to scroll to its selected item (Basic → Profile's name). */
@@ -321,8 +324,9 @@ export const useUIStore = create<UIState>((set, get) => ({
     quickFilter: false,
     editorExif: true,
     developLeftPanel: true,
-    // Presets is the section open the first time (owner decision 9; History joins it in phase 2).
+    // Presets and History are the sections open the first time (owner decision 9).
     developPresets: true,
+    developHistory: true,
   },
   isLibraryExportPanelVisible: false,
   exportAlbumId: null,
@@ -434,8 +438,12 @@ export const useUIStore = create<UIState>((set, get) => ({
     })),
 
   setRightPanel: (requestedPanel) => {
-    // With the left panel, Looks is no right panel tab: its sections are opened through `toggleLooks`.
-    const panelId = requestedPanel === Panel.Presets && get().hasDevelopLeftPanel ? Panel.Adjustments : requestedPanel;
+    // With the left panel, Looks and History are no right panel tabs: their sections open through
+    // `toggleLooks` and `toggleDevelopSection`.
+    const panelId =
+      requestedPanel && LEFT_PANEL_TABS.includes(requestedPanel) && get().hasDevelopLeftPanel
+        ? Panel.Adjustments
+        : requestedPanel;
     const current = get().activeRightPanel;
     updateCropSession(current, panelId === current ? null : panelId);
     if (panelId !== Panel.Presets) set({ looksReturnPanel: null });

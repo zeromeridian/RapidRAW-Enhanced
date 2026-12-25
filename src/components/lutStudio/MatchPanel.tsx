@@ -18,6 +18,7 @@ import {
   activeLutEdit,
   addLutMatchLayer,
   clearLutMatch,
+  closeLutMatching,
   lutMatchGroups,
   matchLutReferences,
   pickPreviewPhotos,
@@ -194,7 +195,6 @@ function MatchStrip({ view }: { view: MatchView }) {
 function MatchResult({ view }: { view: MatchView }) {
   const { t } = useTranslation();
   const lockTone = useLutStudioStore((state) => state.lockTone);
-  const isAdded = useLutStudioStore((state) => state.isMatchAdded);
   const { tints, bands, overall } = view.report;
   const all: MatchRow<unknown>[] = [...tints, ...bands, ...overall];
   const stills = t('lutStudio.match.stills', { count: view.references });
@@ -265,19 +265,16 @@ function MatchResult({ view }: { view: MatchView }) {
         {t(lockTone ? 'lutStudio.match.toneLocked' : 'lutStudio.match.toneLeast')}
       </Text>
       <Readout words={summary(time.words)} numbers={summary(time.numbers)} />
+      {/* Both leave Match References (owner, 2026-12-24); the added layer shows in the inspector. */}
       <div className="flex gap-2">
-        <Button disabled={isAdded} onClick={addLutMatchLayer} className="grow">
-          {t(isAdded ? 'lutStudio.match.added' : 'lutStudio.match.addLayer')}
+        <Button onClick={addLutMatchLayer} className="grow">
+          {t('lutStudio.match.addLayer')}
         </Button>
-        <Button className={SECONDARY_BUTTON} onClick={clearLutMatch}>
-          {t(isAdded ? 'lutStudio.match.close' : 'lutStudio.match.discard')}
+        <Button className={SECONDARY_BUTTON} onClick={closeLutMatching}>
+          {t('lutStudio.match.discard')}
         </Button>
       </div>
-      {isAdded ? (
-        <Text variant={TextVariants.small}>{t('lutStudio.match.addedNote')}</Text>
-      ) : (
-        <MatchStrip view={view} />
-      )}
+      <MatchStrip view={view} />
     </div>
   );
 }

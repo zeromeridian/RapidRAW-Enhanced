@@ -31,6 +31,7 @@ import {
   DEFAULT_LEFT_PANEL_WIDTH,
   DEFAULT_RIGHT_PANEL_WIDTH,
   getLibraryPanel,
+  LEFT_PANEL_TABS,
   useUIStore,
 } from './store/useUIStore';
 import { useLibraryStore } from './store/useLibraryStore';
@@ -317,12 +318,13 @@ function App() {
   const isPortraitViewport = viewportSize.width > 0 && viewportSize.height > viewportSize.width;
   const isCompactPortrait =
     viewportSize.width > 0 && viewportSize.width <= COMPACT_EDITOR_MAX_WIDTH && isPortraitViewport;
-  // Develop's left panel holds Looks except in compact portrait and on Android (Plan item 49); a Looks tab
-  // open when the window becomes wide gives way to Adjustments.
+  // Develop's left panel holds Looks and History except in compact portrait and on Android (Plan item 49);
+  // one of those tabs open when the window becomes wide gives way to Adjustments.
   const hasDevelopLeftPanel = !isCompactPortrait && !isAndroid;
   useEffect(() => {
     setUI({ hasDevelopLeftPanel });
-    if (hasDevelopLeftPanel && useUIStore.getState().activeRightPanel === Panel.Presets) {
+    const { activeRightPanel } = useUIStore.getState();
+    if (hasDevelopLeftPanel && activeRightPanel && LEFT_PANEL_TABS.includes(activeRightPanel)) {
       setRightPanel(Panel.Adjustments);
     }
   }, [hasDevelopLeftPanel, setRightPanel, setUI]);

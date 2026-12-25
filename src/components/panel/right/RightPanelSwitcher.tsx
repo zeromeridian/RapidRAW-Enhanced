@@ -21,6 +21,7 @@ import { Panel } from '../../ui/AppProperties';
 import { TOOLBAR_ROW } from '../editor/EditorToolbar';
 import { ToolbarDivider } from '../../ui/Toolbar';
 import { useIsTitleBarShown } from '../../../window/TitleBar';
+import { LEFT_PANEL_TABS } from '../../../store/useUIStore';
 
 interface PanelOptions {
   icon: LucideIcon;
@@ -32,8 +33,8 @@ interface RightPanelSwitcherProps {
   activePanel: Panel | null;
   onPanelSelect(id: Panel): void;
   isInstantTransition: boolean;
-  /** Looks is a tab here only without Develop's left panel (compact portrait, Android; Plan item 49). */
-  hasLooksTab: boolean;
+  /** Looks and History are tabs here only without Develop's left panel (compact portrait, Android; Plan item 49). */
+  hasDevelopLeftPanel: boolean;
 }
 
 /** Develop's tools: adjust and frame the photo, grade it, local work, then presets and history (owner's order). */
@@ -75,13 +76,15 @@ export default function RightPanelSwitcher({
   activePanel,
   onPanelSelect,
   isInstantTransition,
-  hasLooksTab,
+  hasDevelopLeftPanel,
 }: RightPanelSwitcherProps) {
   const { t } = useTranslation();
   const allGroups = useIsTitleBarShown() ? editingPanelGroups : panelGroupsWithoutTopBar;
-  const panelGroups = hasLooksTab
+  const panelGroups = hasDevelopLeftPanel
     ? allGroups
-    : allGroups.map((group) => group.filter(({ id }) => id !== Panel.Presets));
+        .map((group) => group.filter(({ id }) => !LEFT_PANEL_TABS.includes(id)))
+        .filter((group) => group.length > 0)
+    : allGroups;
 
   return (
     <LayoutGroup id="right-panel-switcher">

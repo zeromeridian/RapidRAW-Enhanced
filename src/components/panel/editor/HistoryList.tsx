@@ -12,11 +12,20 @@ export const HISTORY_ROW_CLASS = 'text-left px-3 py-2 transition-colors mx-1 my-
 /** Whether the open photo has history to list: more than one step, or a named first one (a copy's "Created from …"). */
 export const hasHistoryToList = (labels: string[]) => labels.length > 1 || Boolean(labels[0]);
 
+interface HistoryListProps {
+  /**
+   * The list scrolls to the shown step whenever it changes (the dropdown and the History tab). In
+   * Develop's left panel it does not, so an edit never moves the column away from the looks.
+   */
+  followsCurrentStep?: boolean;
+}
+
 /**
- * The open photo's history steps, oldest first, the shown one highlighted and the redo steps
- * dimmed; a click goes to that step. The History tab and the Undo/Redo dropdown show it.
+ * The open photo's history steps, newest first as in Lightroom Classic (owner decision 11 of Plan
+ * item 49), the shown one highlighted and the redo steps dimmed; a click goes to that step. The
+ * History tab or section and the Undo/Redo dropdown show it.
  */
-const HistoryList = () => {
+const HistoryList = ({ followsCurrentStep = true }: HistoryListProps) => {
   const { t } = useTranslation();
   const labels = useEditorStore((s) => s.historyLabels);
   const historyIndex = useEditorStore((s) => s.historyIndex);
@@ -24,12 +33,13 @@ const HistoryList = () => {
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!followsCurrentStep) return;
     // Waits a moment, so the dropdown's opening animation has placed the list.
     const timer = setTimeout(() => {
       listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
     }, 10);
     return () => clearTimeout(timer);
-  }, [historyIndex]);
+  }, [followsCurrentStep, historyIndex]);
 
   // Keys go to the editor's shortcuts, not to the clicked step.
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -39,7 +49,9 @@ const HistoryList = () => {
 
   return (
     <div ref={listRef} className="flex flex-col">
-      {labels.map((recordedLabel, i) => {
+      {labels.map((_, row) => {
+        const i = labels.length - 1 - row;
+        const recordedLabel = labels[i];
         const label = historyLabelText(recordedLabel, t);
         const isCurrent = i === historyIndex;
         const isFuture = i > historyIndex;

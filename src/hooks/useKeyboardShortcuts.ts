@@ -9,6 +9,7 @@ import {
   stepBrushSize,
 } from '../components/ui/AppProperties';
 import { toggleLooks } from '../components/panel/right/LooksHeader';
+import { toggleDevelopSection } from '../utils/developLeftPanel';
 import { brushKindForPanel, updateBrushSettings } from '../utils/brushSettings';
 import i18n from 'i18next';
 import {
@@ -681,7 +682,9 @@ export const useKeyboardShortcuts = ({
         shouldFire: (s: ReturnType<typeof getStoreState>) => !!s.editor.selectedImage,
         execute: (e: KeyboardEvent, s: ReturnType<typeof getStoreState>) => {
           e.preventDefault();
-          s.ui.setRightPanel(Panel.History);
+          // The left panel's History section, or the History tab in the compact layout (Plan item 49).
+          if (s.ui.hasDevelopLeftPanel) toggleDevelopSection('history');
+          else s.ui.setRightPanel(Panel.History);
         },
       },
       // Metadata and Export also work in the Library, as the top bar's Info and Export switches (owner 2026-11-27).

@@ -57,8 +57,6 @@ interface LutStudioState {
   lockTone: boolean;
   /** The running match, or how the last one ended (a stopped match leaves nothing). */
   match: 'running' | Exclude<MatchOutcome, { kind: 'stopped' }> | null;
-  /** The last match's suggestion was added as a layer. */
-  isMatchAdded: boolean;
   isExportDialogOpen: boolean;
   /** The LUT Export LUT suggests: the one this project was last exported as in this session, else the one
    *  Edit in LUT Studio opened it from. */
@@ -98,7 +96,6 @@ export const useLutStudioStore = create<LutStudioState>(() => ({
   extraGroup: null,
   lockTone: false,
   match: null,
-  isMatchAdded: false,
   isExportDialogOpen: false,
   exportedAs: null,
   isShowingRange: false,
@@ -502,7 +499,7 @@ let matchRun = 0;
 export function clearLutMatch() {
   if (useLutStudioStore.getState().match === 'running') void api.cancelMatch();
   matchRun++;
-  useLutStudioStore.setState({ match: null, isMatchAdded: false });
+  useLutStudioStore.setState({ match: null });
 }
 
 /** Match References on or off; the point tools, tone range and area views end with it. */
@@ -567,7 +564,7 @@ export async function matchLutReferences() {
   const { project, lockTone } = state;
   if (!project || state.match === 'running') return;
   const run = ++matchRun;
-  useLutStudioStore.setState({ match: 'running', isMatchAdded: false });
+  useLutStudioStore.setState({ match: 'running' });
   try {
     const outcome = await api.matchReferences(project, shownMatchGroup(state), lockTone, activeLutEdit());
     if (run !== matchRun) return;
@@ -579,14 +576,19 @@ export async function matchLutReferences() {
   }
 }
 
-/** Add as Layer: the suggestion becomes an ordinary Grade layer at the end, selected. */
+/** Discard and Add as Layer leave Match References: the reference stills and panel close (owner, 2026-12-24). */
+export function closeLutMatching() {
+  if (useLutStudioStore.getState().isMatching) toggleLutMatching();
+}
+
+/** Add as Layer: the suggestion becomes an ordinary Grade layer at the end, selected in the inspector. */
 export function addLutMatchLayer() {
-  const { project, match, isMatchAdded } = useLutStudioStore.getState();
-  if (!project || match === null || match === 'running' || match.kind !== 'matched' || isMatchAdded) return;
+  const { project, match } = useLutStudioStore.getState();
+  if (!project || match === null || match === 'running' || match.kind !== 'matched') return;
   const added = model.addSuggestion(project, match.group, match.params);
   editLutProject(() => added.project);
   selectLutRow(added.id);
-  useLutStudioStore.setState({ isMatchAdded: true });
+  closeLutMatching();
 }
 
 /**

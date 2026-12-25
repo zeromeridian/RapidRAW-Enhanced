@@ -55,7 +55,7 @@ interface EditorViewProps {
   isResizing: boolean;
   isCompactPortrait: boolean;
   isAndroid: boolean;
-  /** Looks shows in the left panel, not as a right panel tab (Plan item 49; `UIState.hasDevelopLeftPanel`). */
+  /** Looks and History show in the left panel, not as right panel tabs (Plan item 49; `UIState.hasDevelopLeftPanel`). */
   hasDevelopLeftPanel: boolean;
   compactEditorPanelHeight: number;
   compactEditorPanelCollapsedHeight: number;
@@ -296,6 +296,7 @@ export default function EditorView({
           createResizeHandler={createResizeHandler}
           createResizeResetHandler={createResizeResetHandler}
           isResizing={isResizing}
+          onCreateSnapshotCopy={createSnapshotCopy}
           onNavigateToCommunity={handleNavigateToCommunity}
         />
       )}
@@ -339,7 +340,7 @@ export default function EditorView({
                 activePanel={activeRightPanel}
                 onPanelSelect={handleRightPanelSelect}
                 isInstantTransition={isInstantTransition}
-                hasLooksTab={!hasDevelopLeftPanel}
+                hasDevelopLeftPanel={hasDevelopLeftPanel}
               />
             </div>
             <div className="shrink-0 border-t border-surface">{editorBottomBarComponent}</div>
@@ -367,7 +368,7 @@ export default function EditorView({
                       activePanel={activeRightPanel}
                       onPanelSelect={(panel) => panel !== activeRightPanel && handleRightPanelSelect(panel)}
                       isInstantTransition={isInstantTransition}
-                      hasLooksTab={!hasDevelopLeftPanel}
+                      hasDevelopLeftPanel={hasDevelopLeftPanel}
                     />
                   </div>
                   <div className="min-h-0 flex-1">{editorRightPanelContent}</div>
