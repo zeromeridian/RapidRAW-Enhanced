@@ -59,9 +59,12 @@ details are in `RELEASE_NOTES.MD`.
   shared layout. **Hide unavailable buttons** hides buttons that cannot
   act on the selection instead of greying them out.
 - Lightroom-style **Metadata** panel next to the Library grid: file
-  information, camera details, editable author and copyright (also kept
-  in XMP as `dc:creator` / `dc:rights` with XMP sync on), rating and
-  labels, GPS map, and the full EXIF of the active photo.
+  information, camera details, an **IPTC** editor (IPTC Core as in
+  Lightroom Classic: Content, Contact, Image, Status and Copyright, with
+  Caption as EXIF `ImageDescription`, Creator as `Artist`, and Copyright
+  Status), rating and labels, GPS map, and the full EXIF of the active
+  photo. Edits apply to the whole Library selection and are kept in XMP
+  with XMP sync on; IPTC written by Lightroom is read in.
 - Labelled **Info**, **Tagging**, **Export**, and **Develop** switches at the
   top right of the top bar, always shown in Library and Develop, with the
   open panel highlighted. Library: one right panel at a time; Develop opens

@@ -897,10 +897,6 @@
       }
     },
     "metadata": {
-      "author": {
-        "creatorDetails": "Detalles del creador",
-        "title": "Autor y Copyright"
-      },
       "camera": {
         "aperture": "Apertura",
         "focalLength": "Distancia focal",

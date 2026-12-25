@@ -1,12 +1,29 @@
 import { useState, useMemo, useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Check, ChevronDown, ChevronRight, Info, Plus, Star, Tag, X, User } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  Copyright,
+  FileText,
+  Info,
+  MapPin,
+  Plus,
+  Star,
+  Tag,
+  X,
+  User,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Invokes, SelectedImage } from '../../ui/AppProperties';
 import Text from '../../ui/Text';
 import CustomLabelChip from '../../ui/CustomLabelChip';
+import Dropdown from '../../ui/Dropdown';
 import PanelHeader from '../../ui/PanelHeader';
 import KeywordChipLabel from '../../ui/KeywordChipLabel';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
@@ -23,6 +40,14 @@ import { getImageDimensions } from '../../../utils/imageDimensions';
 import { isImageFlagTag } from '../../../utils/imageFlags';
 import { exifFocalLength, exifIsoSpeed, exifText, formatCameraName } from '../../../utils/exifValues';
 import { formatBytes } from '../../../utils/formatBytes';
+import {
+  COPYRIGHT_STATUSES,
+  CopyrightStatus,
+  IPTC_FIELD_KEYS,
+  IPTC_GROUPS,
+  IptcGroup,
+  metadataFieldText,
+} from '../../../utils/iptcFields';
 import {
   USER_TAG_PREFIX,
   formatKeyword,
@@ -171,10 +196,15 @@ function MetadataItem({ label, value }: MetaDataItemProps) {
 interface EditableMetadataItemProps {
   label: string;
   value: string;
+  /** Several lines: Enter saves, Shift+Enter starts a new line. */
+  multiline?: boolean;
   onSave: (val: string) => void;
 }
 
-function EditableMetadataItem({ label, value, onSave }: EditableMetadataItemProps) {
+const FIELD_INPUT_CLASS =
+  'bg-bg-secondary border border-accent rounded-sm px-2 py-0.5 text-xs text-text-primary text-right outline-hidden w-full shadow-sm focus:ring-1 focus:ring-accent/30';
+
+function EditableMetadataItem({ label, value, multiline = false, onSave }: EditableMetadataItemProps) {
   const { t } = useTranslation();
   const [isEditing, setIsEditing] = useState(false);
   const [localValue, setLocalValue] = useState(value || '');
@@ -193,12 +223,79 @@ function EditableMetadataItem({ label, value, onSave }: EditableMetadataItemProp
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') handleSave();
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !(multiline && e.shiftKey)) {
+      e.preventDefault();
+      handleSave();
+    }
     if (e.key === 'Escape') {
       setLocalValue(value || '');
       setIsEditing(false);
     }
+  };
+
+  const inputProps = {
+    autoFocus: true,
+    value: localValue,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setLocalValue(e.target.value),
+    onBlur: handleSave,
+    onKeyDown: handleKeyDown,
+  };
+
+  return (
+    <div
+      className={clsx(
+        'flex justify-between gap-4 compact:gap-2 py-1 px-2 rounded-md',
+        multiline ? 'items-start' : 'items-center',
+      )}
+    >
+      <Text
+        variant={TextVariants.small}
+        color={TextColors.secondary}
+        weight={TextWeights.medium}
+        className={clsx('shrink-0 truncate', multiline && 'mt-1')}
+      >
+        {label}
+      </Text>
+
+      <div className="w-[55%] shrink-0">
+        {isEditing ? (
+          multiline ? (
+            <textarea {...inputProps} className={clsx(FIELD_INPUT_CLASS, 'resize-none')} rows={4} />
+          ) : (
+            <input {...inputProps} type="text" className={FIELD_INPUT_CLASS} />
+          )
+        ) : (
+          <div
+            onClick={() => setIsEditing(true)}
+            className={clsx(
+              'text-xs px-2 py-0.5 min-h-[24px] flex items-center justify-end rounded-sm cursor-text border transition-colors text-right w-full text-text-primary bg-bg-secondary/40 border-surface/50 hover:bg-bg-secondary/80 hover:border-text-tertiary/40',
+              multiline ? 'whitespace-pre-line line-clamp-4 wrap-anywhere' : 'truncate',
+            )}
+            data-tooltip={value ? t('editor.metadata.clickToEdit') : t('editor.metadata.emptyClickToAdd')}
+          >
+            {value}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface CopyrightStatusItemProps {
+  label: string;
+  value: string;
+  onSave: (val: string) => void;
+}
+
+/** Lightroom's Copyright Status: Unknown (no value), Copyrighted or Public Domain. */
+function CopyrightStatusItem({ label, value, onSave }: CopyrightStatusItemProps) {
+  const { t } = useTranslation();
+  const current = COPYRIGHT_STATUSES.find((status) => status === value) ?? CopyrightStatus.Unknown;
+  const statusLabels: Record<CopyrightStatus, string> = {
+    [CopyrightStatus.Unknown]: t('editor.metadata.copyrightStatus.unknown'),
+    [CopyrightStatus.Copyrighted]: t('editor.metadata.copyrightStatus.copyrighted'),
+    [CopyrightStatus.PublicDomain]: t('editor.metadata.copyrightStatus.publicDomain'),
   };
 
   return (
@@ -211,38 +308,64 @@ function EditableMetadataItem({ label, value, onSave }: EditableMetadataItemProp
       >
         {label}
       </Text>
-
-      <div className="w-[55%] shrink-0">
-        {isEditing ? (
-          <input
-            autoFocus
-            type="text"
-            value={localValue}
-            onChange={(e) => setLocalValue(e.target.value)}
-            onBlur={handleSave}
-            onKeyDown={handleKeyDown}
-            className="bg-bg-secondary border border-accent rounded-sm px-2 py-0.5 text-xs text-text-primary text-right outline-hidden w-full shadow-sm focus:ring-1 focus:ring-accent/30"
-          />
-        ) : (
-          <div
-            onClick={() => setIsEditing(true)}
-            className="text-xs px-2 py-0.5 min-h-[24px] flex items-center justify-end rounded-sm cursor-text border transition-colors text-right truncate w-full text-text-primary bg-bg-secondary/40 border-surface/50 hover:bg-bg-secondary/80 hover:border-text-tertiary/40"
-            data-tooltip={value ? t('editor.metadata.clickToEdit') : t('editor.metadata.emptyClickToAdd')}
-          >
-            {value}
-          </div>
-        )}
-      </div>
+      <Dropdown
+        className="w-[55%] shrink-0"
+        triggerClassName="bg-bg-secondary/40 h-7 compact:h-6 px-2"
+        onChange={(status) => status !== current && onSave(status)}
+        options={COPYRIGHT_STATUSES.map((status) => ({ label: statusLabels[status], value: status }))}
+        value={current}
+      />
     </div>
   );
 }
 
-const EDITABLE_FIELDS = [
-  { key: 'ImageDescription', label: 'title' },
-  { key: 'Artist', label: 'author' },
-  { key: 'Copyright', label: 'copyright' },
-  { key: 'UserComment', label: 'comments' },
-];
+interface MetadataCardProps {
+  icon: ReactNode;
+  title: string;
+  isExpanded: boolean;
+  onToggle(): void;
+  bodyClassName: string;
+  children: ReactNode;
+}
+
+/** A card of the panel that folds open from its title row. */
+function MetadataCard({ icon, title, isExpanded, onToggle, bodyClassName, children }: MetadataCardProps) {
+  return (
+    <div className="bg-surface rounded-xl overflow-hidden">
+      <button
+        onClick={onToggle}
+        className="w-full flex items-center justify-between p-3 compact:p-2 hover:bg-card-active transition-colors"
+      >
+        <Text as="span" variant={TextVariants.label} color={TextColors.primary} className="flex items-center gap-2">
+          {icon} {title}
+        </Text>
+        <Text color={TextColors.secondary}>{isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</Text>
+      </button>
+
+      <AnimatePresence initial={false}>
+        {isExpanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+            className="overflow-hidden"
+          >
+            <div className={clsx('pt-2 border-t border-surface/50 flex flex-col', bodyClassName)}>{children}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+const IPTC_GROUP_ICONS: Record<IptcGroup, LucideIcon> = {
+  [IptcGroup.Content]: FileText,
+  [IptcGroup.Contact]: User,
+  [IptcGroup.Image]: MapPin,
+  [IptcGroup.Status]: ClipboardList,
+  [IptcGroup.Copyright]: Copyright,
+};
 
 const KEY_CAMERA_SETTINGS_MAP: CameraSettings = {
   FNumber: {
@@ -280,7 +403,7 @@ interface MetadataPanelProps {
 export default function MetadataPanel({ onClose }: MetadataPanelProps) {
   const { t } = useTranslation();
   const [isOrganizationExpanded, setIsOrganizationExpanded] = useState(false);
-  const [isAuthorExpanded, setIsAuthorExpanded] = useState(false);
+  const [expandedIptcGroups, setExpandedIptcGroups] = useState<ReadonlySet<IptcGroup>>(new Set());
   const [tagInputValue, setTagInputValue] = useState('');
   const [isTagInputFocused, setIsTagInputFocused] = useState(false);
   const editorImage = useEditorStore((s) => s.selectedImage);
@@ -385,7 +508,7 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
       }
     }
 
-    const handledKeys = [...cameraGridKeys, 'Make', 'Model', 'LensModel', ...EDITABLE_FIELDS.map((f) => f.key)];
+    const handledKeys = [...cameraGridKeys, 'Make', 'Model', 'LensModel', ...IPTC_FIELD_KEYS];
     const otherExifEntries = Object.entries(exif)
       .filter(([key]) => !handledKeys.includes(key))
       .sort(([keyA], [keyB]) => keyA.localeCompare(keyB));
@@ -588,55 +711,45 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
 
             <div>
               <Text variant={TextVariants.heading} className="mb-3 compact:mb-1.5 compact:text-sm">
-                {t('editor.metadata.author.title')}
+                {t('editor.metadata.iptc.title')}
               </Text>
-              <div className="bg-surface rounded-xl overflow-hidden">
-                <button
-                  onClick={() => setIsAuthorExpanded(!isAuthorExpanded)}
-                  className="w-full flex items-center justify-between p-3 compact:p-2 hover:bg-card-active transition-colors"
-                >
-                  <Text
-                    as="span"
-                    variant={TextVariants.label}
-                    color={TextColors.primary}
-                    className="flex items-center gap-2"
-                  >
-                    <User size={16} /> {t('editor.metadata.author.creatorDetails')}
-                  </Text>
-                  <Text color={TextColors.secondary}>
-                    {isAuthorExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  </Text>
-                </button>
-
-                <AnimatePresence initial={false}>
-                  {isAuthorExpanded && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
-                      className="overflow-hidden"
+              <div className="flex flex-col gap-2">
+                {IPTC_GROUPS.map(({ group, fields }) => {
+                  const GroupIcon = IPTC_GROUP_ICONS[group];
+                  return (
+                    <MetadataCard
+                      key={group}
+                      icon={<GroupIcon size={16} />}
+                      title={t(`editor.metadata.iptc.groups.${group}`)}
+                      isExpanded={expandedIptcGroups.has(group)}
+                      onToggle={() =>
+                        setExpandedIptcGroups((expanded) => {
+                          const next = new Set(expanded);
+                          if (!next.delete(group)) next.add(group);
+                          return next;
+                        })
+                      }
+                      bodyClassName="px-2 pb-3 gap-0.5"
                     >
-                      <div className="px-2 pb-3 pt-2 border-t border-surface/50 flex flex-col gap-0.5">
-                        {EDITABLE_FIELDS.map((field) => {
-                          const rawValue = (selectedImage?.exif?.[field.key] as string) || '';
-                          const cleanValue = rawValue.replace(/^"|"$/g, '').trim();
-                          const displayValue = cleanValue.toLowerCase() === 'default' ? '' : cleanValue;
-                          return (
-                            <EditableMetadataItem
-                              key={field.key}
-                              label={t(`editor.metadata.fields.${field.label}`)}
-                              value={displayValue}
-                              onSave={(newVal) => {
-                                handleUpdateExif(targetPaths, { [field.key]: newVal });
-                              }}
-                            />
-                          );
-                        })}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                      {fields.map((field) => {
+                        const label = t(`editor.metadata.fields.${field.label}`);
+                        const value = metadataFieldText(selectedImage.exif, field.key);
+                        const onSave = (newValue: string) => handleUpdateExif(targetPaths, { [field.key]: newValue });
+                        return field.input === 'copyrightStatus' ? (
+                          <CopyrightStatusItem key={field.key} label={label} value={value} onSave={onSave} />
+                        ) : (
+                          <EditableMetadataItem
+                            key={field.key}
+                            label={label}
+                            multiline={field.input === 'lines'}
+                            value={value}
+                            onSave={onSave}
+                          />
+                        );
+                      })}
+                    </MetadataCard>
+                  );
+                })}
               </div>
             </div>
 
@@ -644,193 +757,168 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
               <Text variant={TextVariants.heading} className="mb-3 compact:mb-1.5 compact:text-sm">
                 {t('editor.metadata.organization.title')}
               </Text>
-              <div className="bg-surface rounded-xl overflow-hidden">
-                <button
-                  onClick={() => setIsOrganizationExpanded(!isOrganizationExpanded)}
-                  className="w-full flex items-center justify-between p-3 compact:p-2 hover:bg-card-active transition-colors"
-                >
+              <MetadataCard
+                icon={<Tag size={16} />}
+                title={t('editor.metadata.organization.ratingLabels')}
+                isExpanded={isOrganizationExpanded}
+                onToggle={() => setIsOrganizationExpanded(!isOrganizationExpanded)}
+                bodyClassName="px-4 compact:px-3 pb-4 compact:pb-2.5 gap-4 compact:gap-2"
+              >
+                <div>
                   <Text
-                    as="span"
-                    variant={TextVariants.label}
+                    variant={TextVariants.small}
                     color={TextColors.primary}
-                    className="flex items-center gap-2"
+                    weight={TextWeights.semibold}
+                    className="uppercase tracking-wider mb-2 block"
                   >
-                    <Tag size={16} /> {t('editor.metadata.organization.ratingLabels')}
+                    {t('editor.metadata.organization.rating')}
                   </Text>
-                  <Text color={TextColors.secondary}>
-                    {isOrganizationExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  </Text>
-                </button>
-
-                <AnimatePresence initial={false}>
-                  {isOrganizationExpanded && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
-                      className="overflow-hidden"
-                    >
-                      <div className="px-4 compact:px-3 pb-4 compact:pb-2.5 pt-2 border-t border-surface/50 flex flex-col gap-4 compact:gap-2">
-                        <div>
-                          <Text
-                            variant={TextVariants.small}
-                            color={TextColors.primary}
-                            weight={TextWeights.semibold}
-                            className="uppercase tracking-wider mb-2 block"
-                          >
-                            {t('editor.metadata.organization.rating')}
-                          </Text>
-                          <div className="flex items-center gap-2">
-                            {[1, 2, 3, 4, 5].map((star) => (
-                              <button
-                                key={star}
-                                onClick={() => handleRate(star, targetPaths)}
-                                className="focus:outline-hidden transition-transform active:scale-95 hover:scale-110"
-                              >
-                                <Star
-                                  size={20}
-                                  className={clsx(
-                                    'transition-colors duration-200',
-                                    star <= rating
-                                      ? 'fill-accent text-accent'
-                                      : 'fill-transparent text-text-secondary hover:text-text-primary',
-                                  )}
-                                />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        <div>
-                          <Text
-                            variant={TextVariants.small}
-                            color={TextColors.primary}
-                            weight={TextWeights.semibold}
-                            className="uppercase tracking-wider mb-2 block"
-                          >
-                            {t('editor.metadata.organization.colorLabel')}
-                          </Text>
-                          <div className="flex flex-wrap gap-2">
-                            <button
-                              onClick={() => handleSetColorLabel(null, targetPaths)}
-                              className={clsx(
-                                'w-5 h-5 rounded-full flex items-center justify-center transition-all hover:scale-110',
-                                colorLabel === null
-                                  ? 'ring-2 ring-text-secondary ring-offset-1 ring-offset-bg-primary'
-                                  : 'opacity-50 hover:opacity-100 hover:ring-2 hover:ring-text-secondary/20',
-                              )}
-                              data-tooltip={t('editor.metadata.organization.none')}
-                            >
-                              <X size={12} className="text-text-tertiary" />
-                            </button>
-                            {colorLabels.slots.map(({ slot, color, name }) => (
-                              <button
-                                key={slot}
-                                onClick={() => handleSetColorLabel(slot, targetPaths)}
-                                className={clsx(
-                                  'w-5 h-5 rounded-full transition-all hover:scale-110',
-                                  colorLabel?.slot === slot
-                                    ? 'ring-2 ring-white ring-offset-1 ring-offset-bg-primary'
-                                    : 'hover:ring-2 hover:ring-white/20',
-                                )}
-                                style={{ backgroundColor: color }}
-                                data-tooltip={name}
-                              >
-                                {colorLabel?.slot === slot && <Check size={12} className="text-black/50 mx-auto" />}
-                              </button>
-                            ))}
-                            {colorLabel && colorLabel.slot === null && (
-                              <CustomLabelChip
-                                label={colorLabel}
-                                className="w-5 h-5 ring-2 ring-white ring-offset-1 ring-offset-bg-primary"
-                              />
-                            )}
-                          </div>
-                        </div>
-                        <div>
-                          <Text
-                            variant={TextVariants.small}
-                            color={TextColors.primary}
-                            weight={TextWeights.semibold}
-                            className="uppercase tracking-wider mb-2 block"
-                          >
-                            {t('editor.metadata.organization.tags')}
-                          </Text>
-                          <div className="flex flex-wrap gap-1 mb-2">
-                            <AnimatePresence>
-                              {currentTags.length > 0 ? (
-                                currentTags.map((tagItem) => (
-                                  <motion.div
-                                    key={tagItem.tag}
-                                    layout
-                                    initial={{ opacity: 0, scale: 0.8 }}
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    exit={{ opacity: 0, scale: 0.8 }}
-                                    className="flex items-center gap-1 bg-bg-primary px-2 py-1 rounded-md group cursor-pointer border border-surface hover:border-text-tertiary/50 transition-colors"
-                                    onClick={() => handleRemoveTag(tagItem)}
-                                  >
-                                    <Text
-                                      as="span"
-                                      variant={TextVariants.small}
-                                      color={TextColors.primary}
-                                      weight={TextWeights.medium}
-                                    >
-                                      <KeywordChipLabel tag={tagItem.tag} isAi={!tagItem.isUser} />
-                                    </Text>
-                                    <X size={10} className="opacity-50 group-hover:opacity-100" />
-                                  </motion.div>
-                                ))
-                              ) : (
-                                <Text variant={TextVariants.small} className="italic text-text-secondary">
-                                  {t('editor.metadata.organization.noTags')}
-                                </Text>
-                              )}
-                            </AnimatePresence>
-                          </div>
-
-                          <div
-                            className={clsx(
-                              'flex items-center bg-bg-primary border rounded-md px-2 py-1.5 transition-colors',
-                              isTagInputFocused ? 'border-accent' : 'border-surface',
-                            )}
-                          >
-                            <input
-                              type="text"
-                              value={tagInputValue}
-                              onChange={(e) => setTagInputValue(e.target.value)}
-                              onKeyDown={handleTagInputKeyDown}
-                              onFocus={() => setIsTagInputFocused(true)}
-                              onBlur={() => setIsTagInputFocused(false)}
-                              placeholder={t('editor.metadata.organization.addTagPlaceholder')}
-                              className="bg-transparent border-none outline-hidden text-xs w-full text-text-primary placeholder-text-tertiary"
-                            />
-                            <button
-                              onClick={() => handleAddTag(tagInputValue)}
-                              disabled={!tagInputValue.trim()}
-                              className="text-text-secondary hover:text-accent disabled:opacity-30 transition-colors"
-                            >
-                              <Plus size={14} />
-                            </button>
-                          </div>
-                          {keywordSetShortcuts.length > 0 && (
-                            <div className="mt-2 flex flex-wrap gap-1">
-                              {keywordSetShortcuts.map((shortcut) => (
-                                <button
-                                  key={shortcut}
-                                  onClick={() => handleAddTag(shortcut)}
-                                  className="text-xs font-medium bg-bg-secondary hover:bg-card-active text-text-secondary px-1.5 py-0.5 rounded-sm border border-transparent hover:border-border-color transition-all"
-                                >
-                                  {formatKeyword(shortcut)}
-                                </button>
-                              ))}
-                            </div>
+                  <div className="flex items-center gap-2">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        onClick={() => handleRate(star, targetPaths)}
+                        className="focus:outline-hidden transition-transform active:scale-95 hover:scale-110"
+                      >
+                        <Star
+                          size={20}
+                          className={clsx(
+                            'transition-colors duration-200',
+                            star <= rating
+                              ? 'fill-accent text-accent'
+                              : 'fill-transparent text-text-secondary hover:text-text-primary',
                           )}
-                        </div>
-                      </div>
-                    </motion.div>
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <Text
+                    variant={TextVariants.small}
+                    color={TextColors.primary}
+                    weight={TextWeights.semibold}
+                    className="uppercase tracking-wider mb-2 block"
+                  >
+                    {t('editor.metadata.organization.colorLabel')}
+                  </Text>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={() => handleSetColorLabel(null, targetPaths)}
+                      className={clsx(
+                        'w-5 h-5 rounded-full flex items-center justify-center transition-all hover:scale-110',
+                        colorLabel === null
+                          ? 'ring-2 ring-text-secondary ring-offset-1 ring-offset-bg-primary'
+                          : 'opacity-50 hover:opacity-100 hover:ring-2 hover:ring-text-secondary/20',
+                      )}
+                      data-tooltip={t('editor.metadata.organization.none')}
+                    >
+                      <X size={12} className="text-text-tertiary" />
+                    </button>
+                    {colorLabels.slots.map(({ slot, color, name }) => (
+                      <button
+                        key={slot}
+                        onClick={() => handleSetColorLabel(slot, targetPaths)}
+                        className={clsx(
+                          'w-5 h-5 rounded-full transition-all hover:scale-110',
+                          colorLabel?.slot === slot
+                            ? 'ring-2 ring-white ring-offset-1 ring-offset-bg-primary'
+                            : 'hover:ring-2 hover:ring-white/20',
+                        )}
+                        style={{ backgroundColor: color }}
+                        data-tooltip={name}
+                      >
+                        {colorLabel?.slot === slot && <Check size={12} className="text-black/50 mx-auto" />}
+                      </button>
+                    ))}
+                    {colorLabel && colorLabel.slot === null && (
+                      <CustomLabelChip
+                        label={colorLabel}
+                        className="w-5 h-5 ring-2 ring-white ring-offset-1 ring-offset-bg-primary"
+                      />
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <Text
+                    variant={TextVariants.small}
+                    color={TextColors.primary}
+                    weight={TextWeights.semibold}
+                    className="uppercase tracking-wider mb-2 block"
+                  >
+                    {t('editor.metadata.organization.tags')}
+                  </Text>
+                  <div className="flex flex-wrap gap-1 mb-2">
+                    <AnimatePresence>
+                      {currentTags.length > 0 ? (
+                        currentTags.map((tagItem) => (
+                          <motion.div
+                            key={tagItem.tag}
+                            layout
+                            initial={{ opacity: 0, scale: 0.8 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.8 }}
+                            className="flex items-center gap-1 bg-bg-primary px-2 py-1 rounded-md group cursor-pointer border border-surface hover:border-text-tertiary/50 transition-colors"
+                            onClick={() => handleRemoveTag(tagItem)}
+                          >
+                            <Text
+                              as="span"
+                              variant={TextVariants.small}
+                              color={TextColors.primary}
+                              weight={TextWeights.medium}
+                            >
+                              <KeywordChipLabel tag={tagItem.tag} isAi={!tagItem.isUser} />
+                            </Text>
+                            <X size={10} className="opacity-50 group-hover:opacity-100" />
+                          </motion.div>
+                        ))
+                      ) : (
+                        <Text variant={TextVariants.small} className="italic text-text-secondary">
+                          {t('editor.metadata.organization.noTags')}
+                        </Text>
+                      )}
+                    </AnimatePresence>
+                  </div>
+
+                  <div
+                    className={clsx(
+                      'flex items-center bg-bg-primary border rounded-md px-2 py-1.5 transition-colors',
+                      isTagInputFocused ? 'border-accent' : 'border-surface',
+                    )}
+                  >
+                    <input
+                      type="text"
+                      value={tagInputValue}
+                      onChange={(e) => setTagInputValue(e.target.value)}
+                      onKeyDown={handleTagInputKeyDown}
+                      onFocus={() => setIsTagInputFocused(true)}
+                      onBlur={() => setIsTagInputFocused(false)}
+                      placeholder={t('editor.metadata.organization.addTagPlaceholder')}
+                      className="bg-transparent border-none outline-hidden text-xs w-full text-text-primary placeholder-text-tertiary"
+                    />
+                    <button
+                      onClick={() => handleAddTag(tagInputValue)}
+                      disabled={!tagInputValue.trim()}
+                      className="text-text-secondary hover:text-accent disabled:opacity-30 transition-colors"
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
+                  {keywordSetShortcuts.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {keywordSetShortcuts.map((shortcut) => (
+                        <button
+                          key={shortcut}
+                          onClick={() => handleAddTag(shortcut)}
+                          className="text-xs font-medium bg-bg-secondary hover:bg-card-active text-text-secondary px-1.5 py-0.5 rounded-sm border border-transparent hover:border-border-color transition-all"
+                        >
+                          {formatKeyword(shortcut)}
+                        </button>
+                      ))}
+                    </div>
                   )}
-                </AnimatePresence>
-              </div>
+                </div>
+              </MetadataCard>
             </div>
 
             {hasGps && gpsData?.lat && gpsData?.lon && (

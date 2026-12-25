@@ -870,10 +870,6 @@
       }
     },
     "metadata": {
-      "author": {
-        "creatorDetails": "制作者の詳細",
-        "title": "作成者と著作権"
-      },
       "camera": {
         "aperture": "絞り値",
         "focalLength": "焦点距離",

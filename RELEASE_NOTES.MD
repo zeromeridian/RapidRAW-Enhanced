@@ -5,6 +5,27 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.37.0-dev-iptc-editor — 2026-12-25
+
+### Library
+
+- The Metadata panel has a new IPTC section with the IPTC Core fields
+  Lightroom Classic shows, in five groups: Content (headline, caption,
+  subject code, description writer), Contact (creator, job title,
+  address, city, state/province, postal code, country, phone, e-mail,
+  website), Image (date created, genre, scene code, sublocation, city,
+  state/province, country, ISO country code), Status (title, job
+  identifier, instructions, credit line, source) and Copyright (status,
+  notice, rights usage terms, info URL). It replaces the Author &
+  Copyright section.
+- The former "Title" field is now **Caption**, where Lightroom and other
+  programs read it; **Title** is a separate field.
+- With XMP sync on, every field is kept in the photo's XMP, and IPTC
+  that Lightroom wrote is read in. A camera's placeholder description
+  (such as "OLYMPUS DIGITAL CAMERA") is not written as the caption.
+- Caption, address, instructions and usage terms take several lines:
+  Shift+Enter starts a new line, Enter saves.
+
 ## 2.36.2-fix-library-tweaks — 2026-12-25
 
 ### LUT Studio

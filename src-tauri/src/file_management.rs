@@ -680,15 +680,17 @@ mod output_naming_tests {
 
     use super::{
         DC_CREATOR, DC_RIGHTS, DC_SUBJECT, LOCAL_ONLY_ADJUSTMENT_KEYS, LR_HIERARCHICAL_SUBJECT,
-        MONOCHROME_MIX_KEY, XmpFolderRead, apply_preset_adjustments_to_path, apply_xmp_label,
-        collect_preset_batch_folder_paths, compute_thumbnail_cache_hash,
+        MONOCHROME_MIX_KEY, XMP_METADATA_FIELDS, XmpFolderRead, apply_preset_adjustments_to_path,
+        apply_xmp_label, collect_preset_batch_folder_paths, compute_thumbnail_cache_hash,
         delete_files_from_disk_blocking, deletion_stem_for, ensure_transfer_destination_free,
         extract_app_xmp_value, extract_xmp_array, extract_xmp_label, extract_xmp_stack,
         find_all_associated_files, generate_filename_from_template,
         import_rapidraw_sidecars_blocking, is_sidecar_of, names_by_folder, parse_sidecar_filename,
         parse_virtual_path, photo_sidecars, read_xmp_from_folder_blocking,
-        sanitize_filename_suffix, set_app_xmp_value, sync_metadata_from_xmp, sync_metadata_to_xmp,
-        thumbnail_settings_changed, update_exif_fields_for_path,
+        read_xmp_metadata_fields, sanitize_filename_suffix, set_app_xmp_value,
+        set_xmp_metadata_field, sync_metadata_from_xmp, sync_metadata_to_xmp,
+        thumbnail_settings_changed, update_exif_fields_for_path, write_xmp_metadata_fields,
+        xmp_metadata_field,
     };
     use crate::app_settings::AppSettings;
     use crate::image_processing::ImageMetadata;
@@ -1314,6 +1316,132 @@ mod output_naming_tests {
         let xmp = fs::read_to_string(&xmp_path).unwrap();
         assert!(extract_xmp_array(&xmp, DC_CREATOR).is_empty());
         assert_eq!(extract_xmp_array(&xmp, DC_RIGHTS), ["© 2026 Ann"]);
+    }
+
+    /// Plan item 148: IPTC Core goes through XMP like creator and copyright, as Lightroom
+    /// writes it (simple properties, language alternatives, lists, the contact structure).
+    #[test]
+    fn iptc_fields_round_trip_through_xmp_and_clear_only_when_asked() {
+        let folder = tempfile::tempdir().unwrap();
+        let image = folder.path().join("image.jpg");
+        fs::write(&image, []).unwrap();
+        let fields = [
+            ("ImageDescription", "Fox <and> hen"),
+            ("IptcHeadline", "Dawn & dusk"),
+            ("IptcTitle", "Fields"),
+            ("IptcCity", "Zürich"),
+            ("IptcSceneCode", "011100;  011200 ;"),
+            ("IptcCreatorEmail", "ann@example.com"),
+            ("IptcCreatorCity", "Bern"),
+            ("IptcCopyrightStatus", "True"),
+        ];
+        let mut exif: HashMap<String, String> = fields
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect();
+        exif.insert("Make".to_string(), "Canon".to_string());
+        let metadata = ImageMetadata {
+            exif: Some(exif),
+            ..ImageMetadata::default()
+        };
+
+        sync_metadata_to_xmp(&image, &metadata, true);
+        let xmp_path = image.with_extension("xmp");
+        let xmp = fs::read_to_string(&xmp_path).unwrap();
+        assert_eq!(extract_xmp_array(&xmp, "dc:description"), ["Fox <and> hen"]);
+        assert_eq!(
+            extract_xmp_array(&xmp, "Iptc4xmpCore:Scene"),
+            ["011100", "011200"]
+        );
+        assert!(xmp.contains("<photoshop:Headline xmlns:photoshop="));
+        assert!(xmp.contains(r#"rdf:parseType="Resource""#));
+
+        let mut read = ImageMetadata {
+            exif: Some([("Make".to_string(), "Canon".to_string())].into()),
+            ..ImageMetadata::default()
+        };
+        sync_metadata_from_xmp(&image, &mut read, false);
+        let read = read.exif.unwrap();
+        for (key, value) in fields {
+            let expected = if key == "IptcSceneCode" {
+                "011100; 011200"
+            } else {
+                value
+            };
+            assert_eq!(read.get(key).map(String::as_str), Some(expected), "{key}");
+        }
+
+        // Clearing one contact field keeps the structure's others.
+        let sidecar = crate::exif_processing::get_primary_sidecar_path(&image);
+        fs::write(&sidecar, serde_json::to_string(&metadata).unwrap()).unwrap();
+        let cleared: HashMap<String, String> =
+            [("IptcCreatorEmail".to_string(), String::new())].into();
+        update_exif_fields_for_path(&image.to_string_lossy(), &cleared, Some(false));
+        let xmp = fs::read_to_string(&xmp_path).unwrap();
+        assert!(!xmp.contains("CiEmailWork"));
+        assert!(xmp.contains("<Iptc4xmpCore:CiAdrCity>Bern</Iptc4xmpCore:CiAdrCity>"));
+        assert_eq!(xmp.matches("<Iptc4xmpCore:CreatorContactInfo").count(), 1);
+    }
+
+    /// A camera's placeholder `ImageDescription` stays out of the caption; a real one goes in.
+    #[test]
+    fn camera_placeholder_descriptions_are_not_written_as_captions() {
+        for (description, written) in [
+            ("OLYMPUS DIGITAL CAMERA", false),
+            ("  sony dsc ", false),
+            ("KODAK Digital Still Camera", false),
+            ("Harbour at dawn", true),
+        ] {
+            let mut xmp = "<rdf:Description></rdf:Description>".to_string();
+            let exif: HashMap<String, String> =
+                [("ImageDescription".to_string(), description.to_string())].into();
+            write_xmp_metadata_fields(&mut xmp, Some(&exif));
+            assert_eq!(xmp.contains("dc:description"), written, "{description}");
+        }
+    }
+
+    /// Lightroom writes simple IPTC properties and the contact structure as attributes: they are
+    /// read, and a change replaces them instead of adding a second copy.
+    #[test]
+    fn iptc_fields_written_as_attributes_are_read_and_replaced() {
+        let field = |key: &str| {
+            XMP_METADATA_FIELDS
+                .iter()
+                .find(|field| field.key == key)
+                .unwrap()
+        };
+        let mut xmp = concat!(
+            r#"<rdf:Description rdf:about="" photoshop:City="Bern" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/">"#,
+            r#"<Iptc4xmpCore:CreatorContactInfo Iptc4xmpCore:CiAdrCity="Bern" Iptc4xmpCore:CiEmailWork="a@b.ch"/>"#,
+            "</rdf:Description>"
+        )
+        .to_string();
+        let mut exif = HashMap::new();
+        assert!(read_xmp_metadata_fields(&xmp, &mut exif, false));
+        assert_eq!(exif["IptcCity"], "Bern");
+        assert_eq!(exif["IptcCreatorEmail"], "a@b.ch");
+
+        set_xmp_metadata_field(&mut xmp, field("IptcCity"), Some("Thun"));
+        set_xmp_metadata_field(&mut xmp, field("IptcCreatorCity"), Some("Basel"));
+        assert!(!xmp.contains(r#"photoshop:City="Bern""#));
+        assert!(xmp.contains(r#"xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/""#));
+        assert_eq!(
+            xmp_metadata_field(&xmp, field("IptcCity")).as_deref(),
+            Some("Thun")
+        );
+        assert_eq!(
+            xmp_metadata_field(&xmp, field("IptcCreatorCity")).as_deref(),
+            Some("Basel")
+        );
+        assert_eq!(
+            xmp_metadata_field(&xmp, field("IptcCreatorEmail")).as_deref(),
+            Some("a@b.ch")
+        );
+        assert_eq!(xmp.matches("CreatorContactInfo").count(), 2);
+
+        set_xmp_metadata_field(&mut xmp, field("IptcCreatorCity"), None);
+        set_xmp_metadata_field(&mut xmp, field("IptcCreatorEmail"), None);
+        assert!(!xmp.contains("CreatorContactInfo"));
     }
 
     #[test]
@@ -2598,7 +2726,7 @@ pub(crate) fn xmp_sync_for_path(
 
 /// Sets (or, when empty, clears) EXIF fields such as `Artist` in the image's
 /// sidecar, reading the image's EXIF first when the sidecar has none. With
-/// `xmp` (`xmp_sync_mode`) the XMP follows: `XMP_EXIF_FIELDS` are written,
+/// `xmp` (`xmp_sync_mode`) the XMP follows: `XMP_METADATA_FIELDS` are written,
 /// and one cleared here is removed from it too.
 pub(crate) fn update_exif_fields_for_path(
     path: &str,
@@ -2622,14 +2750,13 @@ pub(crate) fn update_exif_fields_for_path(
 
     let (source_path, _) = parse_virtual_path(path);
     let xmp = xmp.filter(|_| !path.contains("?vc="));
-    let cleared: Vec<(&str, XmpArray)> = XMP_EXIF_FIELDS
+    let cleared: Vec<&XmpMetadataField> = XMP_METADATA_FIELDS
         .iter()
-        .filter(|(key, _, _)| {
+        .filter(|field| {
             updates
-                .get(*key)
+                .get(field.key)
                 .is_some_and(|value| value.trim().is_empty())
         })
-        .map(|&(_, property, array)| (property, array))
         .collect();
     // The fields cleared from the XMP after the update wrote it, under the same lock.
     crate::sidecar_store::with_stem_locks(&[&source_path], || {
@@ -2652,8 +2779,8 @@ pub(crate) fn update_exif_fields_for_path(
             && let Some(xmp_path) = resolve_xmp_path(&source_path)
             && let Ok(mut content) = fs::read_to_string(&xmp_path)
         {
-            for &(property, array) in &cleared {
-                set_xmp_array(&mut content, property, None, array, &[]);
+            for field in &cleared {
+                set_xmp_metadata_field(&mut content, field, None);
             }
             let _ = write_metadata_file(&xmp_path, &content);
         }
@@ -8756,12 +8883,133 @@ impl XmpArray {
     }
 }
 
-/// The EXIF fields that are kept in XMP too (owner 2026-11-19, Plan item 64
-/// decision 11): EXIF key, XMP property, its array kind.
-const XMP_EXIF_FIELDS: [(&str, &str, XmpArray); 2] = [
-    ("Artist", DC_CREATOR, XmpArray::Seq),
-    ("Copyright", DC_RIGHTS, XmpArray::Alt),
-];
+const PHOTOSHOP_XMP_NAMESPACE: &str = "http://ns.adobe.com/photoshop/1.0/";
+const IPTC_CORE_XMP_NAMESPACE: &str = "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/";
+const XMP_RIGHTS_NAMESPACE: &str = "http://ns.adobe.com/xap/1.0/rights/";
+const CREATOR_CONTACT_INFO: &str = "Iptc4xmpCore:CreatorContactInfo";
+
+/// How a metadata field is kept in XMP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum XmpFieldKind {
+    /// The one item of an array property (`dc:creator`, `dc:rights`).
+    Array(XmpArray),
+    /// An unordered list (`Iptc4xmpCore:Scene`), held as its items joined by "; ".
+    List,
+    /// A simple property (`photoshop:City`).
+    Text,
+    /// A field of the creator's contact structure (`Iptc4xmpCore:CreatorContactInfo`).
+    Contact,
+}
+
+/// A photo metadata field kept in XMP: its key in the `.tirdata`'s `exif` map, its XMP
+/// property with that property's namespace, and how it is kept.
+struct XmpMetadataField {
+    key: &'static str,
+    property: &'static str,
+    namespace: &'static str,
+    kind: XmpFieldKind,
+}
+
+const fn metadata_field(
+    key: &'static str,
+    property: &'static str,
+    namespace: &'static str,
+    kind: XmpFieldKind,
+) -> XmpMetadataField {
+    XmpMetadataField {
+        key,
+        property,
+        namespace,
+        kind,
+    }
+}
+
+/// The metadata fields kept in XMP too: the EXIF fields with an XMP pair (owner 2026-11-19,
+/// Plan item 64 decision 11; `ImageDescription` is the caption, as MWG and Lightroom map it)
+/// and IPTC Core as Lightroom Classic's IPTC view lists it (Plan item 148). IPTC keys carry an
+/// `Iptc` prefix so they never meet a camera's EXIF tag; exports write only the EXIF tags they
+/// know, so these stay out of exported files. Mirrored by `src/utils/iptcFields.ts`.
+const XMP_METADATA_FIELDS: [XmpMetadataField; 31] = {
+    use XmpFieldKind::{Array, Contact, List, Text};
+    const DC: &str = DC_XMP_NAMESPACE;
+    const PS: &str = PHOTOSHOP_XMP_NAMESPACE;
+    const IPTC: &str = IPTC_CORE_XMP_NAMESPACE;
+    const RIGHTS: &str = XMP_RIGHTS_NAMESPACE;
+    [
+        metadata_field("Artist", DC_CREATOR, DC, Array(XmpArray::Seq)),
+        metadata_field("Copyright", DC_RIGHTS, DC, Array(XmpArray::Alt)),
+        metadata_field(
+            "ImageDescription",
+            "dc:description",
+            DC,
+            Array(XmpArray::Alt),
+        ),
+        metadata_field("IptcHeadline", "photoshop:Headline", PS, Text),
+        metadata_field("IptcSubjectCode", "Iptc4xmpCore:SubjectCode", IPTC, List),
+        metadata_field("IptcCaptionWriter", "photoshop:CaptionWriter", PS, Text),
+        metadata_field("IptcJobTitle", "photoshop:AuthorsPosition", PS, Text),
+        metadata_field(
+            "IptcCreatorAddress",
+            "Iptc4xmpCore:CiAdrExtadr",
+            IPTC,
+            Contact,
+        ),
+        metadata_field("IptcCreatorCity", "Iptc4xmpCore:CiAdrCity", IPTC, Contact),
+        metadata_field(
+            "IptcCreatorRegion",
+            "Iptc4xmpCore:CiAdrRegion",
+            IPTC,
+            Contact,
+        ),
+        metadata_field(
+            "IptcCreatorPostalCode",
+            "Iptc4xmpCore:CiAdrPcode",
+            IPTC,
+            Contact,
+        ),
+        metadata_field(
+            "IptcCreatorCountry",
+            "Iptc4xmpCore:CiAdrCtry",
+            IPTC,
+            Contact,
+        ),
+        metadata_field("IptcCreatorPhone", "Iptc4xmpCore:CiTelWork", IPTC, Contact),
+        metadata_field(
+            "IptcCreatorEmail",
+            "Iptc4xmpCore:CiEmailWork",
+            IPTC,
+            Contact,
+        ),
+        metadata_field(
+            "IptcCreatorWebsite",
+            "Iptc4xmpCore:CiUrlWork",
+            IPTC,
+            Contact,
+        ),
+        metadata_field("IptcDateCreated", "photoshop:DateCreated", PS, Text),
+        metadata_field("IptcGenre", "Iptc4xmpCore:IntellectualGenre", IPTC, Text),
+        metadata_field("IptcSceneCode", "Iptc4xmpCore:Scene", IPTC, List),
+        metadata_field("IptcSublocation", "Iptc4xmpCore:Location", IPTC, Text),
+        metadata_field("IptcCity", "photoshop:City", PS, Text),
+        metadata_field("IptcState", "photoshop:State", PS, Text),
+        metadata_field("IptcCountry", "photoshop:Country", PS, Text),
+        metadata_field("IptcCountryCode", "Iptc4xmpCore:CountryCode", IPTC, Text),
+        metadata_field("IptcTitle", "dc:title", DC, Array(XmpArray::Alt)),
+        metadata_field("IptcJobId", "photoshop:TransmissionReference", PS, Text),
+        metadata_field("IptcInstructions", "photoshop:Instructions", PS, Text),
+        metadata_field("IptcCreditLine", "photoshop:Credit", PS, Text),
+        metadata_field("IptcSource", "photoshop:Source", PS, Text),
+        // Empty is Unknown, `True` Copyrighted, `False` Public Domain.
+        metadata_field("IptcCopyrightStatus", "xmpRights:Marked", RIGHTS, Text),
+        metadata_field(
+            "IptcUsageTerms",
+            "xmpRights:UsageTerms",
+            RIGHTS,
+            Array(XmpArray::Alt),
+        ),
+        metadata_field("IptcCopyrightUrl", "xmpRights:WebStatement", RIGHTS, Text),
+    ]
+};
 
 /// Reads the items of an XMP array property (`rdf:Bag`, `rdf:Seq` or `rdf:Alt`) such as `dc:subject`.
 fn extract_xmp_array(content: &str, property: &str) -> Vec<String> {
@@ -8828,39 +9076,150 @@ fn set_xmp_array(
     }
 }
 
-/// Writes the `XMP_EXIF_FIELDS` that `exif` holds (non-empty) into `content`;
-/// a field it lacks is left as it is, so a creator only Lightroom wrote stays.
-fn write_xmp_exif_fields(content: &mut String, exif: Option<&HashMap<String, String>>) {
-    for (key, property, array) in XMP_EXIF_FIELDS {
-        if let Some(value) = exif
-            .and_then(|exif| exif.get(key))
-            .map(|value| value.trim())
-            .filter(|value| !value.is_empty())
-        {
+/// The non-empty items of an `XmpFieldKind::List` value ("011100; 011200").
+fn list_items(value: &str) -> Vec<String> {
+    value
+        .split(';')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The field's value in `content`, when it has a non-empty one.
+fn xmp_metadata_field(content: &str, field: &XmpMetadataField) -> Option<String> {
+    // Most photos lack most fields: skip the parsing then.
+    if !content.contains(field.property) {
+        return None;
+    }
+    let value = match field.kind {
+        XmpFieldKind::Array(_) => extract_xmp_array(content, field.property)
+            .into_iter()
+            .map(|value| value.trim().to_string())
+            .find(|value| !value.is_empty())?,
+        XmpFieldKind::List => {
+            list_items(&extract_xmp_array(content, field.property).join(";")).join("; ")
+        }
+        XmpFieldKind::Text | XmpFieldKind::Contact => extract_xmp_text(content, field.property)?
+            .trim()
+            .to_string(),
+    };
+    (!value.is_empty()).then_some(value)
+}
+
+/// Writes `value` into the field in `content`, or removes the field with `None`.
+fn set_xmp_metadata_field(content: &mut String, field: &XmpMetadataField, value: Option<&str>) {
+    match field.kind {
+        XmpFieldKind::Array(array) => {
+            let items: Vec<String> = value.map(str::to_string).into_iter().collect();
             set_xmp_array(
                 content,
-                property,
-                Some(DC_XMP_NAMESPACE),
+                field.property,
+                Some(field.namespace),
                 array,
-                &[value.to_string()],
+                &items,
             );
+        }
+        XmpFieldKind::List => {
+            let items = value.map(list_items).unwrap_or_default();
+            set_xmp_array(
+                content,
+                field.property,
+                Some(field.namespace),
+                XmpArray::Bag,
+                &items,
+            );
+        }
+        XmpFieldKind::Text => set_xmp_text(content, field.property, field.namespace, value),
+        XmpFieldKind::Contact => set_xmp_contact_field(content, field.property, value),
+    }
+}
+
+/// Sets (or, with `None`, removes) one field of the creator's contact structure, rebuilt as
+/// an element with the fields it already held, whether Lightroom wrote them as attributes or
+/// as elements; it is removed once it holds none.
+fn set_xmp_contact_field(content: &mut String, property: &str, value: Option<&str>) {
+    let fields: Vec<(&str, String)> = XMP_METADATA_FIELDS
+        .iter()
+        .filter(|field| field.kind == XmpFieldKind::Contact)
+        .filter_map(|field| {
+            let held = if field.property == property {
+                value.map(str::to_string)
+            } else {
+                extract_xmp_text(content, field.property)
+            };
+            held.map(|held| held.trim().to_string())
+                .filter(|held| !held.is_empty())
+                .map(|held| (field.property, held))
+        })
+        .collect();
+    let existing = Regex::new(&format!(
+        r#"(?s)\s*<{CREATOR_CONTACT_INFO}(?:\s+[\w:.-]+\s*=\s*"[^"]*")*\s*(?:/>|>.*?</{CREATOR_CONTACT_INFO}>)"#
+    ))
+    .unwrap();
+    *content = existing.replace_all(content, "").to_string();
+    if fields.is_empty() {
+        return;
+    }
+    if let Some(last_index) = content.rfind("</rdf:Description>") {
+        let mut node = format!(
+            " <{CREATOR_CONTACT_INFO} xmlns:Iptc4xmpCore=\"{IPTC_CORE_XMP_NAMESPACE}\" rdf:parseType=\"Resource\">\n"
+        );
+        for (field, held) in fields {
+            node.push_str(&format!(
+                "    <{field}>{}</{field}>\n",
+                escape_xmp_text(&held)
+            ));
+        }
+        node.push_str(&format!("   </{CREATOR_CONTACT_INFO}>\n"));
+        content.insert_str(last_index, &node);
+    }
+}
+
+/// Whether an EXIF `ImageDescription` is the text a camera puts there for every photo
+/// ("OLYMPUS DIGITAL CAMERA", "SONY DSC"), not a caption.
+fn is_camera_placeholder_description(description: &str) -> bool {
+    let description = description.trim().to_ascii_uppercase();
+    description.ends_with("DIGITAL CAMERA")
+        || description.ends_with("STILL CAMERA")
+        || matches!(description.as_str(), "SONY DSC" | "DCIM" | "DEFAULT")
+}
+
+/// Writes the `XMP_METADATA_FIELDS` that `exif` holds (non-empty) into `content`;
+/// a field it lacks is left as it is, so a creator only Lightroom wrote stays. A camera's
+/// placeholder description never becomes the caption.
+fn write_xmp_metadata_fields(content: &mut String, exif: Option<&HashMap<String, String>>) {
+    let Some(exif) = exif else {
+        return;
+    };
+    for field in &XMP_METADATA_FIELDS {
+        if let Some(value) = exif
+            .get(field.key)
+            .map(|value| value.trim())
+            .filter(|value| !value.is_empty())
+            .filter(|value| {
+                field.key != "ImageDescription" || !is_camera_placeholder_description(value)
+            })
+        {
+            set_xmp_metadata_field(content, field, Some(value));
         }
     }
 }
 
-/// Reads the `XMP_EXIF_FIELDS` of `content` into `exif`: each one `exif` lacks,
+/// Reads the `XMP_METADATA_FIELDS` of `content` into `exif`: each one `exif` lacks,
 /// or every one with `force`. Returns whether anything changed.
-fn read_xmp_exif_fields(content: &str, exif: &mut HashMap<String, String>, force: bool) -> bool {
+fn read_xmp_metadata_fields(
+    content: &str,
+    exif: &mut HashMap<String, String>,
+    force: bool,
+) -> bool {
     let mut changed = false;
-    for (key, property, _) in XMP_EXIF_FIELDS {
-        if let Some(value) = extract_xmp_array(content, property)
-            .into_iter()
-            .map(|value| value.trim().to_string())
-            .find(|value| !value.is_empty())
-            && (force || !exif.contains_key(key))
-            && exif.get(key) != Some(&value)
+    for field in &XMP_METADATA_FIELDS {
+        if let Some(value) = xmp_metadata_field(content, field)
+            && (force || !exif.contains_key(field.key))
+            && exif.get(field.key) != Some(&value)
         {
-            exif.insert(key.to_string(), value);
+            exif.insert(field.key.to_string(), value);
             changed = true;
         }
     }
@@ -8980,20 +9339,28 @@ fn unescape_xmp_text(value: &str) -> String {
 }
 
 fn set_app_xmp_value(content: &mut String, field: &str, value: Option<&str>) {
-    let attribute = Regex::new(&format!(r#"\s*rr:{field}\s*=\s*"[^"]*""#)).unwrap();
+    set_xmp_text(content, &format!("rr:{field}"), APP_XMP_NAMESPACE, value);
+}
+
+/// Replaces, adds or (with `None`) removes a simple XMP property such as `photoshop:City`,
+/// whether it was written as an attribute or an element; a value is written as an element
+/// declaring the property's `namespace`.
+fn set_xmp_text(content: &mut String, property: &str, namespace: &str, value: Option<&str>) {
+    let name = regex::escape(property);
+    let attribute = Regex::new(&format!(r#"\s*{name}\s*=\s*"[^"]*""#)).unwrap();
     *content = attribute.replace_all(content, "").to_string();
 
-    let element = Regex::new(&format!(
-        r#"\s*<rr:{field}(?:\s+[^>]*)?>[^<]*</rr:{field}>"#
-    ))
-    .unwrap();
+    let element = Regex::new(&format!(r#"\s*<{name}(?:\s+[^>]*)?>[^<]*</{name}>"#)).unwrap();
     *content = element.replace_all(content, "").to_string();
 
     if let Some(value) = value
         && let Some(last_index) = content.rfind("</rdf:Description>")
     {
+        let prefix = property
+            .split_once(':')
+            .map_or(property, |(prefix, _)| prefix);
         let node = format!(
-            " <rr:{field} xmlns:rr=\"{APP_XMP_NAMESPACE}\">{}</rr:{field}>\n",
+            " <{property} xmlns:{prefix}=\"{namespace}\">{}</{property}>\n",
             escape_xmp_text(value)
         );
         content.insert_str(last_index, &node);
@@ -9279,7 +9646,7 @@ fn apply_xmp(content: &str, metadata: &mut ImageMetadata, force: bool) -> XmpApp
     // Only into EXIF already read from the image: a map holding just these would
     // count as read (`has_descriptive_exif`) and hide the camera's EXIF.
     if let Some(exif) = metadata.exif.as_mut() {
-        changed |= read_xmp_exif_fields(content, exif, force);
+        changed |= read_xmp_metadata_fields(content, exif, force);
     }
 
     if let Some(name) = extract_xmp_preserved_file_name(content)
@@ -9732,7 +10099,7 @@ pub fn sync_metadata_to_xmp(
             XmpArray::Bag,
             &keywords.hierarchical,
         );
-        write_xmp_exif_fields(&mut content, metadata.exif.as_ref());
+        write_xmp_metadata_fields(&mut content, metadata.exif.as_ref());
         let ai_keywords = serde_json::to_string(&keywords.ai).unwrap_or_default();
         set_app_xmp_value(&mut content, "AiKeywords", Some(&ai_keywords));
 

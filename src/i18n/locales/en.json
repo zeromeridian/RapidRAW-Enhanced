@@ -1139,10 +1139,6 @@
       }
     },
     "metadata": {
-      "author": {
-        "creatorDetails": "Creator Details",
-        "title": "Author & Copyright"
-      },
       "camera": {
         "aperture": "Aperture",
         "focalLength": "Focal Length",
@@ -1155,15 +1151,46 @@
       "clickToEdit": "Click to edit",
       "copied": "Copied",
       "copy": "Copy",
+      "copyrightStatus": {
+        "copyrighted": "Copyrighted",
+        "publicDomain": "Public Domain",
+        "unknown": "Unknown"
+      },
       "emptyClickToAdd": "Empty (Click to add)",
       "extendedExif": {
         "title": "Extended EXIF"
       },
       "fields": {
+        "address": "Address",
         "author": "Author",
+        "caption": "Caption",
+        "captionWriter": "Description Writer",
+        "city": "City",
         "comments": "Comments",
         "copyright": "Copyright",
-        "title": "Title"
+        "copyrightStatus": "Copyright Status",
+        "copyrightUrl": "Copyright Info URL",
+        "country": "Country",
+        "countryCode": "ISO Country Code",
+        "creator": "Creator",
+        "creditLine": "Credit Line",
+        "dateCreated": "Date Created",
+        "email": "E-Mail",
+        "genre": "Intellectual Genre",
+        "headline": "Headline",
+        "instructions": "Instructions",
+        "jobId": "Job Identifier",
+        "jobTitle": "Job Title",
+        "phone": "Phone",
+        "postalCode": "Postal Code",
+        "sceneCode": "IPTC Scene Code",
+        "source": "Source",
+        "state": "State / Province",
+        "subjectCode": "IPTC Subject Code",
+        "sublocation": "Sublocation",
+        "title": "Title",
+        "usageTerms": "Rights Usage Terms",
+        "website": "Website"
       },
       "fileInfo": {
         "dimensions": "{{width}} × {{height}} px • {{megapixels}} MP",
@@ -1180,6 +1207,16 @@
         "latitude": "Latitude",
         "longitude": "Longitude",
         "title": "GPS Location"
+      },
+      "iptc": {
+        "groups": {
+          "contact": "Contact",
+          "content": "Content",
+          "copyright": "Copyright",
+          "image": "Image",
+          "status": "Status"
+        },
+        "title": "IPTC"
       },
       "organization": {
         "addTagPlaceholder": "Add keyword…",
