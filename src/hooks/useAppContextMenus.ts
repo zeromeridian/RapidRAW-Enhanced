@@ -97,13 +97,13 @@ import { useEditorActions } from './useEditorActions';
 import {
   canRefinePhotos,
   getActionPaths,
-  moveImageToStackTop,
+  moveImagesToStackTop,
   saveImageStacks,
   stackImages,
   useLibraryActions,
 } from './useLibraryActions';
 import { aiBaseTools, PhotoCommand, usePhotoCommands } from './usePhotoCommands';
-import { findImageStack, findToggleTargetStack, toggleImageStacks } from '../utils/imageStacks';
+import { canMoveImagesToTopOfStacks, findToggleTargetStack, toggleImageStacks } from '../utils/imageStacks';
 import { isCollectionView, isPathWithin } from '../utils/libraryViews';
 import type { PhotoMenuOptionSource } from '../utils/menuBar';
 import { getRejectedPathsForLoadedFolder, isImageFlagTag } from '../utils/imageFlags';
@@ -702,7 +702,6 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       const denoiseLabel = t('contextMenus.thumbnail.denoise', { count: selectionCount });
       const mergeLabel = t('contextMenus.editor.mergeHdr');
       const imageStacks = appSettings?.imageStacks || [];
-      const targetStack = findImageStack(imageStacks, path);
       const toggleTargetStack = findToggleTargetStack(imageStacks, finalSelection, path);
 
       const handleStackSelected = () => {
@@ -712,7 +711,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
 
       const handleToggleStack = () => saveImageStacks((stacks) => toggleImageStacks(stacks, finalSelection, path));
 
-      const handleMoveToTopOfStack = () => moveImageToStackTop(path);
+      const handleMoveToTopOfStack = () => moveImagesToStackTop(finalSelection, path);
 
       // Mark as Up-to-Date: offered for the selected photos of a published album's Modified section.
       const modified = getModifiedPublishedPaths(finalSelection);
@@ -829,7 +828,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
             {
               label: t('contextMenus.thumbnail.moveToTopOfStack'),
               icon: Star,
-              disabled: !targetStack || targetStack.coverPath === path,
+              disabled: !canMoveImagesToTopOfStacks(imageStacks, finalSelection),
               onClick: handleMoveToTopOfStack,
             },
             photoCommandOption('unstack', finalSelection, { label: t('contextMenus.thumbnail.unstack'), icon: Layers }),

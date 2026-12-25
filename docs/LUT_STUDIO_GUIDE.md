@@ -194,6 +194,7 @@ resets from its right-click menu.
 
 | Section | Control | Range (default) |
 |---|---|---|
+| **Monochrome** | Off / On, with R / G / B weight | 0–1 (0.30 / 0.59 / 0.11) |
 | **Light** | Exposure | −5 to +5 stops (0) |
 | | Contrast | −100 to +100 (0) |
 | | Gain (linear) R / G / B | 0–2 (1) |
@@ -204,7 +205,6 @@ resets from its right-click menu.
 | **Split tone** | Shadow hue / Highlight hue | 0–360° (220 / 40) |
 | | Shadow amount / Highlight amount | 0–100 (0) |
 | | Balance | −100 to +100 (0): where shadows end and highlights begin |
-| **Monochrome** | Off / On, with R / G / B weight | 0–1 (0.30 / 0.59 / 0.11) |
 | **Curves** | luma, R, G, B | points 0–255 |
 
 ## Point edits

@@ -27,6 +27,8 @@ export interface LastImportSettings {
   organizeByDate: boolean;
   dateFolderFormat: string;
   filenameTemplate: string;
+  /** The saved file name template picked for it, so the editor shows its name; null when none was. */
+  filenameTemplateId: string | null;
   nameClash: ImportNameClash;
   /** Whether a folder or card source lists its subfolders' photos too. */
   includeSubfolders: boolean;
@@ -49,6 +51,7 @@ export const readLastImportSettings = (value: unknown): LastImportSettings => {
     organizeByDate: saved.organizeByDate === true,
     dateFolderFormat: isNonEmptyString(saved.dateFolderFormat) ? saved.dateFolderFormat : DEFAULT_DATE_FOLDER_FORMAT,
     filenameTemplate: isNonEmptyString(saved.filenameTemplate) ? saved.filenameTemplate : DEFAULT_IMPORT_TEMPLATE,
+    filenameTemplateId: isNonEmptyString(saved.filenameTemplateId) ? saved.filenameTemplateId : null,
     nameClash: saved.nameClash === ImportNameClash.Skip ? ImportNameClash.Skip : ImportNameClash.AddSuffix,
     includeSubfolders: saved.includeSubfolders !== false,
     skipDuplicates: saved.skipDuplicates === true,

@@ -1,5 +1,12 @@
 import { useSettingsStore } from '../store/useSettingsStore';
-import { BRUSH_FEATHER_MAX, BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, COMPARE_MODES } from '../components/ui/AppProperties';
+import {
+  BRUSH_FEATHER_MAX,
+  BRUSH_SIZE_MAX,
+  BRUSH_SIZE_MIN,
+  COMPARE_MODES,
+  STACK_TOP_RULES,
+} from '../components/ui/AppProperties';
+import { NAME_ROOT_RULES } from './imageStacks';
 
 const BRUSH_SIZE_RANGE = { min: BRUSH_SIZE_MIN, max: BRUSH_SIZE_MAX } as const;
 const BRUSH_FEATHER_RANGE = { min: 0, max: BRUSH_FEATHER_MAX } as const;
@@ -25,6 +32,11 @@ export const UI_STATE_RANGES = {
   compareSplit: { min: 0, max: 100 },
   /** How many selected photos the Culling view shows side by side (Plan item 124). */
   cullingSlots: { min: 1, max: 12 },
+  /** Stack by Name's last choices (Plan item 103): how many characters, or which separator, ends the root. */
+  stackByNameCharacters: { min: 1, max: 64 },
+  stackByNameSeparator: { min: 1, max: 9 },
+  /** Stack by Capture Time's last time between stacks, in seconds. */
+  captureTimeStackGap: { min: 1, max: 3600 },
 } as const;
 
 /** Entries that hold one of a fixed list of names; add new ones here. */
@@ -35,6 +47,10 @@ export const UI_STATE_CHOICES = {
   presetOrder: ['name', 'custom'],
   /** LUT Studio's readouts in words (the default) or numbers (Plan item 140). */
   lutStudioReadouts: ['words', 'numbers'],
+  /** The stacking dialogs' last choices; Settings → Library's Stack top rule is used until a dialog is. */
+  stackByNameRule: NAME_ROOT_RULES,
+  stackByNameTopRule: STACK_TOP_RULES,
+  captureTimeStackTopRule: STACK_TOP_RULES,
 } as const;
 
 /** Entries that hold a short list of names (recent files, an order), with their longest length; add new ones here. */

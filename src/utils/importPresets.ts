@@ -16,6 +16,11 @@ export interface ImportPreset extends FilenameTemplate {
   copyright: string;
   /** Absent in presets saved before the switch existed, which then leave the dialog's as it is. */
   skipDuplicates?: boolean;
+  /**
+   * The saved file name template the preset's template was picked from, so loading the preset shows
+   * that template by name; absent when none was (or in presets saved before it was kept).
+   */
+  templateId?: string;
 }
 
 /** The Import dialog's fields a preset holds. */
@@ -27,9 +32,11 @@ export interface ImportPresetFields {
   /** One per `{text}`, `{text2}`, `{text3}`. */
   texts: Array<string>;
   skipDuplicates: boolean;
+  /** The saved file name template picked in the editor, or null. */
+  templateId: string | null;
 }
 
-/** A preset with this id and name holding `fields`; `skipDuplicates` only when known. */
+/** A preset with this id and name holding `fields`; `skipDuplicates` and `templateId` only when known. */
 const withFields = (
   { id, name }: { id: string; name: string },
   fields: Omit<ImportPresetFields, 'skipDuplicates'> & { skipDuplicates?: boolean },
@@ -39,6 +46,7 @@ const withFields = (
   creator: fields.creator.trim(),
   copyright: fields.copyright.trim(),
   ...(fields.skipDuplicates === undefined ? {} : { skipDuplicates: fields.skipDuplicates }),
+  ...(fields.templateId ? { templateId: fields.templateId } : {}),
 });
 
 export const createImportPreset = (name: string, fields: ImportPresetFields): ImportPreset =>
@@ -69,6 +77,7 @@ export const applyImportPreset = (
     texts: hasTemplate && preset.texts !== undefined ? normalizeCustomTexts(preset.texts) : current.texts,
     // A switch is never empty, so "clears empty" does not apply to it.
     skipDuplicates: preset.skipDuplicates ?? current.skipDuplicates,
+    templateId: hasTemplate ? (preset.templateId ?? null) : current.templateId,
   };
 };
 
@@ -123,6 +132,7 @@ export const sanitizeImportPresets = (values: unknown, existing: Array<ImportPre
         template: text(candidate.template),
         texts: normalizeCustomTexts(candidate.texts),
         skipDuplicates: typeof candidate.skipDuplicates === 'boolean' ? candidate.skipDuplicates : undefined,
+        templateId: text(candidate.templateId) || null,
       }),
     );
   }

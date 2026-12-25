@@ -188,6 +188,10 @@ then its ThisIsRAW path:
   2026-12-24, `2.35.0`): both leave matching (`closeLutMatching` in
   `useLutStudioStore.ts`), the added layer selected in the inspector, so
   the panel has no "Added as a Layer" state any more (`MatchPanel.tsx`).
+- **Monochrome first in the TIR recipe layer** (owner, 2026-12-25,
+  `2.36.1`): its section sits at the top of `RecipePanel`
+  (`LayerPanels.tsx`), above Light; only the panel order changes, not
+  the recipe's maths or processing order.
 
 ## ThisIsRAW only (not to send back)
 

@@ -24,6 +24,12 @@ interface FilenameTemplateEditorProps {
   /** One per `{text}`, `{text2}`, `{text3}`. */
   customTexts: Array<string>;
   onCustomTextsChange(texts: Array<string>): void;
+  /**
+   * The saved template picked from the bar, when the caller keeps it (an Import Preset holds it);
+   * without it the editor keeps its own.
+   */
+  selectedTemplateId?: string | null;
+  onSelectedTemplateChange?(id: string | null): void;
   /** The template's problems, from a preview. */
   errors?: Array<TemplateError>;
   /** Group labels above their chips, for the narrow Export panel. */
@@ -43,6 +49,8 @@ export default function FilenameTemplateEditor({
   onTemplateChange,
   customTexts,
   onCustomTextsChange,
+  selectedTemplateId,
+  onSelectedTemplateChange,
   errors,
   isNarrow = false,
   autoFocus = false,
@@ -50,7 +58,11 @@ export default function FilenameTemplateEditor({
 }: FilenameTemplateEditorProps) {
   const { t } = useTranslation();
   const { templates, saveTemplates } = useFilenameTemplates();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [ownSelectedId, setOwnSelectedId] = useState<string | null>(null);
+  const isSelectionKept = selectedTemplateId !== undefined;
+  const selectedId = isSelectionKept ? selectedTemplateId : ownSelectedId;
+  const setSelectedId = (id: string | null) =>
+    isSelectionKept ? onSelectedTemplateChange?.(id) : setOwnSelectedId(id);
   const inputRef = useRef<HTMLInputElement>(null);
   const trimmed = template.trim();
   // The template picked from the bar (shown as changed once edited), else a saved template

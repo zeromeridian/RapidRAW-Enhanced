@@ -3545,7 +3545,7 @@
       "pairActsOnBoth": "Collapsed Pair Acts on Both Files",
       "pairActsOnBothDesc": "A pick, reject, rating or color label on a collapsed RAW+JPEG or RAW+HEIF pair (a group, or a stack of files with one name) reaches every file of the pair. Expanded stacks and stacks of several shots still act on one photo.",
       "stackTopRule": "Top of New Stacks",
-      "stackTopRuleDesc": "Which photo Stack by Name and Auto-Stack by Capture Time put on top. Ties keep the grid's order. Each dialog can change it for one run, and Move to Top of Stack changes it later.",
+      "stackTopRuleDesc": "Which photo Stack by Name and Auto-Stack by Capture Time put on top. Ties keep the grid's order. Each dialog remembers the choice you last stacked with, and Move to Top of Stack changes it later.",
       "contextToolbar": "Toolbar per View and Tool",
       "contextToolbarDesc": "Library, Cull, Develop, Crop, Masks and Compare each keep their own bottom toolbar, which switches as you move between them. Customize Toolbar then changes the layout you are in. When off, one layout is used everywhere.",
       "enableContextToolbar": "Use a toolbar per view and tool",

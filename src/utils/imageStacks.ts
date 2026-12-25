@@ -450,6 +450,23 @@ export const moveImageToTopOfStack = (stacks: ImageStack[], stackId: string, ima
       : stack,
   );
 
+// Move to Top of Stack for several photos: each stack holding one of `paths` gets the first of them on top,
+// so `paths` lists the target photo first; a stack already topped by that photo is left out.
+const getStackTopMoves = (stacks: ImageStack[], paths: string[]) => {
+  const moves = new Map<ImageStack, string>();
+  paths.forEach((path) => {
+    const stack = findImageStack(stacks, path);
+    if (stack && !moves.has(stack)) moves.set(stack, path);
+  });
+  return [...moves].filter(([stack, path]) => stack.coverPath !== path);
+};
+
+export const canMoveImagesToTopOfStacks = (stacks: ImageStack[], paths: string[]) =>
+  getStackTopMoves(stacks, paths).length > 0;
+
+export const moveImagesToTopOfStacks = (stacks: ImageStack[], paths: string[]): ImageStack[] =>
+  getStackTopMoves(stacks, paths).reduce((next, [stack, path]) => moveImageToTopOfStack(next, stack.id, path), stacks);
+
 /**
  * Gives the stacks of `stackIds` the order and top photo they had in `previous` (an Undo), as long as they still
  * hold the same photos; any other stack, or one changed since, stays as it is.

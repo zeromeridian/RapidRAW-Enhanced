@@ -9,6 +9,7 @@ import { saveImageStacks } from '../../hooks/useLibraryActions';
 import { addCaptureTimeStacks, planCaptureTimeStacks, selectStackTopPath } from '../../utils/imageStacks';
 import { StackTopRule } from '../ui/AppProperties';
 import StackTopDropdown from '../ui/StackTopDropdown';
+import { currentUiState, rememberUiState } from '../../utils/uiState';
 
 // Lightroom Classic offers 0 s to 1 h between stacks; the slider snaps to these gaps. Capture times are
 // whole seconds, so 1 s is the finest gap that tells bursts apart.
@@ -31,9 +32,12 @@ export default function CaptureTimeStackModal({ isOpen, onClose, targetPaths }: 
   const defaultTopRule = useSettingsStore((state) => state.appSettings?.stackTopRule ?? 'order');
   const [topRule, setTopRule] = useState<StackTopRule>(defaultTopRule);
 
-  // Each opening starts from the setting; a change here is for this run only.
+  // Each opening starts from the choices last stacked with; the top rule from the setting until then.
   useEffect(() => {
-    if (isOpen) setTopRule(defaultTopRule);
+    if (!isOpen) return;
+    const savedGapIndex = STACK_GAP_SECONDS.indexOf(currentUiState('captureTimeStackGap') ?? -1);
+    setGapIndex(savedGapIndex === -1 ? DEFAULT_GAP_INDEX : savedGapIndex);
+    setTopRule(currentUiState('captureTimeStackTopRule') ?? defaultTopRule);
   }, [defaultTopRule, isOpen]);
 
   useEffect(() => {
@@ -74,6 +78,7 @@ export default function CaptureTimeStackModal({ isOpen, onClose, targetPaths }: 
         selectStackTopPath(paths, imagesByPath, topRule),
       ),
     );
+    rememberUiState({ captureTimeStackGap: gapSeconds, captureTimeStackTopRule: topRule });
     onClose();
   }, [gapSeconds, images, imagesByPath, onClose, plan.groups.length, topRule]);
 

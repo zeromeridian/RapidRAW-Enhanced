@@ -128,7 +128,7 @@ export default function AdjustmentTool({
       <div
         className={clsx(
           'group/favorite flex justify-between items-center',
-          showsTitle && 'compact:-mx-1.5 compact:px-1.5 compact:min-h-[18px] compact:bg-subband',
+          showsTitle && 'compact:-mx-1.5 compact:px-1.5 compact:py-1 compact:min-h-7 compact:bg-subband',
           titleClassName,
         )}
       >
@@ -136,7 +136,7 @@ export default function AdjustmentTool({
           {showsTitle && (
             <Text
               variant={TextVariants.heading}
-              className="compact:text-xs compact:uppercase compact:tracking-wide truncate"
+              className="compact:text-sm compact:uppercase compact:tracking-wide truncate"
             >
               {title ?? t(tool.label as ParseKeys)}
             </Text>

@@ -92,8 +92,9 @@ details are in `RELEASE_NOTES.MD`.
   section boxes 70, labels 190); the default for new installs (with
   Compact density), selectable beside Dark, Light and Grey.
   In every theme, panel sections are edge-to-edge boxes split by a
-  dark-over-light divider pair; in Compact, tool headings are grey
-  bands and slider rows are 20 px apart. A section's eye is always shown
+  dark-over-light divider pair; in Compact, tool headings are padded
+  grey bands, one size below the panel titles and one above the slider
+  names. A section's eye is always shown
   at the left of its heading, dimmed while on, lit when off. The same
   divider pair runs between the tools inside a section and between the
   headed sections of other panels and dialogs (Export, Crop, Metadata,
@@ -137,7 +138,9 @@ details are in `RELEASE_NOTES.MD`.
   move-to-top covers, and matching Develop-filmstrip presentation. Stacking a
   selection adds it to, or merges, the stacks it touches (Lightroom's Group
   into Stack); configurable Command/Ctrl+G and Shift+S shortcuts stack the
-  selection and move the active photo to the top of its stack. Expand/Collapse
+  selection and move the selected photos to the top of their stacks
+  (several stacks at once; in a stack with several selected, the active
+  photo). Expand/Collapse
   Stack acts on every stack in the selection, following the active photo's
   stack (collapsed: all expand; expanded: all collapse). When filters
   or search hide a collapsed stack's cover, its first matching member
@@ -155,8 +158,9 @@ details are in `RELEASE_NOTES.MD`.
   and a bindable shortcut.
 - **Top of New Stacks** setting (current order, RAW, JPEG, HEIF or TIFF
   file, highest rating, biggest file, biggest image) for the stacks of
-  both dialogs, changeable
-  per run; ties keep the grid order. Group into Stack keeps the active
+  both dialogs until a dialog is used; each dialog then reopens with the
+  choices it last stacked with (top rule, name root, characters,
+  separator, time gap); ties keep the grid order. Group into Stack keeps the active
   photo on top and created images keep their RAW on top.
 - Automatic stacking of physical copies, virtual copies, and exported images,
   with optional automatic expansion. An export's stack stays in ThisIsRAW
@@ -425,7 +429,8 @@ details are in `RELEASE_NOTES.MD`.
   name is `{filename}_edited`; a photo imported under a new name
   remembers its camera name.
 - Lightroom Classic-style import (Plan item 64, phases 1–4): Import
-  Presets of keywords, author, copyright and file naming (shared
+  Presets of keywords, author, copyright and file naming, including
+  which saved file name template was picked, shown by name (shared
   preset bar: save, update, rename, delete, export, import; the last
   one used loads again; a switch decides whether a preset's empty
   fields clear the dialog's); keywords,
@@ -969,7 +974,8 @@ details are in `RELEASE_NOTES.MD`.
   again for every photo they are applied to (in Develop at once; Library
   Apply Preset, paste onto several photos and Auto Sync per photo before
   saving). Brush, Flow and Quick Eraser parts stay with their photo
-  (Auto Sync still syncs them). Linear, Radial and Subject masks record
+  (Auto Sync still syncs them); a mask with nothing painted yet (a new
+  Brush, or no parts) is kept with its adjustments. Linear, Radial and Subject masks record
   the photo size they were drawn on and are fitted to each photo's size
   (positions per side, lengths by the short side); Auto Sync keeps them
   as drawn.

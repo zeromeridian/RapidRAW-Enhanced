@@ -368,6 +368,9 @@ const FilmstripList = ({
   const scrollAnimationTimeout = useRef<any>(null);
   const pendingScrollTarget = useRef<number | null>(null);
   const hasCompletedInitialScroll = useRef(false);
+  // While the strip opens its layout keeps settling (thumbnail ratios, the folder tree folding away, the
+  // item height), so the opening photo is kept centred until the user scrolls or picks another photo.
+  const followsOpeningPhoto = useRef(true);
 
   const itemHeight = useMemo(() => {
     const baseHeight = Math.max(20, height - 20);
@@ -423,7 +426,7 @@ const FilmstripList = ({
     return () => {
       if (resizeEndTimer.current) clearTimeout(resizeEndTimer.current);
     };
-  }, [height, gridHandle]);
+  }, [height, width, gridHandle]);
 
   useEffect(() => {
     return () => {
@@ -535,6 +538,7 @@ const FilmstripList = ({
 
       if (index !== -1) {
         if (currentPath !== prevSelectedPath.current) {
+          if (prevSelectedPath.current !== null) followsOpeningPhoto.current = false;
           const isVisible = isItemVisible(index);
 
           if (data.clickTriggeredScroll.current) {
@@ -553,6 +557,14 @@ const FilmstripList = ({
       }
     }
   }, [data.selectedPath, data.imageList, isItemVisible, data.clickTriggeredScroll, performSafeScroll, gridHandle]);
+
+  useEffect(() => {
+    if (!followsOpeningPhoto.current || !gridHandle) return;
+    const { selectedPath, imageList, multiSelectedPaths } = currentDataRef.current;
+    if (!selectedPath || multiSelectedPaths.length > 1) return;
+    const index = imageList.findIndex((img) => img.path === selectedPath);
+    if (index !== -1) gridHandle.scrollToColumn({ index, align: 'center', behavior: 'instant' });
+  }, [gridHandle, width, height, itemHeight, ratioMapVersion]);
 
   const setRatio = useCallback(
     (index: number, ratio: number) => {
@@ -588,7 +600,12 @@ const FilmstripList = ({
   );
 
   return (
-    <div style={{ height, width }}>
+    <div
+      style={{ height, width }}
+      onPointerDown={() => {
+        followsOpeningPhoto.current = false;
+      }}
+    >
       <Grid
         gridRef={setGridHandle}
         defaultWidth={width}
@@ -601,6 +618,7 @@ const FilmstripList = ({
         className="custom-scrollbar"
         style={{ overflowY: 'hidden' }}
         onWheel={(e: React.WheelEvent<HTMLDivElement>) => {
+          followsOpeningPhoto.current = false;
           if (e.deltaY !== 0 && Math.abs(e.deltaX) < Math.abs(e.deltaY)) {
             e.currentTarget.scrollLeft += e.deltaY;
             e.preventDefault();

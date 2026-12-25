@@ -17,10 +17,13 @@ import {
   planNameStacks,
   selectStackTopPath,
 } from '../../utils/imageStacks';
+import { currentUiState, rememberUiState, UI_STATE_RANGES } from '../../utils/uiState';
 
+const DEFAULT_ROOT_RULE: NameRootRule = 'firstNumber';
 const DEFAULT_ROOT_CHARACTERS = 8;
-const MAX_ROOT_CHARACTERS = 64;
-const MAX_ROOT_SEPARATOR = 9;
+const DEFAULT_ROOT_SEPARATOR = 1;
+const MAX_ROOT_CHARACTERS = UI_STATE_RANGES.stackByNameCharacters.max;
+const MAX_ROOT_SEPARATOR = UI_STATE_RANGES.stackByNameSeparator.max;
 
 interface CountFieldProps {
   decreaseLabel: string;
@@ -80,18 +83,22 @@ export default function StackByNameModal({ isOpen, onClose, targetPaths }: Stack
   const { t } = useTranslation();
   const [isMounted, setIsMounted] = useState(false);
   const [show, setShow] = useState(false);
-  const [rootRule, setRootRule] = useState<NameRootRule>('firstNumber');
+  const [rootRule, setRootRule] = useState<NameRootRule>(DEFAULT_ROOT_RULE);
   const [rootCharacters, setRootCharacters] = useState(DEFAULT_ROOT_CHARACTERS);
-  const [rootSeparator, setRootSeparator] = useState(1);
+  const [rootSeparator, setRootSeparator] = useState(DEFAULT_ROOT_SEPARATOR);
   const rootCount = rootRule === 'separator' ? rootSeparator : rootCharacters;
   const imageList = useLibraryStore((state) => state.imageList);
   const imageStacks = useSettingsStore((state) => state.appSettings?.imageStacks);
   const defaultTopRule = useSettingsStore((state) => state.appSettings?.stackTopRule ?? 'order');
   const [topRule, setTopRule] = useState<StackTopRule>(defaultTopRule);
 
-  // Each opening starts from the setting; a change here is for this run only.
+  // Each opening starts from the choices last stacked with; the top rule from the setting until then.
   useEffect(() => {
-    if (isOpen) setTopRule(defaultTopRule);
+    if (!isOpen) return;
+    setRootRule(currentUiState('stackByNameRule') ?? DEFAULT_ROOT_RULE);
+    setRootCharacters(currentUiState('stackByNameCharacters') ?? DEFAULT_ROOT_CHARACTERS);
+    setRootSeparator(currentUiState('stackByNameSeparator') ?? DEFAULT_ROOT_SEPARATOR);
+    setTopRule(currentUiState('stackByNameTopRule') ?? defaultTopRule);
   }, [defaultTopRule, isOpen]);
 
   useEffect(() => {
@@ -127,8 +134,14 @@ export default function StackByNameModal({ isOpen, onClose, targetPaths }: Stack
         (groupPaths) => selectStackTopPath(groupPaths, imagesByPath, topRule),
       ),
     );
+    rememberUiState({
+      stackByNameRule: rootRule,
+      stackByNameCharacters: rootCharacters,
+      stackByNameSeparator: rootSeparator,
+      stackByNameTopRule: topRule,
+    });
     onClose();
-  }, [groups.length, imagesByPath, onClose, paths, rootCount, rootRule, topRule]);
+  }, [groups.length, imagesByPath, onClose, paths, rootCharacters, rootCount, rootRule, rootSeparator, topRule]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {

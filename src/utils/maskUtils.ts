@@ -83,7 +83,7 @@ export const createSubMask = (
 
 const SUB_MASK_DATA_KEYS = ['mask_data_base64', 'maskDataBase64'] as const;
 
-/** Components painted on one photo; presets and copied settings leave them out (owner, Plan item 90). */
+/** Components painted on one photo; presets and copied settings leave them out once painted (owner, Plan item 90). */
 const PAINTED_SUB_MASK_TYPES: ReadonlySet<string> = new Set([
   Mask.Brush,
   Mask.Flow,
@@ -106,9 +106,13 @@ const mapSubMasks = (masks: MaskContainer[], change: (subMask: SubMask) => SubMa
 
 const hasBitmap = (subMask: SubMask) => SUB_MASK_DATA_KEYS.some((key) => subMask.parameters?.[key] != null);
 
+/** A painted component with something painted on it (strokes or a bitmap); a new, unpainted one holds nothing of the photo. */
+const isPaintedSubMask = (subMask: SubMask) =>
+  PAINTED_SUB_MASK_TYPES.has(subMask.type) && (subMask.parameters?.lines?.length > 0 || hasBitmap(subMask));
+
 /** Whether any of `masks` has a painted component, which presets and copied settings leave out. */
 export const hasPaintedSubMasks = (masks: MaskContainer[] | undefined): boolean =>
-  !!masks?.some((container) => container.subMasks?.some((subMask) => PAINTED_SUB_MASK_TYPES.has(subMask.type)));
+  !!masks?.some((container) => container.subMasks?.some(isPaintedSubMask));
 
 const withoutAiBitmap = (subMask: SubMask): SubMask => {
   if (!AI_SUB_MASK_TYPES.has(subMask.type) || !hasBitmap(subMask)) return subMask;
@@ -176,18 +180,21 @@ export const fitMasksToImage = (masks: MaskContainer[], size: ImageDimensions | 
 
 /**
  * Masks as presets and copied settings hold them (Plan item 90): without AI bitmaps
- * (`withoutAiBitmaps`), without painted components, and without masks left with none. With
+ * (`withoutAiBitmaps`), without painted components, and without masks left with none once those
+ * go. A mask with nothing painted yet (a new Brush, or no components) stays as it is. With
  * `sourceSize`, the photo they come from, their shapes record it (Plan item 91).
  */
 export const toPortableMasks = (masks: MaskContainer[], sourceSize?: ImageDimensions | null): MaskContainer[] =>
-  withoutAiBitmaps(masks)
-    .map((container) => ({
-      ...container,
-      subMasks: container.subMasks
-        .filter((subMask) => !PAINTED_SUB_MASK_TYPES.has(subMask.type))
-        .map((subMask) => (sourceSize ? withImageSize(subMask, sourceSize) : subMask)),
-    }))
-    .filter((container) => container.subMasks.length > 0);
+  withoutAiBitmaps(masks).flatMap((container) => {
+    const subMasks = container.subMasks.filter((subMask) => !isPaintedSubMask(subMask));
+    if (subMasks.length === 0 && container.subMasks.length > 0) return [];
+    return [
+      {
+        ...container,
+        subMasks: subMasks.map((subMask) => (sourceSize ? withImageSize(subMask, sourceSize) : subMask)),
+      },
+    ];
+  });
 
 /**
  * Portable masks with new ids, to apply to a photo: the backend restores a missing bitmap by its

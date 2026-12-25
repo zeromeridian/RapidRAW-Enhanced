@@ -45,14 +45,14 @@ import {
   canRefinePhotos,
   getActionPaths,
   getStackTargetPath,
-  moveImageToStackTop,
+  moveImagesToStackTop,
   stackImages,
   toggleStacksOfPaths,
   useLibraryActions,
 } from './useLibraryActions';
 import type { PathCommand, PhotoCommand } from './usePhotoCommands';
 import type { MenuCommand } from '../utils/menuBar';
-import { findToggleTargetStack } from '../utils/imageStacks';
+import { canMoveImagesToTopOfStacks, findToggleTargetStack } from '../utils/imageStacks';
 import { getAlbumToExport } from '../utils/albums';
 import { cycleCompareKey, toggleCompareMode, toggleShowOriginal } from '../utils/compare';
 import { ImageFlag } from '../utils/imageFlags';
@@ -418,11 +418,11 @@ export const useKeyboardShortcuts = ({
         },
       },
       move_to_top_of_stack: {
-        shouldFire: () => !!getStackTargetPath(getActionPaths()),
+        shouldFire: (s: ReturnType<typeof getStoreState>) =>
+          canMoveImagesToTopOfStacks(s.settings.appSettings?.imageStacks || [], getActionPaths()),
         execute: (e: KeyboardEvent) => {
           e.preventDefault();
-          const path = getStackTargetPath(getActionPaths());
-          if (path) moveImageToStackTop(path);
+          moveImagesToStackTop(getActionPaths());
         },
       },
       delete_selected: {

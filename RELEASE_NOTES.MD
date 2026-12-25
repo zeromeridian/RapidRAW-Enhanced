@@ -5,6 +5,44 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.36.1-fix-library-tweaks — 2026-12-25
+
+### LUT Studio
+
+- In a ThisIsRAW Recipe layer, the Monochrome switch is now at the top
+  of the panel.
+
+## 2.36.0-fix-library-tweaks — 2026-12-25
+
+### Library
+
+- Move to Top of Stack works on every selected photo at once: each one
+  goes to the top of its own stack. If several selected photos share a
+  stack, the active one goes on top.
+- Stack by Name and Auto-Stack by Capture Time reopen with the choices
+  you last stacked with (top photo, name root, characters, separator,
+  time between stacks), also after a restart. Settings → Library → Top
+  of New Stacks applies until a dialog has been used.
+
+### Develop
+
+- Opening a photo in Develop shows it centred in the filmstrip. Before,
+  it often ended up at the edge or out of view while the thumbnails
+  loaded.
+- In compact mode, section titles such as Glow and Halation and panel
+  titles such as Effects and Curves are 2 px larger, and the grey bars
+  behind section titles have a little more room above and below the
+  text.
+- A preset or copied settings now keep a mask that has nothing painted
+  yet, such as a new Brush mask, together with its adjustments.
+  Painted strokes are still left out, as before.
+
+### Import
+
+- An Import Preset remembers which saved file name template it uses,
+  and loading it shows that template by name. The dialog shows it again
+  when you next open it.
+
 ## 2.35.4-dev-compact-sliders — 2026-12-25
 
 ### Develop

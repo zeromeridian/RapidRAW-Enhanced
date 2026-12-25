@@ -58,11 +58,11 @@ import { useColorLabels } from '../../hooks/useColorLabels';
 import CustomLabelChip from '../ui/CustomLabelChip';
 import { applyBatchEditToPaths } from '../../hooks/useEditorActions';
 import { runShortcutAction } from '../../hooks/useKeyboardShortcuts';
-import { findImageStack, findToggleTargetStack, unstackImagePaths } from '../../utils/imageStacks';
+import { canMoveImagesToTopOfStacks, findToggleTargetStack, unstackImagePaths } from '../../utils/imageStacks';
 import {
   getStackTargetPath,
   keepPairSide,
-  moveImageToStackTop,
+  moveImagesToStackTop,
   openCaptureTimeStackModal,
   openStackByNameModal,
   saveImageStacks,
@@ -392,7 +392,6 @@ export default function BottomBar({
   const rejectedInCurrentFolder = getRejectedPathsForLoadedFolder(allLibraryImages, currentFolderPath);
   const imageStacks = appSettings?.imageStacks || [];
   const stackTargetPath = getStackTargetPath(productivityPaths);
-  const targetStack = stackTargetPath ? findImageStack(imageStacks, stackTargetPath) : undefined;
   const toggleTargetStack = findToggleTargetStack(imageStacks, productivityPaths, stackTargetPath);
   const hasSelectedStacks = imageStacks.some((stack) =>
     stack.paths.some((stackPath) => productivityPaths.includes(stackPath)),
@@ -418,7 +417,7 @@ export default function BottomBar({
     virtualCopy: productivityCount !== 1,
     stackSelected: productivityCount < 2,
     toggleStack: !toggleTargetStack,
-    setStackCover: !targetStack || !stackTargetPath || targetStack.coverPath === stackTargetPath,
+    setStackCover: !canMoveImagesToTopOfStacks(imageStacks, productivityPaths),
     unstack: !hasSelectedStacks,
   };
   const isToolbarItemVisible = (id: string) =>
@@ -562,10 +561,7 @@ export default function BottomBar({
 
   const handleToggleStack = () => toggleStacksOfPaths(productivityPaths);
 
-  const handleMoveToTopOfStack = () => {
-    if (!stackTargetPath) return;
-    moveImageToStackTop(stackTargetPath);
-  };
+  const handleMoveToTopOfStack = () => moveImagesToStackTop(productivityPaths, stackTargetPath);
 
   const handleUnstack = () => {
     if (!hasSelectedStacks) return;

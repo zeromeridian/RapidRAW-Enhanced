@@ -10,8 +10,8 @@ import { useUIStore } from '../store/useUIStore';
 import { Invokes, ImageFile, ImageStack, AlbumItem, Album, AlbumGroup } from '../components/ui/AppProperties';
 import {
   createImageStack,
-  findImageStack,
   moveImageToTopOfStack,
+  moveImagesToTopOfStacks,
   restoreStackOrders,
   toggleImageStacks,
 } from '../utils/imageStacks';
@@ -88,11 +88,13 @@ export const openStackByNameModal = (selection: string[] = getActionPaths()) =>
     stackByNameModalState: { isOpen: true, targetPaths: getStackDialogPaths(selection) },
   });
 
-export const moveImageToStackTop = (path: string) =>
-  saveImageStacks((stacks) => {
-    const stack = findImageStack(stacks, path);
-    return stack && stack.coverPath !== path ? moveImageToTopOfStack(stacks, stack.id, path) : stacks;
-  });
+// The selection with its target photo first: that photo wins a stack holding several selected photos.
+const withStackTargetFirst = (paths: string[], targetPath = getStackTargetPath(paths)) =>
+  targetPath ? [targetPath, ...paths.filter((path) => path !== targetPath)] : paths;
+
+/** Moves the selected photos to the top of their stacks, every stack in one save. */
+export const moveImagesToStackTop = (paths: string[], targetPath?: string) =>
+  saveImageStacks((stacks) => moveImagesToTopOfStacks(stacks, withStackTargetFirst(paths, targetPath)));
 
 // Whether two stored tags are the same tag: user keywords match apart from case (`is_same_tag` in Rust).
 const isSameTag = (left: string, right: string) =>

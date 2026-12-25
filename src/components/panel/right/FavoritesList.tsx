@@ -65,7 +65,7 @@ function FavoriteContent({ favorite, label, sectionProps }: Omit<FavoriteRowProp
         <Text
           variant={TextVariants.title}
           weight={TextWeights.normal}
-          className="compact:text-sm compact:font-semibold"
+          className="compact:text-base compact:font-semibold"
         >
           {label}
         </Text>

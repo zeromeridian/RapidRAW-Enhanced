@@ -354,6 +354,20 @@ export function RecipePanel(props: PanelProps) {
       <Text variant={TextVariants.small} className="mt-3">
         {t('lutStudio.recipe.note')}
       </Text>
+      <Section title={t('lutStudio.recipe.monochrome')} onReset={resetOf([['monochrome']])}>
+        <SegmentedSwitch
+          value={isMonochrome ? 'on' : 'off'}
+          onChange={(value) => set(['monochrome', 'enabled'], value === 'on')}
+          options={[
+            { value: 'off', label: t('lutStudio.inspector.off') },
+            { value: 'on', label: t('lutStudio.inspector.on') },
+          ]}
+        />
+        {isMonochrome &&
+          RGB.map((c, i) =>
+            slider(t('lutStudio.recipe.weight', { channel: c }), ['monochrome', 'mix', i], 0, 1, { step: 0.01 }),
+          )}
+      </Section>
       <Section title={t('lutStudio.recipe.light')} onReset={resetOf([['exposure'], ['contrast']])}>
         {slider(t('lutStudio.recipe.exposure'), ['exposure'], -5, 5, { step: 0.01 })}
         {slider(t('lutStudio.grade.contrast'), ['contrast'], -100, 100)}
@@ -371,20 +385,6 @@ export function RecipePanel(props: PanelProps) {
         {slider(t('lutStudio.recipe.highlightHue'), ['splitTone', 'highlightHue'], 0, 360, { suffix: '°' })}
         {slider(t('lutStudio.recipe.highlightAmount'), ['splitTone', 'highlightStrength'], 0, 100)}
         {slider(t('lutStudio.grade.balance'), ['splitTone', 'balance'], -100, 100)}
-      </Section>
-      <Section title={t('lutStudio.recipe.monochrome')} onReset={resetOf([['monochrome']])}>
-        <SegmentedSwitch
-          value={isMonochrome ? 'on' : 'off'}
-          onChange={(value) => set(['monochrome', 'enabled'], value === 'on')}
-          options={[
-            { value: 'off', label: t('lutStudio.inspector.off') },
-            { value: 'on', label: t('lutStudio.inspector.on') },
-          ]}
-        />
-        {isMonochrome &&
-          RGB.map((c, i) =>
-            slider(t('lutStudio.recipe.weight', { channel: c }), ['monochrome', 'mix', i], 0, 1, { step: 0.01 }),
-          )}
       </Section>
       <Section title={t('lutStudio.recipe.curves')} onReset={resetOf([['curves']])}>
         <Curves {...props} />

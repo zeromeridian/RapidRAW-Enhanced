@@ -112,6 +112,8 @@ export default function ImportSettingsModal({
   const [folderChoice, setFolderChoice] = useState<string>(INTO_ONE_FOLDER);
   const [customFormat, setCustomFormat] = useState('');
   const [filenameTemplate, setFilenameTemplate] = useState('');
+  // The saved file name template picked, kept here so Import Presets and the next opening show it by name.
+  const [templateId, setTemplateId] = useState<string | null>(null);
   // Null until typed or loaded: then the template's saved texts, else the last ones used.
   const [customTexts, setCustomTexts] = useState<Array<string> | null>(null);
   const [nameClash, setNameClash] = useState(ImportNameClash.AddSuffix);
@@ -150,6 +152,7 @@ export default function ImportSettingsModal({
     template,
     texts: shownTexts,
     skipDuplicates,
+    templateId,
   };
   const examplePath = selectedPaths[0];
   const preview = useFilenameTemplatePreview(isOpen ? (examplePath ?? null) : null, template, filenameTexts);
@@ -186,6 +189,7 @@ export default function ImportSettingsModal({
         template: last.filenameTemplate,
         texts: noTexts,
         skipDuplicates: last.skipDuplicates,
+        templateId: last.filenameTemplateId,
       };
       const fields = lastPreset
         ? applyImportPreset(lastPreset, opened, appSettings?.importPresetClearsEmpty !== false)
@@ -201,6 +205,7 @@ export default function ImportSettingsModal({
       setCustomFormat(isListedFormat ? '' : last.dateFolderFormat);
       setNameClash(last.nameClash);
       setFilenameTemplate(fields.template);
+      setTemplateId(fields.templateId);
       setCustomTexts(fields.texts === noTexts ? null : fields.texts);
       setKeywords(fields.keywords);
       setCreator(fields.creator);
@@ -314,6 +319,7 @@ export default function ImportSettingsModal({
           organizeByDate,
           dateFolderFormat: dateFolderFormat || DEFAULT_DATE_FOLDER_FORMAT,
           filenameTemplate: template,
+          filenameTemplateId: templateId,
           nameClash,
           includeSubfolders,
           skipDuplicates,
@@ -360,6 +366,7 @@ export default function ImportSettingsModal({
     months,
     selectedPaths,
     selectedPreset,
+    templateId,
   ]);
 
   const setPresetFields = (fields: ImportPresetFields) => {
@@ -367,6 +374,7 @@ export default function ImportSettingsModal({
     setCreator(fields.creator);
     setCopyright(fields.copyright);
     setFilenameTemplate(fields.template);
+    setTemplateId(fields.templateId);
     setCustomTexts(fields.texts);
     setSkipDuplicates(fields.skipDuplicates);
   };
@@ -653,7 +661,9 @@ export default function ImportSettingsModal({
                   errors={preview?.errors}
                   label={t('modals.renameFile.fileNamingTemplate')}
                   onCustomTextsChange={setCustomTexts}
+                  onSelectedTemplateChange={setTemplateId}
                   onTemplateChange={setFilenameTemplate}
+                  selectedTemplateId={templateId}
                   template={filenameTemplate}
                 />
                 {fileCount > 1 && !isUniqueFilenameTemplate(template) && (
