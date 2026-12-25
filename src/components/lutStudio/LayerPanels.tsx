@@ -32,6 +32,8 @@ interface SliderOptions {
   suffix?: string;
   /** Develop's coloured track for the colour the slider changes (`styles.css`, e.g. `hue-slider-reds`). */
   trackClassName?: string;
+  /** Shows and sets the param's opposite (a ThisIsRAW deviation; the stored value keeps Huebend's meaning). */
+  inverted?: boolean;
 }
 
 /**
@@ -52,24 +54,28 @@ function useParams({ layer, defaults }: PanelProps) {
     path: Path,
     min: number,
     max: number,
-    { step = 1, suffix, trackClassName }: SliderOptions = {},
-  ) => (
-    <Slider
-      key={path.join('.')}
-      label={label}
-      value={num(path)}
-      defaultValue={Number(getIn(own, path))}
-      min={min}
-      max={max}
-      step={step}
-      suffix={suffix}
-      trackClassName={trackClassName}
-      onChange={(event) => set(path, Math.min(max, Math.max(min, Number(event.target.value))))}
-      onDragStateChange={(isDragging) => {
-        if (!isDragging) sealLutHistory();
-      }}
-    />
-  );
+    { step = 1, suffix, trackClassName, inverted = false }: SliderOptions = {},
+  ) => {
+    // `0 - value` keeps an inverted 0 from showing as −0.
+    const shown = (value: number) => (inverted ? 0 - value : value);
+    return (
+      <Slider
+        key={path.join('.')}
+        label={label}
+        value={shown(num(path))}
+        defaultValue={shown(Number(getIn(own, path)))}
+        min={min}
+        max={max}
+        step={step}
+        suffix={suffix}
+        trackClassName={trackClassName}
+        onChange={(event) => set(path, shown(Math.min(max, Math.max(min, Number(event.target.value)))))}
+        onDragStateChange={(isDragging) => {
+          if (!isDragging) sealLutHistory();
+        }}
+      />
+    );
+  };
   /** A section's reset: shown while any of `paths` is changed (Develop resets a section from its header). */
   const resetOf = (paths: Path[]) => (isChanged(paths) ? () => reset(paths) : undefined);
   return { num, set, slider, isChanged, reset, resetOf };
@@ -260,7 +266,9 @@ export function GradePanel(props: PanelProps) {
             100,
           ),
         )}
-        {slider(t('lutStudio.grade.balance'), ['wheels', 'balance'], -100, 100)}
+        {/* Right gives the highlights more of the image, as Lightroom's Color Grading Balance does (owner,
+            2026-12-25); Huebend's stored balance moves the zone borders up, toward the shadows. */}
+        {slider(t('lutStudio.grade.balance'), ['wheels', 'balance'], -100, 100, { inverted: true })}
       </Section>
 
       <Section title={t('lutStudio.grade.tone')} onReset={resetOf([['contrast'], ['curves']])}>

@@ -270,7 +270,9 @@ Run the platform-specific cases (marked **macOS**, **Windows**,
   wheel.
 - **Expected:** Cool shadows, warm highlights, no change in lightness
   from the tints alone. Lightness sliders brighten or darken their zone;
-  Balance moves where the zones meet. Double-click resets the wheel.
+  Balance moves where the zones meet: to the right the warm highlights
+  spread into darker tones, to the left the cool shadows spread into
+  brighter ones. Double-click resets the wheel.
 
 ### 5.2 Contrast and curve
 - [ ] **Steps:** Contrast +40. On the RGB curve, click to add a point,

@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.36.2-fix-library-tweaks — 2026-12-25
+
+### LUT Studio
+
+- The Colour Wheels Balance slider now works as in Lightroom: moving it
+  right gives the highlights wheel more of the image, moving it left the
+  shadows wheel. Saved projects keep their look; their Balance just
+  shows with the opposite sign.
+
 ## 2.36.1-fix-library-tweaks — 2026-12-25
 
 ### LUT Studio

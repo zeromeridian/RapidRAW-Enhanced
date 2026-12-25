@@ -192,6 +192,15 @@ then its ThisIsRAW path:
   `2.36.1`): its section sits at the top of `RecipePanel`
   (`LayerPanels.tsx`), above Light; only the panel order changes, not
   the recipe's maths or processing order.
+- **Colour Wheels Balance slider inverted** (owner, 2026-12-25,
+  `2.36.2`): the Grade layer's Balance slider shows and sets the stored
+  `wheels.balance` negated (`inverted` in `LayerPanels.tsx`), so right
+  gives the highlights more of the image, as Lightroom's Color Grading
+  does. The engine (`zone_weights` in `grade.rs`: + moves the zone
+  borders up, toward the shadows) and the `.lutproj` value are
+  unchanged, so projects open the same in Huebend. Suggested for
+  Huebend's own slider. The TIR recipe's split-tone Balance is left as
+  `tir_cube_from_recipe.py` defines it.
 
 ## ThisIsRAW only (not to send back)
 
