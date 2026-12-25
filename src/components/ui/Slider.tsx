@@ -660,13 +660,13 @@ const Slider = ({
 
   return (
     <div
-      className={`group group/favorite mb-2 compact:mb-1 compact:grid compact:grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)_3rem] compact:items-center compact:gap-x-2 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+      className={`group group/favorite mb-2 compact:mb-1 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
       ref={containerRef}
       data-speed-edit-id={speedEditId}
       onPointerDownCapture={disabled ? undefined : claimSpeedEdit}
     >
-      <div className="flex justify-between items-center mb-1 compact:contents">
-        <div className="flex items-center gap-1 min-w-0 compact:col-start-1 compact:row-start-1">
+      <div className="flex justify-between items-center mb-1 compact:mb-0.5">
+        <div className="flex items-center gap-1 min-w-0">
           <div
             className={`grid min-w-0 ${typeof label === 'string' && !disabled ? 'cursor-pointer' : ''}`}
             onClick={typeof label === 'string' && !disabled ? handleReset : undefined}
@@ -695,9 +695,7 @@ const Slider = ({
           </div>
           {labelAddon}
         </div>
-        <div
-          className={`${ghostValue === undefined ? 'w-12' : 'min-w-12 whitespace-nowrap'} text-right compact:col-start-3 compact:row-start-1 compact:w-auto`}
-        >
+        <div className={`${ghostValue === undefined ? 'w-12' : 'min-w-12 whitespace-nowrap'} text-right`}>
           {isEditing ? (
             <input
               className="w-full text-sm compact:text-xs text-right bg-card-active border border-gray-500 rounded-sm px-1 py-0 outline-none focus:ring-1 focus:ring-blue-500 text-text-primary"
@@ -731,7 +729,7 @@ const Slider = ({
         </div>
       </div>
 
-      <div className="relative w-full h-5 compact:col-start-2 compact:row-start-1">
+      <div className="relative w-full h-5 compact:h-4">
         <div
           className={`absolute top-1/2 left-0 w-full h-1.5 compact:h-1 -translate-y-1/4 rounded-full pointer-events-none ${
             trackClassName || 'bg-card-active'

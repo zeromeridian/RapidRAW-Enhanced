@@ -8,7 +8,8 @@ details are in `RELEASE_NOTES.MD`.
 
 - **Panel Density** (Settings → Interface): **Compact**, the default, tightens
   the left and right panels and the Library and Develop top bars to a
-  Lightroom Classic-like density, with one-row sliders, flat section bars, and
+  Lightroom Classic-like density, with full-width sliders under a label and
+  value line, flat section bars, and
   smaller headers; **Comfortable** keeps the original roomier layout. The
   bottom bar and filmstrip are the same in both.
 - Drag selected Library images onto a folder to move their image and ThisIsRAW

@@ -5,6 +5,13 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.35.4-dev-compact-sliders — 2026-12-25
+
+### Develop
+
+- In compact mode, each slider's name and value now sit on one line
+  above the slider, so the slider runs the full width of the panel.
+
 ## 2.35.3-dev-develop-left-panel — 2026-12-24
 
 ### Develop
