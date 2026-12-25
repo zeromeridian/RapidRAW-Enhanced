@@ -237,8 +237,10 @@ details are in `RELEASE_NOTES.MD`.
   toggled from the Library header or `\`, columns above the grid list
   the values found with counts; Date as Year › Month › Day, Camera, Lens,
   Focal Length by default, each column switchable to ISO, Shutter Speed,
-  Aperture, Megapixels, Dimensions, Keyword, Label, Flag, Rating or File
-  Type, up to eight columns. Megapixels (10 MP steps, 100+ MP) and
+  Aperture, Megapixels, Dimensions, Keyword, Label, Flag, Rating, File
+  Type or the IPTC fields Creator, Country, State / Province, City,
+  Location, Copyright Status and Job (also smart album rules; text that
+  differs only in case or spacing is one value), up to eight columns. Megapixels (10 MP steps, 100+ MP) and
   Dimensions (the long edge, 1000 px steps, 10000+ px) list ranges of the
   original pixel size; smart albums pick the same ranges with Is and
   compare exact values with at least, at most and in range.

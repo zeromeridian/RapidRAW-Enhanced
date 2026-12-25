@@ -4,6 +4,7 @@ import { exifText, formatCameraName, getIso, parseAperture, parseFocalLength, pa
 import { getImageDimensions } from './imageDimensions';
 import { getImageFileType } from './imageFileTypes';
 import { getImageFlag } from './imageFlags';
+import { COPYRIGHT_STATUSES, CopyrightStatus, copyrightStatusOf, metadataFieldText } from './iptcFields';
 import { userKeywords } from './keywordSuggestions';
 
 /** A column of the Library's metadata filter bar (Lightroom Classic's Library Filter › Metadata). */
@@ -23,9 +24,33 @@ export enum MetadataField {
   Flag = 'flag',
   Rating = 'rating',
   FileType = 'fileType',
+  /** IPTC, as Lightroom Classic's columns (Plan item 148): the Metadata panel's fields of the same names. */
+  Creator = 'creator',
+  Country = 'country',
+  State = 'state',
+  City = 'city',
+  /** IPTC Sublocation. */
+  Location = 'location',
+  CopyrightStatus = 'copyrightStatus',
+  /** IPTC Job Identifier. */
+  Job = 'job',
 }
 
 export const METADATA_FIELDS = Object.values(MetadataField);
+
+/** The IPTC text fields and the key each reads in the photo's `exif` map (`iptcFields.ts`). */
+const IPTC_TEXT_FIELD_KEYS = {
+  [MetadataField.Creator]: 'Artist',
+  [MetadataField.Country]: 'IptcCountry',
+  [MetadataField.State]: 'IptcState',
+  [MetadataField.City]: 'IptcCity',
+  [MetadataField.Location]: 'IptcSublocation',
+  [MetadataField.Job]: 'IptcJobId',
+} as const;
+
+type IptcTextField = keyof typeof IPTC_TEXT_FIELD_KEYS;
+
+export const IPTC_TEXT_FIELDS = Object.keys(IPTC_TEXT_FIELD_KEYS) as Array<IptcTextField>;
 export const DEFAULT_METADATA_COLUMNS = [
   MetadataField.Date,
   MetadataField.Camera,
@@ -44,7 +69,7 @@ export type MetadataPicks = Partial<Record<MetadataField, string[]>>;
 /** The value of a photo that lacks the field (no date, no lens, no keyword, no label). */
 export const UNKNOWN_VALUE = '';
 
-/** Fields read from EXIF, which a photo still being scanned does not have yet. */
+/** Fields read from the `exif` map (EXIF and IPTC), which a photo still being scanned does not have yet. */
 const EXIF_FIELDS = new Set<MetadataField>([
   MetadataField.Date,
   MetadataField.Camera,
@@ -55,6 +80,8 @@ const EXIF_FIELDS = new Set<MetadataField>([
   MetadataField.Aperture,
   MetadataField.Megapixels,
   MetadataField.Dimensions,
+  ...IPTC_TEXT_FIELDS,
+  MetadataField.CopyrightStatus,
 ]);
 
 export const isExifField = (field: MetadataField) => EXIF_FIELDS.has(field);
@@ -165,15 +192,31 @@ export function getMetadataValues(
       return [String(imageRatings[image.path] || 0)];
     case MetadataField.FileType:
       return [getImageFileType(image) ?? UNKNOWN_VALUE];
+    case MetadataField.Creator:
+    case MetadataField.Country:
+    case MetadataField.State:
+    case MetadataField.City:
+    case MetadataField.Location:
+    case MetadataField.Job:
+      return [metadataFieldText(exif, IPTC_TEXT_FIELD_KEYS[field])];
+    case MetadataField.CopyrightStatus:
+      // Unknown is the empty status, which is also the unknown value.
+      return [copyrightStatusOf(exif)];
   }
 }
 
 /**
  * Text fields whose values are one value apart from case and spacing: cameras and lenses are
  * written differently by different files ("FUJIFILM" in a RAF, "Fujifilm" in a JPEG; doubled
- * spaces in some lens names), and keywords match apart from case (`isSameKeyword`).
+ * spaces in some lens names), keywords match apart from case (`isSameKeyword`), and typed IPTC
+ * text ("Bern", "bern") is one place or person.
  */
-const LOOSE_TEXT_FIELDS = new Set([MetadataField.Camera, MetadataField.Lens, MetadataField.Keyword]);
+const LOOSE_TEXT_FIELDS = new Set<MetadataField>([
+  MetadataField.Camera,
+  MetadataField.Lens,
+  MetadataField.Keyword,
+  ...IPTC_TEXT_FIELDS,
+]);
 
 /** The form two values of a field are compared in; a ranged field's values compare by their range. */
 const valueKey = (field: MetadataField, value: string) =>
@@ -201,8 +244,9 @@ export interface MetadataValueCount {
 
 /**
  * The values of one column with how many `images` have each, in display order: dates newest
- * first, numbers ascending, labels in label order, text alphabetically; the unknown value last. Camera, lens and keyword
- * values differing only in case or spacing are one row, shown in their most common spelling. Ranged fields list their
+ * first, numbers ascending, labels and copyright statuses in their own order, text alphabetically; the unknown value
+ * last. Text values differing only in case or spacing (`LOOSE_TEXT_FIELDS`) are one row, shown in their most common
+ * spelling. Ranged fields list their
  * ranges. Photos still being scanned are left out of EXIF columns.
  */
 export function listMetadataValues(
@@ -232,6 +276,9 @@ export function listMetadataValues(
     if (field === MetadataField.Date) return b.localeCompare(a);
     if (NUMERIC_FIELDS.has(field)) return parseFloat(a) - parseFloat(b);
     if (field === MetadataField.Label && labelRank(a) !== labelRank(b)) return labelRank(a) - labelRank(b);
+    if (field === MetadataField.CopyrightStatus) {
+      return COPYRIGHT_STATUSES.indexOf(a as CopyrightStatus) - COPYRIGHT_STATUSES.indexOf(b as CopyrightStatus);
+    }
     return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   };
   return [...counts]

@@ -15,6 +15,7 @@ import { createSearchMatcher } from '../../../hooks/useSortedLibrary';
 import { createLibraryFilter, libraryFilterContext } from '../../../utils/libraryFilters';
 import { formatShutter } from '../../../utils/exifValues';
 import { formatKeyword } from '../../../utils/keywords';
+import { COPYRIGHT_STATUSES, COPYRIGHT_STATUS_LABELS } from '../../../utils/iptcFields';
 import {
   DateNode,
   MAX_METADATA_COLUMNS,
@@ -98,6 +99,10 @@ export function useMetadataFilterLabels() {
           return value === '0' ? t('library.filters.rating.unrated') : '★'.repeat(Number(value));
         case MetadataField.FileType:
           return IMAGE_FILE_TYPE_LABELS[value as ImageFileType] ?? value;
+        case MetadataField.CopyrightStatus: {
+          const status = COPYRIGHT_STATUSES.find((known) => known === value);
+          return status === undefined ? value : t(COPYRIGHT_STATUS_LABELS[status]);
+        }
         default:
           return value;
       }

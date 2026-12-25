@@ -43,6 +43,7 @@ import { exifFocalLength, exifIsoSpeed, exifText, formatCameraName } from '../..
 import { formatBytes } from '../../../utils/formatBytes';
 import {
   COPYRIGHT_STATUSES,
+  COPYRIGHT_STATUS_LABELS,
   CopyrightStatus,
   IPTC_FIELD_KEYS,
   IPTC_GROUPS,
@@ -293,11 +294,6 @@ interface CopyrightStatusItemProps {
 function CopyrightStatusItem({ label, value, onSave }: CopyrightStatusItemProps) {
   const { t } = useTranslation();
   const current = COPYRIGHT_STATUSES.find((status) => status === value) ?? CopyrightStatus.Unknown;
-  const statusLabels: Record<CopyrightStatus, string> = {
-    [CopyrightStatus.Unknown]: t('editor.metadata.copyrightStatus.unknown'),
-    [CopyrightStatus.Copyrighted]: t('editor.metadata.copyrightStatus.copyrighted'),
-    [CopyrightStatus.PublicDomain]: t('editor.metadata.copyrightStatus.publicDomain'),
-  };
 
   return (
     <div className="flex justify-between items-center gap-4 compact:gap-2 py-1 px-2 rounded-md">
@@ -313,7 +309,7 @@ function CopyrightStatusItem({ label, value, onSave }: CopyrightStatusItemProps)
         className="w-[55%] shrink-0"
         triggerClassName="bg-bg-secondary/40 h-7 compact:h-6 px-2"
         onChange={(status) => status !== current && onSave(status)}
-        options={COPYRIGHT_STATUSES.map((status) => ({ label: statusLabels[status], value: status }))}
+        options={COPYRIGHT_STATUSES.map((status) => ({ label: t(COPYRIGHT_STATUS_LABELS[status]), value: status }))}
         value={current}
       />
     </div>

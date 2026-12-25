@@ -40,7 +40,8 @@ export const RuleOperator = {
   /** Between two values, both included. */
   InRange: 'inRange',
   /**
-   * File name, folder, Custom label or camera/lens text containing the value; keywords: has one of the values or a child of it.
+   * File name, folder, Custom label, camera, lens or IPTC text containing the value; keywords: has one of the values or
+   * a child of it.
    */
   Contains: 'contains',
   ContainsAll: 'containsAll',
@@ -116,6 +117,13 @@ export const RULE_FIELD_OPERATORS: Record<RuleField, RuleOperator[]> = {
   // Is picks ranges, as the metadata bar does; the other operators compare the exact value.
   [RuleField.Megapixels]: NUMBER_OPERATORS,
   [RuleField.Dimensions]: NUMBER_OPERATORS,
+  [RuleField.Creator]: TEXT_OPERATORS,
+  [RuleField.Country]: TEXT_OPERATORS,
+  [RuleField.State]: TEXT_OPERATORS,
+  [RuleField.City]: TEXT_OPERATORS,
+  [RuleField.Location]: TEXT_OPERATORS,
+  [RuleField.CopyrightStatus]: [Is, IsNot],
+  [RuleField.Job]: TEXT_OPERATORS,
 };
 
 /** What rules read besides the photo itself. */

@@ -40,7 +40,9 @@ import {
   isRuleGroup,
   toDay,
 } from '../../utils/libraryRules';
+import { CopyrightStatus } from '../../utils/iptcFields';
 import {
+  IPTC_TEXT_FIELDS,
   MetadataField,
   UNKNOWN_VALUE,
   isRangedField,
@@ -70,7 +72,15 @@ const NUMBER_FIELDS: RuleField[] = [
   RuleField.Dimensions,
 ];
 /** Fields whose values are picked from a short list rather than typed. */
-const CHOICE_FIELDS: RuleField[] = [RuleField.Rating, RuleField.Flag, RuleField.Label, RuleField.FileType];
+const CHOICE_FIELDS: RuleField[] = [
+  RuleField.Rating,
+  RuleField.Flag,
+  RuleField.Label,
+  RuleField.FileType,
+  RuleField.CopyrightStatus,
+];
+/** Copyright Status chips, Unknown last as in the metadata bar. */
+const COPYRIGHT_STATUS_OPTIONS = [CopyrightStatus.Copyrighted, CopyrightStatus.PublicDomain, CopyrightStatus.Unknown];
 
 /** Rows that pick ranges as the metadata bar does (Is on Megapixels or Dimensions) rather than typing a value. */
 const isRangeRow = (field: RuleField, operator: RuleOperator) =>
@@ -106,6 +116,8 @@ function defaultValues(field: RuleField, operator: RuleOperator): string[] {
       return [COLOR_LABEL_SLOTS[0]];
     case RuleField.FileType:
       return [IMAGE_FILE_TYPES[0]];
+    case RuleField.CopyrightStatus:
+      return [COPYRIGHT_STATUS_OPTIONS[0]];
     case RuleField.Edited:
     case RuleField.Stacked:
       return ['true'];
@@ -260,6 +272,7 @@ export default function SmartAlbumModal({ editor, onClose }: SmartAlbumModalProp
           (value) => value !== CUSTOM_LABEL_VALUE && !isColorLabelSlot(value),
         ),
         [RuleField.AiTag]: [...aiTags].sort((left, right) => left.localeCompare(right)),
+        ...Object.fromEntries(IPTC_TEXT_FIELDS.map((field) => [field, known(field)])),
       },
       albums: listAlbums(albumTree),
       folders: listLibraryFolders(photos, rootPaths),
@@ -535,7 +548,9 @@ function RuleValues({
             ? [...COLOR_LABEL_SLOTS, CUSTOM_LABEL_VALUE, UNKNOWN_VALUE]
             : field === RuleField.FileType
               ? IMAGE_FILE_TYPES
-              : listRanges(metadataField);
+              : field === RuleField.CopyrightStatus
+                ? COPYRIGHT_STATUS_OPTIONS
+                : listRanges(metadataField);
     // Is and Is not take one or more values; at least / at most one.
     const isMulti = operator === Is || operator === IsNot;
     const toggle = (option: string) => {

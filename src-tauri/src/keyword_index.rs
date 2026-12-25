@@ -44,8 +44,9 @@ const SCAN_THREADS: usize = 4;
 /// Sidecars written within this time of each other are indexed together.
 const WRITTEN_SIDECAR_DELAY: Duration = Duration::from_millis(300);
 
-/// The EXIF fields smart album rules read (`getMetadataValues` in `src/utils/metadataFilter.ts`).
-const RULE_EXIF_KEYS: [&str; 11] = [
+/// The EXIF and IPTC fields smart album rules read (`getMetadataValues` in
+/// `src/utils/metadataFilter.ts`).
+const RULE_EXIF_KEYS: [&str; 18] = [
     "DateTimeOriginal",
     "Make",
     "Model",
@@ -57,6 +58,13 @@ const RULE_EXIF_KEYS: [&str; 11] = [
     "ISO",
     "ExposureTime",
     "FNumber",
+    "Artist",
+    "IptcCountry",
+    "IptcState",
+    "IptcCity",
+    "IptcSublocation",
+    "IptcCopyrightStatus",
+    "IptcJobId",
 ];
 
 static IS_SCANNING: AtomicBool = AtomicBool::new(false);
@@ -883,7 +891,8 @@ mod tests {
             &sidecar,
             r#"{"version":1,"rating":4,"adjustments":{"exposure":1.0},
                 "tags":["color:red","flag:selected","user:Places|Berlin","dog"],
-                "exif":{"Make":"Canon","Model":"EOS R5","FNumber":"2.8","Artist":"Someone"}}"#,
+                "exif":{"Make":"Canon","Model":"EOS R5","FNumber":"2.8","Artist":"Someone",
+                    "IptcCity":"Bern","IptcHeadline":"Lake"}}"#,
         )
         .unwrap();
 
@@ -903,10 +912,16 @@ mod tests {
         assert_eq!(photo["is_edited"], true);
         assert_eq!(photo["is_raw"], false);
         assert_eq!(photo["is_virtual_copy"], false);
-        // Only the fields rules read are kept.
+        // Only the fields rules read are kept, IPTC filter fields among them.
         assert_eq!(
             photo["exif"],
-            serde_json::json!({"Make": "Canon", "Model": "EOS R5", "FNumber": "2.8"})
+            serde_json::json!({
+                "Make": "Canon",
+                "Model": "EOS R5",
+                "FNumber": "2.8",
+                "Artist": "Someone",
+                "IptcCity": "Bern"
+            })
         );
     }
 

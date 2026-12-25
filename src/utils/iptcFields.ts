@@ -64,6 +64,19 @@ export enum CopyrightStatus {
 
 export const COPYRIGHT_STATUSES = [CopyrightStatus.Unknown, CopyrightStatus.Copyrighted, CopyrightStatus.PublicDomain];
 
+/** Each status's name, for the panel's choice and the Library's Copyright Status filter. */
+export const COPYRIGHT_STATUS_LABELS = {
+  [CopyrightStatus.Unknown]: 'editor.metadata.copyrightStatus.unknown',
+  [CopyrightStatus.Copyrighted]: 'editor.metadata.copyrightStatus.copyrighted',
+  [CopyrightStatus.PublicDomain]: 'editor.metadata.copyrightStatus.publicDomain',
+} as const;
+
+/** A photo's Copyright Status: `xmpRights:Marked` as written, anything else Unknown. */
+export const copyrightStatusOf = (exif: Record<string, unknown> | null | undefined) => {
+  const marked = metadataFieldText(exif, 'IptcCopyrightStatus');
+  return COPYRIGHT_STATUSES.find((status) => status === marked) ?? CopyrightStatus.Unknown;
+};
+
 export const IPTC_GROUPS: Array<{ group: IptcGroup; fields: Array<IptcField> }> = [
   {
     group: IptcGroup.Content,

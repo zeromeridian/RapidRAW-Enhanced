@@ -5,6 +5,17 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.39.0-dev-iptc-editor — 2026-12-25
+
+### Library
+
+- The metadata filter bar offers Lightroom Classic's IPTC columns:
+  Creator, Country, State / Province, City, Location, Copyright Status
+  and Job. Names that differ only in capitals or spacing count as one.
+- Smart albums can use the same seven fields as rules: is, is not,
+  contains or is empty for the text fields (with suggestions from your
+  library), is or is not for Copyright Status.
+
 ## 2.38.1-dev-iptc-editor — 2026-12-25
 
 ### Library
