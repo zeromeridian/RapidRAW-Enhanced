@@ -5,6 +5,29 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.35.1-dev-develop-left-panel — 2026-12-24
+
+### Develop
+
+- The Develop switch at the top left now stays highlighted in Develop
+  while the right panel is closed.
+
+## 2.35.0-dev-develop-left-panel — 2026-12-24
+
+### Develop
+
+- Snapshots and History are now sections of Develop's left panel, below
+  the looks, so the right panel keeps your tool open. The tool bar no
+  longer has a History button. H opens or closes the History section.
+- History lists the newest step first, as in Lightroom Classic, both in
+  the left panel and in the Undo/Redo list. Editing no longer scrolls
+  the left panel to the new step.
+
+### LUT Studio
+
+- Add as Layer and Discard now close Match References, so the layers
+  and filmstrip come back. The added layer is selected, ready to edit.
+
 ## 2.34.0-dev-develop-left-panel — 2026-12-24
 
 ### Develop

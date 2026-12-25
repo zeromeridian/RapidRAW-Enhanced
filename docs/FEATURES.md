@@ -805,8 +805,10 @@ details are in `RELEASE_NOTES.MD`.
 - **Focus Mode** (Lightroom Classic's Solo Mode) on the same section
   right-click menus (photo and masks), with a check mark when on, as well
   as in Settings → Interface: opening a section closes the others.
-- Readable **edit history** (Develop's History tab, shortcut H, and
-  right-click Undo/Redo; click a step to go there): each step is named when
+- Readable **edit history** (Develop's left panel History section, or the
+  History tab in a narrow portrait window, shortcut H, and right-click
+  Undo/Redo; newest step first, as in Lightroom Classic; click a step to
+  go there): each step is named when
   it is made, with the changed controls and their values, mask, HSL, curve,
   and crop details; presets, Paste, Reset, and Auto Adjust are separate,
   named steps. Each photo keeps its last 500 steps in its `.tirdata`
@@ -818,9 +820,10 @@ details are in `RELEASE_NOTES.MD`.
   duplicate keeps the edit and starts its own history ("Created from
   …"). An edit made outside the history (an XMP written elsewhere, an
   older version) shows as one step, "Changed outside ThisIsRAW
-  history". **Clear History** (History tab, Develop menu, assignable
+  history". **Clear History** (History header, Develop menu, assignable
   shortcut) keeps only the shown edit, as "History cleared".
-- **Snapshots** (top of the History tab, as in Lightroom Classic): + saves
+- **Snapshots** (their own left panel section, or the top of the History
+  tab, as in Lightroom Classic): + saves
   the edit under the date and time, ready to rename; click to show one
   (a history step "Snapshot: name"); right-click to rename, update with
   current settings, delete or Create Virtual Copy with its edit. Kept in
@@ -980,15 +983,16 @@ details are in `RELEASE_NOTES.MD`.
   have an Edge slider (0–100) that tightens the border around the same
   outline; new ones also reach much further with Feather. Masks made
   before keep their look.
-- **Develop's left panel**: Presets, Profiles and LUTs are sections of
-  one scrolling column left of the photo, as in Lightroom Classic, beside
-  any right-panel tool (Adjust, Crop, Masks). Sections open and close
-  (Focus Mode opens one at a time), are dragged into any order (Reset
-  Section Order in their right-click menu), and show their buttons while
-  open; the panel has its own width and F7 / Window → Left Panel
-  collapses it. P, Tools → Presets / Profiles / LUTs (the last two
-  without a default key) and Basic → Profile's name open their section
-  and scroll to it. The folder tree, pinned folders and albums are
+- **Develop's left panel**: Presets, Profiles, LUTs, Snapshots and
+  History are sections of one scrolling column left of the photo, as in
+  Lightroom Classic, beside any right-panel tool (Adjust, Crop, Masks).
+  Sections open and close (Focus Mode opens one at a time), are dragged
+  into any order (Reset Section Order in their right-click menu); the
+  look sections show their buttons while open. The panel has its own
+  width and F7 / Window → Left Panel collapses it. P, H, Tools →
+  Presets / Profiles / LUTs / History (Profiles and LUTs without a
+  default key) and Basic → Profile's name open their section and scroll
+  to it; an edit never scrolls the column. The folder tree, pinned folders and albums are
   Library only, and keep their search and scroll position. While Crop is
   open, looks do not preview on hover; a preset with crop or transform
   leaves Crop first, keeping the crop.
@@ -1296,7 +1300,8 @@ details are in `RELEASE_NOTES.MD`.
   through the current layers, towards a group's look; the report compares
   tints, hue and color by band and tone before and after, with a
   difference score. Lock Tone matches color only. The split shows Now and
-  With Suggestion until Add as Layer; Cancel stops a running match.
+  With Suggestion; Add as Layer and Discard close Match References;
+  Cancel stops a running match.
 - **Base cube**: any `.cube` as the look's starting point, linked (path
   and SHA-256, checked on change and when the window regains focus, with
   Locate… and Use the Changed File) or embedded in the project; Replace

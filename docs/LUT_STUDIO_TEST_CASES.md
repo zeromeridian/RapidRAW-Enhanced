@@ -484,10 +484,12 @@ Run the platform-specific cases (marked **macOS**, **Windows**,
 - **Expected:** Only colour is matched: black, white and contrast stay.
 
 ### 10.4 Add as Layer and Discard
-- [ ] **Steps:** Press **Add as Layer**; run again and press
-  **Discard**.
-- **Expected:** A Grade "Suggested: Harbour" is added at the end and
-  edits like any Grade. Discard drops the result and adds nothing.
+- [ ] **Steps:** Press **Add as Layer**; open Match References again,
+  run it and press **Discard**.
+- **Expected:** A Grade "Suggested: Harbour" is added at the end,
+  selected, and edits like any Grade. Discard drops the result and adds
+  nothing. Both close Match References: the inspector and filmstrip
+  come back.
 
 ### 10.5 No preview photos
 - [ ] **Steps:** In a project with no preview photos, Match.

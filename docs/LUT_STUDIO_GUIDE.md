@@ -344,9 +344,10 @@ towards the look of a group of reference stills.
   "close", "some way off", "far off") and tables of References, Now and
   After. The preview splits into **Now** and **With Suggestion**.
 - **Add as Layer** adds an ordinary Grade layer "Suggested: <group>" at
-  the end: edit it, lower its opacity or turn it off to compare.
-  **Discard** drops the result. Nothing from matching reaches the LUT
-  except through that layer.
+  the end and closes Match References, with the new layer selected in
+  the inspector: edit it, lower its opacity or turn it off to compare.
+  **Discard** drops the result and closes Match References too. Nothing
+  from matching reaches the LUT except through that layer.
 - Without preview photos, only the tints are matched, against neutral
   greys.
 

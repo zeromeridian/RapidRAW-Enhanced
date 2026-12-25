@@ -184,6 +184,10 @@ then its ThisIsRAW path:
   averages a 5×5 patch of the preview's float pixels, not 8-bit screen
   bytes, so a point can sit between two 8-bit values. The readout still
   shows 8-bit R·G·B.
+- **Add as Layer and Discard close Match References** (owner,
+  2026-12-24, `2.35.0`): both leave matching (`closeLutMatching` in
+  `useLutStudioStore.ts`), the added layer selected in the inspector, so
+  the panel has no "Added as a Layer" state any more (`MatchPanel.tsx`).
 
 ## ThisIsRAW only (not to send back)
 
