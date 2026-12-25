@@ -5,6 +5,12 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.35.2-dev-develop-left-panel — 2026-12-24
+
+### Develop
+
+- In compact mode, slider rows have a little more space between them.
+
 ## 2.35.1-dev-develop-left-panel — 2026-12-24
 
 ### Develop
