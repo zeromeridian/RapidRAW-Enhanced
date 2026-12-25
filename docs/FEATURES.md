@@ -991,7 +991,13 @@ details are in `RELEASE_NOTES.MD`.
   group and one settings tree, where a profile or LUT greys out what it
   cannot hold; Update / Configure Preset and Update / Rename Profile use
   it too. Presets, profiles and LUTs preview on
-  hover; Basic → Profile's name opens Looks with a Back to Adjustments
+  hover (not while a button is held, e.g. dragging a slider across);
+  their grid previews render one at a time once the photo is shown,
+  open groups only, in the background; profile previews follow the
+  edit when the pointer comes back to the browser. Clicking the applied
+  preset again puts back only the settings it changed; it stops counting
+  as applied once one of its own settings changes elsewhere (other
+  edits keep it). Basic → Profile's name opens Looks with a Back to Adjustments
   button. The LUT lives only in Looks → LUTs (Intensity and an eye to
   hide it under the applied LUT), not in Adjustments. LUT groups are subfolders of the
   LUT folder (a group's menu can import straight into it; Save as LUT

@@ -14,6 +14,7 @@ export interface BrowserItemProps {
   isFavorite: boolean;
   onToggleFavorite(): void;
   onClick(): void;
+  /** The pointer came over the item with no button held (a drag across it does not count). */
   onMouseEnter?(): void;
   onMouseLeave?(): void;
   onContextMenu?(event: React.MouseEvent): void;
@@ -23,6 +24,16 @@ export interface BrowserItemProps {
   details?: ReactNode;
   tooltip?: string;
 }
+
+/**
+ * `onMouseEnter` for a hover preview, skipped while a button is held: dragging a slider or a
+ * mask's handle across the browser must not show the item on the photo.
+ */
+const hoverHandler = (onMouseEnter: (() => void) | undefined) =>
+  onMouseEnter &&
+  ((event: React.MouseEvent) => {
+    if (event.buttons === 0) onMouseEnter();
+  });
 
 /** Scrolls the item into view when it appears selected, e.g. the current profile as Looks opens. */
 function useRevealWhenSelected(isSelected: boolean) {
@@ -104,7 +115,7 @@ export function BrowserTile({
       data-tooltip={tooltip ?? name}
       onClick={onClick}
       onContextMenu={onContextMenu}
-      onMouseEnter={onMouseEnter}
+      onMouseEnter={hoverHandler(onMouseEnter)}
       onMouseLeave={onMouseLeave}
       role="button"
     >
@@ -144,7 +155,7 @@ export function BrowserRow({
       data-tooltip={tooltip}
       onClick={onClick}
       onContextMenu={onContextMenu}
-      onMouseEnter={onMouseEnter}
+      onMouseEnter={hoverHandler(onMouseEnter)}
       onMouseLeave={onMouseLeave}
       role="button"
     >

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff, FileUp, Palette, Plus, Save, Trash2, Upload } from 'lucide-react';
@@ -15,10 +15,8 @@ import { useEditorStore } from '../../../store/useEditorStore';
 import { editLutInStudio } from '../../../store/useLutStudioStore';
 import { useContextMenu } from '../../../context/ContextMenuContext';
 
-/** The previews' long side in pixels, and how many photo/folder states are kept. */
+/** The previews' long side in pixels. */
 const PREVIEW_SIZE = 112;
-const PREVIEW_CACHE_SIZE = 8;
-const previewCache = new Map<string, Record<string, string | null>>();
 
 const getPath = (entry: LutEntry) => entry.path;
 const getId = (entry: LutEntry) => entry.id;
@@ -37,7 +35,6 @@ export default function LutsBrowser() {
   const appliedLut = useAppliedLut(entries, adjustments);
   const selectedImagePath = useEditorStore((state) => state.selectedImage?.path ?? null);
   const isImageReady = useEditorStore((state) => state.selectedImage?.isReady ?? false);
-  const [previews, setPreviews] = useState<Record<string, string | null>>({});
   const isLutShown = isGroupVisible(adjustments.sectionVisibility, 'lut');
 
   // Listed whenever Looks → LUTs opens, so LUTs saved meanwhile (Save as LUT) appear.
@@ -47,33 +44,13 @@ export default function LutsBrowser() {
 
   useEffect(() => endPreview, [endPreview]);
 
-  useEffect(() => {
-    if (!selectedImagePath || !isImageReady || entries.length === 0) return;
-    const lutPaths = entries.map(getPath);
-    const key = `${revision}|${selectedImagePath}|${lutPaths.join(',')}`;
-    const cached = previewCache.get(key);
-    if (cached) {
-      setPreviews(cached);
-      return;
-    }
-    let isActive = true;
-    setPreviews({});
+  // A LUT's preview shows it alone on the unedited photo, so only the photo and the list matter.
+  const previewContext = selectedImagePath && isImageReady ? `${revision}|${selectedImagePath}` : null;
+  const renderPreview = (entry: LutEntry) =>
     invoke<Array<{ path: string; thumb: string | null }>>(Invokes.GenerateLutPreviews, {
-      lutPaths,
+      lutPaths: [entry.path],
       size: PREVIEW_SIZE,
-    })
-      .then((results) => {
-        if (!isActive) return;
-        const map = Object.fromEntries(results.map((result) => [result.path, result.thumb]));
-        if (previewCache.size >= PREVIEW_CACHE_SIZE) previewCache.clear();
-        previewCache.set(key, map);
-        setPreviews(map);
-      })
-      .catch((err) => console.error('Failed to generate LUT previews:', err));
-    return () => {
-      isActive = false;
-    };
-  }, [selectedImagePath, isImageReady, entries, revision]);
+    }).then((results) => results[0]?.thumb ?? null);
 
   const isApplied = (entry: LutEntry) => entry.path === appliedLut.path;
 
@@ -147,7 +124,8 @@ export default function LutsBrowser() {
       items={entries}
       getKey={getPath}
       getFavoriteId={getId}
-      previews={previews}
+      renderPreview={renderPreview}
+      previewContext={previewContext}
       isSelected={isApplied}
       activeContent={lutControls}
       topContent={embeddedLut}

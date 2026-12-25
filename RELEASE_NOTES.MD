@@ -5,6 +5,25 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.33.1-dev-develop-left-panel — 2026-12-24
+
+### Looks
+
+- Clicking the applied preset again now puts back only the settings
+  that preset changed. Edits you made after applying it, such as a
+  crop, a mask or Exposure (when the preset holds no Exposure), stay.
+- A preset stops showing as applied, with its Amount slider, once one
+  of its own settings is changed elsewhere, for example with a slider,
+  Undo or a history step. Changing other settings keeps it applied.
+- Preset, profile and LUT previews now render one at a time, in the
+  background, only for open groups and only once the photo is shown.
+  A large LUT folder no longer holds up the window, and moving to the
+  next photo is no longer slowed by previews.
+- Profile previews catch up with your edit when you move the pointer
+  back over the profiles.
+- Dragging a slider or a mask handle across Looks no longer shows the
+  preset, profile or LUT under the pointer on the photo.
+
 ## 2.33.0-dev-lightroom-masks — 2026-12-24
 
 ### Lightroom

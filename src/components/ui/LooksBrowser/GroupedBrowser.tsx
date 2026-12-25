@@ -9,6 +9,7 @@ import BrowserSection from './BrowserSection';
 import BrowserToolbar, { matchesQuery } from './BrowserToolbar';
 import { BrowserItemProps, BrowserItems, BrowserRow, BrowserTile } from './BrowserItem';
 import { useLooksBrowser } from './useLooksBrowser';
+import { usePreviews } from './usePreviews';
 import { groupNamesOf } from './GroupPicker';
 import { LooksKind, OPTION_SEPARATOR, Option } from '../AppProperties';
 import { TextColors } from '../../../types/typography';
@@ -38,10 +39,18 @@ type GroupDialog<T> = { mode: 'new'; item: T } | { mode: 'rename'; group: string
 interface GroupedBrowserProps<T extends GroupedItem> {
   kind: LooksKind;
   items: ReadonlyArray<T>;
-  /** Unique per item (its file path); keys `previews`. */
+  /** Unique per item (its file path); keys the previews. */
   getKey(item: T): string;
   getFavoriteId(item: T): string;
-  previews: Record<string, string | null>;
+  /** Renders an item's preview of the open photo: a URL, `null` when it fails. */
+  renderPreview(item: T): Promise<string | null>;
+  /**
+   * What the previews show (the photo, the list's revision, an edit): a change renders them again,
+   * a state seen before takes them from the cache. `null` renders none (no photo ready).
+   */
+  previewContext: string | null;
+  /** The pointer entered the browser (profile previews then catch up with the edit). */
+  onPointerEnter?(): void;
   isSelected(item: T): boolean;
   /** The applied item's strength slider, shown under it. */
   activeContent?: ReactNode;
@@ -72,7 +81,9 @@ export default function GroupedBrowser<T extends GroupedItem>({
   items,
   getKey,
   getFavoriteId,
-  previews,
+  renderPreview,
+  previewContext,
+  onPointerEnter,
   isSelected,
   activeContent,
   onSelect,
@@ -117,6 +128,17 @@ export default function GroupedBrowser<T extends GroupedItem>({
   }, [favorites, getFavoriteId, groups, items, query, t]);
 
   const isOpen = (section: Section<T>) => isSearching || isSectionOpen(section.key, true);
+
+  // Only the items of open sections are rendered, one at a time through the shared queue.
+  const shownItems = useMemo(() => {
+    const shown = new Map<string, T>();
+    sections
+      .filter((section) => isSearching || isSectionOpen(section.key, true))
+      .forEach((section) => section.items.forEach((item) => shown.set(getKey(item), item)));
+    return [...shown.values()];
+  }, [getKey, isSearching, isSectionOpen, sections]);
+  const previews = usePreviews(kind, shownItems, getKey, renderPreview, previewContext);
+
   // The strength slider shows once: in the first open section that lists the applied item.
   const activeSection = sections.find((section) => isOpen(section) && section.items.some(isSelected));
   const activeItem = activeSection?.items.find(isSelected);
@@ -208,7 +230,7 @@ export default function GroupedBrowser<T extends GroupedItem>({
   const hasOnlyUngrouped = sections.length === 1 && sections[0].key === UNGROUPED_SECTION;
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full" onMouseEnter={onPointerEnter}>
       <LooksHeader actions={headerActions} />
       {items.length > 0 && (
         <BrowserToolbar

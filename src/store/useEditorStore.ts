@@ -421,6 +421,10 @@ export const getZoomPixelSize = (state: Pick<EditorState, 'adjustments' | 'origi
   return { width: state.originalSize.width * factor, height: state.originalSize.height * factor };
 };
 
+/** Whether the open photo has been drawn: its first native frame, or its first preview image. */
+export const isPhotoOnScreen = (state: Pick<EditorState, 'hasRenderedFirstFrame' | 'finalPreviewUrl'>) =>
+  state.hasRenderedFirstFrame || Boolean(state.finalPreviewUrl);
+
 /** Whether undo has something to restore: an earlier entry, or an edit not yet recorded. */
 export const canUndoEdit = (state: Pick<EditorState, 'adjustments' | 'history' | 'historyIndex'>) =>
   state.historyIndex > 0 || state.adjustments !== state.history[state.historyIndex];

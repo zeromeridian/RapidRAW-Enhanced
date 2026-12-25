@@ -12,8 +12,8 @@ view while the right panel is used for editing. "Looks" below means
 presets, profiles and LUTs together.
 
 **For the coding agent**
-- "Owner decisions" are settled; do not reopen them. Ask the owner the
-  "Open decision" before phase 2.
+- "Owner decisions" are settled; do not reopen them. The former open
+  decision is decision 11.
 - Code facts were read on `dev/lightroom-import` (`c8b311d3`, `2.28.2`).
   Check them again when starting. "To verify" points are assumptions.
 - Starts from `develop` after `dev/lightroom-import` is merged (owner
@@ -23,7 +23,41 @@ presets, profiles and LUTs together.
 
 ## Progress
 
-- None yet.
+- 2026-12-24 (asked by Claude, answered by the owner): the open
+  decision is settled (decision 11 below); start now, with item 162
+  counted as done for ordering (its phase 3 and curve-point fix stay
+  deferred in `LIGHTROOM_MASKS_PLAN.md`); this plan is local-only like
+  the others (added to `.git/info/exclude`; the owner untracks it with
+  `git rm --cached`, since it was committed in `8cfed246`).
+- 2026-12-24: phase 0 built as `2.33.1` on `dev/develop-left-panel`
+  (from `develop` `c878c341`), all four fixes in one PATCH. Code facts
+  checked again on `c878c341`: unchanged.
+  - Problem 1: the panel keeps only the values the preset replaced
+    (`replacedValues`) and what it last wrote (`writtenValuesRef`, also
+    at its Amount). A second click puts back the replaced values only.
+    It stops being applied when a written value differs (by reference;
+    masks by their ids, since the editor adds AI images after applying).
+    So Undo, a history step or a snapshot end it only when they change
+    one of its settings, a slightly narrower reading of the plan's
+    bullet, with the same safety (a second click never undoes anything
+    else). Editing inside one of the preset's masks keeps it applied.
+  - Problem 2: `ui/LooksBrowser/previewQueue.ts`, one queue for the
+    three kinds, one job at a time, after the photo is ready and drawn
+    (`isPhotoOnScreen`, now shared with `useImagePreloader`); a photo
+    change drops every waiting job. `usePreviews.ts` gives
+    `GroupedBrowser` the previews of open groups only, from a cache per
+    kind and context (8 states), replacing the two copies in the
+    profile and LUT browsers; each item renders in its own call.
+    Presets use the queue directly (blob URLs, their own staleness).
+    `generate_lut_previews` runs through `run_blocking`.
+  - Problem 4: profile previews use the edit as when Looks opened or
+    the photo became ready, and catch up on pointer enter (`onPointerEnter`
+    of `GroupedBrowser`); masks are left out of the context key, as Rust
+    leaves them out of the render.
+  - Problem 5: `BrowserItem` calls `onMouseEnter` only with no button
+    held (`event.buttons === 0`), for all three kinds.
+  Owner check pending (plan's phase 0 check), plus the speed test
+  (20 RAWs, 5 % rule).
 
 ## Owner decisions (owner, 2026-12-23)
 
@@ -47,7 +81,11 @@ presets, profiles and LUTs together.
    first, keeping the crop.
 9. **Open the first time:** Presets and History. Afterwards the user's own
    choice is remembered.
-10. **Plan order:** after item 162.
+10. **Plan order:** after item 162 (owner 2026-12-24: 162 counts as
+    done for this, though its phase 3 is deferred).
+11. **History reads newest first in both** the left panel and the
+    Undo/Redo dropdown (owner 2026-12-24; was the open decision, option
+    (b)).
 
 ## Today (code check 2026-12-23)
 
@@ -274,7 +312,7 @@ Upstream now has movable panels in four regions (`SidePanelArea.tsx`,
 limit that, the five sections' contents stay free of layout code, so
 they could be placed in upstream's regions later.
 
-## Open decision
+## Open decision (settled 2026-12-24: (b), decision 11)
 
 1. **Which way round is History in the left panel?** Today the oldest step
    is at the top, so in one long column the newest of up to 500 steps is

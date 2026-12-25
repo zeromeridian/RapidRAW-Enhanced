@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
 import { Pencil, Plus, Share2, TextCursorInput, Trash2, Upload } from 'lucide-react';
@@ -12,10 +12,8 @@ import { useAdjustmentSectionProps } from '../../../hooks/useAdjustmentSectionPr
 import { useEditorStore } from '../../../store/useEditorStore';
 import { CustomProfileEntry, ProfileAdjustment } from '../../../utils/adjustments';
 
-/** The previews' long side in pixels, and how many photo/edit states are kept. */
+/** The previews' long side in pixels. */
 const PREVIEW_SIZE = 112;
-const PREVIEW_CACHE_SIZE = 8;
-const previewCache = new Map<string, Record<string, string | null>>();
 
 const getPath = (entry: CustomProfileEntry) => entry.path;
 const getId = (entry: CustomProfileEntry) => entry.id;
@@ -38,46 +36,32 @@ export default function ProfilesBrowser() {
   const { adjustments, setAdjustments, onDragStateChange } = useAdjustmentSectionProps();
   const selectedImagePath = useEditorStore((state) => state.selectedImage?.path ?? null);
   const isImageReady = useEditorStore((state) => state.selectedImage?.isReady ?? false);
-  const [previews, setPreviews] = useState<Record<string, string | null>>({});
   const profileId = adjustments.profile?.id ?? null;
 
-  // The previews render the edit as it is when Looks opens, not on every slider move.
+  // The previews show the edit as it was when Looks opened, and catch up when the pointer comes
+  // back to the browser after an edit, not on every slider move.
   const adjustmentsRef = useRef(adjustments);
   useEffect(() => {
     adjustmentsRef.current = adjustments;
   });
+  const [previewEdit, setPreviewEdit] = useState(adjustments);
+  useEffect(() => {
+    if (isImageReady) setPreviewEdit(adjustmentsRef.current);
+  }, [isImageReady, selectedImagePath]);
+  const previewContext = useMemo(() => {
+    if (!selectedImagePath || !isImageReady) return null;
+    // The previews leave masks out, and each shows its own profile in place of the edit's.
+    const { masks: _masks, profile, ...edit } = previewEdit;
+    return `${selectedImagePath}|${revision}|${profile?.id ?? ''}|${JSON.stringify(edit)}`;
+  }, [isImageReady, previewEdit, revision, selectedImagePath]);
+  const renderPreview = (entry: CustomProfileEntry) =>
+    invoke<Array<{ path: string; thumb: string | null }>>(Invokes.GenerateProfilePreviews, {
+      paths: [entry.path],
+      adjustments: previewEdit,
+      size: PREVIEW_SIZE,
+    }).then((results) => results[0]?.thumb ?? null);
 
   useEffect(() => endPreview, [endPreview]);
-
-  useEffect(() => {
-    if (!selectedImagePath || !isImageReady || entries.length === 0) return;
-    const edit = adjustmentsRef.current;
-    const paths = entries.map(getPath);
-    const key = `${selectedImagePath}|${revision}|${paths.join(',')}|${JSON.stringify({ ...edit, profile: edit.profile?.id ?? null })}`;
-    const cached = previewCache.get(key);
-    if (cached) {
-      setPreviews(cached);
-      return;
-    }
-    let isActive = true;
-    setPreviews({});
-    invoke<Array<{ path: string; thumb: string | null }>>(Invokes.GenerateProfilePreviews, {
-      paths,
-      adjustments: edit,
-      size: PREVIEW_SIZE,
-    })
-      .then((results) => {
-        if (!isActive) return;
-        const map = Object.fromEntries(results.map((result) => [result.path, result.thumb]));
-        if (previewCache.size >= PREVIEW_CACHE_SIZE) previewCache.clear();
-        previewCache.set(key, map);
-        setPreviews(map);
-      })
-      .catch((err) => console.error('Failed to generate profile previews:', err));
-    return () => {
-      isActive = false;
-    };
-  }, [selectedImagePath, isImageReady, entries, revision]);
 
   return (
     <GroupedBrowser
@@ -85,7 +69,9 @@ export default function ProfilesBrowser() {
       items={entries}
       getKey={getPath}
       getFavoriteId={getId}
-      previews={previews}
+      renderPreview={renderPreview}
+      previewContext={previewContext}
+      onPointerEnter={() => setPreviewEdit(adjustmentsRef.current)}
       isSelected={(entry) => entry.id === profileId}
       activeContent={
         <div className="px-1 pt-1 pb-2" onClick={(event) => event.stopPropagation()}>

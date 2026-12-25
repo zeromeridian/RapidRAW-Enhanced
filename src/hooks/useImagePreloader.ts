@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { useEditorStore } from '../store/useEditorStore';
+import { isPhotoOnScreen, useEditorStore } from '../store/useEditorStore';
 import { ImageFile, Invokes } from '../components/ui/AppProperties';
 
 const requestPreload = (anchor: string, paths: string[]) =>
@@ -14,7 +14,7 @@ const requestPreload = (anchor: string, paths: string[]) =>
 export function useImagePreloader(sortedImageList: ImageFile[]) {
   const path = useEditorStore((s) => s.selectedImage?.path ?? null);
   const isReady = useEditorStore((s) => Boolean(s.selectedImage?.isReady));
-  const isOnScreen = useEditorStore((s) => s.hasRenderedFirstFrame || Boolean(s.finalPreviewUrl));
+  const isOnScreen = useEditorStore(isPhotoOnScreen);
 
   const listRef = useRef(sortedImageList);
   const previousPathRef = useRef<string | null>(null);

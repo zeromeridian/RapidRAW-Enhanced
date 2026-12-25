@@ -58,8 +58,9 @@ import BrowserToolbar, { matchesQuery } from '../../ui/LooksBrowser/BrowserToolb
 import { BrowserItemProps, BrowserItems, BrowserRow, BrowserTile } from '../../ui/LooksBrowser/BrowserItem';
 import { NO_GROUP } from '../../ui/LooksBrowser/GroupPicker';
 import { useLooksBrowser } from '../../ui/LooksBrowser/useLooksBrowser';
+import { cancelPreviews, queuePreviews } from '../../ui/LooksBrowser/previewQueue';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
-import { Adjustments, INITIAL_ADJUSTMENTS } from '../../../utils/adjustments';
+import { Adjustments, INITIAL_ADJUSTMENTS, MaskContainer } from '../../../utils/adjustments';
 import { mixPresetAdjustments } from '../../../utils/presetMix';
 import { fitWhiteBalance, mixKelvinWhite } from '../../../utils/whiteBalance';
 import { masksForApplying, withMasks } from '../../../utils/maskUtils';
@@ -94,9 +95,23 @@ interface PresetSection {
 const FAVORITES_SECTION = 'favorites';
 const UNGROUPED_SECTION = 'ungrouped';
 
+/** The presets' place in the preview queue shared with profiles and LUTs. */
+const PREVIEW_OWNER = 'presets';
+
 const revokeBlobUrl = (url: string | null | undefined) => {
   if (url && url.startsWith('blob:')) URL.revokeObjectURL(url);
 };
+
+const maskIds = (masks: Array<MaskContainer> | undefined) => (masks ?? []).map((mask) => mask.id).join('\n');
+
+/**
+ * Whether `adjustments` still hold every setting a preset wrote. Masks count as kept while the
+ * same masks are there: the editor adds their AI parts' images after the preset is applied.
+ */
+const holdsValues = (adjustments: Adjustments, written: Partial<Adjustments>) =>
+  (Object.keys(written) as Array<keyof Adjustments>).every((key) =>
+    key === 'masks' ? maskIds(adjustments.masks) === maskIds(written.masks) : Object.is(adjustments[key], written[key]),
+  );
 
 /** The masks and crop marks of a preset that holds those settings. */
 function presetBadges(preset: Preset): ReactNode | undefined {
@@ -254,7 +269,10 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
 
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [presetIntensity, setPresetIntensity] = useState<number>(100);
-  const [baseAdjustments, setBaseAdjustments] = useState<Adjustments | null>(null);
+  /** The settings the applied preset replaced, put back when it is clicked again. */
+  const [replacedValues, setReplacedValues] = useState<Partial<Adjustments> | null>(null);
+  /** What the applied preset (at its Amount) last wrote; a change to any of it elsewhere ends it. */
+  const writtenValuesRef = useRef<Partial<Adjustments> | null>(null);
   /** The applied preset's adjustments as fitted to this photo (white balance, masks). */
   const [appliedAdjustments, setAppliedAdjustments] = useState<Partial<Adjustments> | null>(null);
   /** Counts preset applies and hovers, so a white balance fitted for an older one is dropped. */
@@ -262,10 +280,6 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
 
   const previewsRef = useRef(previews);
   previewsRef.current = previews;
-  const previewQueue = useRef<Array<Preset>>([]);
-  const isProcessingQueue = useRef(false);
-  /** The presets shown in an open section, the only ones whose previews are rendered. */
-  const wantedIdsRef = useRef<Set<string>>(new Set());
   const currentImagePathRef = useRef<string | null>(selectedImage?.path || null);
 
   const handleDragStateChange = useCallback(
@@ -387,7 +401,6 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
   useEffect(() => {
     return () => {
       Object.values(previewsRef.current).forEach(revokeBlobUrl);
-      previewQueue.current = [];
     };
   }, []);
 
@@ -401,62 +414,41 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
 
   const { setNodeRef: setRootNodeRef, isOver: isRootOver } = useDroppable({ id: 'root' });
 
-  /** Renders the queued previews one by one; one rendered for a photo no longer open is dropped. */
-  const processPreviewQueue = useCallback(async () => {
-    if (isProcessingQueue.current) {
-      return;
-    }
-    isProcessingQueue.current = true;
+  /** Renders a preset's preview; one rendered for a photo no longer open is dropped. */
+  const renderPresetPreview = useCallback(async (preset: Preset) => {
+    if (previewsRef.current[preset.id] !== undefined) return;
+    const pathAtStart = currentImagePathRef.current;
+    try {
+      // A preview shows the preset on the unedited photo.
+      const imageData: Uint8Array = await invoke(Invokes.GeneratePresetPreview, {
+        jsAdjustments: {
+          ...INITIAL_ADJUSTMENTS,
+          ...(await fitWhiteBalance(preset.adjustments, INITIAL_ADJUSTMENTS)),
+        },
+      });
+      if (pathAtStart !== currentImagePathRef.current) return;
 
-    while (previewQueue.current.length > 0) {
-      const preset = previewQueue.current.shift();
-      if (!preset) break;
-      if (previewsRef.current[preset.id] !== undefined || !wantedIdsRef.current.has(preset.id)) {
-        continue;
-      }
-      const pathAtStart = currentImagePathRef.current;
-
-      try {
-        // A preview shows the preset on the unedited photo.
-        const imageData: Uint8Array = await invoke(Invokes.GeneratePresetPreview, {
-          jsAdjustments: {
-            ...INITIAL_ADJUSTMENTS,
-            ...(await fitWhiteBalance(preset.adjustments, INITIAL_ADJUSTMENTS)),
-          },
-        });
-        if (pathAtStart !== currentImagePathRef.current) continue;
-
-        const url = URL.createObjectURL(new Blob([new Uint8Array(imageData)], { type: 'image/jpeg' }));
-        previewsRef.current = { ...previewsRef.current, [preset.id]: url };
-        setPreviews((prev: Record<string, string | null>) => {
-          revokeBlobUrl(prev[preset.id]);
-          return { ...prev, [preset.id]: url };
-        });
-      } catch (error) {
-        console.error(`Failed to generate preview for preset ${preset.name}:`, error);
-        if (pathAtStart === currentImagePathRef.current) {
-          previewsRef.current = { ...previewsRef.current, [preset.id]: null };
-          setPreviews((prev: Record<string, string | null>) => ({ ...prev, [preset.id]: null }));
-        }
+      const url = URL.createObjectURL(new Blob([new Uint8Array(imageData)], { type: 'image/jpeg' }));
+      previewsRef.current = { ...previewsRef.current, [preset.id]: url };
+      setPreviews((prev: Record<string, string | null>) => {
+        revokeBlobUrl(prev[preset.id]);
+        return { ...prev, [preset.id]: url };
+      });
+    } catch (error) {
+      console.error(`Failed to generate preview for preset ${preset.name}:`, error);
+      if (pathAtStart === currentImagePathRef.current) {
+        previewsRef.current = { ...previewsRef.current, [preset.id]: null };
+        setPreviews((prev: Record<string, string | null>) => ({ ...prev, [preset.id]: null }));
       }
     }
-
-    isProcessingQueue.current = false;
   }, []);
 
-  const enqueuePreviews = useCallback(
-    (presetsToGenerate: Array<Preset>) => {
-      const queued = new Set(previewQueue.current.map((preset) => preset.id));
-      const newItems = presetsToGenerate.filter(
-        (preset) => previewsRef.current[preset.id] === undefined && !queued.has(preset.id),
-      );
-      if (newItems.length > 0) {
-        previewQueue.current.push(...newItems);
-        processPreviewQueue();
-      }
-    },
-    [processPreviewQueue],
-  );
+  const clearAppliedPreset = useCallback(() => {
+    setActivePresetId(null);
+    setReplacedValues(null);
+    setAppliedAdjustments(null);
+    writtenValuesRef.current = null;
+  }, []);
 
   // Another photo (or one not ready yet) drops the previews and the applied preset.
   useEffect(() => {
@@ -464,45 +456,55 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
     if (isPathChanged || !selectedImage?.isReady) {
       Object.values(previewsRef.current).forEach(revokeBlobUrl);
       previewsRef.current = {};
-      previewQueue.current = [];
       setPreviews({});
-      setActivePresetId(null);
-      setBaseAdjustments(null);
-      setAppliedAdjustments(null);
+      clearAppliedPreset();
       fitRequest.current++;
       if (isPathChanged && selectedImage?.path) {
         currentImagePathRef.current = selectedImage.path;
       }
     }
-  }, [selectedImage?.isReady, selectedImage?.path]);
+  }, [clearAppliedPreset, selectedImage?.isReady, selectedImage?.path]);
 
+  // The presets of open sections render one by one, through the queue shared with profiles and LUTs.
   useEffect(() => {
-    wantedIdsRef.current = new Set(wantedPresets.map((preset) => preset.id));
-    if (activePanel === Panel.Presets && selectedImage?.isReady) {
-      enqueuePreviews(wantedPresets);
-    }
-  }, [activePanel, enqueuePreviews, selectedImage?.isReady, selectedImage?.path, wantedPresets]);
+    if (activePanel !== Panel.Presets || !selectedImage?.isReady) return;
+    queuePreviews(
+      PREVIEW_OWNER,
+      wantedPresets
+        .filter((preset) => previewsRef.current[preset.id] === undefined)
+        .map((preset) => ({ key: preset.id, run: () => renderPresetPreview(preset) })),
+    );
+    return () => cancelPreviews(PREVIEW_OWNER);
+  }, [activePanel, renderPresetPreview, selectedImage?.isReady, selectedImage?.path, wantedPresets]);
+
+  // The preset stops being applied once one of its own settings changes elsewhere (a slider,
+  // Undo, a history step, a snapshot); other settings may change freely (owner decision 7).
+  useEffect(() => {
+    const written = writtenValuesRef.current;
+    if (activePresetId && written && !holdsValues(adjustments, written)) clearAppliedPreset();
+  }, [activePresetId, adjustments, clearAppliedPreset]);
 
   const handleApplyPreset = async (preset: Preset) => {
     const request = ++fitRequest.current;
     if (activePresetId === preset.id) {
-      setActivePresetId(null);
-      if (baseAdjustments) {
-        setAdjustments(baseAdjustments);
-      }
-      setBaseAdjustments(null);
-      setAppliedAdjustments(null);
+      // Clicking it again puts back only the settings it replaced.
+      if (replacedValues) setAdjustments((prev: Adjustments) => ({ ...prev, ...replacedValues }));
+      clearAppliedPreset();
       return;
     }
 
-    const base = adjustments;
     // The preset's white balance is fitted to this photo, its masks get new ids and are fitted
     // to it; the editor makes their AI parts.
-    const fitted = await fitWhiteBalance(preset.adjustments, base);
+    const fitted = await fitWhiteBalance(preset.adjustments, adjustments);
     if (request !== fitRequest.current) return;
-    const size = openPhotoMaskSize({ ...base, ...fitted });
+    const current = useEditorStore.getState().adjustments;
+    const size = openPhotoMaskSize({ ...current, ...fitted });
     const applied = withMasks(fitted, (masks) => masksForApplying(masks, size));
-    setBaseAdjustments(base);
+    const replaced = Object.fromEntries(
+      Object.keys(applied).map((key) => [key, current[key as keyof Adjustments]]),
+    ) as Partial<Adjustments>;
+    writtenValuesRef.current = applied;
+    setReplacedValues(replaced);
     setActivePresetId(preset.id);
     setPresetIntensity(100);
     setAppliedAdjustments(applied);
@@ -526,6 +528,7 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
         ...mixPresetAdjustments(mixable, intensity, INITIAL_ADJUSTMENTS),
         ...mixKelvinWhite(mixable, intensity / 100, selectedImage?.asShotWhite),
       };
+      writtenValuesRef.current = { ...writtenValuesRef.current, ...mixed };
       setAdjustments((prev: Adjustments) => ({
         ...prev,
         ...mixed,

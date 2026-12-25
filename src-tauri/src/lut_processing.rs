@@ -1040,53 +1040,57 @@ pub(crate) fn render_swatch(
     ))
 }
 
+/// Previews of the unedited open photo with each LUT at `lut_paths`, `size` pixels on the long
+/// side, rendered off the window's thread so a large LUT folder cannot block it.
 #[tauri::command]
-pub fn generate_lut_previews(
+pub async fn generate_lut_previews(
     lut_paths: Vec<String>,
     size: u32,
-    state: State<AppState>,
     app_handle: AppHandle,
 ) -> Result<Vec<LutPreview>, String> {
-    let context = crate::image_processing::get_or_init_gpu_context(&state, &app_handle)?;
-    let loaded_image = state
-        .original_image
-        .lock()
-        .unwrap()
-        .clone()
-        .ok_or("No original image loaded for LUT previews")?;
-    let is_raw = loaded_image.is_raw;
+    crate::blocking_command::run_blocking(move || {
+        let state = app_handle.state::<AppState>();
+        let context = crate::image_processing::get_or_init_gpu_context(&state, &app_handle)?;
+        let loaded_image = state
+            .original_image
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or("No original image loaded for LUT previews")?;
+        let is_raw = loaded_image.is_raw;
 
-    let base_json = serde_json::json!({});
-    let preview = crate::prepare_preview_source(&state, &context, &loaded_image, &base_json, size)?;
-    let source = preview.render_source();
+        let base_json = serde_json::json!({});
+        let preview =
+            crate::prepare_preview_source(&state, &context, &loaded_image, &base_json, size)?;
+        let source = preview.render_source();
 
-    let tm_override = resolve_tonemapper_override_from_handle(&app_handle, is_raw);
-    let lut_json = serde_json::json!({
-        "lutPath": "preview",
-        "lutIntensity": 100,
-        "sectionVisibility": { "effects": true }
-    });
-    let adjustments = get_all_adjustments_from_json(&lut_json, is_raw, tm_override);
+        let tm_override = resolve_tonemapper_override_from_handle(&app_handle, is_raw);
+        let lut_json = serde_json::json!({
+            "lutPath": "preview",
+            "lutIntensity": 100,
+            "sectionVisibility": { "effects": true }
+        });
+        let adjustments = get_all_adjustments_from_json(&lut_json, is_raw, tm_override);
 
-    let previews = lut_paths
-        .into_iter()
-        .map(|path| {
-            let thumb = get_or_load_lut(&state, &path).ok().and_then(|lut| {
-                render_swatch(
-                    &context,
-                    &state,
-                    &source,
-                    adjustments,
-                    Some(lut),
-                    None,
-                    "generate_lut_previews",
-                )
-            });
-            LutPreview { path, thumb }
-        })
-        .collect();
-
-    Ok(previews)
+        Ok(lut_paths
+            .into_iter()
+            .map(|path| {
+                let thumb = get_or_load_lut(&state, &path).ok().and_then(|lut| {
+                    render_swatch(
+                        &context,
+                        &state,
+                        &source,
+                        adjustments,
+                        Some(lut),
+                        None,
+                        "generate_lut_previews",
+                    )
+                });
+                LutPreview { path, thumb }
+            })
+            .collect())
+    })
+    .await
 }
 
 #[tauri::command]
