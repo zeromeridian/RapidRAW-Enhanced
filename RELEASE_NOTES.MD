@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.35.3-dev-develop-left-panel — 2026-12-24
+
+### Develop
+
+- In compact mode, panel titles such as Curves and Color, and section
+  titles such as Tone and Presence, are slightly larger, so panels,
+  sections and sliders read as a clear hierarchy.
+
 ## 2.35.2-dev-develop-left-panel — 2026-12-24
 
 ### Develop

@@ -136,7 +136,7 @@ export default function AdjustmentTool({
           {showsTitle && (
             <Text
               variant={TextVariants.heading}
-              className="compact:text-[11px] compact:uppercase compact:tracking-wide truncate"
+              className="compact:text-xs compact:uppercase compact:tracking-wide truncate"
             >
               {title ?? t(tool.label as ParseKeys)}
             </Text>

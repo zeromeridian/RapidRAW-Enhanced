@@ -127,7 +127,7 @@ export default function CollapsibleSection({
           <Text
             variant={TextVariants.title}
             weight={TextWeights.normal}
-            className="compact:text-[13px] compact:font-semibold"
+            className="compact:text-sm compact:font-semibold"
           >
             {title}
           </Text>
