@@ -673,8 +673,14 @@ export interface DetectedEditor {
   format: ExternalEditFormat;
 }
 
+/**
+ * A brush's settings. Flow (what each stroke adds) and Density (the most strokes build up to) are
+ * Lightroom Classic's, in percent; every stroke keeps the values it was painted with (Plan item 167).
+ */
 export interface BrushSettings {
+  density: number;
   feather: number;
+  flow: number;
   size: number;
   tool: ToolType;
 }
@@ -685,7 +691,13 @@ export enum BrushKind {
   Ai = 'ai',
 }
 
-export const DEFAULT_BRUSH_SETTINGS: BrushSettings = { size: 50, feather: 50, tool: ToolType.Brush };
+export const DEFAULT_BRUSH_SETTINGS: BrushSettings = {
+  size: 50,
+  feather: 50,
+  flow: 100,
+  density: 100,
+  tool: ToolType.Brush,
+};
 
 export const BRUSH_SIZE_MIN = 1;
 export const BRUSH_SIZE_MAX = 1000;

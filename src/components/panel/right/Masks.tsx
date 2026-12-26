@@ -4,7 +4,6 @@ import {
   Circle,
   Cloud,
   Droplet,
-  Droplets,
   Eraser,
   MoreHorizontal,
   RectangleHorizontal,
@@ -26,7 +25,6 @@ export enum Mask {
   AiText = 'ai-text',
   All = 'all',
   Brush = 'brush',
-  Flow = 'flow',
   Color = 'color',
   Linear = 'linear',
   Luminance = 'luminance',
@@ -78,7 +76,6 @@ export function formatMaskTypeName(type: string) {
   if (type === Mask.All) return i18n.t('masks.types.all');
   if (type === Mask.QuickEraser) return i18n.t('masks.types.quickEraser');
   if (type === Mask.Brush) return i18n.t('masks.types.brush');
-  if (type === Mask.Flow) return i18n.t('masks.types.flow');
   if (type === Mask.Color) return i18n.t('masks.types.color');
   if (type === Mask.Linear) return i18n.t('masks.types.linear');
   if (type === Mask.Luminance) return i18n.t('masks.types.luminance');
@@ -113,7 +110,6 @@ export const MASK_ICON_MAP: Record<Mask, any> = {
   [Mask.AiText]: TextSearch,
   [Mask.All]: RectangleHorizontal,
   [Mask.Brush]: Brush,
-  [Mask.Flow]: Droplets,
   [Mask.Color]: Droplet,
   [Mask.Linear]: TriangleRight,
   [Mask.Luminance]: Sparkles,
@@ -287,12 +283,6 @@ export const OTHERS_MASK_TYPES: Array<MaskType> = [
     icon: Brush,
     name: 'Brush',
     type: Mask.Brush,
-  },
-  {
-    disabled: false,
-    icon: Droplets,
-    name: 'Flow',
-    type: Mask.Flow,
   },
   {
     disabled: false,

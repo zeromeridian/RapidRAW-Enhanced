@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { Mask, SubMask, SubMaskMode, formatMaskTypeName } from '../components/panel/right/Masks';
-import { AiPatch, MaskContainer } from './adjustments';
+import { AiPatch, LEGACY_FLOW_SUB_MASK_TYPE, MaskContainer } from './adjustments';
 import { ImageDimensions } from '../hooks/useImageRenderSize';
 
 /**
@@ -66,8 +66,6 @@ export const createSubMask = (
       };
     case Mask.Brush:
       return { ...common, parameters: { lines: [] } };
-    case Mask.Flow:
-      return { ...common, parameters: { lines: [], flow: 10 } };
     case Mask.AiSubject:
       return { ...common, parameters: { maskDataBase64: null, grow: 0, feather: 0 } };
     case Mask.AiForeground:
@@ -86,7 +84,7 @@ const SUB_MASK_DATA_KEYS = ['mask_data_base64', 'maskDataBase64'] as const;
 /** Components painted on one photo; presets and copied settings leave them out once painted (owner, Plan item 90). */
 const PAINTED_SUB_MASK_TYPES: ReadonlySet<string> = new Set([
   Mask.Brush,
-  Mask.Flow,
+  LEGACY_FLOW_SUB_MASK_TYPE,
   Mask.QuickEraser,
   Mask.Clone,
   Mask.Heal,

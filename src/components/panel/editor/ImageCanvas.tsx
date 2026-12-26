@@ -57,7 +57,9 @@ interface CursorPreview {
 interface DrawnLine {
   brushSize: number;
   feather?: number;
+  /** The brush's Flow and Density when the stroke was painted (Plan item 167). */
   flow?: number;
+  density?: number;
   points: Array<Coord>;
   tool: ToolType;
 }
@@ -783,12 +785,7 @@ const MaskOverlay = memo(
       return null;
     }
 
-    if (
-      subMask.type === Mask.Brush ||
-      subMask.type === Mask.Flow ||
-      subMask.type === Mask.Clone ||
-      subMask.type === Mask.Heal
-    ) {
+    if (subMask.type === Mask.Brush || subMask.type === Mask.Clone || subMask.type === Mask.Heal) {
       const { lines = [], sourceX, sourceY } = p;
 
       let dx = 0;
@@ -1752,17 +1749,15 @@ const ImageCanvas = memo(
 
     const isBrushActive =
       (isMasking || isAiEditing) &&
-      (activeSubMask?.type === Mask.Brush ||
-        activeSubMask?.type === Mask.Flow ||
-        activeSubMask?.type === Mask.Clone ||
-        activeSubMask?.type === Mask.Heal);
+      (activeSubMask?.type === Mask.Brush || activeSubMask?.type === Mask.Clone || activeSubMask?.type === Mask.Heal);
     const isManualCleanupActive =
       isAiEditing && (activeSubMask?.type === Mask.Clone || activeSubMask?.type === Mask.Heal);
 
     const isCloneOrHealActive =
       (isMasking || isAiEditing) && (activeSubMask?.type === Mask.Clone || activeSubMask?.type === Mask.Heal);
 
-    const activeLineFlow = activeSubMask?.type === Mask.Flow ? (activeSubMask?.parameters?.flow ?? 10) : undefined;
+    const strokeFlow = brushSettings?.flow ?? 100;
+    const strokeDensity = brushSettings?.density ?? 100;
 
     const toImageSpaceLine = useCallback(
       (line: DrawnLine): DrawnLine => {
@@ -1770,7 +1765,8 @@ const ImageCanvas = memo(
         return {
           brushSize: brushImageSpaceSize,
           feather: brushSettings?.feather ? brushSettings.feather / 100 : 0,
-          flow: activeLineFlow,
+          flow: strokeFlow,
+          density: strokeDensity,
           points: smoothStrokePoints(line.points).map((p: Coord) => ({
             x: p.x / scale + cropX,
             y: p.y / scale + cropY,
@@ -1778,7 +1774,7 @@ const ImageCanvas = memo(
           tool: line.tool,
         };
       },
-      [imageRenderSize, brushImageSpaceSize, brushSettings?.feather, activeLineFlow, cropX, cropY],
+      [imageRenderSize, brushImageSpaceSize, brushSettings?.feather, strokeFlow, strokeDensity, cropX, cropY],
     );
 
     // Coalesces in-progress brush strokes to one preview per frame. In the Masks panel the
@@ -1837,9 +1833,9 @@ const ImageCanvas = memo(
         activeContainer && 'opacity' in activeContainer && typeof activeContainer.opacity === 'number'
           ? Math.max(0, Math.min(1, activeContainer.opacity / 100))
           : 1;
-      const flowOpacity =
-        activeSubMask?.type === Mask.Flow ? Math.max(0, Math.min(1, (activeSubMask.parameters?.flow ?? 10) / 100)) : 1;
-      const alpha = Math.max(0, Math.min(0.5, 0.5 * subMaskOpacity * containerOpacity * flowOpacity));
+      // What one stroke lays down: Flow of the way up to Density.
+      const strokeOpacity = Math.max(0, Math.min(1, (strokeFlow / 100) * (strokeDensity / 100)));
+      const alpha = Math.max(0, Math.min(0.5, 0.5 * subMaskOpacity * containerOpacity * strokeOpacity));
 
       const isEraser = isAltPressed ? baseTool !== ToolType.Eraser : baseTool === ToolType.Eraser;
 
@@ -1874,8 +1870,8 @@ const ImageCanvas = memo(
     }, [
       activeContainer,
       activeSubMask?.opacity,
-      activeSubMask?.parameters?.flow,
-      activeSubMask?.type,
+      strokeFlow,
+      strokeDensity,
       brushSettings?.feather,
       brushStageSize,
       baseTool,
@@ -2214,7 +2210,8 @@ const ImageCanvas = memo(
             const imageSpaceLine: DrawnLine = {
               brushSize: brushImageSpaceSize,
               feather: brushSettings?.feather ? brushSettings?.feather / 100 : 0,
-              flow: activeLineFlow,
+              flow: strokeFlow,
+              density: strokeDensity,
               points: interpolatedPoints,
               tool: effectiveTool,
             };
@@ -2272,7 +2269,8 @@ const ImageCanvas = memo(
         isInitialDrawing,
         isBrushActive,
         isManualCleanupActive,
-        activeLineFlow,
+        strokeFlow,
+        strokeDensity,
         isAiSubjectActive,
         isParametricActive,
         isDepthPickActive,

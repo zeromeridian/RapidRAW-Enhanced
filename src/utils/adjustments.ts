@@ -1,6 +1,6 @@
 import { Crop } from 'react-image-crop';
 import { v4 as uuidv4 } from 'uuid';
-import { SubMask, SubMaskMode } from '../components/panel/right/Masks';
+import { Mask, SubMask, SubMaskMode } from '../components/panel/right/Masks';
 import type { AdjustmentLayout, AppSettings } from '../components/ui/AppProperties';
 import { HSL_MIXER_BANDS, type HslMixerBand } from './hslMixer';
 
@@ -1289,22 +1289,54 @@ export const withAdditiveBases = <T extends { subMasks: Array<SubMask> }>(contai
 export const usesDehaze = (adjustments: Partial<Adjustments>): boolean =>
   !!adjustments.dehaze || (adjustments.masks ?? []).some((mask) => !!mask.adjustments?.dehaze);
 
+/**
+ * The former Flow mask's component type (Plan item 167): the Brush now has Flow, so a loaded edit's
+ * Flow component becomes a Brush (`brushFromFlowSubMask`). The renderer still draws one as a Brush.
+ */
+export const LEGACY_FLOW_SUB_MASK_TYPE = 'flow';
+
+/** The Flow a former Flow component's stroke had when it recorded none. */
+const LEGACY_FLOW_DEFAULT = 10;
+
+/** A former Flow component as the Brush it draws like: every stroke keeps its Flow. */
+export const brushFromFlowSubMask = (subMask: SubMask): SubMask => {
+  // The component's own Flow only seeded new strokes; each stroke records the one it was painted with.
+  const parameters = { ...subMask.parameters };
+  delete parameters.flow;
+  return {
+    ...subMask,
+    type: Mask.Brush,
+    parameters: {
+      ...parameters,
+      lines: (parameters.lines ?? []).map((line: { flow?: number }) => ({
+        ...line,
+        flow: line.flow ?? LEGACY_FLOW_DEFAULT,
+      })),
+    },
+  };
+};
+
 export const normalizeLoadedAdjustments = (loadedAdjustments: Adjustments): any => {
   if (!loadedAdjustments) {
     return INITIAL_ADJUSTMENTS;
   }
 
   const subMaskModes = Object.values(SubMaskMode) as unknown[];
-  // Before 1.85.2, dropping a mask tool onto a component saved a number as its mode.
+  // Before 1.85.2, dropping a mask tool onto a component saved a number as its mode. Before 2.44.0
+  // a Flow component painted with its own Flow; the Brush has it now (Plan item 167).
   const normalizeSubMasks = (subMasks: any[]) => {
     return withAdditiveBase(
-      (subMasks || []).map((subMask: Partial<SubMask>) => ({
-        visible: true,
-        invert: false,
-        opacity: 100,
-        ...subMask,
-        mode: subMaskModes.includes(subMask.mode) ? subMask.mode : SubMaskMode.Additive,
-      })) as Array<SubMask>,
+      (subMasks || []).map((subMask: Partial<SubMask>) => {
+        const normalized = {
+          visible: true,
+          invert: false,
+          opacity: 100,
+          ...subMask,
+          mode: subMaskModes.includes(subMask.mode) ? subMask.mode : SubMaskMode.Additive,
+        } as SubMask;
+        const isLegacyFlow = (normalized.type as string) === LEGACY_FLOW_SUB_MASK_TYPE;
+        return isLegacyFlow ? brushFromFlowSubMask(normalized) : normalized;
+      }),
     );
   };
 

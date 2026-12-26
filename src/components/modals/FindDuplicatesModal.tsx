@@ -302,6 +302,11 @@ export default function FindDuplicatesModal({ isOpen, onClose }: FindDuplicatesM
     presets.find((preset) => !isDuplicatePresetDirty(preset, setup)) ??
     null;
 
+  // A preset the options match is held, so later changes mark it as changed instead of dropping it.
+  useEffect(() => {
+    if (presetId === null && selectedPreset) setPresetId(selectedPreset.id);
+  }, [presetId, selectedPreset]);
+
   const loadPreset = (preset: DuplicateFinderPreset) => {
     const { id: _id, name: _name, ...presetSetup } = preset;
     setPresetId(preset.id);

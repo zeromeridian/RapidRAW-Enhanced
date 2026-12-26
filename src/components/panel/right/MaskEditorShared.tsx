@@ -48,6 +48,8 @@ import { TextColors, TextVariants, TextWeights } from '../../../types/typography
 export interface BrushToolsLabels {
   size: string;
   feather: string;
+  flow: string;
+  density: string;
   brush: string;
   eraser: string;
 }
@@ -83,6 +85,29 @@ export const BrushTools = ({
       onChange={(e) => onSettingsChange((s) => ({ ...s, feather: Number(e.target.value) }))}
       step={1}
       value={settings.feather}
+      fillOrigin="min"
+      onDragStateChange={onDragStateChange}
+    />
+    {/* Lightroom Classic's Flow and Density (Plan item 167): what a stroke adds, and the most strokes build up to. */}
+    <Slider
+      defaultValue={100}
+      label={labels.flow}
+      max={100}
+      min={0}
+      onChange={(e) => onSettingsChange((s) => ({ ...s, flow: Number(e.target.value) }))}
+      step={1}
+      value={settings.flow}
+      fillOrigin="min"
+      onDragStateChange={onDragStateChange}
+    />
+    <Slider
+      defaultValue={100}
+      label={labels.density}
+      max={100}
+      min={0}
+      onChange={(e) => onSettingsChange((s) => ({ ...s, density: Number(e.target.value) }))}
+      step={1}
+      value={settings.density}
       fillOrigin="min"
       onDragStateChange={onDragStateChange}
     />

@@ -10,6 +10,8 @@ import { NAME_ROOT_RULES } from './imageStacks';
 
 const BRUSH_SIZE_RANGE = { min: BRUSH_SIZE_MIN, max: BRUSH_SIZE_MAX } as const;
 const BRUSH_FEATHER_RANGE = { min: 0, max: BRUSH_FEATHER_MAX } as const;
+/** A brush's Flow and Density, in percent (Plan item 167). */
+const BRUSH_PERCENT_RANGE = { min: 0, max: 100 } as const;
 
 /**
  * The remembered interface state of this computer (Plan item 94): window layout, brush settings
@@ -24,10 +26,14 @@ export const UI_STATE_RANGES = {
   filmstripHeight: { min: 100, max: 400 },
   maskBrushSize: BRUSH_SIZE_RANGE,
   maskBrushFeather: BRUSH_FEATHER_RANGE,
-  /** The Opacity a new Brush or Flow component of a mask starts at. */
-  maskBrushOpacity: { min: 0, max: 100 },
+  maskBrushFlow: BRUSH_PERCENT_RANGE,
+  maskBrushDensity: BRUSH_PERCENT_RANGE,
+  /** The Opacity a new Brush component of a mask starts at. */
+  maskBrushOpacity: BRUSH_PERCENT_RANGE,
   aiBrushSize: BRUSH_SIZE_RANGE,
   aiBrushFeather: BRUSH_FEATHER_RANGE,
+  aiBrushFlow: BRUSH_PERCENT_RANGE,
+  aiBrushDensity: BRUSH_PERCENT_RANGE,
   /** Where Compare's split line sits across the photo, in percent. */
   compareSplit: { min: 0, max: 100 },
   /** How many selected photos the Culling view shows side by side (Plan item 124). */

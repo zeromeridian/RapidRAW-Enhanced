@@ -153,7 +153,6 @@ const SUB_MASK_CONFIG: Record<Mask, any> = {
     parameters: [{ key: 'feather', min: 0, max: 100, step: 1, multiplier: 100, defaultValue: 50 }],
   },
   [Mask.Brush]: { showBrushTools: true },
-  [Mask.Flow]: { showBrushTools: true, showFlowControl: true },
   [Mask.Linear]: { parameters: [] },
   [Mask.Color]: {
     parameters: [
@@ -183,6 +182,8 @@ const SUB_MASK_CONFIG: Record<Mask, any> = {
 const brushToolsLabels = (t: TFunction): BrushToolsLabels => ({
   size: t('editor.masks.brush.size'),
   feather: t('editor.masks.brush.feather'),
+  flow: t('editor.masks.brush.flow'),
+  density: t('editor.masks.brush.density'),
   brush: t('editor.masks.brush.brush'),
   eraser: t('editor.masks.brush.eraser'),
 });
@@ -197,44 +198,6 @@ const subMaskRowLabels = (t: TFunction): SubMaskRowLabels => ({
   // The Masks panel has always used the AI panel's (identical) text here.
   deleteTooltip: t('editor.ai.actions.deleteComponent'),
 });
-
-const FlowBrushTool = ({
-  flow,
-  onFlowChange,
-  settings,
-  onSettingsChange,
-  onDragStateChange,
-}: {
-  flow: number;
-  onFlowChange: (flow: number) => void;
-  settings: any;
-  onSettingsChange: any;
-  onDragStateChange?: (isDragging: boolean) => void;
-}) => {
-  const { t } = useTranslation();
-
-  return (
-    <div className="space-y-4 compact:space-y-2 border-t border-surface">
-      <Slider
-        defaultValue={10}
-        label={t('editor.masks.brush.flow')}
-        max={100}
-        min={0}
-        onChange={(e: ChangeEvent<HTMLInputElement>) => onFlowChange(Number(e.target.value))}
-        step={1}
-        value={flow}
-        fillOrigin="min"
-        onDragStateChange={onDragStateChange}
-      />
-      <BrushTools
-        settings={settings}
-        onSettingsChange={onSettingsChange}
-        onDragStateChange={onDragStateChange}
-        labels={brushToolsLabels(t)}
-      />
-    </div>
-  );
-};
 
 export default function MasksPanel() {
   const { t } = useTranslation();
@@ -2029,24 +1992,14 @@ function SettingsPanel({
                   />
                 ))}
 
-              {subMaskConfig.showBrushTools &&
-                brushSettings &&
-                (activeSubMask.type === Mask.Flow ? (
-                  <FlowBrushTool
-                    flow={activeSubMask.parameters?.flow ?? 10}
-                    onFlowChange={(flow: number) => handleSubMaskParametersChange({ flow })}
-                    settings={brushSettings}
-                    onSettingsChange={setBrushSettings}
-                    onDragStateChange={onDragStateChange}
-                  />
-                ) : (
-                  <BrushTools
-                    settings={brushSettings}
-                    onSettingsChange={setBrushSettings}
-                    onDragStateChange={onDragStateChange}
-                    labels={brushToolsLabels(t)}
-                  />
-                ))}
+              {subMaskConfig.showBrushTools && brushSettings && (
+                <BrushTools
+                  settings={brushSettings}
+                  onSettingsChange={setBrushSettings}
+                  onDragStateChange={onDragStateChange}
+                  labels={brushToolsLabels(t)}
+                />
+              )}
             </>
           )}
         </div>

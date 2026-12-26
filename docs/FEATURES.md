@@ -1017,7 +1017,7 @@ details are in `RELEASE_NOTES.MD`.
   mask images; Subject, Sky, Foreground, Text and Depth parts are made
   again for every photo they are applied to (in Develop at once; Library
   Apply Preset, paste onto several photos and Auto Sync per photo before
-  saving). Brush, Flow and Quick Eraser parts stay with their photo
+  saving). Brush and Quick Eraser parts stay with their photo
   (Auto Sync still syncs them); a mask with nothing painted yet (a new
   Brush, or no parts) is kept with its adjustments. Linear, Radial and Subject masks record
   the photo size they were drawn on and are fitted to each photo's size
@@ -1220,12 +1220,17 @@ details are in `RELEASE_NOTES.MD`.
   dedicated Masking-panel control or configurable `O` shortcut. The
   overlay stays visible and follows the drag while range bars, Tolerance,
   Grow, Feather or Global Feather shape the mask.
-- Brush and Flow masks preview their adjustments live while painting, with
+- Brush masks preview their adjustments live while painting, with
   smoothed strokes, a brush size of up to 1000, and Lightroom-style `[` / `]`
-  size shortcuts (Rotate 90° uses Command/Ctrl+`[` / `]`). The Masks and AI
-  panels each have their own brush, whose Size and Feather are remembered
-  across photos and relaunches; a new Brush or Flow component starts at the
-  last Opacity set on one.
+  size shortcuts (Rotate 90° uses Command/Ctrl+`[` / `]`). Every brush (the
+  mask Brush, the AI panel's Brush, Clone and Heal) has Lightroom Classic's
+  Flow (what each stroke adds, so strokes build up) and Density (the most
+  they build up to; how much the eraser removes), both 100 by default.
+  The former Flow mask is a Brush with low Flow: old Flow parts open as
+  Brush parts with the same look. The Masks and AI panels each have their
+  own brush, whose Size, Feather, Flow and Density are remembered across
+  photos and relaunches; a new Brush component starts at the last Opacity
+  set on one.
 - Mask containers can be drag-reordered and composited with Normal, darkening,
   lightening, contrast, and component blend modes. Mask order and blend mode
   persist with the complete editable state in XMP.

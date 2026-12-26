@@ -460,6 +460,8 @@ struct Point {
     y: f64,
 }
 
+/// One brush stroke. Flow (what the stroke adds) and Density (the most strokes build up to) are
+/// Lightroom Classic's brush settings (Plan item 167), in percent; a stroke without them is at 100.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 struct BrushLine {
@@ -468,40 +470,27 @@ struct BrushLine {
     points: Vec<Point>,
     #[serde(default = "default_brush_feather")]
     feather: f32,
+    #[serde(default)]
+    flow: Option<f32>,
+    #[serde(default)]
+    density: Option<f32>,
 }
 
 fn default_brush_feather() -> f32 {
     0.5
 }
 
+/// A Brush stroke's Flow when it has none.
+const BRUSH_DEFAULT_FLOW: f32 = 100.0;
+/// A stroke's Flow when it has none, in a part of the former Flow mask (`"flow"`), which now draws
+/// as a Brush (Plan item 167); old edits keep that tool's default.
+const FLOW_MASK_DEFAULT_FLOW: f32 = 10.0;
+
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 struct BrushMaskParameters {
     #[serde(default)]
     lines: Vec<BrushLine>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(rename_all = "camelCase")]
-struct FlowLine {
-    tool: String,
-    brush_size: f32,
-    points: Vec<Point>,
-    #[serde(default = "default_brush_feather")]
-    feather: f32,
-    #[serde(default = "default_line_flow")]
-    flow: f32,
-}
-
-fn default_line_flow() -> f32 {
-    10.0
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Default)]
-#[serde(rename_all = "camelCase")]
-struct FlowMaskParameters {
-    #[serde(default)]
-    lines: Vec<FlowLine>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -1001,12 +990,33 @@ fn generate_linear_bitmap(
     mask
 }
 
+/// How one stroke changes a mask value `current`, where the stroke covers it by `coverage` (0–1, in
+/// u8 levels): each stroke adds `flow` of the way up to `density` and never lowers a value another
+/// stroke built higher; the eraser takes away `flow × density`. At Flow and Density 100 this is the
+/// plain Brush (screen to add, multiply to erase).
+fn brush_stroke_value(
+    current: f32,
+    coverage: f32,
+    flow: f32,
+    density: f32,
+    is_eraser: bool,
+) -> f32 {
+    let amount = ((coverage * flow * 255.0).round() / 255.0).clamp(0.0, 1.0);
+    if is_eraser {
+        current * (1.0 - amount * density)
+    } else {
+        current + amount * (density - current).max(0.0)
+    }
+}
+
+/// Rasterises brush strokes; `default_flow` is the Flow of a stroke that records none.
 fn generate_brush_bitmap(
     params_value: &Value,
     width: u32,
     height: u32,
     scale: f32,
     crop_offset: (f32, f32),
+    default_flow: f32,
 ) -> GrayImage {
     let params: BrushMaskParameters =
         serde::Deserialize::deserialize(params_value).unwrap_or_default();
@@ -1018,6 +1028,8 @@ fn generate_brush_bitmap(
         }
 
         let is_eraser = line.tool == "eraser";
+        let flow = line.flow.unwrap_or(default_flow).clamp(0.0, 100.0) / 100.0;
+        let density = line.density.unwrap_or(100.0).clamp(0.0, 100.0) / 100.0;
         let radius = (line.brush_size * scale / 2.0).max(0.0);
         let feather = line.feather.clamp(0.0, 1.0);
 
@@ -1053,85 +1065,8 @@ fn generate_brush_bitmap(
                 let abs_y = min_y + y;
                 let dst_pixel = final_mask.get_pixel_mut(abs_x, abs_y);
                 let dst_val = dst_pixel[0] as f32 / 255.0;
-
-                let blended = if is_eraser {
-                    dst_val * (1.0 - src_val)
-                } else {
-                    dst_val + src_val - dst_val * src_val
-                };
-
+                let blended = brush_stroke_value(dst_val, src_val, flow, density, is_eraser);
                 dst_pixel[0] = (blended.clamp(0.0, 1.0) * 255.0).round() as u8;
-            }
-        }
-    }
-
-    final_mask
-}
-
-fn generate_flow_bitmap(
-    params_value: &Value,
-    width: u32,
-    height: u32,
-    scale: f32,
-    crop_offset: (f32, f32),
-) -> GrayImage {
-    let params: FlowMaskParameters =
-        serde::Deserialize::deserialize(params_value).unwrap_or_default();
-    let mut final_mask = GrayImage::new(width, height);
-
-    for line in &params.lines {
-        if line.points.is_empty() {
-            continue;
-        }
-
-        let is_eraser = line.tool == "eraser";
-        let flow_per_stroke = (line.flow.clamp(0.0, 100.0) / 100.0) * 255.0;
-        let radius = (line.brush_size * scale / 2.0).max(0.0);
-        let feather = line.feather.clamp(0.0, 1.0);
-
-        let Some((min_x, min_y, max_x, max_y)) =
-            stroke_bounds(&line.points, width, height, radius, scale, crop_offset)
-        else {
-            continue;
-        };
-
-        let bb_w = max_x - min_x + 1;
-        let bb_h = max_y - min_y + 1;
-        let layer_offset = (min_x as f32, min_y as f32);
-
-        let line_mask = render_stroke_layer_parallel(
-            &line.points,
-            radius,
-            feather,
-            scale,
-            crop_offset,
-            layer_offset,
-            bb_w,
-            bb_h,
-        );
-
-        for y in 0..bb_h {
-            for x in 0..bb_w {
-                let stroke_pixel = line_mask.get_pixel(x, y)[0] as f32;
-                if stroke_pixel <= 0.0 {
-                    continue;
-                }
-
-                let abs_x = min_x + x;
-                let abs_y = min_y + y;
-                let pixel = final_mask.get_pixel_mut(abs_x, abs_y);
-
-                let c_norm = pixel[0] as f32 / 255.0;
-                let delta = ((stroke_pixel / 255.0) * flow_per_stroke).round();
-                let d_norm = (delta / 255.0).clamp(0.0, 1.0);
-
-                let next = if is_eraser {
-                    c_norm * (1.0 - d_norm)
-                } else {
-                    c_norm + d_norm - c_norm * d_norm
-                };
-
-                pixel[0] = (next.clamp(0.0, 1.0) * 255.0).round() as u8;
             }
         }
     }
@@ -1689,13 +1624,16 @@ fn generate_sub_mask_bitmap(
             height,
             scale,
             crop_offset,
+            BRUSH_DEFAULT_FLOW,
         )),
-        "flow" => Some(generate_flow_bitmap(
+        // An edit made before the Brush had Flow (Plan item 167).
+        "flow" => Some(generate_brush_bitmap(
             &sub_mask.parameters,
             width,
             height,
             scale,
             crop_offset,
+            FLOW_MASK_DEFAULT_FLOW,
         )),
         "color" => generate_color_bitmap(
             &sub_mask.parameters,
@@ -2179,9 +2117,10 @@ pub fn get_cached_or_generate_mask(
 #[cfg(test)]
 mod tests {
     use super::{
-        BitmapCache, LinearMaskParameters, MaskDefinition, MaskFalloff, MaskPhoto,
-        RadialMaskParameters, SubMask, SubMaskMode, ai_depth_mask_weight, apply_grow_and_feather,
-        box_blur_mask, gaussian_blur_mask, generate_ai_sky_bitmap, generate_color_bitmap,
+        BRUSH_DEFAULT_FLOW, BitmapCache, FLOW_MASK_DEFAULT_FLOW, LinearMaskParameters,
+        MaskDefinition, MaskFalloff, MaskPhoto, RadialMaskParameters, SubMask, SubMaskMode,
+        ai_depth_mask_weight, apply_grow_and_feather, box_blur_mask, brush_stroke_value,
+        gaussian_blur_mask, generate_ai_sky_bitmap, generate_brush_bitmap, generate_color_bitmap,
         generate_linear_bitmap, generate_luminance_bitmap, generate_mask_bitmap,
         generate_radial_bitmap, grayscale_square_filter, mask_cache_key, sub_mask_cache_key,
     };
@@ -2190,6 +2129,57 @@ mod tests {
     use serde_json::{Value, json};
     use std::f32::consts::PI;
     use std::sync::Arc;
+
+    #[test]
+    fn brush_flow_builds_up_to_density_like_lightroom() {
+        // Flow 50, Density 50: the first stroke gives 25 %, later ones approach 50 % but never pass it.
+        let first = brush_stroke_value(0.0, 1.0, 0.5, 0.5, false);
+        assert!((first - 0.25).abs() < 0.003, "{first}");
+        let mut value = first;
+        for _ in 0..20 {
+            value = brush_stroke_value(value, 1.0, 0.5, 0.5, false);
+        }
+        assert!(value <= 0.5 && value > 0.49, "{value}");
+        // A stroke with a lower Density never lowers what a stronger stroke built.
+        assert_eq!(brush_stroke_value(0.8, 1.0, 1.0, 0.3, false), 0.8);
+        // At Flow and Density 100 it is the plain Brush: screen to add, multiply to erase.
+        let (current, coverage) = (0.4, 128.0 / 255.0);
+        let screen = current + coverage - current * coverage;
+        assert!((brush_stroke_value(current, coverage, 1.0, 1.0, false) - screen).abs() < 1e-6);
+        let erased = current * (1.0 - coverage);
+        assert!((brush_stroke_value(current, coverage, 1.0, 1.0, true) - erased).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_former_flow_part_draws_as_before_and_new_strokes_default_to_full_flow() {
+        let stroke = |flow: Option<f32>| {
+            let mut line = json!({
+                "tool": "brush", "brushSize": 20.0, "feather": 0.5,
+                "points": [{ "x": 10.0, "y": 20.0 }, { "x": 50.0, "y": 20.0 }],
+            });
+            if let Some(flow) = flow {
+                line["flow"] = json!(flow);
+            }
+            json!({ "lines": [line, line] })
+        };
+        let render = |params: &Value, default_flow: f32| {
+            generate_brush_bitmap(params, 64, 40, 1.0, (0.0, 0.0), default_flow).into_raw()
+        };
+        // A Flow part's stroke without a recorded Flow keeps that tool's default of 10.
+        assert_eq!(
+            render(&stroke(None), FLOW_MASK_DEFAULT_FLOW),
+            render(&stroke(Some(10.0)), BRUSH_DEFAULT_FLOW)
+        );
+        // A Brush stroke without one is at full Flow: two strokes at 10 % stay faint.
+        let full = render(&stroke(None), BRUSH_DEFAULT_FLOW);
+        let faint = render(&stroke(Some(10.0)), BRUSH_DEFAULT_FLOW);
+        let centre = (20 * 64 + 30) as usize;
+        assert_eq!(full[centre], 255);
+        assert_eq!(
+            faint[centre], 49,
+            "about 1 - 0.9² of 255, rounded per stroke"
+        );
+    }
 
     /// Masks that stress a feather or grow: hard edges, a thin line, a lone dot, content at
     /// the borders, noise, and images narrower than the kernel.

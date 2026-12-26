@@ -693,8 +693,10 @@
       "addToCurrentTooltip": "Add {{name}} to Current Edit or Create New (Right-click)",
       "brush": {
         "add": "Add",
+        "density": "Density",
         "erase": "Erase",
         "feather": "Brush Feather",
+        "flow": "Flow",
         "size": "Brush Size"
       },
       "cancel": "Cancel",
@@ -1073,6 +1075,7 @@
       "addNewMask": "Add New Mask",
       "brush": {
         "brush": "Brush",
+        "density": "Density",
         "eraser": "Eraser",
         "feather": "Brush Feather",
         "flow": "Flow",
@@ -2782,7 +2785,6 @@
       "clone": "Clone",
       "color": "Color",
       "depth": "Depth",
-      "flow": "Flow",
       "foreground": "Foreground",
       "heal": "Heal",
       "linear": "Linear",
@@ -2957,7 +2959,7 @@
       "cancel": "Cancel",
       "hintFromPhoto": "Ticked settings are saved with this photo's values; applying the preset changes only those.",
       "hintKeepValues": "Ticked settings keep the preset's values; a setting you tick is saved at its default.",
-      "paintedMasksLeftOut": "Brush, Flow and Quick Eraser parts stay with this photo; a mask made only of them is not saved.",
+      "paintedMasksLeftOut": "Brush and Quick Eraser parts stay with this photo; a mask made only of them is not saved.",
       "placeholder": "Enter preset name...",
       "save": "Save",
       "settings": "Settings",

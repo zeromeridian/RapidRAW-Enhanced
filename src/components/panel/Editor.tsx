@@ -785,7 +785,6 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
     isCropping ||
     (isMasking &&
       (activeSubMask?.type === Mask.Brush ||
-        activeSubMask?.type === Mask.Flow ||
         activeSubMask?.type === Mask.AiSubject ||
         activeSubMask?.type === Mask.Color ||
         activeSubMask?.type === Mask.Luminance ||
@@ -793,7 +792,6 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
         activeSubMask?.parameters?.isInitialDraw)) ||
     (isAiEditing &&
       (activeSubMask?.type === Mask.Brush ||
-        activeSubMask?.type === Mask.Flow ||
         activeSubMask?.type === Mask.Clone ||
         activeSubMask?.type === Mask.Heal ||
         activeSubMask?.type === Mask.AiSubject ||

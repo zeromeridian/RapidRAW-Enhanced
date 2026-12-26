@@ -1854,6 +1854,8 @@ function SettingsPanel({
                   labels={{
                     size: t('editor.ai.brush.size'),
                     feather: t('editor.ai.brush.feather'),
+                    flow: t('editor.ai.brush.flow'),
+                    density: t('editor.ai.brush.density'),
                     brush: t('editor.ai.brush.add'),
                     eraser: t('editor.ai.brush.erase'),
                   }}

@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.44.0-dev-brush-presets-relight — 2026-12-26
+
+### Masks and brushes
+
+- Every brush has Flow and Density, as in Lightroom Classic: the mask
+  Brush and the AI panel's Brush, Clone and Heal. Flow sets how much
+  each stroke adds, so painting over an area builds it up; Density
+  sets the most the strokes build up to (and how much the eraser takes
+  away). Both start at 100, which paints as before.
+- The Flow mask is gone: a Brush with a low Flow does the same. Flow
+  parts in your edits become Brush parts and look exactly as before.
+
+### Library
+
+- Find Duplicates: a preset you change now shows its "*" mark and can
+  be updated, also when the dialog opened with that preset's options.
+
 ## 2.43.0-dev-top-bar-status — 2026-12-26
 
 ### Library
