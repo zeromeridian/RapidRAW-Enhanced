@@ -1302,7 +1302,6 @@
       "button": "Importieren",
       "cancel": "Import abbrechen",
       "cancelling": "Wird abgebrochen…",
-      "failed": "Import fehlgeschlagen!",
       "starting": "Wird gestartet…"
     },
     "items": {
@@ -1357,7 +1356,6 @@
     },
     "status": {
       "downloading": "Wird heruntergeladen {{status}}...",
-      "importing": "Bilder werden importiert... ({{current}}/{{total}})",
       "indexing": "Bilder werden indiziert... ({{current}}/{{total}})",
       "moment": "Das kann einen Moment dauern.",
       "processing": "Bilder werden verarbeitet..."

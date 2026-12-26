@@ -1300,7 +1300,6 @@
       "button": "导入",
       "cancel": "取消导入",
       "cancelling": "正在取消…",
-      "failed": "导入失败！",
       "starting": "正在开始…"
     },
     "items": {
@@ -1355,7 +1354,6 @@
     },
     "status": {
       "downloading": "下载中 {{status}}...",
-      "importing": "导入图像中...（{{current}}/{{total}}）",
       "indexing": "索引图像中...（{{current}}/{{total}}）",
       "moment": "这可能需要一些时间。",
       "processing": "处理图像中..."

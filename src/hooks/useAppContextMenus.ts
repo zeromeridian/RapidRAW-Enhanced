@@ -210,8 +210,10 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
         }
         finished = true;
         unsubscribe();
+        useProcessStore.getState().setProcess({ isThumbnailRefreshFollowed: false });
         progress.done(t('contextMenus.folders.refreshed'));
       };
+      useProcessStore.getState().setProcess({ isThumbnailRefreshFollowed: true });
       const unsubscribe = useProcessStore.subscribe((state) => follow(state.thumbnailProgress));
       follow(useProcessStore.getState().thumbnailProgress);
     },

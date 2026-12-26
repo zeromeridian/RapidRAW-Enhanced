@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
 import { Search, Loader2, X, SlidersHorizontal, ChevronUp, ChevronDown, HelpCircle, Tag } from 'lucide-react';
@@ -130,8 +130,10 @@ const SegmentedSwitch = ({ options, value, onChange }: SegmentedSwitchProps) => 
 };
 
 /**
- * The library search, always open and as wide as the header allows. In a keyword view its
- * keywords lead as chips: removing one shows the rest, removing the last returns to the folder.
+ * The library search: a magnifier until it is used (Plan item 166, owner 2026-12-26), then a field
+ * as wide as the header allows. A click on the magnifier or Find (Ctrl/Cmd+F) opens it; it stays
+ * open while it holds text, tags or keywords and closes again when left empty. In a keyword view
+ * its keywords lead as chips: removing one shows the rest, removing the last returns to the folder.
  */
 export function SearchInput({ indexingProgress, isIndexing }: any) {
   const { t } = useTranslation();
@@ -143,23 +145,45 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
     })),
   );
   const keywordSelectHandler = useUIStore((state) => state.keywordSelectHandler);
+  const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { tags, text, mode } = searchCriteria;
   const searchFocusRequest = useUIStore((state) => state.searchFocusRequest);
   const lastSearchFocusRequest = useRef(searchFocusRequest);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const hasSearch = tags.length > 0 || !!text || activeKeywords.length > 0;
+  const isOpen = isExpanded || hasSearch;
+
+  const openSearch = useCallback(() => {
+    setIsExpanded(true);
+    // The field mounts with this render; focus it once it is there.
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, []);
 
   useEffect(() => {
     if (searchFocusRequest === lastSearchFocusRequest.current) return;
     lastSearchFocusRequest.current = searchFocusRequest;
-    inputRef.current?.focus();
-  }, [searchFocusRequest]);
+    openSearch();
+  }, [searchFocusRequest, openSearch]);
+
+  // An empty field closes when the user turns elsewhere (also while indexing, when it cannot take focus).
+  useEffect(() => {
+    if (!isOpen || hasSearch) return;
+    const handleMouseDown = (event: MouseEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setIsExpanded(false);
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    return () => document.removeEventListener('mousedown', handleMouseDown);
+  }, [isOpen, hasSearch]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchCriteria((prev) => ({ ...prev, text: e.target.value }));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if ((e.key === ',' || e.key === 'Enter') && text.trim()) {
+    if (e.key === 'Escape') {
+      e.currentTarget.blur();
+    } else if ((e.key === ',' || e.key === 'Enter') && text.trim()) {
       e.preventDefault();
       setSearchCriteria((prev) => ({
         ...prev,
@@ -187,7 +211,7 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
   const clearSearch = () => {
     setSearchCriteria({ tags: [], text: '', mode: 'OR' });
     if (activeKeywords.length > 0) keywordSelectHandler?.([]);
-    inputRef.current?.blur();
+    setIsExpanded(false);
   };
 
   const toggleMode = () => {
@@ -199,7 +223,6 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
     if (activeKeywords.length > 1) keywordSelectHandler?.(activeKeywords);
   };
 
-  const hasSearch = tags.length > 0 || !!text || activeKeywords.length > 0;
   const placeholderText =
     isIndexing && indexingProgress.total > 0
       ? t('library.header.search.indexingProgress', {
@@ -212,11 +235,24 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
           ? t('library.header.search.addFilterOrSearch')
           : t('library.header.search.searchOrQuery');
 
+  if (!isOpen) {
+    return (
+      <Button
+        className="h-12 compact:h-9 w-12 bg-transparent text-text-primary shadow-none p-0 flex items-center justify-center"
+        onClick={openSearch}
+        data-tooltip={t('library.header.search.tooltipSearchFilter')}
+      >
+        <Search className="w-5 h-5" />
+      </Button>
+    );
+  }
+
   return (
     // The header is the size container: the field takes up to 40% of it, within limits.
     <div
       className="relative flex items-center bg-surface rounded-md h-12 compact:h-9 overflow-hidden w-[clamp(16rem,40cqw,42.5rem)] compact:w-[clamp(14rem,35cqw,36rem)]"
       onClick={() => inputRef.current?.focus()}
+      ref={containerRef}
     >
       <div
         className="h-12 compact:h-9 w-12 compact:w-9 flex items-center justify-center text-text-primary shrink-0"
@@ -285,6 +321,7 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
           <input
             className="grow w-full h-full bg-transparent text-text-primary placeholder-text-secondary border-none focus:outline-hidden min-w-[150px]"
             disabled={isIndexing}
+            onBlur={() => !hasSearch && setIsExpanded(false)}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
             placeholder={placeholderText}

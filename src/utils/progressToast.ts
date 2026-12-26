@@ -10,8 +10,8 @@ export const TOAST_CLASS =
   'relative flex min-h-16 p-4 rounded-lg justify-between overflow-hidden cursor-pointer mb-4 bg-notice-ground! text-text-primary! border! border-notice! shadow-2xl! max-w-[420px]!';
 export const TOAST_PROGRESS_CLASS = 'bg-notice!';
 
-/** How long a task runs before `showLoadingToastAfterDelay` shows its note. */
-const LOADING_TOAST_DELAY_MS = 1000;
+/** How long a task runs before `showLoadingToastAfterDelay` (or the library activity toast) shows its note. */
+export const LOADING_TOAST_DELAY_MS = 1000;
 
 /**
  * A loading note (spinner, no bar) for a task that is usually quick, shown only once it has run
@@ -31,9 +31,10 @@ export function showLoadingToastAfterDelay(message: string): () => void {
 /**
  * A loading toast with a progress bar for a longer task (Read XMP from Folder, Refresh Folders,
  * background AI results), so it is clear something is happening. Its text may carry a button.
+ * `onClose` runs when the toast goes, also when the user clicks it away.
  */
-export function showProgressToast(message: ReactNode) {
-  const id = toast.loading(message);
+export function showProgressToast(message: ReactNode, onClose?: () => void) {
+  const id = toast.loading(message, { onClose });
   const finish = (render: string, type: TypeOptions, autoClose: number) =>
     // `progress: undefined` hands the bar back to `autoClose`.
     toast.update(id, { autoClose, isLoading: false, progress: undefined, render, type });
@@ -43,5 +44,7 @@ export function showProgressToast(message: ReactNode) {
       toast.update(id, { progress: total > 0 ? Math.min(current / total, 0.99) : undefined, render }),
     done: (render: string, type: TypeOptions = 'success') => finish(render, type, 5000),
     fail: (render: string) => finish(render, 'error', 8000),
+    /** Closes the toast without a closing note, for background work that ends quietly. */
+    dismiss: () => toast.dismiss(id),
   };
 }

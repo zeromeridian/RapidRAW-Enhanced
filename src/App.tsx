@@ -52,6 +52,7 @@ import { useFileOperations } from './hooks/useFileOperations';
 import { useAppContextMenus } from './hooks/useAppContextMenus';
 import { useSortedLibrary } from './hooks/useSortedLibrary';
 import { useAlbumPublishStatus } from './hooks/useAlbumPublishStatus';
+import { useLibraryActivityToast } from './hooks/useLibraryActivityToast';
 import { useImagePreloader } from './hooks/useImagePreloader';
 import { useAppNavigation } from './hooks/useAppNavigation';
 import { useLibraryIndex } from './hooks/useLibraryIndex';
@@ -460,6 +461,7 @@ function App() {
   }, [handleSelectDuplicates]);
 
   useAlbumPublishStatus();
+  useLibraryActivityToast();
   const { displayList: sortedImageList, badges: groupBadgeInfo, sections } = useSortedLibrary();
   useFolderThumbnailPrefetch(sortedImageList);
   useImagePreloader(sortedImageList);

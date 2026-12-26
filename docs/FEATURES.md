@@ -469,7 +469,7 @@ details are in `RELEASE_NOTES.MD`.
   from a list or a custom `YYYY`/`MM`/`MMMM`/`DD` pattern with an
   example path; Copy or Move; a taken name gets a number (shared by
   RAW+JPEG partners) or is skipped; failures no longer stop the import;
-  a header progress bar with Cancel; a summary of what was imported,
+  progress with Cancel in the library activity toast; a summary of what was imported,
   numbered, skipped or failed. The dialog reopens with its last choices
   (always on Copy). Its layout follows the Export panel: a title bar,
   the source bar over the photos on the Library grid's ground, headed
@@ -615,7 +615,7 @@ details are in `RELEASE_NOTES.MD`.
   Folder Opens", Settings → Library, on by default): an opened folder's
   missing thumbnails are made in the background in grid order (collapsed
   stack members and, in the recursive view, subfolders included), with a
-  quiet "Preparing thumbnails n/m" counter in the Library header. On-screen
+  "Preparing thumbnails n/m" in the library activity toast. On-screen
   thumbnails go first, the fill uses all but one worker at background
   priority, pauses while Develop, export or AI-mask work runs, and stops
   when the folder changes. Settings that change thumbnails, Refresh and
@@ -975,8 +975,10 @@ details are in `RELEASE_NOTES.MD`.
   search's AND/OR switch (kept across restarts). Clicking the only shown
   keyword again, or removing the last chip, returns to the previous
   folder (albums keep the × beside the view name in the Library header).
-  The Library search field is always open and takes the header's free
-  width.
+  The Library search is a magnifier until used: a click or Find
+  (Ctrl/Cmd+F) opens the field at the header's free width; it stays
+  open while it holds text, tags or keywords and closes when left empty
+  (Esc or a click elsewhere).
   Library-wide rename, move, merge, and delete as a cancellable
   background job. The Tagging panel is available in the editor and next to
   the Library grid (stays open across restarts; drop photos on a keyword to
@@ -985,6 +987,13 @@ details are in `RELEASE_NOTES.MD`.
   once, then follows opened folders and ThisIsRAW's own keyword edits (no
   scan at launch); **Rescan Keywords** in its right-click menu reads the
   library again.
+- **Library activity toast:** the Library's background work (import
+  with Cancel, AI model download, opening a slow folder, indexing,
+  reading the library for a smart album, preparing thumbnails) reports
+  in one bottom-right toast like every other progress, one step at a
+  time with a bar where counted. It appears after about a second,
+  closes quietly when the work ends and, clicked away, stays away until
+  then; a failed import shows its error there.
 - Persisted **Black & White** switch in the global Color section.
 - **Presets save chosen settings** (Lightroom Classic's New Develop
   Preset): the save dialog lists every setting as a tree of sections,

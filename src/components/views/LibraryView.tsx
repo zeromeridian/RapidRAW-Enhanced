@@ -113,18 +113,16 @@ export default function LibraryView({
     })),
   );
 
-  const { aiModelDownloadStatus, importState, indexingProgress, isIndexing, thumbnailProgress, isCopied, isPasted } =
-    useProcessStore(
-      useShallow((state) => ({
-        aiModelDownloadStatus: state.aiModelDownloadStatus,
-        importState: state.importState,
-        indexingProgress: state.indexingProgress,
-        isIndexing: state.isIndexing,
-        thumbnailProgress: state.thumbnailProgress,
-        isCopied: state.isCopied,
-        isPasted: state.isPasted,
-      })),
-    );
+  const { aiModelDownloadStatus, importState, indexingProgress, isIndexing, isCopied, isPasted } = useProcessStore(
+    useShallow((state) => ({
+      aiModelDownloadStatus: state.aiModelDownloadStatus,
+      importState: state.importState,
+      indexingProgress: state.indexingProgress,
+      isIndexing: state.isIndexing,
+      isCopied: state.isCopied,
+      isPasted: state.isPasted,
+    })),
+  );
 
   return (
     <div className="flex flex-row grow h-full min-h-0">
@@ -173,7 +171,6 @@ export default function LibraryView({
             setLibraryViewMode={setLibraryViewMode}
             theme={theme}
             thumbnailAspectRatio={thumbnailAspectRatio}
-            thumbnailProgress={thumbnailProgress}
             thumbnailSize={thumbnailSize}
             onNavigateToCommunity={() => setUI({ activeView: 'community' })}
           />

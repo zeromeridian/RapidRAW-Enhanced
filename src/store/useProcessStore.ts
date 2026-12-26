@@ -29,6 +29,8 @@ interface ProcessState {
   thumbnailProgress: Progress;
   /** The open folder's background thumbnails (Plan item 159); 0 of 0 when none are being made. */
   folderThumbnailProgress: Progress;
+  /** Refresh Folders follows `thumbnailProgress` in its own toast, so the library activity toast leaves it out. */
+  isThumbnailRefreshFollowed: boolean;
   previews: Record<string, { url: string; thumbKey: string; timestamp: number }>;
   aiModelDownloadStatus: string | null;
   copiedFilePaths: Array<string>;
@@ -64,6 +66,7 @@ export const useProcessStore = create<ProcessState>((set, get) => ({
   cameraPreviewPaths: {},
   thumbnailProgress: { current: 0, total: 0 },
   folderThumbnailProgress: { current: 0, total: 0 },
+  isThumbnailRefreshFollowed: false,
   previews: {},
   aiModelDownloadStatus: null,
   copiedFilePaths: [],

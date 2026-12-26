@@ -3,7 +3,6 @@ import clsx from 'clsx';
 import { getVersion } from '@tauri-apps/api/app';
 import { open } from '@tauri-apps/plugin-shell';
 import {
-  AlertTriangle,
   Folder,
   FolderInput,
   Home,
@@ -43,13 +42,11 @@ import { ImportState, Status } from '../ui/ExportImportProperties';
 import Text from '../ui/Text';
 import { TextColors, TextVariants, TextWeights } from '../../types/typography';
 import { useLibraryStore } from '../../store/useLibraryStore';
-import { useProcessStore } from '../../store/useProcessStore';
 import { useUIStore } from '../../store/useUIStore';
 import SettingsPanel from './SettingsPanel';
 
 import LibraryGrid from './library/LibraryGrid';
 import { SearchInput, ViewOptionsDropdown } from './library/LibraryHeader';
-import ImportProgress from './library/ImportProgress';
 import LibraryFilterPresetBar from './library/LibraryFilterPresetBar';
 import MetadataFilterBar, { useMetadataFilterLabels } from './library/MetadataFilterBar';
 import PublishBar from './library/PublishBar';
@@ -70,7 +67,6 @@ interface MainLibraryProps {
   aiModelDownloadStatus: string | null;
   appSettings: AppSettings | null;
   currentFolderPath: string | null;
-  pendingFolderPath: string | null;
   groupBadgeInfo: Map<GroupId, GroupBadgeInfo> | null;
   /** A published album's sections, in `imageList` order (`useSortedLibrary`). */
   sections: LibrarySection[] | null;
@@ -102,7 +98,6 @@ interface MainLibraryProps {
   setLibraryViewMode(mode: LibraryViewMode): void;
   theme: string;
   thumbnailAspectRatio: ThumbnailAspectRatio;
-  thumbnailProgress: Progress;
   thumbnailSize: ThumbnailSize;
   onNavigateToCommunity(): void;
 }
@@ -195,9 +190,6 @@ export default function MainLibrary(props: MainLibraryProps) {
   const [appVersion, setAppVersion] = useState('');
   const [isUpdateAvailable, setIsUpdateAvailable] = useState(false);
   const [latestVersion, setLatestVersion] = useState('');
-  const [isBusyDelayed, setIsBusyDelayed] = useState(false);
-  const [isBusyLoaderMounted, setIsBusyLoaderMounted] = useState(false);
-  const [isProgressHovered, setIsProgressHovered] = useState(false);
   const isSettingsOpen = useUIStore((state) => state.isSettingsOpen);
   const splashBypassAttemptedRef = useRef(false);
 
@@ -213,7 +205,6 @@ export default function MainLibrary(props: MainLibraryProps) {
   };
 
   const searchCriteria = useLibraryStore((state) => state.searchCriteria);
-  const folderThumbnailProgress = useProcessStore((state) => state.folderThumbnailProgress);
   const isMetadataFilterBarOpen = useUIStore((state) => Boolean(state.uiVisibility.metadataFilterBar));
   const storedFilterCriteria = useLibraryStore((state) => state.filterCriteria);
   const filterCriteria = useMemo(
@@ -223,10 +214,6 @@ export default function MainLibrary(props: MainLibraryProps) {
   const toggleMetadataFilterBar = useUIStore((state) => state.toggleMetadataFilterBar);
   const collectionLeaveHandler = useUIStore((state) => state.collectionLeaveHandler);
   const isKeywordView = !!props.currentFolderPath?.startsWith(KEYWORD_VIEW_PREFIX);
-  // An open smart album shows what is indexed so far while the library is read.
-  const isReadingSmartAlbum = useLibraryStore(
-    (state) => !!state.activeSmartAlbumId && (!state.libraryIndex || state.libraryIndex.isScanning),
-  );
   const { fieldLabel, valueLabel } = useMetadataFilterLabels();
 
   useEffect(() => {
@@ -363,29 +350,6 @@ export default function MainLibrary(props: MainLibraryProps) {
     ],
     [t],
   );
-
-  const isBusy =
-    props.isLoading ||
-    ((props.thumbnailProgress?.total ?? 0) > 0 &&
-      (props.thumbnailProgress?.current ?? 0) < (props.thumbnailProgress?.total ?? 0));
-
-  useEffect(() => {
-    let timer: number | undefined;
-
-    if (isBusy) {
-      timer = window.setTimeout(() => setIsBusyDelayed(true), 1000);
-    } else {
-      timer = window.setTimeout(() => setIsBusyDelayed(false), 500);
-    }
-
-    return () => clearTimeout(timer);
-  }, [isBusy]);
-
-  useEffect(() => {
-    if (isBusyDelayed) {
-      setIsBusyLoaderMounted(true);
-    }
-  }, [isBusyDelayed]);
 
   useEffect(() => {
     getVersion()
@@ -632,11 +596,7 @@ export default function MainLibrary(props: MainLibraryProps) {
 
   return (
     <div className="relative flex-1 flex flex-col h-full min-w-0 bg-bg-secondary rounded-lg overflow-hidden">
-      <header
-        className="@container p-4 compact:px-3 compact:py-2 shrink-0 flex justify-between items-center border-b border-surface gap-4 compact:gap-3"
-        onMouseEnter={() => setIsProgressHovered(true)}
-        onMouseLeave={() => setIsProgressHovered(false)}
-      >
+      <header className="@container p-4 compact:px-3 compact:py-2 shrink-0 flex justify-between items-center border-b border-surface gap-4 compact:gap-3">
         <div className="min-w-0 flex-1">
           <Text variant={TextVariants.headline} className="compact:text-lg">
             {t('library.header.title')}
@@ -662,18 +622,6 @@ export default function MainLibrary(props: MainLibraryProps) {
                   <X size={14} />
                 </button>
               )}
-              {isReadingSmartAlbum && (
-                <Text className="flex shrink-0 items-center gap-1.5 text-text-secondary">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  {t('modals.smartAlbum.readingLibrary')}
-                </Text>
-              )}
-              {props.isLoading && props.pendingFolderPath && (
-                <Text className="flex shrink-0 items-center gap-1.5 text-text-secondary">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span className="max-w-48 truncate">{props.pendingFolderPath}</span>
-                </Text>
-              )}
               {activeFilterLabels.length > 0 && (
                 <>
                   <div
@@ -694,67 +642,23 @@ export default function MainLibrary(props: MainLibraryProps) {
                   </div>
                 </>
               )}
-              <div
-                className={`flex items-center gap-2 overflow-hidden transition-all duration-300 whitespace-nowrap ${
-                  isBusyDelayed ? 'max-w-xs opacity-100' : 'max-w-0 opacity-0'
-                }`}
-                onTransitionEnd={(e) => {
-                  if (e.propertyName === 'opacity' && !isBusyDelayed) {
-                    setIsBusyLoaderMounted(false);
-                  }
-                }}
-              >
-                {isBusyLoaderMounted && <Loader2 size={14} className="animate-spin text-text-secondary shrink-0" />}
-                <div
-                  className={`flex items-center transition-all duration-300 ease-out overflow-hidden ${
-                    isProgressHovered && isBusyDelayed && (props.thumbnailProgress?.total ?? 0) > 0
-                      ? 'max-w-xs opacity-100'
-                      : 'max-w-0 opacity-0'
-                  }`}
-                >
-                  <Text variant={TextVariants.small} color={TextColors.secondary} className="whitespace-nowrap">
-                    ({props.thumbnailProgress?.current ?? 0}/{props.thumbnailProgress?.total ?? 0})
-                  </Text>
-                </div>
-              </div>
-              {folderThumbnailProgress.total > 0 && (
-                <Text variant={TextVariants.small} color={TextColors.secondary} className="shrink-0 whitespace-nowrap">
-                  {t('library.status.preparingThumbnails', {
-                    current: folderThumbnailProgress.current,
-                    total: folderThumbnailProgress.total,
-                  })}
-                </Text>
-              )}
             </div>
           )}
         </div>
         <div className="flex items-center gap-4 compact:gap-2 shrink-0">
-          {isImportRunning ? (
-            <ImportProgress importState={props.importState} />
-          ) : (
-            !props.isAndroid && (
-              <div className={HEADER_GROUP_CLASS}>
-                <Button
-                  className="h-12 compact:h-9 px-4 compact:px-2"
-                  onClick={() => props.onImportClick()}
-                  data-tooltip={t('library.tooltips.importImages')}
-                >
-                  <FolderInput className="w-4 h-4" />
-                  <span className="compact:hidden">{t('library.import.button')}</span>
-                </Button>
-              </div>
-            )
-          )}
-          {props.importState.status === Status.Error && (
-            <Text
-              as="div"
-              color={TextColors.error}
-              className="flex items-center gap-2"
-              data-tooltip={props.importState.errorMessage || undefined}
-            >
-              <AlertTriangle size={16} />
-              <span>{t('library.import.failed')}</span>
-            </Text>
+          {/* A running import, like all background work, reports in the library activity toast (Plan item 166). */}
+          {!props.isAndroid && (
+            <div className={HEADER_GROUP_CLASS}>
+              <Button
+                className="h-12 compact:h-9 px-4 compact:px-2"
+                disabled={isImportRunning}
+                onClick={() => props.onImportClick()}
+                data-tooltip={t('library.tooltips.importImages')}
+              >
+                <FolderInput className="w-4 h-4" />
+                <span className="compact:hidden">{t('library.import.button')}</span>
+              </Button>
+            </div>
           )}
           <DisplayModeSwitch displayMode={libraryDisplayMode} setDisplayMode={setLibraryDisplayMode} t={t} />
 
@@ -826,22 +730,9 @@ export default function MainLibrary(props: MainLibraryProps) {
         props.importState.status === Status.Importing ? (
         <div className="flex-1 flex flex-col items-center justify-center" onContextMenu={props.onEmptyAreaContextMenu}>
           <Loader2 className="h-12 w-12 text-secondary animate-spin mb-4" />
+          {/* The counts are in the library activity toast (Plan item 166). */}
           <Text variant={TextVariants.heading} color={TextColors.secondary}>
-            {props.aiModelDownloadStatus
-              ? t('library.status.downloading', { status: props.aiModelDownloadStatus })
-              : props.isIndexing && props.indexingProgress.total > 0
-                ? t('library.status.indexing', {
-                    current: props.indexingProgress.current,
-                    total: props.indexingProgress.total,
-                  })
-                : props.importState.status === Status.Importing &&
-                    props.importState?.progress?.total &&
-                    props.importState.progress.total > 0
-                  ? t('library.status.importing', {
-                      current: props.importState.progress?.current,
-                      total: props.importState.progress?.total,
-                    })
-                  : t('library.status.processing')}
+            {t('library.status.processing')}
           </Text>
           <Text className="mt-2">{t('library.status.moment')}</Text>
         </div>

@@ -1300,7 +1300,6 @@
       "button": "インポート",
       "cancel": "インポートをキャンセル",
       "cancelling": "キャンセル中…",
-      "failed": "インポートに失敗しました！",
       "starting": "開始中…"
     },
     "items": {
@@ -1355,7 +1354,6 @@
     },
     "status": {
       "downloading": "{{status}}をダウンロード中...",
-      "importing": "画像をインポート中... ({{current}}/{{total}})",
       "indexing": "画像をインデックス中... ({{current}}/{{total}})",
       "moment": "これにはしばらく時間がかかる場合があります。",
       "processing": "画像を処理中..."

@@ -2080,7 +2080,7 @@
       "cancel": "Cancel import",
       "cancelling": "Cancelling…",
       "count": "Importing {{current}} / {{total}}",
-      "failed": "Import Failed!",
+      "failed": "Import failed: {{error}}",
       "starting": "Starting…"
     },
     "metadataFilter": {
@@ -2179,9 +2179,10 @@
       "deleting_one": "Deleting {{count}} image…",
       "deleting_other": "Deleting {{count}} images…",
       "downloading": "Downloading {{status}}...",
-      "importing": "Importing images... ({{current}}/{{total}})",
       "indexing": "Indexing images... ({{current}}/{{total}})",
+      "indexingStarting": "Indexing images…",
       "moment": "This may take a moment.",
+      "opening": "Opening {{name}}…",
       "preparingThumbnails": "Preparing thumbnails {{current}}/{{total}}",
       "processing": "Processing images..."
     },

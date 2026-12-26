@@ -5,6 +5,23 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.43.0-dev-top-bar-status — 2026-12-26
+
+### Library
+
+- The Library search is a magnifier until you use it: click it or
+  press Ctrl/Cmd+F (Find) to open the field. It stays open while it
+  holds a search and closes again when left empty.
+- The Library's background work now reports in one bottom-right
+  progress pop-up, like every other progress: importing (with Cancel),
+  AI model downloads, opening a slow folder, indexing, reading the
+  library for a smart album and preparing thumbnails. It appears only
+  after about a second, follows the work step by step and closes
+  quietly when done; clicked away, it stays away until the work ends.
+- A failed import shows its error in a pop-up.
+- The Library header no longer shows these status lines, the import
+  progress or the thumbnail counter.
+
 ## 2.42.1-dev-duplicate-finder — 2026-12-26
 
 ### Library
