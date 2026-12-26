@@ -1872,6 +1872,7 @@
         "failed": "The groups were found, but marking them failed: {{error}}",
         "keeperKeyword": "Add the keyword \"{{keyword}}\" to the photos to keep",
         "keeperKeywordTooltip": "The keyword's name is set in Settings → Tagging. It syncs through XMP.",
+        "noEarlier": "No marks from earlier searches.",
         "title": "Mark the result"
       },
       "noneFound": "No duplicates found.",

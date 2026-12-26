@@ -137,6 +137,10 @@ export const countDuplicateMarks = ({ rejected, keywords, albumFolders }: Duplic
   albums: albumFolders.length,
 });
 
+/** Whether the finder has marks to clear. */
+export const hasDuplicateMarks = (marks: DuplicateMarks | null) =>
+  !!marks && Object.values(countDuplicateMarks(marks)).some((count) => count > 0);
+
 /**
  * Clears the finder's marks: its keywords where the photos still hold them, its rejects where the photos are still
  * rejected, and its album folders; the user's own keywords and rejects stay.

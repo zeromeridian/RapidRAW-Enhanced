@@ -23,6 +23,7 @@ import {
   DuplicateMarks,
   findDuplicates,
   getDuplicateMarks,
+  hasDuplicateMarks,
 } from '../../utils/duplicates';
 import {
   createDuplicatePreset,
@@ -47,7 +48,7 @@ import {
   sanitizeDuplicatePresets,
   updateDuplicatePreset,
 } from '../../utils/duplicateOptions';
-import { UI_STATE_RANGES } from '../../utils/uiState';
+import { currentUiState, rememberUiState, UI_STATE_RANGES } from '../../utils/uiState';
 
 interface FindDuplicatesModalProps {
   isOpen: boolean;
@@ -183,8 +184,7 @@ function MarkSection({ earlier, isClearingFirst, marks, onChange, onClearFirstCh
     onChange(isOn ? [...marks, mark] : marks.filter((other) => other !== mark));
   const keyword = (mark: keyof typeof DUPLICATE_MARK_KEYWORDS) =>
     appSettings?.[mark]?.trim() || DUPLICATE_MARK_KEYWORDS[mark];
-  const counts = earlier && countDuplicateMarks(earlier);
-  const hasEarlier = !!counts && counts.rejected + counts.keywords + counts.albums > 0;
+  const hasEarlier = hasDuplicateMarks(earlier);
 
   return (
     <section className="flex flex-col gap-2">
@@ -201,20 +201,23 @@ function MarkSection({ earlier, isClearingFirst, marks, onChange, onClearFirstCh
           tooltip={t(`library.duplicates.marks.${mark}Tooltip`)}
         />
       ))}
-      {hasEarlier && (
-        <div className="flex flex-col gap-2 mt-1">
-          <Text variant={TextVariants.small}>{t('library.duplicates.marks.earlier', counts)}</Text>
-          <Switch
-            checked={isClearingFirst}
-            label={t('library.duplicates.marks.clearFirst')}
-            onChange={onClearFirstChange}
-            tooltip={t('library.duplicates.marks.clearTooltip')}
-          />
-          <Button className="self-start" onClick={onClearNow}>
-            {t('library.duplicates.marks.clearNow')}
-          </Button>
-        </div>
-      )}
+      <div className="flex flex-col gap-2 mt-1">
+        <Text variant={TextVariants.small}>
+          {earlier && hasEarlier
+            ? t('library.duplicates.marks.earlier', countDuplicateMarks(earlier))
+            : t('library.duplicates.marks.noEarlier')}
+        </Text>
+        {/* A standing choice, so it can be set before there is anything to clear. */}
+        <Switch
+          checked={isClearingFirst}
+          label={t('library.duplicates.marks.clearFirst')}
+          onChange={onClearFirstChange}
+          tooltip={t('library.duplicates.marks.clearTooltip')}
+        />
+        <Button className="self-start" disabled={!hasEarlier} onClick={onClearNow}>
+          {t('library.duplicates.marks.clearNow')}
+        </Button>
+      </div>
     </section>
   );
 }
@@ -325,7 +328,7 @@ export default function FindDuplicatesModal({ isOpen, onClose }: FindDuplicatesM
     setOptions({ ...saved, scope: available[saved.scope] ? saved.scope : 'library' });
     setKeywordText(saved.skipKeywords.join(', '));
     setPresetId(null);
-    setIsClearingFirst(false);
+    setIsClearingFirst(currentUiState('duplicateClearFirst') === 'on');
     setEarlierMarks(null);
     getDuplicateMarks()
       .then(setEarlierMarks)
@@ -354,9 +357,14 @@ export default function FindDuplicatesModal({ isOpen, onClose }: FindDuplicatesM
 
   const canFind = !options.likely.isOn || hasLikelyAnchor(options.likely);
 
+  const handleClearFirstChange = (isOn: boolean) => {
+    setIsClearingFirst(isOn);
+    rememberUiState({ duplicateClearFirst: isOn ? 'on' : 'off' });
+  };
+
   const handleFind = async () => {
     onClose();
-    if (isClearingFirst) await clearDuplicateMarks();
+    if (isClearingFirst && hasDuplicateMarks(earlierMarks)) await clearDuplicateMarks();
     await findDuplicates({ ...setup, scope: options.scope });
   };
 
@@ -462,7 +470,7 @@ export default function FindDuplicatesModal({ isOpen, onClose }: FindDuplicatesM
               isClearingFirst={isClearingFirst}
               marks={options.marks}
               onChange={(marks) => setOptions((previous) => ({ ...previous, marks }))}
-              onClearFirstChange={setIsClearingFirst}
+              onClearFirstChange={handleClearFirstChange}
               onClearNow={() => void handleClearNow()}
             />
           </div>

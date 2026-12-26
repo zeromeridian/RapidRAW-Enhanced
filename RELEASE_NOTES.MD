@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.42.1-dev-duplicate-finder — 2026-12-26
+
+### Library
+
+- Find Duplicates always shows the finder's earlier marks, or that
+  there are none, with Clear the Finder's Marks (available once there
+  is something to clear).
+- "Clear them before searching" is remembered, so a search can always
+  start from a clean slate.
+
 ## 2.42.0-dev-duplicate-finder — 2026-12-26
 
 ### Library

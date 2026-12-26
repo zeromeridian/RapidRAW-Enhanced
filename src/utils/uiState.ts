@@ -64,6 +64,8 @@ export const UI_STATE_CHOICES = {
   duplicateSameStacks: ['skip', 'include'],
   /** Whether Find Duplicates also looks for likely duplicates. */
   duplicateLikely: ['off', 'on'],
+  /** Whether Find Duplicates clears the finder's earlier marks before searching. */
+  duplicateClearFirst: ['off', 'on'],
 } as const;
 
 /** Entries that hold a short list of names (recent files, an order), with their longest length; add new ones here. */
