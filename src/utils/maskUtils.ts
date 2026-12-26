@@ -112,6 +112,10 @@ const isPaintedSubMask = (subMask: SubMask) =>
 export const hasPaintedSubMasks = (masks: MaskContainer[] | undefined): boolean =>
   !!masks?.some((container) => container.subMasks?.some(isPaintedSubMask));
 
+/** Whether any of `masks` is on and has a part shown, so it acts on the photo (Plan item 170). */
+export const hasActiveMasks = (masks: MaskContainer[] | undefined): boolean =>
+  !!masks?.some((container) => container.visible && container.subMasks?.some((subMask) => subMask.visible));
+
 const withoutAiBitmap = (subMask: SubMask): SubMask => {
   if (!AI_SUB_MASK_TYPES.has(subMask.type) || !hasBitmap(subMask)) return subMask;
   const parameters = { ...subMask.parameters };

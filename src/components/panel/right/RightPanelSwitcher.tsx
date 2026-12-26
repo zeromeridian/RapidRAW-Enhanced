@@ -19,9 +19,11 @@ import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
 import { Panel } from '../../ui/AppProperties';
 import { TOOLBAR_ROW } from '../editor/EditorToolbar';
-import { ToolbarDivider } from '../../ui/Toolbar';
+import { ToolbarDivider, ToolbarIndicatorDot } from '../../ui/Toolbar';
 import { useIsTitleBarShown } from '../../../window/TitleBar';
 import { LEFT_PANEL_TABS } from '../../../store/useUIStore';
+import { useEditorStore } from '../../../store/useEditorStore';
+import { hasActiveMasks } from '../../../utils/maskUtils';
 
 interface PanelOptions {
   icon: LucideIcon;
@@ -79,6 +81,8 @@ export default function RightPanelSwitcher({
   hasDevelopLeftPanel,
 }: RightPanelSwitcherProps) {
   const { t } = useTranslation();
+  // The Masks button marks a photo whose masks act on it (Plan item 170).
+  const hasMasks = useEditorStore((state) => hasActiveMasks(state.adjustments.masks));
   const allGroups = useIsTitleBarShown() ? editingPanelGroups : panelGroupsWithoutTopBar;
   const panelGroups = hasDevelopLeftPanel
     ? allGroups
@@ -110,7 +114,10 @@ export default function RightPanelSwitcher({
                     transition={isInstantTransition ? { duration: 0 } : { type: 'spring', bounce: 0.2, duration: 0.4 }}
                   />
                 )}
-                <Icon size={22} className="relative z-10 shrink-0" />
+                <span className="relative z-10 flex shrink-0">
+                  <Icon size={22} />
+                  {id === Panel.Masks && hasMasks && <ToolbarIndicatorDot isTight />}
+                </span>
               </button>
             ))}
           </div>

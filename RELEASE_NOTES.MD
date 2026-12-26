@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.45.0-dev-brush-presets-relight — 2026-12-26
+
+### Develop
+
+- The Masks button in Develop's tool bar shows a small dot when the
+  photo has a mask that is switched on, so you can tell at a glance
+  that masks change it.
+
 ## 2.44.1-dev-brush-presets-relight — 2026-12-26
 
 ### Import

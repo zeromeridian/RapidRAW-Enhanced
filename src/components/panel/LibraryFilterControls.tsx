@@ -21,7 +21,7 @@ import { COLOR_LABELS, CUSTOM_LABEL_COLOR, CUSTOM_LABEL_VALUE } from '../../util
 import { useColorLabels } from '../../hooks/useColorLabels';
 import { IMAGE_FLAG_FILTER_OPTIONS } from '../../utils/imageFlags';
 import { ImageFlagIcon } from '../ui/ImageFlagBadge';
-import { TOOLBAR_ICON_SIZE } from '../ui/Toolbar';
+import { TOOLBAR_ICON_SIZE, ToolbarIndicatorDot } from '../ui/Toolbar';
 import { createLibraryFilter, getActiveFilterCriteria } from '../../utils/libraryFilters';
 import { hasMetadataPicks } from '../../utils/metadataFilter';
 
@@ -165,9 +165,7 @@ export function QuickFilterControl({ forceExpanded = false, onExpandedWidthChang
         data-tooltip={t('ui.bottomBar.tooltips.quickFilter', 'Quick Filter')}
       >
         <Filter size={TOOLBAR_ICON_SIZE} />
-        {hasActiveFilters && !isFilterExpanded && (
-          <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" />
-        )}
+        {hasActiveFilters && !isFilterExpanded && <ToolbarIndicatorDot />}
       </button>
 
       <div
@@ -599,7 +597,7 @@ export function SelectByControl({ forceExpanded = false, onExpandedWidthChange }
         data-tooltip={t('ui.bottomBar.selectBy.title', 'Select by')}
       >
         <ListChecks size={TOOLBAR_ICON_SIZE} />
-        {activeSelectBy && <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-accent" />}
+        {activeSelectBy && <ToolbarIndicatorDot isTight />}
       </button>
 
       <div
