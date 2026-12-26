@@ -1127,6 +1127,10 @@ pub struct AppSettings {
     /// cleaned there; applied in the Metadata panel and picked in Import.
     #[serde(default)]
     pub metadata_presets: Vec<Value>,
+    /// Named Find Duplicates presets (`DuplicateFinderPreset` in `utils/duplicateOptions.ts`,
+    /// Plan item 151), cleaned there.
+    #[serde(default)]
+    pub duplicate_finder_presets: Vec<Value>,
     /// Whether picking an Import Preset clears the dialog's fields the preset leaves empty
     /// (else they keep what the dialog holds); absent means on.
     #[serde(default)]
@@ -1368,6 +1372,7 @@ impl Default for AppSettings {
             last_import_settings: None,
             import_presets: Vec::new(),
             metadata_presets: Vec::new(),
+            duplicate_finder_presets: Vec::new(),
             import_preset_clears_empty: None,
             import_on_card_connect: None,
             show_favorite_adjustments: false,

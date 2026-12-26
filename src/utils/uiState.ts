@@ -37,6 +37,14 @@ export const UI_STATE_RANGES = {
   stackByNameSeparator: { min: 1, max: 9 },
   /** Stack by Capture Time's last time between stacks, in seconds. */
   captureTimeStackGap: { min: 1, max: 3600 },
+  /**
+   * Find Duplicates' likely mode (Plan item 151): the lowest confidence in percent, and how far apart capture times
+   * (seconds), locations (metres) and file sizes (percent) may be; presets are kept within these too.
+   */
+  duplicateThreshold: { min: 1, max: 100 },
+  duplicateTimeTolerance: { min: 0, max: 600 },
+  duplicateGpsTolerance: { min: 0, max: 1000 },
+  duplicateSizeTolerance: { min: 0, max: 50 },
 } as const;
 
 /** Entries that hold one of a fixed list of names; add new ones here. */
@@ -54,6 +62,8 @@ export const UI_STATE_CHOICES = {
   /** Find Duplicates' last choices (Plan item 151): what to search, and whether copies in one stack count. */
   duplicateScope: ['library', 'source', 'selection'],
   duplicateSameStacks: ['skip', 'include'],
+  /** Whether Find Duplicates also looks for likely duplicates. */
+  duplicateLikely: ['off', 'on'],
 } as const;
 
 /** Entries that hold a short list of names (recent files, an order), with their longest length; add new ones here. */
@@ -67,6 +77,8 @@ export const UI_STATE_LISTS = {
   duplicateKeeperOff: { max: 20 },
   /** Find Duplicates' keywords whose photos are left out. */
   duplicateSkipKeywords: { max: 20 },
+  /** The likely mode's criteria switched on, each as `criterion:importance`. */
+  duplicateLikelyCriteria: { max: 16 },
 } as const;
 
 export type UiStateRangeKey = keyof typeof UI_STATE_RANGES;

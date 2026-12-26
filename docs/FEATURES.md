@@ -509,7 +509,14 @@ details are in `RELEASE_NOTES.MD`.
   switchable keeper rules) and Reject the Others (Undo); Library →
   Reject Suggested Duplicates does every group. Nothing is deleted.
   Fingerprints are cached, so later searches read only new or changed
-  files; progress with Cancel.
+  files; progress with Cancel. Likely duplicates (`2.41.0`, optional):
+  the other photos grouped by weighted metadata (names, capture time,
+  file size, pixel size, location, camera, lens, exposure; Required/
+  Strong/Medium/Weak, a lowest confidence, tolerances under Advanced;
+  an anchor criterion must match), each group complete-linked and shown
+  with its weakest pair's confidence. Find Duplicates presets: three
+  built-in (Likely: Conservative/Balanced/Aggressive) plus saved ones
+  with export/import, holding every choice but the scope.
 - Main Settings access from both Library and Develop. The Settings window
   has ten pages listed down the left (Interface, Library, Editor, Tagging,
   Processing, AI, Export, Storage, Shortcuts, About), one line per setting

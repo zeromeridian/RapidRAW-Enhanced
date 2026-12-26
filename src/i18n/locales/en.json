@@ -1816,13 +1816,71 @@
       },
       "keeperTitle": "Photo to keep",
       "leaveOutTitle": "Leave out",
+      "likely": {
+        "advanced": "Advanced",
+        "captureTimeSeconds": "Capture time tolerance",
+        "criteriaDescription": "Required criteria must match. Strong, Medium and Weak ones add to the confidence when they match. Name, capture time, file size, pixel size or location must match too: camera and lens alone never make a duplicate.",
+        "criterion": {
+          "aperture": "Aperture",
+          "baseName": "File name without extension",
+          "captureTime": "Capture time",
+          "dimensions": "Pixel size",
+          "fileName": "File name",
+          "fileSize": "File size",
+          "fileType": "File type",
+          "focalLength": "Focal length",
+          "gps": "Location",
+          "iso": "ISO",
+          "lens": "Lens",
+          "make": "Camera make",
+          "model": "Camera model",
+          "originalName": "Original file name",
+          "serial": "Camera serial number",
+          "shutterSpeed": "Shutter speed"
+        },
+        "description": "Also groups the other photos whose metadata agrees closely, such as exports, edited copies and resized versions. Each group shows how confident the match is; check before rejecting.",
+        "fileSizePercent": "File size tolerance",
+        "gpsMeters": "Location tolerance",
+        "importance": {
+          "medium": "Medium",
+          "off": "Off",
+          "required": "Required",
+          "strong": "Strong",
+          "weak": "Weak"
+        },
+        "needsAnchor": "Switch on name, capture time, file size, pixel size or location under Advanced.",
+        "switch": "Also find likely duplicates",
+        "switchTooltip": "Compares metadata, not image data, so it can find copies that were re-saved, but it can also be wrong.",
+        "threshold": "Lowest confidence",
+        "title": "Likely duplicates"
+      },
       "noneFound": "No duplicates found.",
       "nothingToReject": "Every other photo shown is rejected already.",
+      "presets": {
+        "builtIn": {
+          "aggressive": "Likely: Aggressive",
+          "balanced": "Likely: Balanced",
+          "conservative": "Likely: Conservative"
+        },
+        "deleteMessage": "Delete duplicate preset \"{{name}}\"? This cannot be undone.",
+        "deleteTitle": "Delete Duplicate Preset",
+        "fileName": "Duplicate presets",
+        "hint": "A preset keeps every choice below; the search scope is picked each time.",
+        "importNone": "No usable duplicate presets in this file.",
+        "imported": "Duplicate presets imported: {{count}}",
+        "nameConflict": "A duplicate preset with this name already exists.",
+        "placeholder": "Duplicate preset",
+        "renameTitle": "Rename Duplicate Preset",
+        "save": "Save duplicate preset",
+        "saveTitle": "Save Duplicate Preset",
+        "title": "Presets"
+      },
       "progress": {
         "confirming": "Comparing image data… {{done}} of {{total}}",
         "reading": "Reading photos… {{done}} of {{total}}"
       },
       "reason": {
+        "likely": "Likely, {{confidence}} %",
         "sameData": "Same image data",
         "sameShot": "Same shot"
       },

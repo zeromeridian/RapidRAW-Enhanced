@@ -1,23 +1,43 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Reorder, useDragControls } from 'framer-motion';
-import { GripVertical } from 'lucide-react';
+import { ChevronDown, ChevronRight, GripVertical } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useShallow } from 'zustand/react/shallow';
 import Button from '../ui/Button';
+import Dropdown from '../ui/Dropdown';
 import Input from '../ui/Input';
 import SegmentedSwitch from '../ui/SegmentedSwitch';
+import Slider from '../ui/Slider';
 import Switch from '../ui/Switch';
 import Text from '../ui/Text';
 import TickBox from '../ui/TickBox';
+import { Invokes } from '../ui/AppProperties';
+import NamedPresetBar from '../panel/right/NamedPresetBar';
 import { TextColors, TextVariants } from '../../types/typography';
 import { useReorderableList } from '../../hooks/useReorderableList';
+import { useSettingsStore } from '../../store/useSettingsStore';
+import { availableDuplicateScopes, findDuplicates } from '../../utils/duplicates';
 import {
-  availableDuplicateScopes,
+  createDuplicatePreset,
+  DuplicateFinderPreset,
   DuplicateOptions,
   DuplicateScope,
-  findDuplicates,
+  duplicatePresetsFromSettings,
+  duplicateSetup,
+  hasLikelyAnchor,
+  IMPORTANCES,
+  isBuiltInDuplicatePreset,
+  isDuplicatePresetDirty,
   KeeperRule,
+  LIKELY_CRITERIA,
+  LIKELY_RANGES,
+  LikelyCriterion,
+  LikelySetup,
   readDuplicateOptions,
-} from '../../utils/duplicates';
+  sanitizeDuplicatePresets,
+  updateDuplicatePreset,
+} from '../../utils/duplicateOptions';
+import { UI_STATE_RANGES } from '../../utils/uiState';
 
 interface FindDuplicatesModalProps {
   isOpen: boolean;
@@ -25,18 +45,101 @@ interface FindDuplicatesModalProps {
 }
 
 const SCOPES: DuplicateScope[] = ['library', 'source', 'selection'];
-/** As many skip keywords as `uiState` keeps. */
-const MAX_SKIP_KEYWORDS = 20;
+/** A criterion's choices in the dialog: off, or switched on with an importance. */
+const IMPORTANCE_CHOICES = ['off', ...IMPORTANCES] as const;
+type ImportanceChoice = (typeof IMPORTANCE_CHOICES)[number];
 
-const parseKeywords = (text: string) =>
-  [
-    ...new Set(
-      text
-        .split(',')
-        .map((keyword) => keyword.trim())
-        .filter(Boolean),
-    ),
-  ].slice(0, MAX_SKIP_KEYWORDS);
+/** The likely setup's sliders, in the order Advanced lists them, with their units. */
+const LIKELY_SLIDERS: Array<{ field: keyof typeof LIKELY_RANGES; suffix: string }> = [
+  { field: 'threshold', suffix: '%' },
+  { field: 'captureTimeSeconds', suffix: ' s' },
+  { field: 'gpsMeters', suffix: ' m' },
+  { field: 'fileSizePercent', suffix: '%' },
+];
+
+interface LikelySectionProps {
+  likely: LikelySetup;
+  onChange(likely: LikelySetup): void;
+}
+
+/** "Likely duplicates" (owner decision 8): the switch, then the criteria, their importance and tolerances. */
+function LikelySection({ likely, onChange }: LikelySectionProps) {
+  const { t } = useTranslation();
+  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
+  const importanceOptions = IMPORTANCE_CHOICES.map((value) => ({
+    value,
+    label: t(`library.duplicates.likely.importance.${value}`),
+  }));
+  const setImportance = (criterion: LikelyCriterion, choice: ImportanceChoice) => {
+    const others = { ...likely.criteria };
+    delete others[criterion];
+    onChange({ ...likely, criteria: choice === 'off' ? others : { ...others, [criterion]: choice } });
+  };
+  const AdvancedIcon = isAdvancedOpen ? ChevronDown : ChevronRight;
+
+  return (
+    <section className="flex flex-col gap-2">
+      <Text variant={TextVariants.heading}>{t('library.duplicates.likely.title')}</Text>
+      <Switch
+        checked={likely.isOn}
+        label={t('library.duplicates.likely.switch')}
+        onChange={(isOn) => onChange({ ...likely, isOn })}
+        tooltip={t('library.duplicates.likely.switchTooltip')}
+      />
+      <Text variant={TextVariants.small}>{t('library.duplicates.likely.description')}</Text>
+      {likely.isOn && !hasLikelyAnchor(likely) && (
+        <Text variant={TextVariants.small} color={TextColors.error}>
+          {t('library.duplicates.likely.needsAnchor')}
+        </Text>
+      )}
+      <button
+        aria-expanded={isAdvancedOpen}
+        className="flex items-center gap-1 self-start text-text-secondary hover:text-text-primary transition-colors"
+        onClick={() => setIsAdvancedOpen((open) => !open)}
+        type="button"
+      >
+        <AdvancedIcon size={16} />
+        <Text as="span">{t('library.duplicates.likely.advanced')}</Text>
+      </button>
+      {isAdvancedOpen && (
+        <div className="flex flex-col gap-3 pl-5">
+          {LIKELY_SLIDERS.map(({ field, suffix }) => (
+            <Slider
+              fillOrigin="min"
+              key={field}
+              label={t(`library.duplicates.likely.${field}`)}
+              max={UI_STATE_RANGES[LIKELY_RANGES[field]].max}
+              min={UI_STATE_RANGES[LIKELY_RANGES[field]].min}
+              onChange={(event) => onChange({ ...likely, [field]: Number(event.target.value) })}
+              step={1}
+              suffix={suffix}
+              value={likely[field]}
+            />
+          ))}
+          <Text variant={TextVariants.small}>{t('library.duplicates.likely.criteriaDescription')}</Text>
+          <div className="flex flex-col gap-1">
+            {LIKELY_CRITERIA.map((criterion) => (
+              <div className="flex items-center gap-3" key={criterion}>
+                <Text
+                  className="grow min-w-0 truncate"
+                  color={likely.criteria[criterion] ? TextColors.primary : TextColors.secondary}
+                >
+                  {t(`library.duplicates.likely.criterion.${criterion}`)}
+                </Text>
+                <Dropdown<ImportanceChoice>
+                  className="w-36 shrink-0"
+                  onChange={(choice) => setImportance(criterion, choice)}
+                  options={importanceOptions}
+                  value={likely.criteria[criterion] ?? 'off'}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 
 interface KeeperRuleRowProps {
   isOn: boolean;
@@ -94,6 +197,33 @@ export default function FindDuplicatesModal({ isOpen, onClose }: FindDuplicatesM
   const [options, setOptions] = useState<DuplicateOptions>(readDuplicateOptions);
   const [keywordText, setKeywordText] = useState('');
   const [scopes, setScopes] = useState(availableDuplicateScopes);
+  const [presetId, setPresetId] = useState<string | null>(null);
+  const { appSettings, handleSettingsChange } = useSettingsStore(
+    useShallow((state) => ({ appSettings: state.appSettings, handleSettingsChange: state.handleSettingsChange })),
+  );
+  const presets = useMemo(
+    () =>
+      duplicatePresetsFromSettings(appSettings?.duplicateFinderPresets, {
+        conservative: t('library.duplicates.presets.builtIn.conservative'),
+        balanced: t('library.duplicates.presets.builtIn.balanced'),
+        aggressive: t('library.duplicates.presets.builtIn.aggressive'),
+      }),
+    [appSettings?.duplicateFinderPresets, t],
+  );
+  // The options as searched and saved: the keywords typed so far, cleaned.
+  const setup = duplicateSetup({ ...options, skipKeywords: keywordText.split(',') });
+  // The preset loaded last, else one the options match (the last search's preset, when unchanged).
+  const selectedPreset =
+    presets.find((preset) => preset.id === presetId) ??
+    presets.find((preset) => !isDuplicatePresetDirty(preset, setup)) ??
+    null;
+
+  const loadPreset = (preset: DuplicateFinderPreset) => {
+    const { id: _id, name: _name, ...presetSetup } = preset;
+    setPresetId(preset.id);
+    setOptions((previous) => ({ ...presetSetup, scope: previous.scope }));
+    setKeywordText(preset.skipKeywords.join(', '));
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -113,6 +243,7 @@ export default function FindDuplicatesModal({ isOpen, onClose }: FindDuplicatesM
     setScopes(available);
     setOptions({ ...saved, scope: available[saved.scope] ? saved.scope : 'library' });
     setKeywordText(saved.skipKeywords.join(', '));
+    setPresetId(null);
   }, [isOpen]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => e.key === 'Escape' && onClose(), [onClose]);
@@ -135,9 +266,11 @@ export default function FindDuplicatesModal({ isOpen, onClose }: FindDuplicatesM
         : [...previous.keeperOff, rule],
     }));
 
+  const canFind = !options.likely.isOn || hasLikelyAnchor(options.likely);
+
   const handleFind = () => {
     onClose();
-    void findDuplicates({ ...options, skipKeywords: parseKeywords(keywordText) });
+    void findDuplicates({ ...setup, scope: options.scope });
   };
 
   if (!isMounted) return null;
@@ -163,6 +296,39 @@ export default function FindDuplicatesModal({ isOpen, onClose }: FindDuplicatesM
           {t('library.duplicates.description')}
         </Text>
         <div className="flex flex-col gap-5 overflow-y-auto min-h-0 pr-1">
+          <section className="flex flex-col gap-2">
+            <Text variant={TextVariants.heading}>{t('library.duplicates.presets.title')}</Text>
+            <NamedPresetBar<DuplicateFinderPreset>
+              create={(name) => createDuplicatePreset(name, setup)}
+              exportCommand={Invokes.ExportDuplicateFinderPresets}
+              importCommand={Invokes.ImportDuplicateFinderPresets}
+              isDirty={!!selectedPreset && isDuplicatePresetDirty(selectedPreset, setup)}
+              isReadOnly={isBuiltInDuplicatePreset}
+              labels={{
+                placeholder: t('library.duplicates.presets.placeholder'),
+                save: t('library.duplicates.presets.save'),
+                saveTitle: t('library.duplicates.presets.saveTitle'),
+                renameTitle: t('library.duplicates.presets.renameTitle'),
+                deleteTitle: t('library.duplicates.presets.deleteTitle'),
+                deleteMessage: (name) => t('library.duplicates.presets.deleteMessage', { name }),
+                nameConflict: t('library.duplicates.presets.nameConflict'),
+                fileName: t('library.duplicates.presets.fileName'),
+                importNone: t('library.duplicates.presets.importNone'),
+                imported: (count) => t('library.duplicates.presets.imported', { count }),
+              }}
+              onLoad={loadPreset}
+              onPresetsChange={(next) => {
+                const userPresets = next.filter((preset) => !isBuiltInDuplicatePreset(preset));
+                if (appSettings) void handleSettingsChange({ ...appSettings, duplicateFinderPresets: userPresets });
+              }}
+              onSaved={(preset) => setPresetId(preset.id)}
+              presets={presets}
+              sanitize={sanitizeDuplicatePresets}
+              selected={selectedPreset}
+              update={(preset) => updateDuplicatePreset(preset, setup)}
+            />
+            <Text variant={TextVariants.small}>{t('library.duplicates.presets.hint')}</Text>
+          </section>
           <section className="flex flex-col gap-2">
             <Text variant={TextVariants.heading}>{t('library.duplicates.scopeTitle')}</Text>
             <SegmentedSwitch<DuplicateScope>
@@ -192,6 +358,10 @@ export default function FindDuplicatesModal({ isOpen, onClose }: FindDuplicatesM
             />
             <Text variant={TextVariants.small}>{t('library.duplicates.alwaysLeftOut')}</Text>
           </section>
+          <LikelySection
+            likely={options.likely}
+            onChange={(likely) => setOptions((previous) => ({ ...previous, likely }))}
+          />
           <section className="flex flex-col gap-2">
             <Text variant={TextVariants.heading}>{t('library.duplicates.keeperTitle')}</Text>
             <Text variant={TextVariants.small}>{t('library.duplicates.keeperDescription')}</Text>
@@ -218,7 +388,9 @@ export default function FindDuplicatesModal({ isOpen, onClose }: FindDuplicatesM
           <Button variant="ghost" onClick={onClose}>
             {t('modals.confirm.cancel')}
           </Button>
-          <Button onClick={handleFind}>{t('library.duplicates.find')}</Button>
+          <Button disabled={!canFind} onClick={handleFind}>
+            {t('library.duplicates.find')}
+          </Button>
         </div>
       </div>
     </div>

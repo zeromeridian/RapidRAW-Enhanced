@@ -5,6 +5,28 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.41.0-dev-duplicate-finder — 2026-12-26
+
+### Library
+
+- Find Duplicates can also find likely duplicates: photos whose
+  metadata agrees closely, such as exports, edited copies and resized
+  versions. Each such group shows its confidence ("Likely, 78 %"),
+  after the groups with the same image data or the same shot.
+- Under Advanced, choose the criteria (names, capture time, file size,
+  pixel size, location, camera, lens, exposure and more), how much each
+  counts (Required, Strong, Medium, Weak), the lowest confidence and
+  the tolerances for capture time, location and file size. Name, time,
+  size, pixel size or location must match: camera and lens alone never
+  make a duplicate.
+- A photo joins a likely group only when it matches every photo in it,
+  the RAW and JPEG/HEIF of one shot never match each other, and photos
+  already in an exact group are not listed again.
+- Find Duplicates presets: Likely: Conservative, Balanced and
+  Aggressive come built in, and you can save, update, rename, delete,
+  export and import your own. A preset keeps every choice but the
+  search scope.
+
 ## 2.40.1-dev-duplicate-finder — 2026-12-25
 
 ### Library

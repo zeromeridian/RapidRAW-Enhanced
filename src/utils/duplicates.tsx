@@ -5,67 +5,30 @@ import { ImageFile, Invokes } from '../components/ui/AppProperties';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
+import {
+  DuplicateOptions,
+  DuplicateScope,
+  hasLikelyAnchor,
+  KeeperRule,
+  rememberDuplicateOptions,
+} from './duplicateOptions';
 import type { LibrarySection } from './libraryViews';
 import { showProgressToast } from './progressToast';
-import { currentUiState, rememberUiState, UI_STATE_CHOICES } from './uiState';
 
-/** The duplicate finder (Plan item 151, `duplicate_finder.rs`): its options, its search and its result. */
+/** The duplicate finder (Plan item 151, `duplicate_finder.rs`): its search and its result (options: `duplicateOptions.ts`). */
 
-export type DuplicateReason = 'sameData' | 'sameShot';
-
-/** Every keeper rule (`KeeperRule` in Rust), in the order a first search lists them. */
-export const KEEPER_RULES = [
-  'edited',
-  'notRejected',
-  'raw',
-  'lossless',
-  'resolution',
-  'rating',
-  'colorLabel',
-  'oldestFile',
-  'cameraRawOverDng',
-  'dngOverCameraRaw',
-  'newestFile',
-  'largerFile',
-  'olderCapture',
-  'newerCapture',
-] as const;
-export type KeeperRule = (typeof KEEPER_RULES)[number];
-
-/** The rules switched on until the user changes them (owner decision 9). */
-const DEFAULT_KEEPER_RULES: ReadonlySet<KeeperRule> = new Set([
-  'edited',
-  'notRejected',
-  'raw',
-  'lossless',
-  'resolution',
-  'rating',
-  'colorLabel',
-  'oldestFile',
-]);
+export type DuplicateReason = 'sameData' | 'sameShot' | 'likely';
 
 export interface DuplicateGroup {
   reason: DuplicateReason;
+  /** A likely group's confidence in percent (its weakest pair's); absent for exact groups. */
+  confidence?: number;
   /** The suggested keeper first, then the others by path. */
   paths: string[];
   /** The suggested keeper; null once it was deleted. */
   keeper: string | null;
   /** The rule that chose the keeper; null when no rule told the photos apart. */
   keeperRule: KeeperRule | null;
-}
-
-export type DuplicateScope = (typeof UI_STATE_CHOICES)['duplicateScope'][number];
-
-export interface DuplicateOptions {
-  scope: DuplicateScope;
-  /** Leaves out copies inside one stack (owner decision 5; on by default). */
-  skipSameStacks: boolean;
-  /** Photos with one of these keywords are left out. */
-  skipKeywords: string[];
-  /** Every keeper rule, in the user's order. */
-  keeperOrder: KeeperRule[];
-  /** The rules switched off. */
-  keeperOff: KeeperRule[];
 }
 
 interface FindDuplicatesOutcome {
@@ -82,34 +45,6 @@ interface DuplicateProgress {
 }
 
 const PROGRESS_EVENT = 'duplicate-finder-progress';
-
-const isKeeperRule = (name: string): name is KeeperRule => (KEEPER_RULES as ReadonlyArray<string>).includes(name);
-
-/** The options Find Duplicates opens with: the last ones used, else the defaults. */
-export const readDuplicateOptions = (): DuplicateOptions => {
-  const savedOrder = (currentUiState('duplicateKeeperOrder') ?? []).filter(isKeeperRule);
-  // Rules added after the order was saved join at its end.
-  const keeperOrder = [...new Set([...savedOrder, ...KEEPER_RULES])];
-  const savedOff = currentUiState('duplicateKeeperOff');
-  return {
-    scope: currentUiState('duplicateScope') ?? 'library',
-    skipSameStacks: currentUiState('duplicateSameStacks') !== 'include',
-    skipKeywords: currentUiState('duplicateSkipKeywords') ?? [],
-    keeperOrder,
-    keeperOff: savedOff
-      ? savedOff.filter(isKeeperRule)
-      : KEEPER_RULES.filter((rule) => !DEFAULT_KEEPER_RULES.has(rule)),
-  };
-};
-
-export const rememberDuplicateOptions = (options: DuplicateOptions) =>
-  rememberUiState({
-    duplicateScope: options.scope,
-    duplicateSameStacks: options.skipSameStacks ? 'skip' : 'include',
-    duplicateSkipKeywords: options.skipKeywords,
-    duplicateKeeperOrder: options.keeperOrder,
-    duplicateKeeperOff: options.keeperOff,
-  });
 
 /** A photo's file: a virtual copy shares its master's. */
 const filePath = (path: string) => path.split('?vc=')[0];
@@ -134,11 +69,19 @@ export const availableDuplicateScopes = (): Record<DuplicateScope, boolean> => (
 
 const buildRequest = (options: DuplicateOptions) => {
   const stacks = useSettingsStore.getState().appSettings?.imageStacks ?? [];
+  const { isOn, criteria, ...likely } = options.likely;
   return {
     pool: scopePaths(options.scope),
     sameStacks: options.skipSameStacks ? stacks.map((stack) => filePaths(stack.paths)) : [],
     skipKeywords: options.skipKeywords,
     keeperRules: options.keeperOrder.filter((rule) => !options.keeperOff.includes(rule)),
+    likely:
+      isOn && hasLikelyAnchor(options.likely)
+        ? {
+            ...likely,
+            criteria: Object.entries(criteria).map(([criterion, importance]) => ({ criterion, importance })),
+          }
+        : null,
   };
 };
 

@@ -1017,7 +1017,8 @@ const RowComponent = ({
       }
       if (!title) title = t('library.items.currentFolder');
     } else if (row.section?.kind === 'duplicate') {
-      title = t(`library.duplicates.reason.${row.section.group.reason as DuplicateReason}`);
+      const { reason, confidence } = row.section.group;
+      title = t(`library.duplicates.reason.${reason as DuplicateReason}`, { confidence });
     } else {
       title = t(`library.items.publishSection.${row.id as PublishSection}`);
     }

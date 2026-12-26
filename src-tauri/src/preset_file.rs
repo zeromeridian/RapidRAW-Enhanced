@@ -1,8 +1,9 @@
 //! Files of named tool presets (the Orbit Blend Pad's, Zone Color Grading's, file-name
-//! templates, Library filter presets, export presets, colour label sets, metadata presets).
-//! The frontend builds and cleans the presets (`utils/blendPad.ts`, `utils/zoneTint.ts`,
-//! `utils/filenameTemplates.ts`, `utils/libraryFilterPresets.ts`, `store/useExportStore.ts`,
-//! `utils/colorLabels.ts`, `utils/metadataPresets.ts`); this only wraps them with a file's
+//! templates, Library filter presets, export presets, colour label sets, metadata presets,
+//! Find Duplicates presets). The frontend builds and cleans the presets (`utils/blendPad.ts`,
+//! `utils/zoneTint.ts`, `utils/filenameTemplates.ts`, `utils/libraryFilterPresets.ts`,
+//! `store/useExportStore.ts`, `utils/colorLabels.ts`, `utils/metadataPresets.ts`,
+//! `utils/duplicateOptions.ts`); this only wraps them with a file's
 //! format and version, and reads them back.
 
 use serde_json::Value;
@@ -16,6 +17,22 @@ const LIBRARY_FILTER_PRESET_FORMAT: &str = "ThisIsRAW Library filter presets";
 const EXPORT_PRESET_FORMAT: &str = "ThisIsRAW export presets";
 const COLOR_LABEL_SET_FORMAT: &str = "ThisIsRAW colour label sets";
 const METADATA_PRESET_FORMAT: &str = "ThisIsRAW metadata presets";
+const DUPLICATE_FINDER_PRESET_FORMAT: &str = "ThisIsRAW duplicate finder presets";
+
+/// Writes Find Duplicates presets (Plan item 151) to a JSON file.
+#[tauri::command]
+pub fn export_duplicate_finder_presets(
+    presets: Vec<Value>,
+    file_path: String,
+) -> Result<(), String> {
+    write(DUPLICATE_FINDER_PRESET_FORMAT, presets, &file_path)
+}
+
+/// Reads the presets of a Find Duplicates preset file; the dialog cleans every one.
+#[tauri::command]
+pub fn import_duplicate_finder_presets(file_path: String) -> Result<Vec<Value>, String> {
+    read(&file_path)
+}
 
 /// Writes metadata presets (Plan item 148) to a JSON file.
 #[tauri::command]

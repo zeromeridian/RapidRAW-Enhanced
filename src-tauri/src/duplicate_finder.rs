@@ -9,12 +9,15 @@
 //!   data. A camera that records neither sub-seconds nor an image ID needs the same original file
 //!   name too (owner decision 7), which keeps burst frames apart.
 //!
-//! Photos linked by either rule form one group, so no photo is listed twice. Fingerprints are kept
+//! Photos linked by either rule form one group, so no photo is listed twice. The "Likely
+//! duplicates" mode (`likely`) adds groups of the other photos by weighted metadata. Fingerprints are kept
 //! in the catalog by file size and modification time, so a later search reads only new or changed
 //! files. The last result is kept beside `albums.json` until the next search and follows renames,
 //! moves and deletions as albums do.
 
-use std::cmp::Ordering;
+mod likely;
+
+use std::cmp::{Ordering, Reverse};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,6 +39,7 @@ use crate::library_catalog::{
     DuplicateFingerprintRow, load_duplicate_fingerprints, write_duplicate_fingerprints,
 };
 use crate::tagging::{COLOR_TAG_PREFIX, FLAG_TAG_PREFIX, KEYWORD_PATH_SEPARATOR, USER_TAG_PREFIX};
+use likely::{Facts, LikelyRequest, likely_groups};
 
 const RESULT_FILE: &str = "duplicates.json";
 /// The version the result file is written with.
@@ -54,6 +58,7 @@ const LOSSLESS_EXTENSIONS: [&str; 2] = ["tiff", "png"];
 pub enum DuplicateReason {
     SameData,
     SameShot,
+    Likely,
 }
 
 /// The keeper rules (owner decision 9, after the owner's LrC plugin): the first rule that tells
@@ -81,6 +86,9 @@ pub enum KeeperRule {
 #[serde(rename_all = "camelCase")]
 pub struct DuplicateGroup {
     reason: DuplicateReason,
+    /// A likely group's confidence in percent: its weakest pair's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    confidence: Option<u8>,
     /// The suggested keeper first, then the others by path.
     paths: Vec<String>,
     /// The suggested keeper; none once it was deleted.
@@ -111,6 +119,16 @@ pub struct FindDuplicatesRequest {
     skip_keywords: Vec<String>,
     /// The keeper rules switched on, in their order.
     keeper_rules: Vec<KeeperRule>,
+    /// Also looks for likely duplicates among the photos no exact group holds.
+    #[serde(default)]
+    likely: Option<LikelyRequest>,
+}
+
+/// A group as linked, before its keeper is chosen: indices into the photos.
+struct Linked {
+    reason: DuplicateReason,
+    confidence: Option<u8>,
+    members: Vec<usize>,
 }
 
 #[derive(Serialize)]
@@ -160,6 +178,7 @@ struct Photo {
     quick: Option<String>,
     content: Option<String>,
     capture_key: Option<String>,
+    facts: Facts,
 }
 
 fn normalized_extension(path: &Path) -> String {
@@ -238,7 +257,7 @@ fn has_skip_keyword(tags: &[String], skip_keywords: &HashSet<String>) -> bool {
 
 /// Groups of photos (indices into `photos`) linked by the two rules, with their reason: same
 /// image data when all hold the same image data, else same shot.
-fn link_groups(photos: &[Photo]) -> Vec<(DuplicateReason, Vec<usize>)> {
+fn link_groups(photos: &[Photo]) -> Vec<Linked> {
     let mut parents: Vec<usize> = (0..photos.len()).collect();
     fn root(parents: &mut [usize], mut index: usize) -> usize {
         while parents[index] != index {
@@ -304,7 +323,11 @@ fn link_groups(photos: &[Photo]) -> Vec<(DuplicateReason, Vec<usize>)> {
             } else {
                 DuplicateReason::SameShot
             };
-            (reason, members)
+            Linked {
+                reason,
+                confidence: None,
+                members,
+            }
         })
         .collect()
 }
@@ -361,6 +384,7 @@ fn rank(a: &Photo, b: &Photo, rules: &[KeeperRule]) -> (Ordering, Option<KeeperR
 /// put it ahead of the next.
 fn with_keeper(
     reason: DuplicateReason,
+    confidence: Option<u8>,
     members: &[&Photo],
     rules: &[KeeperRule],
 ) -> DuplicateGroup {
@@ -374,6 +398,7 @@ fn with_keeper(
     others.sort();
     DuplicateGroup {
         reason,
+        confidence,
         paths: std::iter::once(keeper.clone()).chain(others).collect(),
         keeper: Some(keeper),
         keeper_rule,
@@ -381,10 +406,10 @@ fn with_keeper(
 }
 
 /// The groups to show: all but those whose photos all sit in one of `same_stacks`, each with its
-/// keeper, ordered by keeper.
+/// keeper, the likeliest first, then by keeper.
 fn shown_groups(
     photos: &[Photo],
-    linked: Vec<(DuplicateReason, Vec<usize>)>,
+    linked: Vec<Linked>,
     request: &FindDuplicatesRequest,
 ) -> Vec<DuplicateGroup> {
     let stacks: Vec<HashSet<&str>> = request
@@ -394,17 +419,53 @@ fn shown_groups(
         .collect();
     let mut groups: Vec<DuplicateGroup> = linked
         .into_iter()
-        .filter_map(|(reason, members)| {
-            let members: Vec<&Photo> = members.iter().map(|&index| &photos[index]).collect();
+        .filter_map(|linked| {
+            let members: Vec<&Photo> = linked.members.iter().map(|&i| &photos[i]).collect();
             let in_one_stack = stacks.iter().any(|stack| {
                 members
                     .iter()
                     .all(|photo| stack.contains(photo.path.as_str()))
             });
-            (!in_one_stack).then(|| with_keeper(reason, &members, &request.keeper_rules))
+            (!in_one_stack).then(|| {
+                with_keeper(
+                    linked.reason,
+                    linked.confidence,
+                    &members,
+                    &request.keeper_rules,
+                )
+            })
         })
         .collect();
-    groups.sort_by(|a, b| a.paths.cmp(&b.paths));
+    groups.sort_by(|a, b| {
+        let certainty = |group: &DuplicateGroup| Reverse(group.confidence.unwrap_or(u8::MAX));
+        certainty(a)
+            .cmp(&certainty(b))
+            .then_with(|| a.paths.cmp(&b.paths))
+    });
+    groups
+}
+
+/// The exact groups to show, then the likely groups of the photos none of them holds.
+fn all_groups(photos: &[Photo], request: &FindDuplicatesRequest) -> Vec<DuplicateGroup> {
+    let mut groups = shown_groups(photos, link_groups(photos), request);
+    if let Some(likely) = &request.likely {
+        let taken: HashSet<&str> = groups
+            .iter()
+            .flat_map(|group| group.paths.iter().map(String::as_str))
+            .collect();
+        let free: Vec<usize> = (0..photos.len())
+            .filter(|&index| !taken.contains(photos[index].path.as_str()))
+            .collect();
+        let linked = likely_groups(photos, &free, likely)
+            .into_iter()
+            .map(|(confidence, members)| Linked {
+                reason: DuplicateReason::Likely,
+                confidence: Some(confidence),
+                members,
+            })
+            .collect();
+        groups.extend(shown_groups(photos, linked, request));
+    }
     groups
 }
 
@@ -462,6 +523,7 @@ fn read_photo(
         .filter(|&(width, height)| width > 0 && height > 0)
         .or_else(|| pixel_dimensions(&exif))
         .unwrap_or((0, 0));
+    let extension = normalized_extension(path);
     let photo = Photo {
         path: candidate.path.clone(),
         rating: candidate.rating,
@@ -475,7 +537,8 @@ fn read_photo(
             .tags
             .iter()
             .any(|tag| tag.starts_with(COLOR_TAG_PREFIX)),
-        extension: normalized_extension(path),
+        facts: Facts::read(path, &extension, candidate.is_raw, &exif, &original_name),
+        extension,
         file_len: len,
         file_date: file_date(&metadata),
         capture_time: capture_moment(&exif).map(|(time, sub)| format!("{time}.{sub}")),
@@ -627,8 +690,11 @@ fn search(
         write_duplicate_fingerprints(app_handle, &[], &removed)?;
     }
 
-    let groups = shown_groups(&photos, link_groups(&photos), request);
-    Ok(Some((groups, unreadable, is_index_scanning)))
+    Ok(Some((
+        all_groups(&photos, request),
+        unreadable,
+        is_index_scanning,
+    )))
 }
 
 fn result_path(app_handle: &AppHandle) -> Result<PathBuf, String> {
@@ -782,6 +848,7 @@ mod tests {
             same_stacks: Vec::new(),
             skip_keywords: Vec::new(),
             keeper_rules: rules.to_vec(),
+            likely: None,
         }
     }
 
@@ -836,7 +903,7 @@ mod tests {
         ];
         let groups = link_groups(&photos);
         assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].0, DuplicateReason::SameData);
+        assert_eq!(groups[0].reason, DuplicateReason::SameData);
         assert_eq!(
             group_paths(&photos, &request(&[])),
             [["/a/1.jpg", "/b/1.jpg"]]
@@ -859,7 +926,7 @@ mod tests {
         ];
         let groups = link_groups(&photos);
         assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].0, DuplicateReason::SameShot);
+        assert_eq!(groups[0].reason, DuplicateReason::SameShot);
         assert_eq!(
             group_paths(&photos, &request(&[])),
             [["/a/1.jpg", "/b/1.jpg", "/c/1.jpg"]]
@@ -985,18 +1052,71 @@ mod tests {
         assert_eq!(read_result(&path).unwrap(), None);
         let group = DuplicateGroup {
             reason: DuplicateReason::SameData,
+            confidence: None,
             paths: vec!["/a/1.jpg".to_owned(), "/b/1.jpg".to_owned()],
             keeper: Some("/a/1.jpg".to_owned()),
             keeper_rule: Some(KeeperRule::Edited),
         };
-        write_result(&path, vec![group.clone()]).unwrap();
-        assert_eq!(read_result(&path).unwrap(), Some(vec![group]));
+        let likely = DuplicateGroup {
+            reason: DuplicateReason::Likely,
+            confidence: Some(78),
+            ..group.clone()
+        };
+        write_result(&path, vec![group.clone(), likely.clone()]).unwrap();
+        assert_eq!(read_result(&path).unwrap(), Some(vec![group, likely]));
+    }
+
+    #[test]
+    fn likely_groups_follow_the_exact_ones_and_leave_their_photos_out() {
+        let exif: HashMap<String, String> = exif(&[("DateTimeOriginal", "2026:12:25 14:03:22")]);
+        let dated = |photo: Photo| Photo {
+            facts: Facts::read(Path::new(&photo.path), &photo.extension, false, &exif, ""),
+            ..photo
+        };
+        let photos = vec![
+            dated(with_content(photo("/a/1.jpg"), "x")),
+            dated(with_content(photo("/b/1.jpg"), "x")),
+            dated(with_content(photo("/c/2.jpg"), "y")),
+            dated(with_content(photo("/d/3.jpg"), "z")),
+        ];
+        let mut setup = request(&[]);
+        setup.likely = Some(
+            serde_json::from_value(serde_json::json!({
+                "criteria": [{ "criterion": "captureTime", "importance": "strong" }],
+                "threshold": 60,
+                "captureTimeSeconds": 0,
+                "gpsMeters": 5,
+                "fileSizePercent": 0,
+            }))
+            .unwrap(),
+        );
+        let groups = all_groups(&photos, &setup);
+        let summary: Vec<(DuplicateReason, Option<u8>, Vec<String>)> = groups
+            .into_iter()
+            .map(|group| (group.reason, group.confidence, group.paths))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (
+                    DuplicateReason::SameData,
+                    None,
+                    vec!["/a/1.jpg".to_owned(), "/b/1.jpg".to_owned()]
+                ),
+                (
+                    DuplicateReason::Likely,
+                    Some(100),
+                    vec!["/c/2.jpg".to_owned(), "/d/3.jpg".to_owned()]
+                ),
+            ]
+        );
     }
 
     #[test]
     fn the_result_follows_moves_and_drops_groups_left_with_one_photo() {
         let group = |paths: &[&str]| DuplicateGroup {
             reason: DuplicateReason::SameData,
+            confidence: None,
             paths: paths.iter().map(|path| path.to_string()).collect(),
             keeper: Some(paths[0].to_owned()),
             keeper_rule: None,

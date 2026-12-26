@@ -3198,6 +3198,8 @@ pub fn run() {
             preset_file::import_library_filter_presets,
             preset_file::export_metadata_presets,
             preset_file::import_metadata_presets,
+            preset_file::export_duplicate_finder_presets,
+            preset_file::import_duplicate_finder_presets,
             preset_file::export_export_presets,
             preset_file::import_export_presets,
             preset_file::export_color_label_sets,
