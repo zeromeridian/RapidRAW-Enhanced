@@ -5,6 +5,17 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.44.1-dev-brush-presets-relight — 2026-12-26
+
+### Import
+
+- An Import preset keeps the Rename preset shown with it, also when
+  the file name only matched a saved Rename preset (such as the last
+  one used) and was not picked again.
+- Picking a different Rename preset marks the Import preset as
+  changed ("*"), so you can update it, even when both Rename presets
+  give the same file name.
+
 ## 2.44.0-dev-brush-presets-relight — 2026-12-26
 
 ### Masks and brushes

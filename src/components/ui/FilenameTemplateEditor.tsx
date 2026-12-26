@@ -14,6 +14,7 @@ import {
   isFilenameTemplateDirty,
   normalizeCustomTexts,
   sanitizeFilenameTemplates,
+  shownFilenameTemplate,
   withTemplate,
 } from '../../utils/filenameTemplates';
 
@@ -65,10 +66,8 @@ export default function FilenameTemplateEditor({
     isSelectionKept ? onSelectedTemplateChange?.(id) : setOwnSelectedId(id);
   const inputRef = useRef<HTMLInputElement>(null);
   const trimmed = template.trim();
-  // The template picked from the bar (shown as changed once edited), else a saved template
-  // whose text the field holds, e.g. the last one used.
-  const selected =
-    templates.find((saved) => saved.id === selectedId) ?? templates.find((saved) => saved.template === trimmed) ?? null;
+  // Shown as changed once edited.
+  const selected = shownFilenameTemplate(templates, selectedId, trimmed);
 
   const insertToken = (token: string) => {
     const input = inputRef.current;

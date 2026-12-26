@@ -24,7 +24,7 @@ import { Invokes } from '../ui/AppProperties';
 import Text from '../ui/Text';
 import { TextVariants } from '../../types/typography';
 import { useFilenameTemplatePreview, useFilenameTemplates } from '../../hooks/useFilenameTemplates';
-import { textsForTemplate } from '../../utils/filenameTemplates';
+import { shownFilenameTemplate, textsForTemplate } from '../../utils/filenameTemplates';
 import {
   ImportPreset,
   ImportPresetFields,
@@ -100,7 +100,7 @@ export default function ImportSettingsModal({
   const [isMounted, setIsMounted] = useState(false);
   const [show, setShow] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const { defaultCustomTexts, rememberCustomTexts } = useFilenameTemplates();
+  const { templates, defaultCustomTexts, rememberCustomTexts } = useFilenameTemplates();
 
   const [source, setSource] = useState<ImportSource | null>(null);
   const [includeSubfolders, setIncludeSubfolders] = useState(true);
@@ -150,13 +150,16 @@ export default function ImportSettingsModal({
   const template = filenameTemplate.trim();
   const shownTexts = customTexts ?? defaultCustomTexts(template);
   const filenameTexts = textsForTemplate(template, shownTexts);
+  // The Rename preset as the bar shows it, also when only its text matches, so a preset saves the one shown.
+  const shownTemplateId = (id: string | null | undefined, text: string) =>
+    shownFilenameTemplate(templates, id, text)?.id ?? null;
   const presetFields: ImportPresetFields = {
     keywords,
     metadataPresetId: metadataPreset?.id ?? null,
     template,
     texts: shownTexts,
     skipDuplicates,
-    templateId,
+    templateId: shownTemplateId(templateId, template),
   };
   const examplePath = selectedPaths[0];
   const preview = useFilenameTemplatePreview(isOpen ? (examplePath ?? null) : null, template, filenameTexts);
@@ -550,7 +553,18 @@ export default function ImportSettingsModal({
                   create={(name) => createImportPreset(name, presetFields)}
                   exportCommand={Invokes.ExportImportPresets}
                   importCommand={Invokes.ImportImportPresets}
-                  isDirty={!!selectedPreset && isImportPresetDirty(selectedPreset, presetFields, clearsEmpty)}
+                  isDirty={
+                    !!selectedPreset &&
+                    isImportPresetDirty(
+                      // A preset saved without its Rename preset is compared with the one its text shows.
+                      {
+                        ...selectedPreset,
+                        templateId: shownTemplateId(selectedPreset.templateId, selectedPreset.template) ?? undefined,
+                      },
+                      presetFields,
+                      clearsEmpty,
+                    )
+                  }
                   labels={{
                     placeholder: t('modals.importSettings.presets.placeholder'),
                     save: t('modals.importSettings.presets.save'),

@@ -89,6 +89,8 @@ export const isImportPresetDirty = (preset: ImportPreset, current: ImportPresetF
   return (
     !sameKeywords(applied.keywords, current.keywords) ||
     applied.metadataPresetId !== current.metadataPresetId ||
+    // Another Rename preset is a change, even with the same template text.
+    applied.templateId !== current.templateId ||
     applied.skipDuplicates !== current.skipDuplicates ||
     isFilenameTemplateDirty(
       { id: preset.id, name: preset.name, template: applied.template.trim(), texts: applied.texts },

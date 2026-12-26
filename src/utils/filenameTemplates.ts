@@ -121,6 +121,19 @@ export const withTemplate = (
 export const createFilenameTemplate = (name: string, template: string, texts: Array<string>): FilenameTemplate =>
   withTemplate({ id: crypto.randomUUID(), name: name.trim() }, template, texts);
 
+/**
+ * The saved template the bar shows for `template`: the one picked (`selectedId`), else one whose text it holds,
+ * e.g. the last one used.
+ */
+export const shownFilenameTemplate = (
+  templates: Array<FilenameTemplate>,
+  selectedId: string | null | undefined,
+  template: string,
+): FilenameTemplate | null =>
+  templates.find((saved) => saved.id === selectedId) ??
+  templates.find((saved) => saved.template === template.trim()) ??
+  null;
+
 /** Whether the dialog's template and the Custom Texts it uses differ from `preset`. */
 export const isFilenameTemplateDirty = (preset: FilenameTemplate, template: string, texts: Array<string>) => {
   const saved = normalizeCustomTexts(preset.texts);
