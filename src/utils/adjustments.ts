@@ -1,6 +1,6 @@
 import { Crop } from 'react-image-crop';
 import { v4 as uuidv4 } from 'uuid';
-import { Mask, SubMask, SubMaskMode } from '../components/panel/right/Masks';
+import { Mask, SubMask, SubMaskMode, ToolType } from '../components/panel/right/Masks';
 import type { AdjustmentLayout, AppSettings } from '../components/ui/AppProperties';
 import { HSL_MIXER_BANDS, type HslMixerBand } from './hslMixer';
 
@@ -125,6 +125,7 @@ export enum Effect {
   RelightEnabled = 'relightEnabled',
   RelightNormalMap = 'relightNormalMap',
   RelightLights = 'relightLights',
+  RelightRemoveLines = 'relightRemoveLines',
   RelightAmbient = 'relightAmbient',
   RelightSoftness = 'relightSoftness',
   RelightShine = 'relightShine',
@@ -158,6 +159,20 @@ export interface RelightLight {
   temperature: number;
   tint: number;
   color: string;
+}
+
+/**
+ * A Remove Brush stroke (Plan item 169), read by `relight.rs` as a Brush part's line: Remove paints
+ * (`ToolType.Brush`), Restore erases. Its points are 0–1 of the unrotated photo and its `brushSize`
+ * a share of the photo's long side, like the lights' places, so it fits every render size.
+ */
+export interface RelightRemoveLine {
+  tool: ToolType.Brush | ToolType.Eraser;
+  brushSize: number;
+  feather: number;
+  flow: number;
+  density: number;
+  points: Array<Coord>;
 }
 
 /** Strength of a newly added Relight light. */
@@ -499,6 +514,7 @@ export interface Adjustments {
   relightEnabled: boolean;
   relightLights: Array<RelightLight>;
   relightNormalMap: string | null;
+  relightRemoveLines: Array<RelightRemoveLine>;
   relightShadowSoftness: number;
   relightShadows: boolean;
   relightShine: number;
@@ -1169,6 +1185,7 @@ export const INITIAL_ADJUSTMENTS: Adjustments = {
   relightEnabled: false,
   relightLights: [],
   relightNormalMap: null,
+  relightRemoveLines: [],
   relightShadowSoftness: 15,
   relightShadows: false,
   relightShine: 0,
@@ -1433,6 +1450,7 @@ export const normalizeLoadedAdjustments = (loadedAdjustments: Adjustments): any 
       (light: RelightLight) => ({ ...createRelightLight(light.x, light.y), ...light }),
     ),
     relightNormalMap: loadedAdjustments.relightNormalMap ?? INITIAL_ADJUSTMENTS.relightNormalMap,
+    relightRemoveLines: loadedAdjustments.relightRemoveLines ?? INITIAL_ADJUSTMENTS.relightRemoveLines,
     relightShadowSoftness: loadedAdjustments.relightShadowSoftness ?? INITIAL_ADJUSTMENTS.relightShadowSoftness,
     relightShadows: loadedAdjustments.relightShadows ?? INITIAL_ADJUSTMENTS.relightShadows,
     relightShine: loadedAdjustments.relightShine ?? INITIAL_ADJUSTMENTS.relightShine,
@@ -1993,6 +2011,7 @@ export const ADJUSTMENT_SECTIONS: Sections = {
   lightAtmosphere: [
     Effect.RelightEnabled,
     Effect.RelightLights,
+    Effect.RelightRemoveLines,
     Effect.RelightAmbient,
     Effect.RelightSoftness,
     Effect.RelightShine,

@@ -12,6 +12,7 @@ import {
   INITIAL_ADJUSTMENTS,
   MaskContainer,
   RelightLight,
+  RelightRemoveLine,
   aiDepthMaskRangeAround,
   luminanceMaskRangeAround,
 } from '../../../utils/adjustments';
@@ -1604,6 +1605,7 @@ const ImageCanvas = memo(
 
     const isMaskShapeDragging = useEditorStore((state) => state.isMaskShapeDragging);
     const activeRelightLightId = useEditorStore((state) => state.activeRelightLightId);
+    const isRelightBrushActive = useEditorStore((state) => state.isRelightBrushActive);
     const setEditor = useEditorStore((state) => state.setEditor);
     // Relight's lights are placed from its tool, shown in Light & Atmosphere or, in the Favorites
     // view, by a Relight favourite.
@@ -1629,22 +1631,25 @@ const ImageCanvas = memo(
       [effectiveImageDimensions, adjustments, activeRotation, imageRenderSize.scale, cropX, cropY],
     );
 
-    const mapCanvasPointToRelightUv = useCallback(
-      (pos: Coord): Coord => {
+    /** Relight's place (0–1 of the unrotated photo, before the frame) of a point of the framed image, unclamped. */
+    const imagePointToRelightUv = useCallback(
+      (point: Coord): Coord => {
         const { width, height } = effectiveImageDimensions;
         if (!width || !height) return { x: 0, y: 0 };
-        const scale = imageRenderSize.scale || 1;
-        const [x, y] = rotatePoint(
-          pos.x / scale + cropX,
-          pos.y / scale + cropY,
-          width / 2,
-          height / 2,
-          -activeRotation,
-        );
+        const [x, y] = rotatePoint(point.x, point.y, width / 2, height / 2, -activeRotation);
         const [u, v] = unorientNormalizedPoint(x / width, y / height, adjustments);
-        return { x: Math.max(0, Math.min(1, u)), y: Math.max(0, Math.min(1, v)) };
+        return { x: u, y: v };
       },
-      [effectiveImageDimensions, adjustments, activeRotation, imageRenderSize.scale, cropX, cropY],
+      [effectiveImageDimensions, adjustments, activeRotation],
+    );
+
+    const mapCanvasPointToRelightUv = useCallback(
+      (pos: Coord): Coord => {
+        const scale = imageRenderSize.scale || 1;
+        const { x, y } = imagePointToRelightUv({ x: pos.x / scale + cropX, y: pos.y / scale + cropY });
+        return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
+      },
+      [imagePointToRelightUv, imageRenderSize.scale, cropX, cropY],
     );
 
     const moveRelightLight = useCallback(
@@ -1689,6 +1694,13 @@ const ImageCanvas = memo(
     // Every light's handle shows while the tool is open; a light is selected by its handle and moved
     // or aimed only by dragging it.
     const showRelightLights = isRelightToolOpen && !!adjustments.relightEnabled;
+    // Relight's Remove Brush paints while the tool shows; it turns off with it (Plan item 169).
+    const isRelightPainting = showRelightLights && isRelightBrushActive;
+    useEffect(() => {
+      if (isRelightBrushActive && !showRelightLights) setEditor({ isRelightBrushActive: false });
+    }, [isRelightBrushActive, showRelightLights, setEditor]);
+    // The Remove Brush stroke being painted, in canvas points, for the overlay.
+    const [relightStroke, setRelightStroke] = useState<DrawnLine | null>(null);
 
     // Vignette's and Centré's movable centre (upstream `b39884b3`): it shows after pressing one of
     // the tool's sliders, while its section (or the Favorites view) is open, and is stored 0–1 in
@@ -1748,8 +1760,11 @@ const ImageCanvas = memo(
     const brushImageSpaceSize = brushStageSize / (imageRenderSize.scale || 1);
 
     const isBrushActive =
-      (isMasking || isAiEditing) &&
-      (activeSubMask?.type === Mask.Brush || activeSubMask?.type === Mask.Clone || activeSubMask?.type === Mask.Heal);
+      isRelightPainting ||
+      ((isMasking || isAiEditing) &&
+        (activeSubMask?.type === Mask.Brush ||
+          activeSubMask?.type === Mask.Clone ||
+          activeSubMask?.type === Mask.Heal));
     const isManualCleanupActive =
       isAiEditing && (activeSubMask?.type === Mask.Clone || activeSubMask?.type === Mask.Heal);
 
@@ -1776,6 +1791,63 @@ const ImageCanvas = memo(
       },
       [imageRenderSize, brushImageSpaceSize, brushSettings?.feather, strokeFlow, strokeDensity, cropX, cropY],
     );
+
+    /** Adds a stroke (in framed-image pixels, as `toImageSpaceLine` gives it) to the Remove Brush's, in Relight's space. */
+    const commitRelightRemoveLine = useCallback(
+      (line: DrawnLine) => {
+        const { width, height } = effectiveImageDimensions;
+        const removeLine: RelightRemoveLine = {
+          tool: line.tool === ToolType.Eraser ? ToolType.Eraser : ToolType.Brush,
+          brushSize: line.brushSize / Math.max(width, height, 1),
+          feather: line.feather ?? 0,
+          flow: line.flow ?? 100,
+          density: line.density ?? 100,
+          points: line.points.map(imagePointToRelightUv),
+        };
+        setAdjustments((prev: Adjustments) => ({
+          ...prev,
+          relightRemoveLines: [...(prev.relightRemoveLines || []), removeLine],
+        }));
+      },
+      [effectiveImageDimensions, imagePointToRelightUv, setAdjustments],
+    );
+
+    // The Remove Brush's overlay while it paints: its strokes and the one being painted, red like the mask overlay
+    // (drawn half opaque), each as strong as its Flow and Density; Restore strokes cut it away.
+    const relightOverlayLines = useMemo(() => {
+      if (!isRelightPainting) return [];
+      const longSide = Math.max(effectiveImageDimensions.width, effectiveImageDimensions.height, 1);
+      const canvasSize = longSide * (imageRenderSize.scale || 1);
+      const flatten = (points: Array<Coord>) =>
+        (points.length === 1 ? [points[0], points[0]] : points).flatMap((p) => [p.x, p.y]);
+      const overlayLine = (
+        { tool, flow, density }: Pick<RelightRemoveLine, 'flow' | 'density'> & { tool: string },
+        points: Array<Coord>,
+        width: number,
+      ) => ({
+        points: flatten(points),
+        width,
+        opacity: (flow / 100) * (density / 100),
+        isRestore: tool === ToolType.Eraser,
+      });
+      const lines = (adjustments.relightRemoveLines || []).map((line) =>
+        overlayLine(line, line.points.map(mapRelightUvToCanvas), line.brushSize * canvasSize),
+      );
+      if (relightStroke) {
+        const settings = { tool: relightStroke.tool, flow: strokeFlow, density: strokeDensity };
+        lines.push(overlayLine(settings, relightStroke.points, relightStroke.brushSize));
+      }
+      return lines;
+    }, [
+      isRelightPainting,
+      effectiveImageDimensions,
+      imageRenderSize.scale,
+      adjustments.relightRemoveLines,
+      mapRelightUvToCanvas,
+      relightStroke,
+      strokeFlow,
+      strokeDensity,
+    ]);
 
     // Coalesces in-progress brush strokes to one preview per frame. In the Masks panel the
     // stroke also renders the mask's adjustments live, through the interactive pipeline and
@@ -2216,15 +2288,19 @@ const ImageCanvas = memo(
               tool: effectiveTool,
             };
 
-            const activeId = isMasking ? activeMaskId : activeAiSubMaskId;
-            const existingLines = activeSubMask?.parameters?.lines || [];
+            if (isRelightPainting) {
+              commitRelightRemoveLine(imageSpaceLine);
+            } else {
+              const activeId = isMasking ? activeMaskId : activeAiSubMaskId;
+              const existingLines = activeSubMask?.parameters?.lines || [];
 
-            updateSubMask(activeId, {
-              parameters: {
-                ...activeSubMask?.parameters,
-                lines: [...existingLines, imageSpaceLine],
-              },
-            });
+              updateSubMask(activeId, {
+                parameters: {
+                  ...activeSubMask?.parameters,
+                  lines: [...existingLines, imageSpaceLine],
+                },
+              });
+            }
 
             lastBrushPoint.current = endImageSpace;
             isDrawing.current = false;
@@ -2246,7 +2322,9 @@ const ImageCanvas = memo(
             tool: effectiveTool,
           };
           currentLine.current = newLine;
-          if (isBrushActive && isMasking) {
+          if (isRelightPainting) {
+            setRelightStroke(newLine);
+          } else if (isBrushActive && isMasking) {
             setIsBrushStrokeActive(true);
           }
         } else {
@@ -2263,6 +2341,8 @@ const ImageCanvas = memo(
       [
         showRelightLights,
         activeRelightLightId,
+        isRelightPainting,
+        commitRelightRemoveLine,
         setEditor,
         isTargetedAdjustmentActive,
         startTargetedAdjustment,
@@ -2421,7 +2501,9 @@ const ImageCanvas = memo(
 
           const activeId = isMasking ? activeMaskId : activeAiSubMaskId;
 
-          if (isManualCleanupActive && activeId) {
+          if (isRelightPainting) {
+            setRelightStroke(updatedLine);
+          } else if (isManualCleanupActive && activeId) {
             const imageSpaceLine = toImageSpaceLine(updatedLine);
             const existingLines = activeSubMask?.parameters?.lines ? [...activeSubMask.parameters.lines] : [];
 
@@ -2475,6 +2557,7 @@ const ImageCanvas = memo(
         activeContainer,
         activeSubMask,
         isBrushActive,
+        isRelightPainting,
         isManualCleanupActive,
         onManualCleanup,
         isAiSubjectActive,
@@ -2587,21 +2670,26 @@ const ImageCanvas = memo(
 
       if (isBrushActive) {
         const imageSpaceLine = toImageSpaceLine(line);
-        const existingLines = activeSubMask?.parameters?.lines ? [...activeSubMask.parameters.lines] : [];
-
-        if (activeStrokeIndex.current !== null) {
-          existingLines[activeStrokeIndex.current] = imageSpaceLine;
+        if (isRelightPainting) {
+          commitRelightRemoveLine(imageSpaceLine);
+          setRelightStroke(null);
         } else {
-          existingLines.push(imageSpaceLine);
-        }
+          const existingLines = activeSubMask?.parameters?.lines ? [...activeSubMask.parameters.lines] : [];
 
-        updateSubMask(activeId, {
-          parameters: {
-            ...activeSubMask?.parameters,
-            lines: existingLines,
-          },
-        });
-        endStrokePreview();
+          if (activeStrokeIndex.current !== null) {
+            existingLines[activeStrokeIndex.current] = imageSpaceLine;
+          } else {
+            existingLines.push(imageSpaceLine);
+          }
+
+          updateSubMask(activeId, {
+            parameters: {
+              ...activeSubMask?.parameters,
+              lines: existingLines,
+            },
+          });
+          endStrokePreview();
+        }
 
         activeStrokeIndex.current = null;
 
@@ -2631,6 +2719,8 @@ const ImageCanvas = memo(
       imageRenderSize.scale,
       isAiEditing,
       isBrushActive,
+      isRelightPainting,
+      commitRelightRemoveLine,
       isManualCleanupActive,
       triggerManualCleanup,
       isMasking,
@@ -3137,6 +3227,29 @@ const ImageCanvas = memo(
                   onTouchEnd={handleUp}
                   onDblClick={isTargetedAdjustmentActive ? resetTargetedAdjustment : undefined}
                 >
+                  {isRelightPainting && (
+                    // Its own layer, so Restore strokes cut only the overlay away.
+                    <Layer listening={false} opacity={0.5}>
+                      <Group scaleX={maxSafeScale} scaleY={maxSafeScale}>
+                        <Group x={groupOffsetX} y={groupOffsetY}>
+                          {relightOverlayLines.map((line, index) => (
+                            <Line
+                              key={index}
+                              points={line.points}
+                              stroke="#ff0000"
+                              strokeWidth={line.width}
+                              opacity={line.opacity}
+                              globalCompositeOperation={line.isRestore ? 'destination-out' : 'source-over'}
+                              lineCap="round"
+                              lineJoin="round"
+                              listening={false}
+                              perfectDrawEnabled={false}
+                            />
+                          ))}
+                        </Group>
+                      </Group>
+                    </Layer>
+                  )}
                   <Layer listening={!showOriginal && !isTargetedAdjustmentActive}>
                     <Group scaleX={maxSafeScale} scaleY={maxSafeScale}>
                       <Group x={groupOffsetX} y={groupOffsetY}>

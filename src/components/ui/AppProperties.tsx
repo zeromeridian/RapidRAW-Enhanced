@@ -685,10 +685,14 @@ export interface BrushSettings {
   tool: ToolType;
 }
 
-/** The Masks panel's brush and the AI panel's brush, each with its own settings (Plan item 111). */
+/**
+ * The Masks panel's brush, the AI panel's brush (Plan item 111) and Relight's Remove Brush (Plan item 169),
+ * each with its own settings.
+ */
 export enum BrushKind {
   Mask = 'mask',
   Ai = 'ai',
+  Relight = 'relight',
 }
 
 export const DEFAULT_BRUSH_SETTINGS: BrushSettings = {

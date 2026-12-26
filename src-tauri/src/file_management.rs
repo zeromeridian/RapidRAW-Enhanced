@@ -934,10 +934,16 @@ mod output_naming_tests {
         let image = folder.path().join("portrait.jpg");
         fs::write(&image, []).unwrap();
         let lights = serde_json::json!([{ "id": "light-1", "x": 0.25, "y": 0.75 }]);
+        // The Remove Brush's strokes are editable state, synced like the lights (Plan item 169).
+        let remove_lines = serde_json::json!([{
+            "tool": "brush", "brushSize": 0.1, "feather": 0.5, "flow": 40, "density": 80,
+            "points": [{ "x": 0.2, "y": 0.4 }, { "x": 0.3, "y": 0.45 }],
+        }]);
         let local = ImageMetadata {
             adjustments: serde_json::json!({
                 "relightEnabled": true,
                 "relightLights": lights,
+                "relightRemoveLines": remove_lines,
                 "relightNormalMap": "data:image/png;space=source;base64,AAAA",
                 "fogEnabled": true,
                 "fogDepthMap": "data:image/png;space=source;base64,BBBB",
@@ -967,6 +973,7 @@ mod output_naming_tests {
         assert!(sync_metadata_from_xmp(&image, &mut other_device, true));
         assert!(other_device.adjustments.get("relightNormalMap").is_none());
         assert_eq!(other_device.adjustments["relightLights"], lights);
+        assert_eq!(other_device.adjustments["relightRemoveLines"], remove_lines);
 
         let mut same_device = local.clone();
         sync_metadata_from_xmp(&image, &mut same_device, true);

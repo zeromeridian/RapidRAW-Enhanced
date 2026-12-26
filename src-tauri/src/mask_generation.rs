@@ -1074,6 +1074,12 @@ fn generate_brush_bitmap(
     final_mask
 }
 
+/// Brush strokes (`{ "lines": [...] }` as a Brush part holds them, in pixels of `width × height`) as
+/// the coverage they paint, with the Brush's Flow and Density; Relight's Remove Brush (Plan item 169).
+pub(crate) fn brush_coverage(params: &Value, width: u32, height: u32) -> GrayImage {
+    generate_brush_bitmap(params, width, height, 1.0, (0.0, 0.0), BRUSH_DEFAULT_FLOW)
+}
+
 pub struct TransformParams {
     pub rotation: f32,
     pub flip_horizontal: bool,

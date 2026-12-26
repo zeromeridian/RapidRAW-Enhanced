@@ -717,6 +717,7 @@ mod tests {
             json!({ "relightShadows": true }),
             json!({ "relightLights": [light(json!({ "x": 0.7 }))] }),
             json!({ "relightLights": [light(json!({ "visible": false }))], "relightAmbient": 10 }),
+            json!({ "relightRemoveLines": [remove_line(json!({}))] }),
         ] {
             assert_ne!(
                 RenderSource::edited(&image, 1, &relight(change.clone())).key(),
@@ -797,6 +798,64 @@ mod tests {
             light[key] = value.clone();
         }
         light
+    }
+
+    /// A Remove Brush stroke across the middle (points 0–1, size a share of the long side), with
+    /// `overrides`.
+    fn remove_line(overrides: Value) -> Value {
+        let mut line = json!({
+            "tool": "brush",
+            "brushSize": 0.2,
+            "feather": 0.5,
+            "points": [{ "x": 0.2, "y": 0.5 }, { "x": 0.8, "y": 0.45 }],
+        });
+        for (key, value) in overrides.as_object().expect("an object") {
+            line[key] = value.clone();
+        }
+        line
+    }
+
+    /// The Remove Brush gives a covered pixel back as it was before Relight, keeps the relight
+    /// beside its stroke, and Restore (the eraser) brings the relight back (Plan item 169).
+    #[test]
+    fn the_remove_brush_takes_the_relight_away_where_it_paints() {
+        let (w, h) = (160, 120);
+        let image = scene(w, h);
+        let relit = |lines: Vec<Value>| {
+            let adjustments = relight(json!({ "relightRemoveLines": lines }));
+            let job = crate::relight::prepare(&adjustments, (w, h)).expect("relit");
+            job.apply_on_cpu(Cow::Borrowed(&image))
+                .into_owned()
+                .into_rgb32f()
+        };
+        let solid = remove_line(json!({ "feather": 0.0 }));
+        let removed = relit(vec![solid.clone()]);
+        let original = image.as_rgb32f().expect("float image");
+        let full = relit(vec![]);
+        let (inside, outside) = ((w / 2, h / 2), (w / 2, h / 10));
+        for c in 0..3 {
+            let at = |img: &image::Rgb32FImage, (x, y): (u32, u32)| img.get_pixel(x, y)[c];
+            assert!((at(&removed, inside) - at(original, inside)).abs() < 1e-5);
+            assert_eq!(at(&removed, outside), at(&full, outside));
+        }
+        assert_ne!(
+            full.get_pixel(w / 2, h / 2),
+            original.get_pixel(w / 2, h / 2)
+        );
+        let restored = relit(vec![
+            solid.clone(),
+            remove_line(json!({ "tool": "eraser", "brushSize": 0.3 })),
+        ]);
+        assert_eq!(
+            restored.get_pixel(w / 2, h / 2),
+            full.get_pixel(w / 2, h / 2)
+        );
+        // Density 50 takes away half of the relight, however many strokes.
+        let half = remove_line(json!({ "feather": 0.0, "density": 50 }));
+        let halved = relit(vec![half.clone(), half]);
+        let g = |img: &image::Rgb32FImage| img.get_pixel(w / 2, h / 2)[1];
+        let expected = (g(&full) + g(original)) / 2.0;
+        assert!((g(&halved) - expected).abs() < 0.01 * expected.abs().max(1e-3));
     }
 
     /// Relight on with one `light`, with `overrides` (an edit, so it can be combined).
@@ -1112,6 +1171,10 @@ mod tests {
                 ],
             }),
             json!({ "orientationSteps": 1, "flipHorizontal": true }),
+            json!({ "relightRemoveLines": [
+                remove_line(json!({ "density": 60, "flow": 50 })),
+                remove_line(json!({ "tool": "eraser", "brushSize": 0.08 })),
+            ], "orientationSteps": 1 }),
             fog(lens_blur(json!({ "relightShadows": true }))),
             json!({ "rotation": 5.0,
                     "crop": { "x": 15.0, "y": 25.0, "width": 320.0, "height": 210.0 } }),

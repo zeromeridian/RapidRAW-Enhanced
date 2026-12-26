@@ -215,11 +215,14 @@ export const useKeyboardShortcuts = ({
       handleImageSelect(list[(currentIndex + direction + list.length) % list.length].path);
     };
 
+    const activeBrushKind = (s: ReturnType<typeof getStoreState>) =>
+      brushKindForPanel(s.ui.activeRightPanel, s.editor.isRelightBrushActive);
+
     const isBrushPanelActive = (s: ReturnType<typeof getStoreState>) =>
-      !!s.editor.selectedImage && brushKindForPanel(s.ui.activeRightPanel) !== null;
+      !!s.editor.selectedImage && activeBrushKind(s) !== null;
 
     const stepActiveBrushSize = (s: ReturnType<typeof getStoreState>, direction: 1 | -1) => {
-      const kind = brushKindForPanel(s.ui.activeRightPanel);
+      const kind = activeBrushKind(s);
       if (kind)
         updateBrushSettings(kind, (settings) => ({ ...settings, size: stepBrushSize(settings.size, direction) }));
     };

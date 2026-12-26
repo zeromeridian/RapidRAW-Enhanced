@@ -1265,7 +1265,12 @@ details are in `RELEASE_NOTES.MD`.
   selects the first light (or adds one), and new edits start with Ambient
   −50 so the lights stand out. Light settings travel in
   XMP; the image-derived normal map stays local and can be regenerated on
-  another device.
+  another device. A **Remove Brush** takes the relight away where it
+  paints (Restore, or Alt/Option, paints it back), with Size, Feather,
+  Flow and Density remembered like the other brushes, a red overlay of
+  its strokes while on, and Clear Remove Brush; its strokes are kept in
+  the unrotated photo's space like the lights, follow crop, rotation and
+  flips, and travel in XMP.
 - **Fog** in Light & Atmosphere adds depth-aware atmospheric haze from an AI depth map,
   with amount, start, feather (a soft fade-in at the start distance), density,
   ground fog, variation, glow, temperature, and tint.

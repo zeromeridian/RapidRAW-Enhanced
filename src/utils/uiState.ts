@@ -34,6 +34,10 @@ export const UI_STATE_RANGES = {
   aiBrushFeather: BRUSH_FEATHER_RANGE,
   aiBrushFlow: BRUSH_PERCENT_RANGE,
   aiBrushDensity: BRUSH_PERCENT_RANGE,
+  relightBrushSize: BRUSH_SIZE_RANGE,
+  relightBrushFeather: BRUSH_FEATHER_RANGE,
+  relightBrushFlow: BRUSH_PERCENT_RANGE,
+  relightBrushDensity: BRUSH_PERCENT_RANGE,
   /** Where Compare's split line sits across the photo, in percent. */
   compareSplit: { min: 0, max: 100 },
   /** How many selected photos the Culling view shows side by side (Plan item 124). */

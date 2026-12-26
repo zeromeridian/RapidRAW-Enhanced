@@ -7,7 +7,7 @@ type RememberedBrushSetting = 'size' | 'feather' | 'flow' | 'density';
 
 /**
  * Where each brush's size, feather, flow and density are remembered across photos and relaunches
- * (Plan items 111, 167). Brush or Eraser is not remembered: every launch starts with the brush.
+ * (Plan items 111, 167, 169). Brush or Eraser is not remembered: every launch starts with the brush.
  */
 const BRUSH_UI_STATE_KEYS: Record<BrushKind, Record<RememberedBrushSetting, UiStateRangeKey>> = {
   [BrushKind.Mask]: {
@@ -17,13 +17,22 @@ const BRUSH_UI_STATE_KEYS: Record<BrushKind, Record<RememberedBrushSetting, UiSt
     density: 'maskBrushDensity',
   },
   [BrushKind.Ai]: { size: 'aiBrushSize', feather: 'aiBrushFeather', flow: 'aiBrushFlow', density: 'aiBrushDensity' },
+  [BrushKind.Relight]: {
+    size: 'relightBrushSize',
+    feather: 'relightBrushFeather',
+    flow: 'relightBrushFlow',
+    density: 'relightBrushDensity',
+  },
 };
 
 const REMEMBERED_BRUSH_SETTINGS = Object.keys(BRUSH_UI_STATE_KEYS[BrushKind.Mask]) as RememberedBrushSetting[];
 
-/** The brush the open right panel paints with, or null when it has none. */
-export const brushKindForPanel = (panel: Panel | null): BrushKind | null =>
-  panel === Panel.Masks ? BrushKind.Mask : panel === Panel.Ai ? BrushKind.Ai : null;
+/** The brush the open right panel paints with, or null when it has none; in Adjustments, Relight's Remove Brush while on. */
+export const brushKindForPanel = (panel: Panel | null, isRelightBrushOn = false): BrushKind | null => {
+  if (panel === Panel.Masks) return BrushKind.Mask;
+  if (panel === Panel.Ai) return BrushKind.Ai;
+  return panel === Panel.Adjustments && isRelightBrushOn ? BrushKind.Relight : null;
+};
 
 /** Gives every brush the settings saved in `uiState`, where present. */
 export const restoreBrushSettings = (uiState: unknown) => {

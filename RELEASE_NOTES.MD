@@ -5,6 +5,17 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.0-dev-brush-presets-relight — 2026-12-26
+
+### Develop
+
+- Relight has a Remove Brush: paint on the photo to take the relight
+  away there, and switch to Restore (or hold Alt/Option) to paint it
+  back. It has Size, Feather, Flow and Density like every brush, shows
+  a red overlay of what you painted while it is on, and Clear Remove
+  Brush removes all its strokes. The strokes follow the photo through
+  crop, rotation and flips, and sync through XMP.
+
 ## 2.45.0-dev-brush-presets-relight — 2026-12-26
 
 ### Develop

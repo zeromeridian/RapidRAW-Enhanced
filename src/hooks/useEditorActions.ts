@@ -429,6 +429,7 @@ export function useEditorActions() {
       activeAiPatchContainerId: null,
       activeAiSubMaskId: null,
       activeRelightLightId: null,
+      isRelightBrushActive: false,
       zoneTintSelection: { ...zoneTintSelection, gradeId: null },
     });
     setAdjustments(() => getResetAdjustments(selectedImage), t('contextMenus.editor.resetAdjustments'));

@@ -11,7 +11,9 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
-use crate::gpu_compute::{Bind, ComputeEncoder, F32X4, Grid, Group, IMAGE_FORMAT, Out, Slot, Tex};
+use crate::gpu_compute::{
+    Bind, ComputeEncoder, F32X4, Grid, Group, IMAGE_FORMAT, Out, R32, Slot, Tex,
+};
 
 #[derive(Clone)]
 struct RelightCache {
@@ -27,8 +29,13 @@ static RELIGHT_CACHE: Mutex<Option<RelightCache>> = Mutex::new(None);
 
 pub const RELIGHT_NORMAL_MAP_KEY: &str = "relightNormalMap";
 
+/// The Remove Brush's strokes (Plan item 169): Brush part lines whose points are 0–1 of the
+/// unrotated photo and whose `brushSize` is a share of its long side, like the lights' places.
+const RELIGHT_REMOVE_LINES_KEY: &str = "relightRemoveLines";
+
 pub const RELIGHT_KEYS: &[&str] = &[
     "relightLights",
+    RELIGHT_REMOVE_LINES_KEY,
     "relightAmbient",
     "relightSoftness",
     "relightShine",
@@ -428,11 +435,62 @@ fn parse_light(l: &serde_json::Value, aspect: [f32; 2]) -> RelightLight {
     }
 }
 
+/// The Remove Brush's strokes in pixels of an image of `(w, h)`, as `brush_coverage` reads them,
+/// or `None` when there are none.
+fn removal_strokes(
+    adjustments: &serde_json::Value,
+    (w, h): (u32, u32),
+) -> Option<serde_json::Value> {
+    let lines = adjustments[RELIGHT_REMOVE_LINES_KEY]
+        .as_array()
+        .filter(|lines| !lines.is_empty())?;
+    let long_side = w.max(h) as f64;
+    let in_pixels =
+        |value: &serde_json::Value, side: u32| value.as_f64().unwrap_or(0.0) * side as f64;
+    let lines: Vec<serde_json::Value> = lines
+        .iter()
+        .map(|line| {
+            let mut line = line.clone();
+            line["brushSize"] = (line["brushSize"].as_f64().unwrap_or(0.0) * long_side).into();
+            let points: Vec<serde_json::Value> = line["points"]
+                .as_array()
+                .map(|points| {
+                    points
+                        .iter()
+                        .map(|p| serde_json::json!({ "x": in_pixels(&p["x"], w), "y": in_pixels(&p["y"], h) }))
+                        .collect()
+                })
+                .unwrap_or_default();
+            line["points"] = points.into();
+            line
+        })
+        .collect();
+    Some(serde_json::json!({ "lines": lines }))
+}
+
+/// Where the Remove Brush takes the relight away: its strokes, in pixels of the prepared size.
+struct Removal {
+    strokes: serde_json::Value,
+    key: u64,
+}
+
+impl Removal {
+    /// The share of the relight taken away at each pixel, 0–1, row by row.
+    fn coverage(&self, (w, h): (u32, u32)) -> Vec<f32> {
+        crate::mask_generation::brush_coverage(&self.strokes, w, h)
+            .into_raw()
+            .into_iter()
+            .map(|value| value as f32 / 255.0)
+            .collect()
+    }
+}
+
 /// A relight read from an edit for an image of one size.
 pub struct Relight {
     normal_map: Arc<RgbaImage>,
     map_key: u64,
     lights: Vec<RelightLight>,
+    removal: Option<Removal>,
     ambient_gain: f32,
     softness: f32,
     shine: f32,
@@ -483,6 +541,14 @@ pub fn prepare(adjustments: &serde_json::Value, (w, h): (u32, u32)) -> Option<Re
         map_key: crate::effect_maps::effect_map_key(normal_b64, adjustments),
         normal_map,
         lights,
+        removal: removal_strokes(adjustments, (w, h)).map(|strokes| {
+            let mut hasher = DefaultHasher::new();
+            strokes.to_string().hash(&mut hasher);
+            Removal {
+                strokes,
+                key: hasher.finish(),
+            }
+        }),
         ambient_gain: (ambient / 50.0).exp2(),
         softness: percent("relightSoftness", 25.0),
         shine: percent("relightShine", 0.0),
@@ -497,6 +563,10 @@ impl Relight {
     pub fn hash_into(&self, hasher: &mut impl Hasher) {
         self.map_key.hash(hasher);
         self.shadows.hash(hasher);
+        self.removal
+            .as_ref()
+            .map(|removal| removal.key)
+            .hash(hasher);
         let lights = self.lights.iter().flat_map(RelightLight::to_gpu);
         for value in lights.chain([
             self.ambient_gain,
@@ -650,6 +720,10 @@ impl Relight {
         let surface_models = &cache.surface_models;
         let [aspect_x, aspect_y] = self.aspect;
         let (softness, shine) = (self.softness, self.shine);
+        let removal = self
+            .removal
+            .as_ref()
+            .map(|removal| removal.coverage((w, h)));
 
         out.par_chunks_exact_mut(wu * 3)
             .enumerate()
@@ -714,6 +788,12 @@ impl Relight {
                         gain[2] += light.color[2] * k;
                     }
 
+                    // The Remove Brush returns its strokes' share of the pixel to the photo as it was.
+                    if let Some(removal) = &removal {
+                        let removed = removal[y * wu + x];
+                        gain = gain.map(|g| g + (1.0 - g) * removed);
+                    }
+
                     let i = x * 3;
                     row[i] *= gain[0].max(0.0);
                     row[i + 1] *= gain[1].max(0.0);
@@ -744,7 +824,8 @@ struct Params {
     shine: f32,
     lights: u32,
     shadows: u32,
-    _pad: u32,
+    /// Whether `t3` holds the Remove Brush's coverage.
+    removes: u32,
     map_size: [u32; 2],
     shadow_size: [u32; 2],
 }
@@ -765,7 +846,7 @@ pub fn encode(enc: &mut ComputeEncoder, job: &Relight, src: &Slot, dst: &Slot) {
         shine: job.shine,
         lights: job.lights.len() as u32,
         shadows: shadows as u32,
-        _pad: 0,
+        removes: job.removal.is_some() as u32,
         map_size: [map_size.0, map_size.1],
         shadow_size: [shadow_size.0, shadow_size.1],
     };
@@ -848,15 +929,23 @@ pub fn encode(enc: &mut ComputeEncoder, job: &Relight, src: &Slot, dst: &Slot) {
         layers
     });
 
+    let removal = job.removal.as_ref().map(|removal| {
+        enc.cached_map("Relight Removal", removal.key, full, R32, || {
+            removal.coverage(full)
+        })
+    });
+
     debug_assert_eq!(dst.size, full);
     debug_assert_eq!(dst.texture.format(), IMAGE_FORMAT);
+    let mut inputs = vec![&src.view, &surface[0].view, &surface[1].view];
+    inputs.extend(removal.as_ref().map(|removal| &removal.view));
     enc.run(
         Group::Relight,
         "rl_apply",
         &params,
         full,
         Out::F16(&dst.view),
-        Bind::reading(&[&src.view, &surface[0].view, &surface[1].view])
+        Bind::reading(&inputs)
             .with_layers(shadow_layers.as_deref())
             .with_data(lights.as_ref()),
     );

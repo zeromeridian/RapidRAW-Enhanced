@@ -76,6 +76,7 @@ const KEY_NAMES: Record<string, string> = {
   lensBlurEnabled: 'Lens Blur',
   relightEnabled: 'Relight',
   relightLights: 'Relight Lights',
+  relightRemoveLines: 'Relight Remove Brush',
   grainAmount: 'Grain Amount',
   grainRoughness: 'Grain Roughness',
   grainSize: 'Grain Size',

@@ -10,7 +10,8 @@ struct Params {
     shine: f32,
     lights: u32,
     shadows: u32,
-    _pad: u32,
+    // Whether `t3` holds the Remove Brush's coverage (Plan item 169).
+    removes: u32,
     map_size: vec2<u32>,
     shadow_size: vec2<u32>,
 }
@@ -170,6 +171,11 @@ fn rl_apply(@builtin(global_invocation_id) id: vec3<u32>) {
             specular = pow(ndh, 8.0 + 56.0 * (1.0 - softness)) * shine * 2.0;
         }
         gain += d1.xyz * ((diffuse + specular) * atten);
+    }
+
+    // The Remove Brush returns its strokes' share of the pixel to the photo as it was.
+    if (params.removes != 0u) {
+        gain = mix(gain, vec3<f32>(1.0), textureLoad(t3, id.xy, 0).r);
     }
 
     store_half(id.xy, vec4<f32>(pixel.rgb * max(gain, vec3<f32>(0.0)), 1.0));

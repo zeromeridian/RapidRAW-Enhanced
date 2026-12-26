@@ -158,6 +158,8 @@ export interface EditorState {
   /** The zones Zone Color Grading's Alt/Option mask preview shows on the photo, or null. */
   zoneTintPreviewZones: number[] | null;
   activeRelightLightId: string | null;
+  /** Whether Relight's Remove Brush paints on the photo (Plan item 169). */
+  isRelightBrushActive: boolean;
   /** The tool whose movable centre shows on the photo (after touching its sliders), or null. */
   activeCenterMarker: CenterMarker | null;
   liveRotation: number | null;
@@ -204,12 +206,13 @@ export interface EditorState {
   goToHistoryIndex: (index: number) => void;
 }
 
-type CanvasToolState = Pick<EditorState, 'targetedAdjustment' | 'activeCenterMarker'>;
+type CanvasToolState = Pick<EditorState, 'targetedAdjustment' | 'activeCenterMarker' | 'isRelightBrushActive'>;
 
 /** Turns every tool that takes clicks on the photo off, except `activeTool` if given (one is active at a time). */
 export const canvasToolState = (activeTool: Partial<CanvasToolState> = {}): CanvasToolState => ({
   targetedAdjustment: null,
   activeCenterMarker: null,
+  isRelightBrushActive: false,
   ...activeTool,
 });
 
@@ -268,6 +271,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   zoneTintHover: null,
   zoneTintPreviewZones: null,
   activeRelightLightId: null,
+  isRelightBrushActive: false,
   activeCenterMarker: null,
   liveRotation: null,
   cropSessionSnapshot: null,
@@ -275,7 +279,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   copiedSectionAdjustments: null,
   copiedMask: null,
   copiedMaskPath: null,
-  brushSettings: { [BrushKind.Mask]: DEFAULT_BRUSH_SETTINGS, [BrushKind.Ai]: DEFAULT_BRUSH_SETTINGS },
+  brushSettings: {
+    [BrushKind.Mask]: DEFAULT_BRUSH_SETTINGS,
+    [BrushKind.Ai]: DEFAULT_BRUSH_SETTINGS,
+    [BrushKind.Relight]: DEFAULT_BRUSH_SETTINGS,
+  },
   copiedAdjustments: null,
 
   isGeneratingAiMask: false,

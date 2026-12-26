@@ -31,14 +31,16 @@ import AdjustmentSlider from './AdjustmentSlider';
 import AdjustmentTool from './AdjustmentTool';
 import ColorField, { normalizeHexColor, useParsedTextField } from '../ui/ColorField';
 import { ColorSwatch } from '../ui/ColorSwatch';
-import { AppSettings } from '../ui/AppProperties';
+import { AppSettings, BrushKind } from '../ui/AppProperties';
+import { BrushTools } from '../panel/right/MaskEditorShared';
+import { updateBrushSettings } from '../../utils/brushSettings';
 import Text from '../ui/Text';
 import { TextVariants } from '../../types/typography';
 import { type DepthRange, DepthRangePicker } from '../ui/RangePicker';
 import AiEffectSection, { EffectMapStatus } from './AiEffectSection';
 import DepthScope from '../ui/depthScope/DepthScope';
 import { ScenePatch } from '../ui/depthScope/scene';
-import { useEditorStore } from '../../store/useEditorStore';
+import { canvasToolState, useEditorStore } from '../../store/useEditorStore';
 import { useGenerateEffectMap } from '../../hooks/useEffectMaps';
 import { useContextMenu } from '../../context/ContextMenuContext';
 
@@ -176,6 +178,8 @@ export default function EffectsPanel({
   const generateEffectMap = useGenerateEffectMap();
   const [hoveredLightId, setHoveredLightId] = useState<string | null>(null);
   const activeRelightLightId = useEditorStore((state) => state.activeRelightLightId);
+  const isRelightBrushActive = useEditorStore((state) => state.isRelightBrushActive);
+  const relightBrushSettings = useEditorStore((state) => state.brushSettings[BrushKind.Relight]);
   const setEditor = useEditorStore((state) => state.setEditor);
   // Motion Blur's depth map belongs to the photo, also when a mask's blur uses it.
   const motionBlurDepthMap = useEditorStore((state) => state.adjustments.motionBlurDepthMap);
@@ -705,6 +709,45 @@ export default function EffectsPanel({
                   {t('adjustments.effects.relightHint')}
                 </Text>
               )}
+            </div>
+
+            {/* The Remove Brush (Plan item 169): takes the relight away where it paints; Restore paints it back. */}
+            <div className="p-3 compact:p-2 rounded-md bg-bg-primary space-y-3 compact:space-y-2">
+              <Switch
+                label={t('adjustments.effects.relightRemoveBrush')}
+                checked={isRelightBrushActive}
+                onChange={(isOn: boolean) => setEditor(canvasToolState({ isRelightBrushActive: isOn }))}
+              />
+              {isRelightBrushActive && (
+                <>
+                  <BrushTools
+                    settings={relightBrushSettings}
+                    onSettingsChange={(updater) => updateBrushSettings(BrushKind.Relight, updater)}
+                    onDragStateChange={onDragStateChange}
+                    labels={{
+                      size: t('editor.masks.brush.size'),
+                      feather: t('editor.masks.brush.feather'),
+                      flow: t('editor.masks.brush.flow'),
+                      density: t('editor.masks.brush.density'),
+                      brush: t('adjustments.effects.relightRemoveBrushRemove'),
+                      eraser: t('adjustments.effects.relightRemoveBrushRestore'),
+                    }}
+                  />
+                  <Text variant={TextVariants.small} className="text-text-secondary">
+                    {t('adjustments.effects.relightRemoveBrushHint')}
+                  </Text>
+                </>
+              )}
+              <button
+                className="w-full p-2 rounded-md text-sm font-medium bg-surface text-text-secondary hover:bg-card-active hover:text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-surface"
+                disabled={!adjustments.relightRemoveLines?.length}
+                onClick={() =>
+                  setAdjustments((prev: Partial<Adjustments>) => ({ ...prev, [Effect.RelightRemoveLines]: [] }))
+                }
+                type="button"
+              >
+                {t('adjustments.effects.relightRemoveBrushClear')}
+              </button>
             </div>
           </AiEffectSection>
 

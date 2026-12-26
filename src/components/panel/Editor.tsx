@@ -234,7 +234,10 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
   const isStraightenActive = useEditorStore((s) => s.isStraightenActive);
   const isTargetedAdjustmentActive = useEditorStore((s) => s.targetedAdjustment !== null);
   const liveRotation = useEditorStore((s) => s.liveRotation);
-  const brushSettings = useEditorStore((s) => s.brushSettings[brushKindForPanel(activeRightPanel) ?? BrushKind.Mask]);
+  const isRelightBrushActive = useEditorStore((s) => s.isRelightBrushActive);
+  const brushSettings = useEditorStore(
+    (s) => s.brushSettings[brushKindForPanel(activeRightPanel, isRelightBrushActive) ?? BrushKind.Mask],
+  );
   const activeMaskContainerId = useEditorStore((s) => s.activeMaskContainerId);
   const activeMaskId = useEditorStore((s) => s.activeMaskId);
   const activeAiPatchContainerId = useEditorStore((s) => s.activeAiPatchContainerId);
@@ -800,7 +803,8 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
         activeSubMask?.type === Mask.Luminance ||
         isDepthPicking ||
         activeSubMask?.parameters?.isInitialDraw)) ||
-    isTargetedAdjustmentActive;
+    isTargetedAdjustmentActive ||
+    isRelightBrushActive;
 
   /**
    * Crop panel geometry for Ctrl/Cmd reframing: the oriented image size, rotation, current pixel crop,
