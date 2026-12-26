@@ -5,13 +5,18 @@ import { ImageFile, Invokes } from '../components/ui/AppProperties';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
+import { toast as notify } from 'react-toastify';
+import { setFlagInLibrary, setTagInLibrary } from '../hooks/useLibraryActions';
+import { refreshAlbumTree } from './albums';
 import {
+  DUPLICATE_MARK_KEYWORDS,
   DuplicateOptions,
   DuplicateScope,
   hasLikelyAnchor,
   KeeperRule,
   rememberDuplicateOptions,
 } from './duplicateOptions';
+import { ImageFlag } from './imageFlags';
 import type { LibrarySection } from './libraryViews';
 import { showProgressToast } from './progressToast';
 
@@ -31,11 +36,22 @@ export interface DuplicateGroup {
   keeperRule: KeeperRule | null;
 }
 
+/** What the finder marked, or cleared (`Marks` in `marks.rs`). */
+export interface DuplicateMarks {
+  rejected: string[];
+  /** Each keyword as stored, with the photos the finder gave it. */
+  keywords: Array<{ tag: string; paths: string[] }>;
+  /** The ids of the album folders the finder made. */
+  albumFolders: string[];
+}
+
 interface FindDuplicatesOutcome {
   /** Null when the search was cancelled. */
   groups: DuplicateGroup[] | null;
   isIndexScanning: boolean;
   unreadable: number;
+  marked: DuplicateMarks | null;
+  markError: string | null;
 }
 
 interface DuplicateProgress {
@@ -82,7 +98,57 @@ const buildRequest = (options: DuplicateOptions) => {
             criteria: Object.entries(criteria).map(([criterion, importance]) => ({ criterion, importance })),
           }
         : null,
+    marks: markRequest(options),
   };
+};
+
+/**
+ * What the search marks (owner decision 10): the keywords named in Settings → Tagging (or the defaults) and an
+ * album folder named after now; null on a dry run or when nothing is ticked.
+ */
+const markRequest = ({ marks }: DuplicateOptions) => {
+  if (marks.includes('dryRun')) return null;
+  const settings = useSettingsStore.getState().appSettings;
+  const keyword = (mark: keyof typeof DUPLICATE_MARK_KEYWORDS) =>
+    marks.includes(mark) ? settings?.[mark]?.trim() || DUPLICATE_MARK_KEYWORDS[mark] : null;
+  const date = new Date().toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
+  const request = {
+    duplicateKeyword: keyword('duplicateKeyword'),
+    keeperKeyword: keyword('keeperKeyword'),
+    albumFolder: marks.includes('albums') ? i18n.t('library.duplicates.marks.albumFolder', { date }) : null,
+  };
+  return Object.values(request).some(Boolean) ? request : null;
+};
+
+/** Shows marks the finder added (`isAdded`) or cleared in the loaded photos and the album tree. */
+const showMarks = async ({ rejected, keywords, albumFolders }: DuplicateMarks, isAdded: boolean) => {
+  if (!isAdded) setFlagInLibrary(ImageFlag.Unflagged, rejected);
+  keywords.forEach(({ tag, paths }) => setTagInLibrary(tag, paths, isAdded));
+  if (albumFolders.length > 0) await refreshAlbumTree();
+};
+
+/** The finder's marks still to clear. */
+export const getDuplicateMarks = () => invoke<DuplicateMarks>(Invokes.GetDuplicateMarks);
+
+/** How many photos and album folders `marks` hold, for a message. */
+export const countDuplicateMarks = ({ rejected, keywords, albumFolders }: DuplicateMarks) => ({
+  rejected: rejected.length,
+  keywords: keywords.reduce((count, { paths }) => count + paths.length, 0),
+  albums: albumFolders.length,
+});
+
+/**
+ * Clears the finder's marks: its keywords where the photos still hold them, its rejects where the photos are still
+ * rejected, and its album folders; the user's own keywords and rejects stay.
+ */
+export const clearDuplicateMarks = async () => {
+  try {
+    const cleared = await invoke<DuplicateMarks>(Invokes.ClearDuplicateMarks);
+    await showMarks(cleared, false);
+    notify.success(i18n.t('library.duplicates.marks.cleared', countDuplicateMarks(cleared)));
+  } catch (error) {
+    notify.error(i18n.t('library.duplicates.marks.clearFailed', { error: String(error) }));
+  }
 };
 
 const progressText = ({ stage, done, total }: DuplicateProgress) =>
@@ -134,6 +200,8 @@ export const findDuplicates = async (options: DuplicateOptions) => {
       return;
     }
     useLibraryStore.getState().setLibrary({ duplicateGroups: groups });
+    if (outcome.marked) await showMarks(outcome.marked, true);
+    if (outcome.markError) notify.error(i18n.t('library.duplicates.marks.failed', { error: outcome.markError }));
     toast.done(outcomeMessage(groups, outcome), groups.length > 0 ? 'success' : 'info');
     useUIStore.getState().duplicatesSelectHandler?.();
   } catch (error) {

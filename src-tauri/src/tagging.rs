@@ -846,6 +846,62 @@ pub async fn remove_tag_for_paths(
     .await
 }
 
+/// Lets `change` edit each path's tags and saves only the paths it changed (to the XMP too, as
+/// `xmp_sync_for_path` says); returns those paths.
+fn change_tags_where_needed(
+    paths: &[String],
+    app_handle: &AppHandle,
+    change: impl Fn(&mut Vec<String>) -> bool + Sync,
+) -> Result<Vec<String>, String> {
+    let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
+    let changed: Vec<Option<String>> = paths
+        .par_iter()
+        .map(|path| -> Result<Option<String>, String> {
+            let mut is_changed = false;
+            crate::sidecar_store::update(path, xmp_sync_for_path(&settings, path), |metadata| {
+                let mut tags = metadata.tags.take().unwrap_or_default();
+                is_changed = change(&mut tags);
+                metadata.tags = (!tags.is_empty()).then_some(tags);
+                Ok(is_changed)
+            })?;
+            Ok(is_changed.then(|| path.clone()))
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(changed.into_iter().flatten().collect())
+}
+
+/// Adds `tag` to the paths that lack it (`is_same_tag`), spelled as the library already spells
+/// it; returns the tag as stored and the paths that gained it (the duplicate finder's marks).
+pub(crate) fn add_tag_where_missing(
+    paths: &[String],
+    tag: &str,
+    app_handle: &AppHandle,
+) -> Result<(String, Vec<String>), String> {
+    let tag = crate::keyword_index::existing_keyword_spelling(app_handle, tag);
+    let gained = change_tags_where_needed(paths, app_handle, |tags| {
+        let is_missing = !tags.iter().any(|existing| is_same_tag(existing, &tag));
+        if is_missing {
+            tags.push(tag.clone());
+            tags.sort_unstable();
+        }
+        is_missing
+    })?;
+    Ok((tag, gained))
+}
+
+/// Removes `tag` from the paths that hold it exactly; returns those paths.
+pub(crate) fn remove_tag_where_present(
+    paths: &[String],
+    tag: &str,
+    app_handle: &AppHandle,
+) -> Result<Vec<String>, String> {
+    change_tags_where_needed(paths, app_handle, |tags| {
+        let count = tags.len();
+        tags.retain(|existing| existing != tag);
+        tags.len() != count
+    })
+}
+
 #[tauri::command]
 pub async fn set_flag_for_paths(
     paths: Vec<String>,

@@ -79,6 +79,8 @@ export const UI_STATE_LISTS = {
   duplicateSkipKeywords: { max: 20 },
   /** The likely mode's criteria switched on, each as `criterion:importance`. */
   duplicateLikelyCriteria: { max: 16 },
+  /** What Find Duplicates marks (keywords, albums) and whether it is a dry run. */
+  duplicateMarks: { max: 4 },
 } as const;
 
 export type UiStateRangeKey = keyof typeof UI_STATE_RANGES;

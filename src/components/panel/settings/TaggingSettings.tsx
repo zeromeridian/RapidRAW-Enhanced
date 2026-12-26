@@ -8,6 +8,7 @@ import Slider from '../../ui/Slider';
 import Text from '../../ui/Text';
 import { Invokes } from '../../ui/AppProperties';
 import { TextColors, TextVariants } from '../../../types/typography';
+import { DUPLICATE_MARK_KEYWORDS } from '../../../utils/duplicateOptions';
 import SettingsPage, { SettingsPageProps } from './SettingsPage';
 import { ActionButton, SettingSwitch, StatusMessage, useTimedAction } from './SettingControls';
 import { useSettingsContext } from './SettingsContext';
@@ -16,6 +17,32 @@ const tagVariants = {
   visible: { opacity: 1, scale: 1, transition: { type: 'spring', stiffness: 500, damping: 30 } },
   exit: { opacity: 0, scale: 0.8, transition: { duration: 0.15 } },
 } as const;
+
+interface KeywordNameInputProps {
+  /** The name used while the setting is empty. */
+  fallback: string;
+  onCommit(name: string | null): void;
+  value?: string | null;
+}
+
+/** A keyword name saved when the field is left or Enter is pressed; emptied, it goes back to `fallback`. */
+function KeywordNameInput({ fallback, onCommit, value }: KeywordNameInputProps) {
+  const [text, setText] = useState(value ?? '');
+  const commit = () => {
+    const name = text.trim();
+    if (name !== (value ?? '')) onCommit(name || null);
+  };
+  return (
+    <Input
+      className="w-56"
+      onBlur={commit}
+      onChange={(event: React.ChangeEvent<HTMLInputElement>) => setText(event.target.value)}
+      onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => event.key === 'Enter' && commit()}
+      placeholder={fallback}
+      value={text}
+    />
+  );
+}
 
 export default function TaggingSettings({ query }: SettingsPageProps) {
   const { t } = useTranslation();
@@ -196,6 +223,22 @@ export default function TaggingSettings({ query }: SettingsPageProps) {
               ),
             },
           ],
+        },
+        {
+          id: 'duplicate-keywords',
+          rows: (['duplicateKeyword', 'keeperKeyword'] as const).map((setting) => ({
+            id: setting,
+            label: t(`settings.tagging.${setting}`),
+            description: t(`settings.tagging.${setting}Desc`),
+            control: (
+              <KeywordNameInput
+                fallback={DUPLICATE_MARK_KEYWORDS[setting]}
+                key={appSettings?.[setting] ?? ''}
+                onCommit={(name) => updateSetting(setting, name)}
+                value={appSettings?.[setting]}
+              />
+            ),
+          })),
         },
         {
           id: 'clear-tags',

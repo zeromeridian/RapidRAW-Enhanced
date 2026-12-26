@@ -234,6 +234,9 @@ export enum Invokes {
   GenerateImportThumbnail = 'generate_import_thumbnail',
   FindSuspectedDuplicates = 'find_suspected_duplicates',
   FindDuplicates = 'find_duplicates',
+  GetDuplicateMarks = 'get_duplicate_marks',
+  RecordDuplicateRejects = 'record_duplicate_rejects',
+  ClearDuplicateMarks = 'clear_duplicate_marks',
   GetDuplicateResult = 'get_duplicate_result',
   PreviewRename = 'preview_rename',
   RenameFiles = 'rename_files',
@@ -629,6 +632,9 @@ export interface AppSettings {
   metadataPresets?: Array<unknown>;
   /** Find Duplicates presets as saved; read them through `duplicatePresetsFromSettings`. */
   duplicateFinderPresets?: Array<unknown>;
+  /** The keywords Find Duplicates may add to the photos not kept and to those kept; empty means the defaults. */
+  duplicateKeyword?: string | null;
+  keeperKeyword?: string | null;
   /** Whether picking an Import Preset clears the fields it leaves empty; absent means on. */
   importPresetClearsEmpty?: boolean;
   /** Whether connecting a memory card or camera drive opens the Import dialog; absent means on. */

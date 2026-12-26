@@ -1131,6 +1131,12 @@ pub struct AppSettings {
     /// Plan item 151), cleaned there.
     #[serde(default)]
     pub duplicate_finder_presets: Vec<Value>,
+    /// The keywords Find Duplicates may add to the photos not kept and to those kept
+    /// (`DUPLICATE_MARK_KEYWORDS` in `utils/duplicateOptions.ts` when absent).
+    #[serde(default)]
+    pub duplicate_keyword: Option<String>,
+    #[serde(default)]
+    pub keeper_keyword: Option<String>,
     /// Whether picking an Import Preset clears the dialog's fields the preset leaves empty
     /// (else they keep what the dialog holds); absent means on.
     #[serde(default)]
@@ -1373,6 +1379,8 @@ impl Default for AppSettings {
             import_presets: Vec::new(),
             metadata_presets: Vec::new(),
             duplicate_finder_presets: Vec::new(),
+            duplicate_keyword: None,
+            keeper_keyword: None,
             import_preset_clears_empty: None,
             import_on_card_connect: None,
             show_favorite_adjustments: false,

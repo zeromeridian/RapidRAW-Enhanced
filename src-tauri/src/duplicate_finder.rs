@@ -16,6 +16,7 @@
 //! moves and deletions as albums do.
 
 mod likely;
+pub mod marks;
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::{HashMap, HashSet};
@@ -40,6 +41,7 @@ use crate::library_catalog::{
 };
 use crate::tagging::{COLOR_TAG_PREFIX, FLAG_TAG_PREFIX, KEYWORD_PATH_SEPARATOR, USER_TAG_PREFIX};
 use likely::{Facts, LikelyRequest, likely_groups};
+use marks::{MarkRequest, Marks};
 
 const RESULT_FILE: &str = "duplicates.json";
 /// The version the result file is written with.
@@ -122,6 +124,9 @@ pub struct FindDuplicatesRequest {
     /// Also looks for likely duplicates among the photos no exact group holds.
     #[serde(default)]
     likely: Option<LikelyRequest>,
+    /// The keywords and album folder to mark the groups with; none on a dry run.
+    #[serde(default)]
+    marks: Option<MarkRequest>,
 }
 
 /// A group as linked, before its keeper is chosen: indices into the photos.
@@ -140,6 +145,10 @@ pub struct FindDuplicatesOutcome {
     is_index_scanning: bool,
     /// Photos whose file could not be read.
     unreadable: usize,
+    /// What the search marked, when asked to.
+    marked: Option<Marks>,
+    /// Why marking failed; the groups are kept all the same.
+    mark_error: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -738,12 +747,13 @@ fn follow_groups(
     changed || groups.len() != count
 }
 
-/// Keeps the last result in step with renames, moves and deletions (`sync_album_path_changes`,
-/// which holds the album lock); written only when it changed.
+/// Keeps the last result and the finder's marks in step with renames, moves and deletions
+/// (`sync_album_path_changes`, which holds the album lock); each written only when it changed.
 pub(crate) fn follow_path_changes(
     app_handle: &AppHandle,
-    follow: impl FnMut(&mut Vec<String>) -> bool,
+    mut follow: impl FnMut(&mut Vec<String>) -> bool,
 ) {
+    marks::follow_marks(app_handle, &mut follow);
     let Ok(path) = result_path(app_handle) else {
         return;
     };
@@ -778,6 +788,8 @@ pub async fn find_duplicates(
                 groups: None,
                 is_index_scanning: false,
                 unreadable: 0,
+                marked: None,
+                mark_error: None,
             });
         };
         let path = result_path(&task_app_handle)?;
@@ -785,10 +797,19 @@ pub async fn find_duplicates(
             let _guard = lock_albums();
             write_result(&path, groups.clone())?;
         }
+        let (marked, mark_error) = match &request.marks {
+            Some(marking) => match marks::mark(&task_app_handle, &groups, marking) {
+                Ok(marked) => (Some(marked), None),
+                Err(error) => (None, Some(error)),
+            },
+            None => (None, None),
+        };
         Ok(FindDuplicatesOutcome {
             groups: Some(groups),
             is_index_scanning,
             unreadable,
+            marked,
+            mark_error,
         })
     })
     .await;
@@ -849,6 +870,7 @@ mod tests {
             skip_keywords: Vec::new(),
             keeper_rules: rules.to_vec(),
             likely: None,
+            marks: None,
         }
     }
 

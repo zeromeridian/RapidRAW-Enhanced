@@ -5,6 +5,22 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.42.0-dev-duplicate-finder — 2026-12-26
+
+### Library
+
+- Find Duplicates can mark its result: a keyword on the photos not kept,
+  a keyword on the photos to keep (both named in Settings → Tagging,
+  "Duplicate" and "Keeper" by default, synced through XMP), and an
+  album folder "Duplicates" with the date and time holding an album per
+  group. A dry run marks nothing and only shows the result.
+- The finder remembers the keywords, albums and rejects it set (Reject
+  the Others included). Find Duplicates shows them and clears them on
+  request, now or before the next search: only where the finder set
+  them, so your own keywords and rejects stay.
+- The Find Duplicates dialog is wider, in two columns, so it stays
+  shorter; Advanced opens across its full width.
+
 ## 2.41.0-dev-duplicate-finder — 2026-12-26
 
 ### Library

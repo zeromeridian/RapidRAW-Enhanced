@@ -3295,6 +3295,44 @@ pub fn save_albums(tree: Vec<AlbumItem>, app_handle: AppHandle) -> Result<(), St
     write_albums(&path, tree)
 }
 
+/// Adds `item` at the top of the album tree (the duplicate finder's album folder, Plan item 151).
+pub(crate) fn add_album_item(app_handle: &AppHandle, item: AlbumItem) -> Result<(), String> {
+    let path = get_albums_path(app_handle)?;
+    let _guard = lock_albums();
+    let mut tree = read_albums(&path)?;
+    tree.push(item);
+    write_albums(&path, tree)
+}
+
+/// Removes the albums and album folders with these ids, wherever they are; false when none was
+/// there any more.
+pub(crate) fn remove_album_items(
+    app_handle: &AppHandle,
+    ids: &HashSet<String>,
+) -> Result<bool, String> {
+    fn remove(items: &mut Vec<AlbumItem>, ids: &HashSet<String>) -> bool {
+        let count = items.len();
+        items.retain(|item| match item {
+            AlbumItem::Album { id, .. } | AlbumItem::Group { id, .. } => !ids.contains(id),
+        });
+        let mut removed = items.len() != count;
+        for item in items.iter_mut() {
+            if let AlbumItem::Group { children, .. } = item {
+                removed |= remove(children, ids);
+            }
+        }
+        removed
+    }
+    let path = get_albums_path(app_handle)?;
+    let _guard = lock_albums();
+    let mut tree = read_albums(&path)?;
+    let removed = remove(&mut tree, ids);
+    if removed {
+        write_albums(&path, tree)?;
+    }
+    Ok(removed)
+}
+
 #[tauri::command]
 pub fn add_to_album(
     album_id: String,

@@ -110,7 +110,8 @@ const persistTag = async (tag: string, paths: string[], apply: boolean) => {
   return tag;
 };
 
-const setTagInLibrary = (tag: string, paths: string[], apply: boolean) => {
+/** Adds `tag` to (`apply`) or removes it from the loaded images at `paths` in the store; saving is the caller's. */
+export const setTagInLibrary = (tag: string, paths: string[], apply: boolean) => {
   const updatedPaths = new Set(paths);
   useLibraryStore.getState().setLibrary((state) => ({
     imageList: state.imageList.map((image) => {
@@ -172,7 +173,7 @@ const getCullingTargets = (paths: string[]) => {
 };
 
 /** Gives the loaded images at `paths` `flag` in the store; `SetFlagForPaths` saves it. */
-const setFlagInLibrary = (flag: ImageFlag, paths: string[]) => {
+export const setFlagInLibrary = (flag: ImageFlag, paths: string[]) => {
   const updatedPaths = new Set(paths);
   useLibraryStore.getState().setLibrary((state) => ({
     imageList: state.imageList.map((image) => {
@@ -272,8 +273,14 @@ export const rejectDuplicateOthers = async (groups: DuplicateGroup[]) => {
     previousFlags.set(flag, [...(previousFlags.get(flag) ?? []), path]);
   });
   if (!(await saveFlags([ImageFlag.Rejected, others]))) return;
+  // Recorded as the finder's, so clearing its marks gives them back (owner decision 10).
+  const recordRejects = (rejected: boolean) =>
+    invoke(Invokes.RecordDuplicateRejects, { paths: others, rejected }).catch((error) =>
+      console.error('Could not record the duplicate rejects:', error),
+    );
+  void recordRejects(true);
   showActionToast(i18n.t('library.duplicates.rejected', { count: others.length }), i18n.t('pairs.undo'), () => {
-    void saveFlags(...previousFlags.entries());
+    void saveFlags(...previousFlags.entries()).then((isSaved) => isSaved && recordRejects(false));
   });
 };
 

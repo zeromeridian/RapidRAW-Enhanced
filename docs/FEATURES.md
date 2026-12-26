@@ -516,7 +516,11 @@ details are in `RELEASE_NOTES.MD`.
   an anchor criterion must match), each group complete-linked and shown
   with its weakest pair's confidence. Find Duplicates presets: three
   built-in (Likely: Conservative/Balanced/Aggressive) plus saved ones
-  with export/import, holding every choice but the scope.
+  with export/import, holding every choice but the scope. Marking
+  (`2.42.0`): optional keywords on the photos not kept and on those
+  kept (names in Settings → Tagging; XMP), an album folder with an album
+  per group, or a dry run; the finder records what it set (Reject the
+  Others too) and clears only that, now or before the next search.
 - Main Settings access from both Library and Develop. The Settings window
   has ten pages listed down the left (Interface, Library, Editor, Tagging,
   Processing, AI, Export, Storage, Shortcuts, About), one line per setting

@@ -98,7 +98,19 @@ export interface DuplicateOptions {
   /** The rules switched off. */
   keeperOff: KeeperRule[];
   likely: LikelySetup;
+  /** What the search marks, of `MARK_OPTIONS`. */
+  marks: MarkOption[];
 }
+
+/**
+ * What a search may mark (owner decision 10): a keyword on the photos not kept and on those kept, an album folder
+ * with an album per group; a dry run marks nothing whatever else is ticked.
+ */
+export const MARK_OPTIONS = ['duplicateKeyword', 'keeperKeyword', 'albums', 'dryRun'] as const;
+export type MarkOption = (typeof MARK_OPTIONS)[number];
+
+/** The keywords while Settings → Tagging leaves them empty. */
+export const DUPLICATE_MARK_KEYWORDS = { duplicateKeyword: 'Duplicate', keeperKeyword: 'Keeper' } as const;
 
 /** What a preset holds: every option but the scope, which depends on what is shown when searching. */
 export type DuplicateSetup = Omit<DuplicateOptions, 'scope'>;
@@ -197,6 +209,7 @@ const cleanSetup = (value: Record<string, unknown>): DuplicateSetup => {
       ? KEEPER_RULES.filter((rule) => (value.keeperOff as unknown[]).includes(rule))
       : KEEPER_RULES.filter((rule) => !DEFAULT_KEEPER_RULES.has(rule)),
     likely: cleanLikely(value.likely),
+    marks: Array.isArray(value.marks) ? MARK_OPTIONS.filter((mark) => (value.marks as unknown[]).includes(mark)) : [],
   };
 };
 
@@ -219,6 +232,7 @@ export const readDuplicateOptions = (): DuplicateOptions => ({
     skipKeywords: currentUiState('duplicateSkipKeywords'),
     keeperOrder: currentUiState('duplicateKeeperOrder'),
     keeperOff: currentUiState('duplicateKeeperOff'),
+    marks: currentUiState('duplicateMarks'),
     likely: {
       isOn: currentUiState('duplicateLikely') === 'on',
       criteria: criteriaFromList(currentUiState('duplicateLikelyCriteria')),
@@ -239,6 +253,7 @@ export const rememberDuplicateOptions = (options: DuplicateOptions) =>
     duplicateSkipKeywords: options.skipKeywords,
     duplicateKeeperOrder: options.keeperOrder,
     duplicateKeeperOff: options.keeperOff,
+    duplicateMarks: options.marks,
     duplicateLikely: options.likely.isOn ? 'on' : 'off',
     duplicateLikelyCriteria: criteriaList(options.likely.criteria),
     duplicateThreshold: options.likely.threshold,
