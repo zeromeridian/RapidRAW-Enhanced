@@ -10,11 +10,12 @@ import {
 import type { AlbumPublishStatus } from '../components/ui/ExportImportProperties';
 import { Adjustments, INITIAL_ADJUSTMENTS } from '../utils/adjustments';
 import type { LibraryIndex } from '../utils/smartAlbums';
+import type { DuplicateGroup } from '../utils/duplicates';
 import { ColumnWidths } from '../components/panel/MainLibrary';
 
 export interface NavHistoryItem {
   /** A smart album's `path` is its id. */
-  type: 'folder' | 'album' | 'smartAlbum' | 'keyword' | 'previousImport';
+  type: 'folder' | 'album' | 'smartAlbum' | 'keyword' | 'previousImport' | 'duplicates';
   path: string;
   albumName?: string;
   images?: string[];
@@ -51,6 +52,8 @@ export interface LibraryState {
   albumPublishStatus: AlbumPublishStatus | null;
   /** The photos of the last import, in import order (Plan item 138); null before the first import. */
   previousImportPaths: string[] | null;
+  /** The last duplicate search's groups (Plan item 151); null before the first search. */
+  duplicateGroups: DuplicateGroup[] | null;
 
   // Keyword view: the stored tags whose images are listed (all or any, by the search's AND/OR); empty outside it
   activeKeywords: string[];
@@ -113,6 +116,7 @@ export const useLibraryStore = create<LibraryState>((set) => ({
   libraryIndex: null,
   albumPublishStatus: null,
   previousImportPaths: null,
+  duplicateGroups: null,
 
   activeKeywords: [],
 

@@ -120,6 +120,15 @@ fn open_at(path: PathBuf) -> Result<Connection, String> {
                  modified INTEGER NOT NULL,
                  destination TEXT,
                  PRIMARY KEY (session_id, staged_file)
+             );
+             CREATE TABLE IF NOT EXISTS duplicate_fingerprints (
+                 image_path TEXT PRIMARY KEY,
+                 len INTEGER NOT NULL,
+                 modified INTEGER NOT NULL,
+                 quick TEXT,
+                 width INTEGER NOT NULL,
+                 height INTEGER NOT NULL,
+                 content TEXT
              );",
         )
         .map_err(|error| error.to_string())?;
@@ -824,6 +833,108 @@ fn library_index_photos_from_connection(connection: &Connection) -> Result<Vec<S
     Ok(rows.filter_map(Result::ok).collect())
 }
 
+/// A file's fingerprints as the duplicate finder last read them (Plan item 151), valid while the
+/// file keeps its size and modification time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DuplicateFingerprintRow {
+    pub image_path: String,
+    pub len: u64,
+    pub modified: u64,
+    /// The quick fingerprint (`image_fingerprint::fingerprint`); none when the file holds no image
+    /// data the finder recognises.
+    pub quick: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    /// The hash of all of the image data (`image_fingerprint::content_hash`), once read.
+    pub content: Option<String>,
+}
+
+/// Every stored fingerprint row, by image path.
+pub fn load_duplicate_fingerprints(
+    app_handle: &AppHandle,
+) -> Result<HashMap<String, DuplicateFingerprintRow>, String> {
+    let _operation = CATALOG_OPERATION_LOCK.lock().unwrap();
+    load_duplicate_fingerprints_from_connection(&open(app_handle)?)
+}
+
+fn load_duplicate_fingerprints_from_connection(
+    connection: &Connection,
+) -> Result<HashMap<String, DuplicateFingerprintRow>, String> {
+    let mut statement = connection
+        .prepare(
+            "SELECT image_path, len, modified, quick, width, height, content
+             FROM duplicate_fingerprints",
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok(DuplicateFingerprintRow {
+                image_path: row.get(0)?,
+                len: row.get::<_, i64>(1)? as u64,
+                modified: row.get::<_, i64>(2)? as u64,
+                quick: row.get(3)?,
+                width: row.get(4)?,
+                height: row.get(5)?,
+                content: row.get(6)?,
+            })
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(rows
+        .filter_map(Result::ok)
+        .map(|row| (row.image_path.clone(), row))
+        .collect())
+}
+
+/// Stores `rows`, replacing those of the same paths, and removes `removed_paths`, in one
+/// transaction.
+pub fn write_duplicate_fingerprints(
+    app_handle: &AppHandle,
+    rows: &[DuplicateFingerprintRow],
+    removed_paths: &[String],
+) -> Result<(), String> {
+    let _operation = CATALOG_OPERATION_LOCK.lock().unwrap();
+    write_duplicate_fingerprints_to_connection(&mut open(app_handle)?, rows, removed_paths)
+}
+
+fn write_duplicate_fingerprints_to_connection(
+    connection: &mut Connection,
+    rows: &[DuplicateFingerprintRow],
+    removed_paths: &[String],
+) -> Result<(), String> {
+    let transaction = connection
+        .transaction()
+        .map_err(|error| error.to_string())?;
+    for path in removed_paths {
+        transaction
+            .execute(
+                "DELETE FROM duplicate_fingerprints WHERE image_path=?1",
+                [path],
+            )
+            .map_err(|error| error.to_string())?;
+    }
+    for row in rows {
+        transaction
+            .execute(
+                "INSERT INTO duplicate_fingerprints(image_path, len, modified, quick, width, height, content)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(image_path) DO UPDATE SET len=excluded.len,
+                     modified=excluded.modified, quick=excluded.quick, width=excluded.width,
+                     height=excluded.height, content=excluded.content",
+                params![
+                    row.image_path,
+                    row.len as i64,
+                    row.modified as i64,
+                    row.quick,
+                    row.width,
+                    row.height,
+                    row.content
+                ],
+            )
+            .map_err(|error| error.to_string())?;
+    }
+    transaction.commit().map_err(|error| error.to_string())
+}
+
 /// How many indexed images carry each tag.
 pub fn keyword_tag_counts(app_handle: &AppHandle) -> Result<Vec<(String, usize)>, String> {
     let _operation = CATALOG_OPERATION_LOCK.lock().unwrap();
@@ -1341,6 +1452,34 @@ mod tests {
         let indexed = keyword_indexed_roots_from_connection(&connection).unwrap();
         assert_eq!(indexed.len(), 1);
         assert!(indexed.contains(&catalog_path_key(Path::new("/photos"))));
+    }
+
+    #[test]
+    fn duplicate_fingerprints_are_replaced_and_removed_by_path() {
+        let temporary = tempfile::tempdir().unwrap();
+        let mut connection = open_at(temporary.path().join("catalog.sqlite3")).unwrap();
+        let row = |path: &str, content: Option<&str>| DuplicateFingerprintRow {
+            image_path: path.to_owned(),
+            len: 25_000_000,
+            modified: 1_766_000_000_000_000_000,
+            quick: Some("quick".to_owned()),
+            width: 6240,
+            height: 4160,
+            content: content.map(str::to_owned),
+        };
+        let rows = [row("/photos/a.raf", None), row("/photos/b.raf", None)];
+        write_duplicate_fingerprints_to_connection(&mut connection, &rows, &[]).unwrap();
+
+        let a_read = row("/photos/a.raf", Some("content"));
+        write_duplicate_fingerprints_to_connection(
+            &mut connection,
+            std::slice::from_ref(&a_read),
+            &["/photos/b.raf".to_owned()],
+        )
+        .unwrap();
+        let stored = load_duplicate_fingerprints_from_connection(&connection).unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored.get("/photos/a.raf"), Some(&a_read));
     }
 
     #[test]

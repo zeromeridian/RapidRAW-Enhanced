@@ -5,6 +5,39 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.40.1-dev-duplicate-finder — 2026-12-25
+
+### Library
+
+- Find Duplicates' Current Source now compares only the photos of the
+  folder or album shown (with Show Subfolders on, its subfolders' too),
+  and Selection only the selected photos, so neither reads the whole
+  Library any more. Library still compares every photo.
+
+## 2.40.0-dev-duplicate-finder — 2026-12-25
+
+### Library
+
+- Library → Find Duplicates… finds photos with the same image data,
+  whatever their metadata, and the same shot saved more than once as
+  different files. Search the whole Library, the folder or album shown,
+  or the selection.
+- Copies in the same stack, and photos with keywords you name, can be
+  left out. Virtual copies never count, and the RAW and JPEG/HEIF of
+  one shot are never duplicates of each other.
+- The result opens as a Duplicates view beside Previous Import: one
+  header per group with its reason and the photo it suggests keeping,
+  and why. All Library tools work there. It is kept until the next
+  search and follows renames, moves and deletions.
+- The photo to keep is chosen by rules you order and switch on or off:
+  edited, not rejected, RAW, TIFF or PNG over JPEG, resolution, rating,
+  color label, file and capture dates, file size, camera RAW or DNG.
+- Reject the Others (per group) and Library → Reject Suggested
+  Duplicates reject every photo but the one to keep, with Undo.
+  Nothing is deleted.
+- A search shows its progress and can be cancelled; later searches only
+  read new or changed files.
+
 ## 2.39.0-dev-iptc-editor — 2026-12-25
 
 ### Library

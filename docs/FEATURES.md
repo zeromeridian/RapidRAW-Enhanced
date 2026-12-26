@@ -494,6 +494,22 @@ details are in `RELEASE_NOTES.MD`.
   with another set offers to switch (Switch, Not Now, Don't Ask Again
   for This Set). Settings → Keyboard offers Lightroom Classic's label
   keys (6–9) as a preset.
+- Duplicate finder (`2.40.0`): Library → Find Duplicates… groups photos
+  with the same image data (metadata aside; a fingerprint confirmed by
+  hashing all of the image data) and the same shot saved as different
+  files (camera, serial, capture time with sub-seconds or image ID, else
+  the original name; same file type and pixel size). Scope: Library,
+  current source (the folder or album shown, with subfolders under Show
+  Subfolders) or selection, each comparing only its own photos
+  (`2.40.1`); copies in one stack and photos with chosen keywords
+  can be left out; virtual copies and RAW+JPEG pairs never count. The
+  result is a Duplicates view beside Previous Import, kept until the
+  next search and following renames, moves and deletions, with one
+  header per group: its reason, the photo to keep and why (reorderable,
+  switchable keeper rules) and Reject the Others (Undo); Library →
+  Reject Suggested Duplicates does every group. Nothing is deleted.
+  Fingerprints are cached, so later searches read only new or changed
+  files; progress with Cancel.
 - Main Settings access from both Library and Develop. The Settings window
   has ten pages listed down the left (Interface, Library, Editor, Tagging,
   Processing, AI, Export, Storage, Shortcuts, About), one line per setting

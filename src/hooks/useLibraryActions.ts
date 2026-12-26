@@ -19,7 +19,9 @@ import { globalImageCache } from '../utils/ImageLRUCache';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { computeFilteredLibrary, computeGroupedLibrary, computeSortedLibrary } from './useSortedLibrary';
 import { expandPathsToShots, PairSide, planKeep } from '../utils/pairs';
-import { getRefineChanges, ImageFlag, IMAGE_FLAG_PREFIX } from '../utils/imageFlags';
+import { getImageFlag, getRefineChanges, ImageFlag, IMAGE_FLAG_PREFIX } from '../utils/imageFlags';
+import type { DuplicateGroup } from '../utils/duplicates';
+import { DUPLICATES_VIEW } from '../utils/libraryViews';
 import { COLOR_LABEL_PREFIX, storedColorLabel } from '../utils/colorLabels';
 import { USER_TAG_PREFIX, isSameKeyword } from '../utils/keywords';
 import { refreshAlbumTree } from '../utils/albums';
@@ -246,6 +248,39 @@ export const keepPairSide = async (keep: PairSide, paths: string[] = getActionPa
     void saveFlags(...plan.previousFlags);
     if (movedStackIds.length > 0) saveImageStacks((stacks) => restoreStackOrders(stacks, stacksBefore, movedStackIds));
   });
+};
+
+/**
+ * Reject the others (Plan item 151, owner decision 4): rejects every photo of `groups` the grid shows except the
+ * suggested keeper; nothing is deleted. An Undo toast restores the flags they had.
+ */
+export const rejectDuplicateOthers = async (groups: DuplicateGroup[]) => {
+  const shown = computeSortedLibrary(useLibraryStore.getState(), useSettingsStore.getState());
+  const flagOf = new Map(shown.map((image) => [image.path, getImageFlag(image.tags)]));
+  const others = groups.flatMap(({ keeper, paths }) =>
+    keeper
+      ? paths.filter((path) => path !== keeper && flagOf.has(path) && flagOf.get(path) !== ImageFlag.Rejected)
+      : [],
+  );
+  if (others.length === 0) {
+    toast.info(i18n.t('library.duplicates.nothingToReject'));
+    return;
+  }
+  const previousFlags = new Map<ImageFlag, string[]>();
+  others.forEach((path) => {
+    const flag = flagOf.get(path)!;
+    previousFlags.set(flag, [...(previousFlags.get(flag) ?? []), path]);
+  });
+  if (!(await saveFlags([ImageFlag.Rejected, others]))) return;
+  showActionToast(i18n.t('library.duplicates.rejected', { count: others.length }), i18n.t('pairs.undo'), () => {
+    void saveFlags(...previousFlags.entries());
+  });
+};
+
+/** Library → Reject Suggested Duplicates: Reject the others for every group the Duplicates view shows. */
+export const rejectAllDuplicateOthers = () => {
+  const { currentFolderPath, duplicateGroups } = useLibraryStore.getState();
+  if (currentFolderPath === DUPLICATES_VIEW && duplicateGroups) void rejectDuplicateOthers(duplicateGroups);
 };
 
 /** What Refine Photos would change: the photos the grid shows after filters and search, hidden stack members too. */

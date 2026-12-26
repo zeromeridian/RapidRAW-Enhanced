@@ -46,6 +46,10 @@ export function useAndroidBackHandler() {
         ui.setUI({ isMapLabelsModalOpen: false });
         return;
       }
+      if (ui.isFindDuplicatesModalOpen) {
+        ui.setUI({ isFindDuplicatesModalOpen: false });
+        return;
+      }
       if (ui.isCreateAlbumModalOpen) {
         ui.setUI({ isCreateAlbumModalOpen: false });
         return;

@@ -51,6 +51,9 @@ export const UI_STATE_CHOICES = {
   stackByNameRule: NAME_ROOT_RULES,
   stackByNameTopRule: STACK_TOP_RULES,
   captureTimeStackTopRule: STACK_TOP_RULES,
+  /** Find Duplicates' last choices (Plan item 151): what to search, and whether copies in one stack count. */
+  duplicateScope: ['library', 'source', 'selection'],
+  duplicateSameStacks: ['skip', 'include'],
 } as const;
 
 /** Entries that hold a short list of names (recent files, an order), with their longest length; add new ones here. */
@@ -59,6 +62,11 @@ export const UI_STATE_LISTS = {
   lutStudioRecent: { max: 10 },
   /** The order of Develop's left panel sections, as dragged (Plan item 49); read with `developSectionOrder`. */
   developSectionOrder: { max: 10 },
+  /** Find Duplicates' keeper rules (Plan item 151): all of them in their order, and those switched off. */
+  duplicateKeeperOrder: { max: 20 },
+  duplicateKeeperOff: { max: 20 },
+  /** Find Duplicates' keywords whose photos are left out. */
+  duplicateSkipKeywords: { max: 20 },
 } as const;
 
 export type UiStateRangeKey = keyof typeof UI_STATE_RANGES;

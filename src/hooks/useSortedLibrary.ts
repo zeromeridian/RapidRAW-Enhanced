@@ -10,7 +10,9 @@ import { getImageFlag } from '../utils/imageFlags';
 import { createLibraryFilter, getActiveFilterCriteria, libraryFilterContext } from '../utils/libraryFilters';
 import { hasKeywordOrChild } from '../utils/keywords';
 import { getIso, parseAperture, parseFocalLength, parseShutter } from '../utils/exifValues';
-import { getOpenAlbumPublishStatus, PublishSectionGroup, splitByPublishSection } from '../utils/albums';
+import { getOpenAlbumPublishStatus, splitByPublishSection } from '../utils/albums';
+import { orderByDuplicateGroups } from '../utils/duplicates';
+import { DUPLICATES_VIEW, LibrarySection } from '../utils/libraryViews';
 
 export const ADVANCED_QUERY_REGEX =
   /^(iso|aperture|f|shutter|s|focal|mm|rating|color|flag|camera|make|model|lens|keyword)(?=\s*[:<>=])\s*(?::)?\s*(>=|<=|>|<|=)?\s*(.+)$/i;
@@ -32,8 +34,8 @@ export interface GroupedLibrary {
   badges: Map<GroupId, GroupBadgeInfo> | null;
   /** The tiles that stand for one RAW+JPEG/HEIF shot, with its files (`getShotTiles`, Plan item 157). */
   shotTiles: Map<string, ImageFile[]>;
-  /** A published album's sections, in `displayList` order; `null` outside one. */
-  publishSections: PublishSectionGroup[] | null;
+  /** A published album's sections or the Duplicates view's groups, in `displayList` order; `null` elsewhere. */
+  sections: LibrarySection[] | null;
 }
 
 export interface SearchMatcher {
@@ -163,6 +165,14 @@ export function computeGroupedLibrary(
   let processedList = imageList.filter(
     createLibraryFilter(filterCriteria, libraryFilterContext(imageList, imageRatings, appSettings?.imageStacks)),
   );
+
+  // The Duplicates view lists its groups as found, each photo on its own tile: no grouping, stacks or pairs.
+  const duplicateGroups = libraryState.currentFolderPath === DUPLICATES_VIEW ? libraryState.duplicateGroups : null;
+  if (duplicateGroups) {
+    const { displayList, sections } = orderByDuplicateGroups(processedList.filter(matchesSearch), duplicateGroups);
+    return { displayList, badges: null, shotTiles: new Map(), sections };
+  }
+
   let searchMatchingGroupIds: Set<string> | null = null;
 
   if (isGroupingActive) {
@@ -253,9 +263,9 @@ export function computeGroupedLibrary(
   const badges = withPairBadgeParts(stacked.badges, shotTiles);
   // A published album lists its photos by what Publish would do with them, so every view follows the sections.
   const publishStatus = getOpenAlbumPublishStatus(libraryState);
-  if (!publishStatus) return { displayList: stacked.displayList, badges, shotTiles, publishSections: null };
+  if (!publishStatus) return { displayList: stacked.displayList, badges, shotTiles, sections: null };
   const { displayList, sections } = splitByPublishSection(stacked.displayList, publishStatus.plan);
-  return { displayList, badges, shotTiles, publishSections: sections };
+  return { displayList, badges, shotTiles, sections };
 }
 
 /** Every photo that passes the Library filters and the search, members hidden in collapsed stacks included; unsorted. */
@@ -290,13 +300,25 @@ export function useSortedLibrary() {
   const sortCriteria = useLibraryStore((state) => state.sortCriteria);
   const activeAlbumId = useLibraryStore((state) => state.activeAlbumId);
   const albumPublishStatus = useLibraryStore((state) => state.albumPublishStatus);
+  const currentFolderPath = useLibraryStore((state) => state.currentFolderPath);
+  const duplicateGroups = useLibraryStore((state) => state.duplicateGroups);
   const isMetadataFilterBarOpen = useUIStore((state) => Boolean(state.uiVisibility.metadataFilterBar));
 
   const appSettings = useSettingsStore((state) => state.appSettings);
 
   const result = useMemo(() => {
     return computeGroupedLibrary(
-      { imageList, imageRatings, filterCriteria, searchCriteria, sortCriteria, activeAlbumId, albumPublishStatus },
+      {
+        imageList,
+        imageRatings,
+        filterCriteria,
+        searchCriteria,
+        sortCriteria,
+        activeAlbumId,
+        albumPublishStatus,
+        currentFolderPath,
+        duplicateGroups,
+      },
       { appSettings },
       isMetadataFilterBarOpen,
     );
@@ -308,6 +330,8 @@ export function useSortedLibrary() {
     searchCriteria,
     activeAlbumId,
     albumPublishStatus,
+    currentFolderPath,
+    duplicateGroups,
     appSettings,
     isMetadataFilterBarOpen,
   ]);

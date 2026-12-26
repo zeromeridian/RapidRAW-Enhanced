@@ -104,6 +104,19 @@ pub struct IndexedOriginal {
     pub capture_time: NaiveDateTime,
 }
 
+/// A Library photo as the duplicate finder weighs it (`indexed_duplicate_candidates`, Plan item
+/// 151).
+pub struct IndexedCandidate {
+    pub path: String,
+    pub rating: u8,
+    /// Every stored tag: colour label, flag, user keywords and AI tags.
+    pub tags: Vec<String>,
+    pub is_edited: bool,
+    pub is_raw: bool,
+    /// The name before the photo's first rename; none if never renamed.
+    pub original_name: Option<String>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeywordCount {
@@ -674,6 +687,27 @@ pub fn indexed_labels(app_handle: &AppHandle) -> Result<(Vec<PhotoLabel>, bool),
         })
         .collect();
     Ok((labels, IS_SCANNING.load(Ordering::SeqCst)))
+}
+
+/// The indexed Library photos, without virtual copies (they share their master's file), for the
+/// duplicate finder; `is_scanning` says the list may still grow.
+pub fn indexed_duplicate_candidates(
+    app_handle: &AppHandle,
+) -> Result<(Vec<IndexedCandidate>, bool), String> {
+    let candidates = library_catalog::library_index_photos(app_handle)?
+        .iter()
+        .filter_map(|json| serde_json::from_str::<IndexedPhoto>(json).ok())
+        .filter(|photo| !photo.is_virtual_copy)
+        .map(|photo| IndexedCandidate {
+            path: photo.path,
+            rating: photo.rating,
+            tags: photo.tags,
+            is_edited: photo.is_edited,
+            is_raw: photo.is_raw,
+            original_name: photo.original_name,
+        })
+        .collect();
+    Ok((candidates, IS_SCANNING.load(Ordering::SeqCst)))
 }
 
 fn indexed_original(photo: IndexedPhoto) -> Option<IndexedOriginal> {

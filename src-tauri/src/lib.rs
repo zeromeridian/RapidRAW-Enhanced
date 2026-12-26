@@ -35,6 +35,7 @@ mod demosaic;
 mod denoising;
 mod dng_float_jxl;
 mod dng_opcodes;
+mod duplicate_finder;
 mod edit_history;
 mod editor_round_trip;
 mod effect_maps;
@@ -54,6 +55,7 @@ mod hdr_deghosting;
 mod heif;
 mod hot_pixels;
 mod identifier_migration;
+mod image_fingerprint;
 mod image_loader;
 mod image_preload;
 mod image_processing;
@@ -3013,6 +3015,7 @@ pub fn run() {
             export_task_token: Arc::new(Mutex::new(None)),
             preset_batch_task_token: Arc::new(Mutex::new(None)),
             import_task_token: Arc::new(Mutex::new(None)),
+            duplicate_task_token: Arc::new(Mutex::new(None)),
             import_scan_generation: AtomicUsize::new(0),
             hdr_result: Arc::new(Mutex::new(None)),
             panorama_result: Arc::new(Mutex::new(None)),
@@ -3275,6 +3278,9 @@ pub fn run() {
             photo_import::export_import_presets,
             photo_import::import_import_presets,
             import_duplicates::find_suspected_duplicates,
+            duplicate_finder::find_duplicates,
+            duplicate_finder::cancel_find_duplicates,
+            duplicate_finder::get_duplicate_result,
             previous_import::get_previous_import,
             file_management::create_virtual_copy,
             file_management::get_albums,

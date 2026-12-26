@@ -33,7 +33,7 @@ import { getModifiedPublishedPaths, getOpenAlbum, getOpenAlbumPublishStatus, ope
 import { isBuiltInColorLabelSet } from '../utils/colorLabels';
 import { getRejectedPathsForLoadedFolder } from '../utils/imageFlags';
 import { findCommandKeybind, formatActionCombo } from '../utils/keyboardUtils';
-import { isCollectionView } from '../utils/libraryViews';
+import { DUPLICATES_VIEW, isCollectionView } from '../utils/libraryViews';
 import type { CompareMode } from '../utils/lutStudio/renderer';
 import {
   MenuCommand,
@@ -55,7 +55,7 @@ import {
   setMenuCommandSource,
 } from './useKeyboardShortcuts';
 import { saveColorLabelSettings, useColorLabels } from './useColorLabels';
-import { getActionPaths } from './useLibraryActions';
+import { getActionPaths, rejectAllDuplicateOthers } from './useLibraryActions';
 import type { PathCommand, PhotoCommand } from './usePhotoCommands';
 
 interface MenuBarProps {
@@ -269,6 +269,17 @@ export function useMenuBar({
     mapLabels: {
       canRun: () => true,
       run: () => useUIStore.getState().setUI({ isMapLabelsModalOpen: true }),
+    },
+    findDuplicates: {
+      canRun: () => true,
+      run: () => useUIStore.getState().setUI({ isFindDuplicatesModalOpen: true }),
+    },
+    rejectDuplicates: {
+      canRun: () => {
+        const { currentFolderPath, duplicateGroups } = useLibraryStore.getState();
+        return currentFolderPath === DUPLICATES_VIEW && !!duplicateGroups?.length;
+      },
+      run: rejectAllDuplicateOthers,
     },
     newFolder: {
       canRun: () => !!getOpenFolder(),

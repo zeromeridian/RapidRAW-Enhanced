@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import { toast } from 'react-toastify';
 import { Album, AlbumItem, ImageFile, Invokes } from '../components/ui/AppProperties';
 import type { PublishPlan } from '../components/ui/ExportImportProperties';
+import type { LibrarySection } from './libraryViews';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
@@ -105,11 +106,6 @@ export const getModifiedPublishedPaths = (paths: string[]) => {
 export const PUBLISH_SECTIONS = ['new', 'changed', 'published'] as const;
 export type PublishSection = (typeof PUBLISH_SECTIONS)[number];
 
-export interface PublishSectionGroup {
-  section: PublishSection;
-  count: number;
-}
-
 /** Orders photos by publish section, each keeping the sort order; empty sections are left out. */
 export const splitByPublishSection = (images: ImageFile[], plan: PublishPlan) => {
   const sectionOf = new Map<string, PublishSection>([
@@ -121,7 +117,11 @@ export const splitByPublishSection = (images: ImageFile[], plan: PublishPlan) =>
   const filled = PUBLISH_SECTIONS.filter((section) => bySection[section].length > 0);
   return {
     displayList: filled.flatMap((section) => bySection[section]),
-    sections: filled.map((section): PublishSectionGroup => ({ section, count: bySection[section].length })),
+    sections: filled.map((section): LibrarySection => ({
+      kind: 'publish',
+      id: section,
+      count: bySection[section].length,
+    })),
   };
 };
 

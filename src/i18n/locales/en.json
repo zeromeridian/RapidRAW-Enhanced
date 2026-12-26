@@ -1785,6 +1785,72 @@
       "trashFailedMessage_other": "{{count}} images can't be moved to the Trash, for example because they are on a network drive. Delete them for good? This cannot be undone.",
       "trashFailedTitle": "Can't Move to Trash"
     },
+    "duplicates": {
+      "alwaysLeftOut": "Virtual copies never count, and the RAW and JPEG/HEIF of one shot are never duplicates of each other.",
+      "cancel": "Cancel",
+      "cancelled": "Duplicate search cancelled. The last result is kept.",
+      "description": "Finds photos with the same image data, metadata aside, and the same shot saved more than once. Nothing is deleted: each group shows the photo it suggests keeping.",
+      "failed": "Duplicate search failed: {{error}}",
+      "find": "Find",
+      "found_one": "{{count}} group of duplicates found ({{photos}} photos).",
+      "found_other": "{{count}} groups of duplicates found ({{photos}} photos).",
+      "indexScanning": "The Library was still being read, so photos may be missing: search again once it is done.",
+      "keep": "Keep: {{name}}",
+      "keepBecause": "Keep: {{name}} ({{reason}})",
+      "keeperDescription": "The first rule that tells two photos apart picks the one to keep. Drag to change the order; untick a rule to switch it off.",
+      "keeperRule": {
+        "cameraRawOverDng": "Camera RAW over DNG",
+        "colorLabel": "Has a color label",
+        "dngOverCameraRaw": "DNG over camera RAW",
+        "edited": "Edited",
+        "largerFile": "Larger file",
+        "lossless": "TIFF or PNG over JPEG",
+        "newerCapture": "Later capture time",
+        "newestFile": "Newest file",
+        "notRejected": "Not rejected",
+        "olderCapture": "Earlier capture time",
+        "oldestFile": "Oldest file",
+        "rating": "Higher rating",
+        "raw": "RAW over other files",
+        "resolution": "Higher resolution"
+      },
+      "keeperTitle": "Photo to keep",
+      "leaveOutTitle": "Leave out",
+      "noneFound": "No duplicates found.",
+      "nothingToReject": "Every other photo shown is rejected already.",
+      "progress": {
+        "confirming": "Comparing image data… {{done}} of {{total}}",
+        "reading": "Reading photos… {{done}} of {{total}}"
+      },
+      "reason": {
+        "sameData": "Same image data",
+        "sameShot": "Same shot"
+      },
+      "rejectOthers": "Reject the Others",
+      "rejectOthersTooltip": "Reject every photo of this group except the one to keep. Nothing is deleted.",
+      "rejected_one": "{{count}} duplicate rejected",
+      "rejected_other": "{{count}} duplicates rejected",
+      "scope": {
+        "library": "Library",
+        "selection": "Selection",
+        "source": "Current Source"
+      },
+      "scopeHint": {
+        "library": "Every photo in the Library.",
+        "selection": "Only the selected photos, compared with each other.",
+        "source": "Only the photos of the folder or album shown, compared with each other. With Show Subfolders on, its subfolders' photos too."
+      },
+      "scopeTitle": "Search",
+      "skipKeywords": "Photos with these keywords (any level, comma-separated)",
+      "skipKeywordsPlaceholder": "e.g. Keep, Bracket",
+      "skipSameStacks": "Copies in the same stack",
+      "skipSameStacksTooltip": "Photos stacked together are often close frames on purpose; leave them out of each other's groups.",
+      "title": "Find Duplicates",
+      "unreadable_one": "{{count}} photo could not be read.",
+      "unreadable_other": "{{count}} photos could not be read.",
+      "view": "Duplicates",
+      "viewTooltip": "The groups of the last duplicate search. Each search replaces them."
+    },
     "filterPresets": {
       "defaults": {
         "edited": "Edited",
@@ -2689,6 +2755,7 @@
       "filmstrip": "Filmstrip",
       "filterBar": "Filter Bar",
       "find": "Find",
+      "findDuplicates": "Find Duplicates…",
       "flag": "Flag",
       "fullScreen": "Full Screen",
       "fullScreenPreview": "Full Screen Preview",
@@ -2724,6 +2791,7 @@
       "previousPhoto": "Previous Photo",
       "readXmp": "Read Metadata from XMP Files",
       "refinePhotos": "Refine Photos…",
+      "rejectDuplicates": "Reject Suggested Duplicates",
       "removeFromAlbum": "Remove from Album",
       "removeFromComparison": "Remove from Comparison",
       "renamePhotos": "Rename Photos…",

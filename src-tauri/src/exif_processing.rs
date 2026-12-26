@@ -449,15 +449,22 @@ pub fn has_descriptive_exif(exif: &HashMap<String, String>) -> bool {
     })
 }
 
-/// Whether `exif` records a positive pixel width and height.
-pub fn has_pixel_dimensions(exif: &HashMap<String, String>) -> bool {
-    let has_dimension = |keys: &[&str]| {
-        keys.iter().any(|key| {
-            exif.get(*key)
-                .is_some_and(|value| value.parse::<usize>().is_ok_and(|dimension| dimension > 0))
+/// The positive pixel width and height `exif` records, if it records both.
+pub fn pixel_dimensions(exif: &HashMap<String, String>) -> Option<(u32, u32)> {
+    let dimension = |keys: &[&str]| {
+        keys.iter().find_map(|key| {
+            exif.get(*key)?
+                .parse::<u32>()
+                .ok()
+                .filter(|dimension| *dimension > 0)
         })
     };
-    has_dimension(&EXIF_WIDTH_KEYS) && has_dimension(&EXIF_HEIGHT_KEYS)
+    Some((dimension(&EXIF_WIDTH_KEYS)?, dimension(&EXIF_HEIGHT_KEYS)?))
+}
+
+/// Whether `exif` records a positive pixel width and height.
+pub fn has_pixel_dimensions(exif: &HashMap<String, String>) -> bool {
+    pixel_dimensions(exif).is_some()
 }
 
 fn add_raw_dimensions(exif: &mut HashMap<String, String>, file_bytes: &[u8]) {

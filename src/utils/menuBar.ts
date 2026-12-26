@@ -25,6 +25,7 @@ export type MenuCommand =
   | 'displayList'
   | 'exportAlbum'
   | 'filmstrip'
+  | 'findDuplicates'
   | 'focusPoint'
   | 'keyboardShortcuts'
   | 'leftPanel'
@@ -46,6 +47,7 @@ export type MenuCommand =
   | 'quit'
   | 'readXmp'
   | 'refreshView'
+  | 'rejectDuplicates'
   | 'republishAll'
   | 'restoreSettings'
   | 'setUpPublishing'
@@ -284,6 +286,9 @@ export const MENU_BAR: MenuDefinition[] = [
       action('cull_remove', 'menuBar.items.removeFromComparison'),
       action('rename_photos', 'menuBar.items.renamePhotos'),
       command('mapLabels', 'menuBar.items.mapLabels'),
+      SEPARATOR,
+      command('findDuplicates', 'menuBar.items.findDuplicates'),
+      command('rejectDuplicates', 'menuBar.items.rejectDuplicates'),
     ],
   },
   {

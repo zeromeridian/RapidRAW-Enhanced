@@ -39,6 +39,8 @@ import { lightsOutTarget } from '../../../utils/lightsOut';
 import { getImageDimensions } from '../../../utils/imageDimensions';
 import { getShotDetails } from '../../../utils/exifValues';
 import type { PublishSection } from '../../../utils/albums';
+import type { DuplicateGroup, DuplicateReason } from '../../../utils/duplicates';
+import { rejectDuplicateOthers } from '../../../hooks/useLibraryActions';
 import { CLOUD_THUMBNAIL_RETRY_MS } from '../../../hooks/useThumbnails';
 import { useCtrlClickMenuGuard } from '../../../hooks/useCtrlClickMenuGuard';
 import { isLutNotSaved, useLutFingerprints } from '../../../hooks/useLuts';
@@ -1014,9 +1016,12 @@ const RowComponent = ({
         }
       }
       if (!title) title = t('library.items.currentFolder');
+    } else if (row.section?.kind === 'duplicate') {
+      title = t(`library.duplicates.reason.${row.section.group.reason as DuplicateReason}`);
     } else {
       title = t(`library.items.publishSection.${row.id as PublishSection}`);
     }
+    const duplicateGroup: DuplicateGroup | null = row.section?.kind === 'duplicate' ? row.section.group : null;
     const ToggleIcon = isFolder ? (row.isExpanded ? FolderOpen : Folder) : row.isExpanded ? ChevronDown : ChevronRight;
 
     return (
@@ -1055,9 +1060,30 @@ const RowComponent = ({
           >
             {title}
           </Text>
-          <Text variant={TextVariants.small} color={TextColors.secondary} className="ml-auto">
+          {duplicateGroup?.keeper && (
+            <Text variant={TextVariants.small} color={TextColors.secondary} className="truncate">
+              {t(duplicateGroup.keeperRule ? 'library.duplicates.keepBecause' : 'library.duplicates.keep', {
+                name: getDisplayFilename(duplicateGroup.keeper).baseName,
+                reason: duplicateGroup.keeperRule && t(`library.duplicates.keeperRule.${duplicateGroup.keeperRule}`),
+              })}
+            </Text>
+          )}
+          <Text variant={TextVariants.small} color={TextColors.secondary} className="ml-auto shrink-0">
             {t('library.items.imagesCount', { count: row.count })}
           </Text>
+          {duplicateGroup?.keeper && (
+            <button
+              type="button"
+              className={`${TEXT_COLOR_KEYS[TextColors.secondary]} shrink-0 rounded border border-border-color px-2 py-0.5 text-xs transition-colors hover:bg-surface-hover hover:text-text-primary cursor-pointer`}
+              onClick={(event) => {
+                event.stopPropagation();
+                void rejectDuplicateOthers([duplicateGroup]);
+              }}
+              data-tooltip={t('library.duplicates.rejectOthersTooltip')}
+            >
+              {t('library.duplicates.rejectOthers')}
+            </button>
+          )}
         </div>
       </div>
     );

@@ -3379,6 +3379,9 @@ pub(crate) fn sync_album_path_changes(
     crate::previous_import::follow_path_changes(app_handle, |images| {
         follow_path_changes(images, renames, deletions, folder_rename)
     });
+    crate::duplicate_finder::follow_path_changes(app_handle, |images| {
+        follow_path_changes(images, renames, deletions, folder_rename)
+    });
     drop(guard);
     // The publish records follow the same moves, after the album file is free.
     if renames.is_some() || folder_rename.is_some() {

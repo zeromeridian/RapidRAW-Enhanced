@@ -19,9 +19,11 @@ import { mergeXmpImageStacks } from '../utils/imageStacks';
 import { createProvisionalFolderTrees, mergeRefreshedFolderTrees } from '../utils/folderTreeCache';
 import { displayTag } from '../utils/keywords';
 import { findAlbum, refreshPreviousImport } from '../utils/albums';
+import { refreshDuplicateResult } from '../utils/duplicates';
 import { ratingsOf } from '../utils/libraryFilters';
 import {
   ALBUM_VIEW_PREFIX,
+  DUPLICATES_VIEW,
   KEYWORD_VIEW_PREFIX,
   PREVIOUS_IMPORT_VIEW,
   SMART_ALBUM_VIEW_PREFIX,
@@ -859,6 +861,17 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     [loadImageCollection],
   );
 
+  /** Shows the last duplicate search's groups (Plan item 151), read again from the backend. */
+  const handleSelectDuplicates = useCallback(
+    async (preserveEditor = false, skipHistory = false) => {
+      if (!skipHistory) {
+        useLibraryStore.getState().pushNavHistory({ type: 'duplicates', path: DUPLICATES_VIEW });
+      }
+      await loadImageCollection(DUPLICATES_VIEW, refreshDuplicateResult, NO_COLLECTION, preserveEditor);
+    },
+    [loadImageCollection],
+  );
+
   /**
    * Keeps an open Previous Import current: while an import runs only its new photos are read; once it ends
    * (`rereadShown`) all are, with the keywords and metadata the import gave them.
@@ -926,11 +939,20 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
         handleSelectSmartAlbum(target.path, false, true);
       } else if (target.type === 'previousImport') {
         handleSelectPreviousImport(false, true);
+      } else if (target.type === 'duplicates') {
+        handleSelectDuplicates(false, true);
       } else {
         handleSelectAlbum(target.path, target.albumName!, target.images!, false, true);
       }
     },
-    [handleSelectSubfolder, handleSelectAlbum, handleSelectSmartAlbum, handleSelectKeyword, handleSelectPreviousImport],
+    [
+      handleSelectSubfolder,
+      handleSelectAlbum,
+      handleSelectSmartAlbum,
+      handleSelectKeyword,
+      handleSelectPreviousImport,
+      handleSelectDuplicates,
+    ],
   );
 
   /** Leaves an album or keyword view for the folder shown before it, or the first library folder. */
@@ -1166,6 +1188,8 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
         }
       } else if (pathToSelect === PREVIOUS_IMPORT_VIEW) {
         await handleSelectPreviousImport();
+      } else if (pathToSelect === DUPLICATES_VIEW) {
+        await handleSelectDuplicates();
       } else if (pathToSelect && pathToSelect.startsWith(KEYWORD_VIEW_PREFIX)) {
         // Settings saved before several keywords hold one `activeKeyword`.
         const keywords: string[] = folderState?.activeKeywords?.length
@@ -1203,6 +1227,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     refreshSmartAlbumView,
     handleSelectPreviousImport,
     refreshPreviousImportView,
+    handleSelectDuplicates,
     handleSelectKeyword,
     handleLeaveCollectionView,
     handleOpenFolder,

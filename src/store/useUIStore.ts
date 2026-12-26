@@ -235,6 +235,8 @@ interface UIState {
   isLabelSetsModalOpen: boolean;
   /** Library → Map Labels… (Plan item 155). */
   isMapLabelsModalOpen: boolean;
+  /** Library → Find Duplicates… (Plan item 151). */
+  isFindDuplicatesModalOpen: boolean;
   importTargetFolder: string | null;
   importSourcePaths: Array<string>;
   folderActionTarget: string | null;
@@ -278,6 +280,9 @@ interface UIState {
   // Leaves an album or keyword view for the folder shown before it
   collectionLeaveHandler: (() => void) | null;
   setCollectionLeaveHandler: (handler: (() => void) | null) => void;
+  // Shows the Duplicates view (Plan item 151)
+  duplicatesSelectHandler: (() => void) | null;
+  setDuplicatesSelectHandler: (handler: (() => void) | null) => void;
   // Open state of the Tagging panel sections that the user has toggled, by section id
   taggingSectionsOpen: Record<string, boolean>;
   toggleTaggingSection: (section: string, defaultOpen: boolean) => void;
@@ -297,6 +302,7 @@ export const isModalOpen = (ui: UIState) =>
   ui.isCopyPasteSettingsModalOpen ||
   ui.isLabelSetsModalOpen ||
   ui.isMapLabelsModalOpen ||
+  ui.isFindDuplicatesModalOpen ||
   ui.confirmModalState.isOpen ||
   ui.panoramaModalState.isOpen ||
   ui.cullingModalState.isOpen ||
@@ -367,6 +373,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   isCopyPasteSettingsModalOpen: false,
   isLabelSetsModalOpen: false,
   isMapLabelsModalOpen: false,
+  isFindDuplicatesModalOpen: false,
   importTargetFolder: null,
   importSourcePaths: [],
   folderActionTarget: null,
@@ -469,6 +476,8 @@ export const useUIStore = create<UIState>((set, get) => ({
   setKeywordSelectHandler: (handler) => set({ keywordSelectHandler: handler }),
   collectionLeaveHandler: null,
   setCollectionLeaveHandler: (handler) => set({ collectionLeaveHandler: handler }),
+  duplicatesSelectHandler: null,
+  setDuplicatesSelectHandler: (handler) => set({ duplicatesSelectHandler: handler }),
   taggingSectionsOpen: {},
   toggleTaggingSection: (section, defaultOpen) =>
     set((state) => ({

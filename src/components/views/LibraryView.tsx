@@ -13,12 +13,12 @@ import { useSettingsStore } from '../../store/useSettingsStore';
 import { ImageFile, LibraryViewMode, ThumbnailAspectRatio, ThumbnailSize } from '../ui/AppProperties';
 import { GroupBadgeInfo, GroupId } from '../../utils/imageGrouping';
 import { ImageFlag } from '../../utils/imageFlags';
-import { PublishSectionGroup } from '../../utils/albums';
+import type { LibrarySection } from '../../utils/libraryViews';
 
 interface LibraryViewProps {
   sortedImageList: ImageFile[];
   groupBadgeInfo: Map<GroupId, GroupBadgeInfo> | null;
-  publishSections: PublishSectionGroup[] | null;
+  sections: LibrarySection[] | null;
   thumbnailSize: ThumbnailSize;
   thumbnailAspectRatio: ThumbnailAspectRatio;
   libraryViewMode: LibraryViewMode;
@@ -48,7 +48,7 @@ interface LibraryViewProps {
 export default function LibraryView({
   sortedImageList,
   groupBadgeInfo,
-  publishSections,
+  sections,
   thumbnailSize,
   thumbnailAspectRatio,
   libraryViewMode,
@@ -144,7 +144,7 @@ export default function LibraryView({
             appSettings={appSettings}
             currentFolderPath={currentFolderPath}
             groupBadgeInfo={groupBadgeInfo}
-            publishSections={publishSections}
+            sections={sections}
             imageList={sortedImageList}
             imageRatings={imageRatings}
             importState={importState}

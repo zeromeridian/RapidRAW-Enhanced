@@ -26,6 +26,8 @@ import {
   ArrowRight,
   Check,
   History as PreviousImportIcon,
+  Files as DuplicatesIcon,
+  type LucideIcon,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
@@ -42,7 +44,8 @@ import { AlbumItem, Invokes, FolderTreeSort, SortDirection } from '../ui/AppProp
 import PublishDestinationIcon from '../ui/PublishDestinationIcon';
 import { toast } from 'react-toastify';
 import { addPhotosToAlbum, forgetMissingAlbums, refreshPreviousImport, toastAddedToAlbum } from '../../utils/albums';
-import { PREVIOUS_IMPORT_VIEW } from '../../utils/libraryViews';
+import { DUPLICATES_VIEW, PREVIOUS_IMPORT_VIEW } from '../../utils/libraryViews';
+import { refreshDuplicateResult } from '../../utils/duplicates';
 import { AlbumTreeItem, countSmartAlbums, mergeSmartAlbums } from '../../utils/smartAlbums';
 import {
   isLibraryFilesDrag,
@@ -72,6 +75,7 @@ interface FolderTreeProps {
   onSelectAlbum(albumId: string, albumName: string, images: string[]): void;
   onSelectSmartAlbum(smartAlbumId: string): void;
   onSelectPreviousImport(): void;
+  onSelectDuplicates(): void;
   onToggleFolder(folder: string): void;
   onOpenFolder(): void;
   onNavBack(): void;
@@ -549,21 +553,28 @@ function AlbumTreeNode({
 }
 
 /**
- * The photos of the last import (Plan item 138), above the albums. It takes no drops, and right-clicking it shows
- * the Albums section's menu.
+ * A view the app fills, above the albums: the photos of the last import (Plan item 138) or the last duplicate
+ * search's groups (Plan item 151). It takes no drops, and right-clicking it shows the Albums section's menu.
  */
-function PreviousImportNode({
+function CollectionViewNode({
+  icon: Icon,
   imageCount,
   isSelected,
+  label,
   onSelect,
   showImageCounts,
+  tooltip,
+  viewPath,
 }: {
+  icon: LucideIcon;
   imageCount: number;
   isSelected: boolean;
+  label: string;
   onSelect(): void;
   showImageCounts: boolean;
+  tooltip: string;
+  viewPath: string;
 }) {
-  const { t } = useTranslation();
   return (
     <Text as="div" color={TextColors.primary} weight={TextWeights.medium}>
       <div
@@ -571,15 +582,15 @@ function PreviousImportNode({
           'flex items-center gap-2 p-1.5 compact:py-0.5 compact:text-xs rounded-md transition-colors cursor-pointer',
           isSelected ? 'bg-surface' : 'hover:bg-card-active',
         )}
-        data-nav-id={PREVIOUS_IMPORT_VIEW}
-        data-tooltip={t('library.albums.previousImportTooltip')}
+        data-nav-id={viewPath}
+        data-tooltip={tooltip}
         onClick={onSelect}
       >
         <div className="w-5 h-5 flex items-center justify-center p-0.5 text-text-secondary shrink-0">
-          <PreviousImportIcon size={16} />
+          <Icon size={16} />
         </div>
         <span className="truncate flex-1 select-none">
-          <span className="truncate">{t('library.albums.previousImport')}</span>
+          <span className="truncate">{label}</span>
           {imageCount > 0 && (
             <Text
               as="span"
@@ -825,6 +836,7 @@ export default function FolderTree({
   onSelectAlbum,
   onSelectSmartAlbum,
   onSelectPreviousImport,
+  onSelectDuplicates,
   onToggleFolder,
   onOpenFolder,
   onNavBack,
@@ -853,6 +865,7 @@ export default function FolderTree({
     libraryIndex,
     openAlbumId,
     previousImportPaths,
+    duplicateGroups,
     expandedAlbumGroups,
     selectedFolderPaths,
     navHistory,
@@ -871,6 +884,7 @@ export default function FolderTree({
       // Album and smart album ids are unique across both.
       openAlbumId: state.activeAlbumId ?? state.activeSmartAlbumId,
       previousImportPaths: state.previousImportPaths,
+      duplicateGroups: state.duplicateGroups,
       expandedAlbumGroups: state.expandedAlbumGroups,
       selectedFolderPaths: state.selectedFolderPaths,
       navHistory: state.navHistory,
@@ -897,6 +911,7 @@ export default function FolderTree({
       forgetMissingAlbums(albumTree);
     });
     void refreshPreviousImport();
+    void refreshDuplicateResult();
   }, []);
 
   const toggleSection = (section: string) => {
@@ -1080,7 +1095,11 @@ export default function FolderTree({
   const hasVisibleAlbums = filteredAlbumTree && filteredAlbumTree.length > 0;
   // Previous Import heads the albums once there was an import (Plan item 138); a search shows only matches.
   const showPreviousImport = previousImportPaths !== null && !isSearching;
-  const showAlbumsSection = hasVisibleAlbums || showPreviousImport || (!isSearching && shownAlbumTree.length === 0);
+  // Duplicates follows once a search was run (Plan item 151), until the next search replaces its groups.
+  const showDuplicates = duplicateGroups !== null && !isSearching;
+  const showAlbumsSection =
+    hasVisibleAlbums || showPreviousImport || showDuplicates || (!isSearching && shownAlbumTree.length === 0);
+  const duplicateCount = duplicateGroups?.reduce((count, group) => count + group.paths.length, 0) ?? 0;
 
   return (
     <div
@@ -1291,11 +1310,27 @@ export default function FolderTree({
                       >
                         <div className="pt-1 pb-2">
                           {showPreviousImport && (
-                            <PreviousImportNode
+                            <CollectionViewNode
+                              icon={PreviousImportIcon}
                               imageCount={previousImportPaths.length}
                               isSelected={selectedPath === PREVIOUS_IMPORT_VIEW}
+                              label={t('library.albums.previousImport')}
                               onSelect={onSelectPreviousImport}
                               showImageCounts={areImageCountsShown}
+                              tooltip={t('library.albums.previousImportTooltip')}
+                              viewPath={PREVIOUS_IMPORT_VIEW}
+                            />
+                          )}
+                          {showDuplicates && (
+                            <CollectionViewNode
+                              icon={DuplicatesIcon}
+                              imageCount={duplicateCount}
+                              isSelected={selectedPath === DUPLICATES_VIEW}
+                              label={t('library.duplicates.view')}
+                              onSelect={onSelectDuplicates}
+                              showImageCounts={areImageCountsShown}
+                              tooltip={t('library.duplicates.viewTooltip')}
+                              viewPath={DUPLICATES_VIEW}
                             />
                           )}
                           <AnimatePresence>

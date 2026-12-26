@@ -79,9 +79,11 @@ import {
   ThumbnailAspectRatio,
 } from './components/ui/AppProperties';
 import { findAlbum, getAlbumToExport, refreshPreviousImport } from './utils/albums';
+import { refreshDuplicateResult } from './utils/duplicates';
 import { findSmartAlbum } from './utils/smartAlbums';
 import {
   ALBUM_VIEW_PREFIX,
+  DUPLICATES_VIEW,
   KEYWORD_VIEW_PREFIX,
   PREVIOUS_IMPORT_VIEW,
   SMART_ALBUM_VIEW_PREFIX,
@@ -391,6 +393,7 @@ function App() {
     refreshSmartAlbumView,
     handleSelectPreviousImport,
     refreshPreviousImportView,
+    handleSelectDuplicates,
     handleSelectKeyword,
     handleLeaveCollectionView,
     handleOpenFolder,
@@ -450,8 +453,14 @@ function App() {
     return () => setCollectionLeaveHandler(null);
   }, [handleLeaveCollectionView]);
 
+  useEffect(() => {
+    const { setDuplicatesSelectHandler } = useUIStore.getState();
+    setDuplicatesSelectHandler(() => void handleSelectDuplicates());
+    return () => setDuplicatesSelectHandler(null);
+  }, [handleSelectDuplicates]);
+
   useAlbumPublishStatus();
-  const { displayList: sortedImageList, badges: groupBadgeInfo, publishSections } = useSortedLibrary();
+  const { displayList: sortedImageList, badges: groupBadgeInfo, sections } = useSortedLibrary();
   useFolderThumbnailPrefetch(sortedImageList);
   useImagePreloader(sortedImageList);
 
@@ -467,12 +476,17 @@ function App() {
       : getLibraryPanel({ isLibraryExportPanelVisible, uiVisibility }, isLibraryGridShown);
 
   const handleLibraryRefresh = useCallback(async () => {
-    // Deleting, renaming or moving photos changes Previous Import's photos too.
+    // Deleting, renaming or moving photos changes Previous Import's and the duplicate groups' photos too.
     if (currentFolderPath === PREVIOUS_IMPORT_VIEW) {
       await handleSelectPreviousImport(true, true);
       return;
     }
+    if (currentFolderPath === DUPLICATES_VIEW) {
+      await handleSelectDuplicates(true, true);
+      return;
+    }
     void refreshPreviousImport();
+    void refreshDuplicateResult();
     if (currentFolderPath) {
       if (currentFolderPath.startsWith(KEYWORD_VIEW_PREFIX)) {
         const { activeKeywords } = useLibraryStore.getState();
@@ -507,6 +521,7 @@ function App() {
     handleSelectSmartAlbum,
     handleSelectKeyword,
     handleSelectPreviousImport,
+    handleSelectDuplicates,
   ]);
 
   const {
@@ -903,6 +918,7 @@ function App() {
           onSelectAlbum={handleSelectAlbum}
           onSelectSmartAlbum={(smartAlbumId) => void handleSelectSmartAlbum(smartAlbumId)}
           onSelectPreviousImport={() => void handleSelectPreviousImport()}
+          onSelectDuplicates={() => void handleSelectDuplicates()}
           onFolderSelect={(path) => handleSelectSubfolder(path, false)}
           onToggleFolder={handleToggleFolder}
           onOpenFolder={handleOpenFolder}
@@ -1021,7 +1037,7 @@ function App() {
                   <LibraryView
                     sortedImageList={sortedImageList}
                     groupBadgeInfo={groupBadgeInfo}
-                    publishSections={publishSections}
+                    sections={sections}
                     thumbnailSize={thumbnailSize}
                     thumbnailAspectRatio={thumbnailAspectRatio}
                     libraryViewMode={libraryViewMode}

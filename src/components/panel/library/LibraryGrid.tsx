@@ -19,7 +19,7 @@ import { TextColors, TextVariants, TextWeights, TEXT_COLOR_KEYS } from '../../..
 import { ExifOverlay } from '../../ui/AppProperties';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { lightsOutClip } from '../../../utils/lightsOut';
-import type { PublishSectionGroup } from '../../../utils/albums';
+import type { LibrarySection } from '../../../utils/libraryViews';
 
 function ListHeader({ widths, setWidths, containerRef, sortCriteria, onSortChange }: any) {
   const { t } = useTranslation();
@@ -137,12 +137,13 @@ function ListHeader({ widths, setWidths, containerRef, sortCriteria, onSortChang
   );
 }
 
-/** A run of the grid under one header row: a folder of a recursive view, or a published album's section. */
+/** A run of the grid under one header row: a folder of a recursive view, or a `LibrarySection`. */
 interface GridGroup {
-  kind: 'folder' | 'publish';
-  /** The folder's path, or the `PublishSection`. */
+  kind: 'folder' | LibrarySection['kind'];
+  /** The folder's path, or the section's id. */
   id: string;
   images: ImageFile[];
+  section?: LibrarySection;
 }
 
 const groupImagesByFolder = (images: any[], baseFolderPath: string | null) => {
@@ -189,7 +190,7 @@ export default function LibraryGrid(props: any) {
     onRequestThumbnails,
     onThumbnailSizeChange,
     groupBadgeInfo,
-    publishSections,
+    sections,
   } = props;
   const { listColumnWidths, setLibrary, sortCriteria, setSortCriteria, isViewLoading } = useLibraryStore(
     useShallow((state) => ({
@@ -214,14 +215,14 @@ export default function LibraryGrid(props: any) {
   const groupRecursiveByFolder = useSettingsStore((s) => s.appSettings?.groupRecursiveByFolder ?? true);
   const isGroupedByFolder = libraryViewMode === LibraryViewMode.Recursive && groupRecursiveByFolder;
 
-  // A published album's sections are runs of the sorted list (`useSortedLibrary`), so every view keeps their order.
+  // Sections are runs of the sorted list (`useSortedLibrary`), so every view keeps their order.
   const groups = useMemo((): GridGroup[] | null => {
-    if (publishSections) {
+    if (sections) {
       let start = 0;
-      return publishSections.map(({ section, count }: PublishSectionGroup) => {
-        const images = imageList.slice(start, start + count);
-        start += count;
-        return { kind: 'publish', id: section, images };
+      return sections.map((section: LibrarySection): GridGroup => {
+        const images = imageList.slice(start, start + section.count);
+        start += section.count;
+        return { kind: section.kind, id: section.id, images, section };
       });
     }
     if (!isGroupedByFolder) return null;
@@ -230,7 +231,7 @@ export default function LibraryGrid(props: any) {
       id: group.path,
       images: group.images,
     }));
-  }, [publishSections, isGroupedByFolder, imageList, currentFolderPath]);
+  }, [sections, isGroupedByFolder, imageList, currentFolderPath]);
 
   useEffect(() => {
     const el = libraryContainerRef.current;
@@ -355,7 +356,14 @@ export default function LibraryGrid(props: any) {
         if (group.images.length === 0) return;
 
         const isExpanded = !collapsedGroups.has(group.id);
-        rows.push({ type: 'header', kind: group.kind, id: group.id, count: group.images.length, isExpanded });
+        rows.push({
+          type: 'header',
+          kind: group.kind,
+          id: group.id,
+          count: group.images.length,
+          isExpanded,
+          section: group.section,
+        });
 
         if (isExpanded) {
           for (let i = 0; i < group.images.length; i += columnCount) {
