@@ -3,6 +3,7 @@
 // modes) is translated here.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import clsx from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import {
@@ -127,6 +128,31 @@ export const BrushTools = ({
     </div>
   </div>
 );
+
+/**
+ * Shows or hides the overlay of what is painted or masked (the `O` shortcut): the Masks panel's mask overlay and
+ * Relight's Remove Brush overlay (Plan item 169).
+ */
+export function OverlayToggleButton({ tooltip }: { tooltip: string }) {
+  const isVisible = useEditorStore((state) => state.maskOverlayVisible);
+  const setEditor = useEditorStore((state) => state.setEditor);
+  return (
+    <button
+      className={clsx(
+        'p-2 rounded-full transition-colors',
+        isVisible
+          ? 'bg-green-500/20 text-green-400 hover:bg-green-500/30'
+          : 'text-text-secondary opacity-60 hover:opacity-100 hover:bg-surface',
+      )}
+      onClick={() => setEditor({ maskOverlayVisible: !isVisible })}
+      data-tooltip={tooltip}
+      aria-pressed={isVisible}
+      type="button"
+    >
+      {isVisible ? <Eye size={18} /> : <EyeOff size={18} />}
+    </button>
+  );
+}
 
 export function NewMaskDropZone({ isOver, text }: { isOver: boolean; text: string }) {
   return (

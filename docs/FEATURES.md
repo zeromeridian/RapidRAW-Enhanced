@@ -1268,7 +1268,8 @@ details are in `RELEASE_NOTES.MD`.
   another device. A **Remove Brush** takes the relight away where it
   paints (Restore, or Alt/Option, paints it back), with Size, Feather,
   Flow and Density remembered like the other brushes, a red overlay of
-  its strokes while on, and Clear Remove Brush; its strokes are kept in
+  its strokes while on (hidden with the mask overlay's eye button or `O`),
+  and Clear Remove Brush; its strokes are kept in
   the unrotated photo's space like the lights, follow crop, rotation and
   flips, and travel in XMP.
 - **Fog** in Light & Atmosphere adds depth-aware atmospheric haze from an AI depth map,

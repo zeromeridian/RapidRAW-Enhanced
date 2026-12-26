@@ -664,8 +664,10 @@ export const useKeyboardShortcuts = ({
         },
       },
       toggle_mask_overlay: {
+        // Also Relight's Remove Brush overlay while that brush is on (Plan item 169).
         shouldFire: (s: any) =>
-          !!s.editor.selectedImage && (!!s.editor.activeMaskContainerId || !!s.editor.activeAiPatchContainerId),
+          !!s.editor.selectedImage &&
+          (!!s.editor.activeMaskContainerId || !!s.editor.activeAiPatchContainerId || s.editor.isRelightBrushActive),
         execute: (e: any, s: any) => {
           e.preventDefault();
           s.editor.setEditor({ maskOverlayVisible: !s.editor.maskOverlayVisible });

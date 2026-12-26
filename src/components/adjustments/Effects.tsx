@@ -32,7 +32,7 @@ import AdjustmentTool from './AdjustmentTool';
 import ColorField, { normalizeHexColor, useParsedTextField } from '../ui/ColorField';
 import { ColorSwatch } from '../ui/ColorSwatch';
 import { AppSettings, BrushKind } from '../ui/AppProperties';
-import { BrushTools } from '../panel/right/MaskEditorShared';
+import { BrushTools, OverlayToggleButton } from '../panel/right/MaskEditorShared';
 import { updateBrushSettings } from '../../utils/brushSettings';
 import Text from '../ui/Text';
 import { TextVariants } from '../../types/typography';
@@ -713,11 +713,17 @@ export default function EffectsPanel({
 
             {/* The Remove Brush (Plan item 169): takes the relight away where it paints; Restore paints it back. */}
             <div className="p-3 compact:p-2 rounded-md bg-bg-primary space-y-3 compact:space-y-2">
-              <Switch
-                label={t('adjustments.effects.relightRemoveBrush')}
-                checked={isRelightBrushActive}
-                onChange={(isOn: boolean) => setEditor(canvasToolState({ isRelightBrushActive: isOn }))}
-              />
+              <div className="flex items-center gap-2">
+                <Switch
+                  className="grow"
+                  label={t('adjustments.effects.relightRemoveBrush')}
+                  checked={isRelightBrushActive}
+                  onChange={(isOn: boolean) => setEditor(canvasToolState({ isRelightBrushActive: isOn }))}
+                />
+                {isRelightBrushActive && (
+                  <OverlayToggleButton tooltip={t('adjustments.effects.relightRemoveBrushOverlay')} />
+                )}
+              </div>
               {isRelightBrushActive && (
                 <>
                   <BrushTools

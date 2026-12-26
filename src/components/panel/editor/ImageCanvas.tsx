@@ -1606,6 +1606,7 @@ const ImageCanvas = memo(
     const isMaskShapeDragging = useEditorStore((state) => state.isMaskShapeDragging);
     const activeRelightLightId = useEditorStore((state) => state.activeRelightLightId);
     const isRelightBrushActive = useEditorStore((state) => state.isRelightBrushActive);
+    const isOverlayVisible = useEditorStore((state) => state.maskOverlayVisible);
     const setEditor = useEditorStore((state) => state.setEditor);
     // Relight's lights are placed from its tool, shown in Light & Atmosphere or, in the Favorites
     // view, by a Relight favourite.
@@ -1812,10 +1813,12 @@ const ImageCanvas = memo(
       [effectiveImageDimensions, imagePointToRelightUv, setAdjustments],
     );
 
-    // The Remove Brush's overlay while it paints: its strokes and the one being painted, red like the mask overlay
-    // (drawn half opaque), each as strong as its Flow and Density; Restore strokes cut it away.
+    // The Remove Brush's overlay while it paints and the mask overlay is shown (`O`): its strokes and the one being
+    // painted, red like the mask overlay (drawn half opaque), each as strong as its Flow and Density; Restore strokes
+    // cut it away.
+    const isRelightOverlayShown = isRelightPainting && isOverlayVisible;
     const relightOverlayLines = useMemo(() => {
-      if (!isRelightPainting) return [];
+      if (!isRelightOverlayShown) return [];
       const longSide = Math.max(effectiveImageDimensions.width, effectiveImageDimensions.height, 1);
       const canvasSize = longSide * (imageRenderSize.scale || 1);
       const flatten = (points: Array<Coord>) =>
@@ -1839,7 +1842,7 @@ const ImageCanvas = memo(
       }
       return lines;
     }, [
-      isRelightPainting,
+      isRelightOverlayShown,
       effectiveImageDimensions,
       imageRenderSize.scale,
       adjustments.relightRemoveLines,
@@ -3227,7 +3230,7 @@ const ImageCanvas = memo(
                   onTouchEnd={handleUp}
                   onDblClick={isTargetedAdjustmentActive ? resetTargetedAdjustment : undefined}
                 >
-                  {isRelightPainting && (
+                  {isRelightOverlayShown && (
                     // Its own layer, so Restore strokes cut only the overlay away.
                     <Layer listening={false} opacity={0.5}>
                       <Group scaleX={maxSafeScale} scaleY={maxSafeScale}>

@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.1-dev-brush-presets-relight — 2026-12-26
+
+### Develop
+
+- The Remove Brush overlay can be hidden to see the effect: use the eye
+  button beside Remove Brush or press O (Toggle Mask Overlay). It is
+  the same switch as the Masks panel's mask overlay.
+
 ## 2.46.0-dev-brush-presets-relight — 2026-12-26
 
 ### Develop

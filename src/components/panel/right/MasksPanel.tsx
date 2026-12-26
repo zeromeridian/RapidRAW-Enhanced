@@ -100,6 +100,7 @@ import {
   CreationDragPreview,
   MaskToolStrip,
   NewMaskDropZone,
+  OverlayToggleButton,
   SubMaskRow,
   SubMaskRowLabels,
   creationDragData,
@@ -232,7 +233,6 @@ export default function MasksPanel() {
     isGeneratingAiMask,
     selectedImage,
     isWaveformVisible,
-    maskOverlayVisible,
     waveform,
     activeWaveformChannel,
     waveformHeight,
@@ -248,7 +248,6 @@ export default function MasksPanel() {
       isGeneratingAiMask: state.isGeneratingAiMask,
       selectedImage: state.selectedImage,
       isWaveformVisible: state.isWaveformVisible,
-      maskOverlayVisible: state.maskOverlayVisible,
       waveform: state.waveform,
       activeWaveformChannel: state.activeWaveformChannel,
       waveformHeight: state.waveformHeight,
@@ -907,19 +906,7 @@ export default function MasksPanel() {
           title={t('editor.masks.maskingTitle')}
           actions={
             <>
-              <button
-                className={clsx(
-                  'p-2 rounded-full transition-colors',
-                  maskOverlayVisible
-                    ? 'bg-green-500/20 text-green-400 hover:bg-green-500/30'
-                    : 'text-text-secondary opacity-60 hover:opacity-100 hover:bg-surface',
-                )}
-                onClick={() => setEditor({ maskOverlayVisible: !maskOverlayVisible })}
-                data-tooltip={t('editor.masks.toggleOverlayTooltip')}
-                aria-pressed={maskOverlayVisible}
-              >
-                {maskOverlayVisible ? <Eye size={18} /> : <EyeOff size={18} />}
-              </button>
+              <OverlayToggleButton tooltip={t('editor.masks.toggleOverlayTooltip')} />
               <button
                 className={clsx(
                   'p-2 rounded-full transition-colors',
