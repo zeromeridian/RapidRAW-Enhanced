@@ -961,7 +961,7 @@ impl LensDatabase {
     /// Like `find_best_lens_match`, but never picks a profile that cannot
     /// cover the camera's sensor and prefers one calibrated for its size.
     fn detect_lens(&self, shot: &Shot, camera_crop: Option<f32>) -> Option<&Lens> {
-        let by_model = (!shot.lens_model.is_empty()).then(|| {
+        let by_model = names_a_lens(&shot.lens_model).then(|| {
             let maker_lenses = self
                 .lenses
                 .iter()
@@ -1219,10 +1219,25 @@ pub fn get_lensfun_lenses_for_maker(maker: String) -> Result<Vec<String>, String
     Ok(models)
 }
 
+/// A name without spaces, lowercase: Lensfun and the cameras space some names differently
+/// (`GFX 100S` and `GFX100S`, some Olympus bodies; upstream `5e4e2502`).
+fn compact_name(name: &str) -> impl Iterator<Item = char> + '_ {
+    name.chars()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| c.to_ascii_lowercase())
+}
+
 fn any_name_matches(names: &[MultiName], needle: &str) -> bool {
     names
         .iter()
-        .any(|n| n.value.trim().eq_ignore_ascii_case(needle))
+        .any(|n| compact_name(&n.value).eq(compact_name(needle)))
+}
+
+/// Whether an EXIF lens model names a lens. Every real one carries a focal length; one without
+/// a digit is a placeholder (`----`, `Unknown`, `None`) that would fuzzy-match some unrelated
+/// lens (upstream `091b53ee`), so the camera's mount is tried instead.
+fn names_a_lens(lens_model: &str) -> bool {
+    lens_model.contains(|c: char| c.is_ascii_digit())
 }
 
 /// Finds the built-in lens of a fixed-lens camera (Ricoh GR, Fujifilm X100,
@@ -1295,7 +1310,7 @@ pub fn find_best_lens_match(
 ) -> Option<(String, String)> {
     let clean_model = model.trim().trim_matches('"');
 
-    if !clean_model.is_empty()
+    if names_a_lens(clean_model)
         && let Some(hit) = find_lens_by_fuzzy_model(db, maker, clean_model)
     {
         return Some(hit);
@@ -1480,6 +1495,28 @@ mod tests {
     fn mount_fallback_skips_interchangeable_lens_mounts() {
         let db = bundled_lens_db();
         assert_eq!(find_best_lens_match(&db, "Canon", "", "Canon EOS R5"), None);
+    }
+
+    #[test]
+    fn camera_names_match_whatever_their_spacing() {
+        let db = bundled_lens_db();
+        assert_eq!(db.camera_crop("FUJIFILM", "GFX 100S"), Some(0.79));
+        assert_eq!(db.camera_crop("Fujifilm", "GFX100S"), Some(0.79));
+    }
+
+    #[test]
+    fn placeholder_lens_names_match_no_lens() {
+        let db = bundled_lens_db();
+        for placeholder in ["----", "Unknown", "None"] {
+            assert_eq!(
+                find_best_lens_match(&db, "Canon", placeholder, "Canon EOS R5"),
+                None,
+                "{placeholder}"
+            );
+        }
+        // A fixed-lens camera still finds its lens through the mount.
+        let x100v = find_best_lens_match(&db, "FUJIFILM", "Unknown", "X100V");
+        assert_eq!(x100v.map(|(maker, _)| maker), Some("Fujifilm".to_string()));
     }
 
     #[test]

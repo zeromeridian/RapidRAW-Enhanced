@@ -5,6 +5,18 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.12-fix-sidecar-upstream-small — 2026-12-27
+
+### Develop
+
+- Automatic lens correction recognises cameras whose name Lensfun
+  spaces differently, such as the Fujifilm GFX 100S, GFX 100RF and
+  some Olympus bodies, so their lenses are corrected for the right
+  sensor size.
+- A photo whose camera writes a placeholder instead of a lens name
+  (such as "----" or "Unknown") no longer gets an unrelated lens's
+  correction; a fixed-lens camera still finds its own lens.
+
 ## 2.46.11-fix-sidecar-upstream-small — 2026-12-27
 
 ### General
