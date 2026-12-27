@@ -5,6 +5,13 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.8-fix-sidecar-upstream-small — 2026-12-27
+
+### Library
+
+- A damaged RAW file whose metadata cannot be read no longer stops a
+  folder's listing or thumbnails; it shows without that metadata.
+
 ## 2.46.7-fix-sidecar-upstream-small — 2026-12-27
 
 ### Export

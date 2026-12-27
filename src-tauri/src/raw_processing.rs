@@ -49,8 +49,10 @@ pub fn swallow_prefix_log(metadata: &log::Metadata) -> bool {
 /// rawler copies the whole buffer it gets, so `read` gets growing prefixes
 /// (256 KiB, x4, up to 16 MiB) first: RAW metadata and previews are usually
 /// near the start. A prefix counts only if `read` returns a value without
-/// panicking or rawler warning; otherwise the whole file is read. The bool
-/// tells `read` whether it got the whole file.
+/// panicking or rawler warning; otherwise the whole file is read, where a
+/// panic gives `None` too, so a broken file cannot stop the listing or the
+/// thumbnails (upstream `454b6e59`). The bool tells `read` whether it got
+/// the whole file.
 pub fn read_from_prefix<T>(
     file_bytes: &[u8],
     read: impl Fn(&[u8], bool) -> Option<T>,
@@ -62,7 +64,10 @@ pub fn read_from_prefix<T>(
         }
         len *= 4;
     }
-    read(file_bytes, true)
+    catch_unwind(AssertUnwindSafe(|| read(file_bytes, true)))
+        .inspect_err(|_| log::warn!("The RAW decoder failed reading a whole file"))
+        .ok()
+        .flatten()
 }
 
 /// `read` on a prefix of a file, quietly: `None` if it panics or rawler
@@ -543,6 +548,10 @@ mod tests {
             Some(bytes.len())
         );
         assert!(!swallow_prefix_log(&rawler_warning));
+
+        let always_panics = |_: &[u8], _| -> Option<usize> { panic!("broken file") };
+        assert_eq!(read_from_prefix(&bytes, always_panics), None);
+        assert!(!is_reading_prefix());
     }
 
     /// The as-shot white of each RAW in the owner's reference photos (`HANDOFF.md`), printed to
