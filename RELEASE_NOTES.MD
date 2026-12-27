@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.7-fix-sidecar-upstream-small — 2026-12-27
+
+### Export
+
+- Exports of photos shot above ISO 65535 keep their real ISO instead
+  of a wrong, much lower value, written the way EXIF holds such high
+  values. The sensitivity type and recommended exposure index are
+  kept too.
+
 ## 2.46.6-fix-sidecar-upstream-small — 2026-12-26
 
 ### Export

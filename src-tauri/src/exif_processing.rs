@@ -1268,6 +1268,30 @@ fn user_comment_bytes(cached: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// Writes a photo's ISO the way EXIF 2.3 holds values past 65535 (upstream `0064226e`): the
+/// 16-bit `PhotographicSensitivity` capped at 65535, then the full value as `ISOSpeed` and
+/// `RecommendedExposureIndex`; the sensitivity type and a recommended index are kept when known.
+fn set_iso(
+    metadata: &mut Metadata,
+    iso: u32,
+    sensitivity_type: Option<u16>,
+    recommended_exposure_index: Option<u32>,
+) {
+    let beyond_16_bits = iso > u32::from(u16::MAX);
+    metadata.set_tag(ExifTag::ISO(vec![iso.min(u32::from(u16::MAX)) as u16]));
+    if let Some(sensitivity_type) = sensitivity_type {
+        metadata.set_tag(ExifTag::SensitivityType(vec![sensitivity_type]));
+    }
+    if beyond_16_bits || recommended_exposure_index.is_some() {
+        metadata.set_tag(ExifTag::RecommendedExposureIndex(vec![
+            recommended_exposure_index.unwrap_or(iso),
+        ]));
+    }
+    if beyond_16_bits {
+        metadata.set_tag(ExifTag::ISOSpeed(vec![iso]));
+    }
+}
+
 /// The most source EXIF an export inherits, so a JPEG's EXIF segment (64 KB) still holds it
 /// with the tags the export adds (upstream `8b43c52f`).
 const MAX_INHERITED_EXIF_BYTES: usize = 48 * 1024;
@@ -1420,10 +1444,20 @@ pub fn collect_export_metadata(
                 metadata.set_tag(ExifTag::FocalLengthIn35mmFormat(vec![f_val.round() as u16]));
             }
         }
-        if let Some(val) = map.get("ISOSpeed").or(map.get("PhotographicSensitivity"))
-            && let Ok(iso) = val.replace('"', "").trim().parse::<u16>()
+        let number = |key: &str| {
+            map.get(key)
+                .map(|value| value.replace('"', "").trim().to_string())
+        };
+        if let Some(iso) = number("ISOSpeed")
+            .or_else(|| number("PhotographicSensitivity"))
+            .and_then(|value| value.parse::<u32>().ok())
         {
-            metadata.set_tag(ExifTag::ISO(vec![iso]));
+            set_iso(
+                &mut metadata,
+                iso,
+                number("SensitivityType").and_then(|value| value.parse().ok()),
+                number("RecommendedExposureIndex").and_then(|value| value.parse().ok()),
+            );
         }
     }
 
@@ -1505,14 +1539,27 @@ pub fn collect_export_metadata(
                 _ => {}
             }
         }
-        if let Some(f) = exif_obj.get_field(exif::Tag::PhotographicSensitivity, exif::In::PRIMARY) {
-            if let Some(val) = f.value.get_uint(0) {
-                metadata.set_tag(ExifTag::ISO(vec![val as u16]));
-            }
-        } else if let Some(f) = exif_obj.get_field(exif::Tag::ISOSpeed, exif::In::PRIMARY)
-            && let Some(val) = f.value.get_uint(0)
+        let iso_value = |tag| {
+            exif_obj
+                .get_field(tag, exif::In::PRIMARY)
+                .and_then(|field| field.value.get_uint(0))
+        };
+        let recommended = iso_value(exif::Tag::RecommendedExposureIndex);
+        // A 16-bit PhotographicSensitivity of 65535 means "65535 or more": ISOSpeed holds it.
+        let iso_speed = iso_value(exif::Tag::ISOSpeed);
+        if let Some(iso) = match iso_value(exif::Tag::PhotographicSensitivity) {
+            Some(capped) if capped >= u32::from(u16::MAX) => iso_speed.or(Some(capped)),
+            Some(iso) => Some(iso),
+            None => iso_speed,
+        }
+        .or(recommended)
         {
-            metadata.set_tag(ExifTag::ISO(vec![val as u16]));
+            set_iso(
+                &mut metadata,
+                iso,
+                iso_value(exif::Tag::SensitivityType).and_then(|value| u16::try_from(value).ok()),
+                recommended,
+            );
         }
         if let Some(f) = exif_obj.get_field(exif::Tag::FocalLengthIn35mmFilm, exif::In::PRIMARY)
             && let Some(val) = f.value.get_uint(0)
@@ -1615,10 +1662,17 @@ pub fn collect_export_metadata(
                 denominator: fl.d,
             }]));
         }
-        if let Some(iso) = exif.iso_speed {
-            metadata.set_tag(ExifTag::ISO(vec![iso as u16]));
-        } else if let Some(iso) = exif.iso_speed_ratings {
-            metadata.set_tag(ExifTag::ISO(vec![iso]));
+        if let Some(iso) = exif
+            .iso_speed
+            .or(exif.iso_speed_ratings.map(u32::from))
+            .or(exif.recommended_exposure_index)
+        {
+            set_iso(
+                &mut metadata,
+                iso,
+                exif.sensitivity_type,
+                exif.recommended_exposure_index,
+            );
         }
         if let Some(ev) = exif.exposure_bias {
             metadata.set_tag(ExifTag::ExposureCompensation(vec![iR64 {
@@ -2224,6 +2278,34 @@ mod tests {
         );
         assert_eq!(file.bytes_at(bytes.len() - 4, 5), None);
         assert_eq!(file.bytes_at(usize::MAX, 2), None);
+    }
+
+    #[test]
+    fn iso_past_65535_is_written_in_full() {
+        let iso_tags = |iso, sensitivity_type, recommended| {
+            let mut metadata = Metadata::new();
+            set_iso(&mut metadata, iso, sensitivity_type, recommended);
+            let read = |tag: ExifTag| match metadata.get_tag(&tag).next() {
+                Some(ExifTag::ISO(v) | ExifTag::SensitivityType(v)) => Some(u32::from(v[0])),
+                Some(ExifTag::ISOSpeed(v) | ExifTag::RecommendedExposureIndex(v)) => Some(v[0]),
+                _ => None,
+            };
+            [
+                read(ExifTag::ISO(vec![])),
+                read(ExifTag::SensitivityType(vec![])),
+                read(ExifTag::RecommendedExposureIndex(vec![])),
+                read(ExifTag::ISOSpeed(vec![])),
+            ]
+        };
+        assert_eq!(
+            iso_tags(102_400, None, None),
+            [Some(65_535), None, Some(102_400), Some(102_400)]
+        );
+        assert_eq!(iso_tags(400, None, None), [Some(400), None, None, None]);
+        assert_eq!(
+            iso_tags(800, Some(2), Some(800)),
+            [Some(800), Some(2), Some(800), None]
+        );
     }
 
     #[test]
