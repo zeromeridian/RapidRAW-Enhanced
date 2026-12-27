@@ -132,7 +132,7 @@ export default function RightPanelSwitcher({
                 )}
                 <span className="relative z-10 flex shrink-0">
                   <Icon size={22} />
-                  {panelsInUse[id] && <ToolbarIndicatorDot isTight />}
+                  {panelsInUse[id] && <ToolbarIndicatorDot isTight isRed />}
                 </span>
               </button>
             ))}

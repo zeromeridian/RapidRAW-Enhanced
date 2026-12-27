@@ -1216,10 +1216,10 @@ details are in `RELEASE_NOTES.MD`.
   moved (double-click follows the photo again), and overlapping glows
   blend their colours by amount. The three colour sliders can be Speed
   Edit sliders.
-- The Masks button in Develop's tool bar carries a small accent dot (the
-  Library filter buttons' "in effect" dot) while the photo has a mask
-  that is on with a part shown. The Orbit Blend Pad and Zone Editor
-  buttons carry the same dot while their tool changes the photo.
+- The Masks button in Develop's tool bar carries a small red dot while
+  the photo has a mask that is on with a part shown. The Orbit Blend Pad
+  and Zone Editor buttons carry the same dot while their tool changes
+  the photo.
 - Mask overlays can be hidden without disabling the selected mask through a
   dedicated Masking-panel control or configurable `O` shortcut. The
   overlay stays visible and follows the drag while range bars, Tolerance,

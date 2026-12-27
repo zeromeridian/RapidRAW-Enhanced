@@ -17,13 +17,18 @@ export const toolbarButtonClass = (isActive = false) =>
 
 /**
  * The small accent dot in a tool button's top-right corner that marks something in effect (a filter, masks);
- * `isTight` sits it closer to the corner of a small button.
+ * `isTight` sits it closer to the corner of a small button; `isRed` colours it red, as Develop's tool
+ * buttons mark a tool that changes the photo (owner, 2026-12-26).
  */
-export function ToolbarIndicatorDot({ isTight = false }: { isTight?: boolean }) {
+export function ToolbarIndicatorDot({ isTight = false, isRed = false }: { isTight?: boolean; isRed?: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className={clsx('absolute h-1.5 w-1.5 rounded-full bg-accent', isTight ? 'right-0.5 top-0.5' : 'right-1 top-1')}
+      className={clsx(
+        'absolute h-1.5 w-1.5 rounded-full',
+        isRed ? 'bg-red-500' : 'bg-accent',
+        isTight ? 'right-0.5 top-0.5' : 'right-1 top-1',
+      )}
     />
   );
 }

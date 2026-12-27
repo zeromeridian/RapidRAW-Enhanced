@@ -5,6 +5,13 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.5-fix-sidecar-upstream-small — 2026-12-26
+
+### Develop
+
+- The dot on the Masks, Orbit Blend Pad and Zone Editor buttons is now
+  red, so a photo these tools change is easier to spot.
+
 ## 2.46.4-fix-sidecar-upstream-small — 2026-12-26
 
 ### Library
