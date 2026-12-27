@@ -132,6 +132,22 @@ const currentZoomPercent = (s: { editor: EditorState }): number => {
   return zoomWidth > 0 && s.editor.displaySize?.width > 0 ? (s.editor.displaySize.width * dpr) / zoomWidth : 1.0;
 };
 
+/**
+ * The mask and AI-edit selections Escape and Delete act on: only while their panel is open, so a
+ * mask still selected from an earlier visit to the Masks panel is never deleted from another panel
+ * (upstream `0b24a152`).
+ */
+const keyboardSelection = (s: { editor: EditorState; ui: { activeRightPanel: Panel | null } }) => {
+  const isMasking = s.ui.activeRightPanel === Panel.Masks;
+  const isAiEditing = s.ui.activeRightPanel === Panel.Ai;
+  return {
+    maskContainerId: isMasking ? s.editor.activeMaskContainerId : null,
+    maskId: isMasking ? s.editor.activeMaskId : null,
+    aiPatchContainerId: isAiEditing ? s.editor.activeAiPatchContainerId : null,
+    aiSubMaskId: isAiEditing ? s.editor.activeAiSubMaskId : null,
+  };
+};
+
 interface KeyboardShortcutsProps {
   sortedImageList: Array<ImageFile>;
   handleBackToLibrary(): void;
@@ -1017,10 +1033,10 @@ export const useKeyboardShortcuts = ({
           else if (s.editor.isStraightenActive) s.editor.setEditor({ isStraightenActive: false });
           else if (s.editor.isGuidedPerspectiveActive) s.editor.setEditor({ isGuidedPerspectiveActive: false });
           else if (s.ui.customEscapeHandler) s.ui.customEscapeHandler();
-          else if (s.editor.activeAiSubMaskId) s.editor.setEditor({ activeAiSubMaskId: null });
-          else if (s.editor.activeAiPatchContainerId) s.editor.setEditor({ activeAiPatchContainerId: null });
-          else if (s.editor.activeMaskId) s.editor.setEditor({ activeMaskId: null });
-          else if (s.editor.activeMaskContainerId) s.editor.setEditor({ activeMaskContainerId: null });
+          else if (keyboardSelection(s).aiSubMaskId) s.editor.setEditor({ activeAiSubMaskId: null });
+          else if (keyboardSelection(s).aiPatchContainerId) s.editor.setEditor({ activeAiPatchContainerId: null });
+          else if (keyboardSelection(s).maskId) s.editor.setEditor({ activeMaskId: null });
+          else if (keyboardSelection(s).maskContainerId) s.editor.setEditor({ activeMaskContainerId: null });
           else if (s.ui.activeRightPanel === Panel.Crop) cancelCrop();
           else if (s.ui.isFullScreen) handleToggleFullScreen();
           else if (s.editor.selectedImage) handleBackToLibrary();
@@ -1042,21 +1058,23 @@ export const useKeyboardShortcuts = ({
       {
         match: (e: KeyboardEvent, s: any) => {
           const isDeleteKey = s.settings.osPlatform === 'macos' ? e.code === 'Backspace' : e.code === 'Delete';
-          return isDeleteKey && (!!s.editor.activeMaskContainerId || !!s.editor.activeAiPatchContainerId);
+          const { maskContainerId, aiPatchContainerId } = keyboardSelection(s);
+          return isDeleteKey && (!!maskContainerId || !!aiPatchContainerId);
         },
         execute: (e: KeyboardEvent, s: any) => {
           e.preventDefault();
+          const { maskContainerId, aiPatchContainerId } = keyboardSelection(s);
           // setAdjustments records the deletion in the undo history.
-          if (s.editor.activeMaskContainerId) {
+          if (maskContainerId) {
             setAdjustments((prev) => ({
               ...prev,
-              masks: prev.masks.filter((c) => c.id !== s.editor.activeMaskContainerId),
+              masks: prev.masks.filter((c) => c.id !== maskContainerId),
             }));
             s.editor.setEditor({ activeMaskContainerId: null, activeMaskId: null });
-          } else if (s.editor.activeAiPatchContainerId) {
+          } else if (aiPatchContainerId) {
             setAdjustments((prev) => ({
               ...prev,
-              aiPatches: prev.aiPatches.filter((c) => c.id !== s.editor.activeAiPatchContainerId),
+              aiPatches: prev.aiPatches.filter((c) => c.id !== aiPatchContainerId),
             }));
             s.editor.setEditor({ activeAiPatchContainerId: null, activeAiSubMaskId: null });
           }

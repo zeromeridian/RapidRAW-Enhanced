@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.9-fix-sidecar-upstream-small — 2026-12-27
+
+### Develop
+
+- Delete (Backspace on macOS) no longer removes a mask or an AI edit
+  that was selected earlier while another panel is open; it acts on
+  masks only in the Masks panel and on AI edits only in the AI panel.
+  Escape no longer spends a press clearing such a hidden selection.
+
 ## 2.46.8-fix-sidecar-upstream-small — 2026-12-27
 
 ### Library
