@@ -141,7 +141,7 @@ fn upsample_add(dst: &mut [f32], src: &[f32], width: usize, height: usize) {
         });
 }
 
-fn luma(p: &[f32]) -> f32 {
+pub(crate) fn luma(p: &[f32]) -> f32 {
     0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
 }
 

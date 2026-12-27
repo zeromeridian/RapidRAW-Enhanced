@@ -77,3 +77,22 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     await save;
   },
 }));
+
+/** Sections open before the user toggles any: the folder tree's Current Folder. */
+export const DEFAULT_OPEN_SECTIONS = ['current'];
+
+/** The sections (folder tree, Metadata panel) open across sessions, `openTreeSections`. */
+export const useOpenSections = () => useSettingsStore((s) => s.appSettings?.openTreeSections) ?? DEFAULT_OPEN_SECTIONS;
+
+/** Opens `section` if it is closed and closes it if it is open, remembered in the settings. */
+export const toggleOpenSection = (section: string) => {
+  const { appSettings, handleSettingsChange } = useSettingsStore.getState();
+  if (!appSettings) return;
+  const openSections = appSettings.openTreeSections ?? DEFAULT_OPEN_SECTIONS;
+  void handleSettingsChange({
+    ...appSettings,
+    openTreeSections: openSections.includes(section)
+      ? openSections.filter((open) => open !== section)
+      : [...openSections, section],
+  });
+};

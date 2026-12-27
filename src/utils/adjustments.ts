@@ -1900,6 +1900,13 @@ export const aiDepthMaskRangeAround = (depth: number) => {
   return { minDepth: min, maxDepth: max, minFade, maxFade };
 };
 
+/**
+ * Radius in photo pixels of the circle a Colour or Luminance mask pick averages, stored in the
+ * mask as `pickRadius` so the pick renders the same everywhere (upstream `72db9e0d`). Picks
+ * made before it read one pixel.
+ */
+export const MASK_PICK_RADIUS = 8;
+
 /** A Luminance mask range centred on a picked tone. */
 export const luminanceMaskRangeAround = (luminance: number) => {
   const { min, max, minFade, maxFade } = rangeAround(luminance, 10, 15);

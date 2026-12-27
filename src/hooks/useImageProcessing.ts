@@ -433,12 +433,7 @@ export function useImageProcessing(
 
   useEffect(() => {
     if (selectedImage?.isReady && displaySize.width > 0 && !isSliderDragging) {
-      let baseRes = calculateTargetRes();
-      if (originalSize.width > 0 && originalSize.height > 0) {
-        const maxRes = Math.max(originalSize.width, originalSize.height);
-        if (baseRes > maxRes) baseRes = maxRes;
-      }
-      const finalRes = Math.round(baseRes);
+      const finalRes = calculateTargetRes();
 
       if (finalRes > currentResRef.current) {
         requestHiFiZoom(adjustments, finalRes);
@@ -455,7 +450,6 @@ export function useImageProcessing(
     selectedImage?.isReady,
     isSliderDragging,
     requestHiFiZoom,
-    originalSize,
   ]);
 
   useEffect(() => {

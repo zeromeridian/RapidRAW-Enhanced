@@ -39,7 +39,7 @@ import { TEXT_COLOR_KEYS, TextColors, TextVariants, TextWeights } from '../../ty
 import { useShallow } from 'zustand/react/shallow';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { usePublishStore } from '../../store/usePublishStore';
-import { useSettingsStore } from '../../store/useSettingsStore';
+import { toggleOpenSection, useOpenSections, useSettingsStore } from '../../store/useSettingsStore';
 import { AlbumItem, Invokes, FolderTreeSort, SortDirection } from '../ui/AppProperties';
 import PublishDestinationIcon from '../ui/PublishDestinationIcon';
 import { toast } from 'react-toastify';
@@ -896,7 +896,7 @@ export default function FolderTree({
   const [isHovering, setIsHovering] = useState(false);
   const [isSortMenuOpen, setIsSortMenuOpen] = useState(false);
   const pinnedFolders = appSettings?.pinnedFolders || [];
-  const openSections = appSettings?.openTreeSections ?? ['current'];
+  const openSections = useOpenSections();
   // Shown while the sidebar is hovered, or all the time when the user asks for it (Plan item 106).
   const areImageCountsShown =
     !!appSettings?.enableFolderImageCounts && (isHovering || !!appSettings?.alwaysShowFolderImageCounts);
@@ -913,15 +913,6 @@ export default function FolderTree({
     void refreshPreviousImport();
     void refreshDuplicateResult();
   }, []);
-
-  const toggleSection = (section: string) => {
-    if (appSettings) {
-      const isOpen = openSections.includes(section);
-      const newSections = isOpen ? openSections.filter((s) => s !== section) : [...openSections, section];
-
-      handleSettingsChange({ ...appSettings, openTreeSections: newSections });
-    }
-  };
 
   const handleEmptyAreaContextMenu = (e: any) => {
     if (e.target === e.currentTarget) {
@@ -1224,7 +1215,7 @@ export default function FolderTree({
                     <SectionHeader
                       title={t('library.folders.sections.pinned')}
                       isOpen={isPinnedOpen}
-                      onToggle={() => toggleSection('pinned')}
+                      onToggle={() => toggleOpenSection('pinned')}
                     />
                   </div>
                   <AnimatePresence initial={false}>
@@ -1288,7 +1279,7 @@ export default function FolderTree({
                     <SectionHeader
                       title={t('library.folders.sections.albums')}
                       isOpen={isAlbumsOpen}
-                      onToggle={() => toggleSection('albums')}
+                      onToggle={() => toggleOpenSection('albums')}
                       addAction={{
                         tooltip: t('library.folders.tooltips.newAlbum'),
                         onClick: (event) => onAlbumContextMenu(event, null),
@@ -1378,7 +1369,7 @@ export default function FolderTree({
                     <SectionHeader
                       title={t('library.folders.sections.folders')}
                       isOpen={isCurrentOpen}
-                      onToggle={() => toggleSection('current')}
+                      onToggle={() => toggleOpenSection('current')}
                     />
                   </div>
                   <AnimatePresence initial={false}>

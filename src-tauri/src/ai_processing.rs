@@ -656,20 +656,25 @@ pub fn gpu_acceleration_enabled(app_handle: &tauri::AppHandle) -> bool {
             .unwrap_or(true)
 }
 
+/// The error of a model run whose output holds NaN or infinite values.
+const INVALID_AI_OUTPUT: &str = "The AI model returned invalid values";
+
 /// Marks GPU inference as failed so every session is rebuilt on the CPU.
 pub fn gpu_inference<T>(result: ort::Result<T>) -> Result<T> {
     result.map_err(|e| {
-        if GPU_STATUS
-            .compare_exchange(GPU_ACTIVE, GPU_FAILED, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-        {
-            log::warn!(
-                "GPU inference failed, using the CPU for AI models from now on: {}",
-                e
-            );
-        }
+        mark_gpu_failed(&e);
         e.into()
     })
+}
+
+/// After a GPU run fails (`reason`), later sessions are built on the CPU.
+fn mark_gpu_failed(reason: &dyn std::fmt::Display) {
+    if GPU_STATUS
+        .compare_exchange(GPU_ACTIVE, GPU_FAILED, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+    {
+        log::warn!("GPU inference failed, using the CPU for AI models from now on: {reason}");
+    }
 }
 
 pub fn reset_ai_sessions(ai_state_mutex: &Mutex<Option<AiState>>) {
@@ -852,6 +857,14 @@ fn box_filter_opt(
     transpose(temp1, temp2, w, h);
     box_filter_horiz(temp2, temp1, h, r);
     transpose(temp1, dest, h, w);
+}
+
+/// The mean of each `(2 * radius + 1)`-square box of `plane`, clipped at the edges.
+fn box_mean(plane: &[f32], w: usize, h: usize, radius: usize) -> Vec<f32> {
+    let mut out = vec![0.0f32; plane.len()];
+    let (mut a, mut b) = (vec![0.0f32; plane.len()], vec![0.0f32; plane.len()]);
+    box_filter_opt(plane, &mut out, &mut a, &mut b, w, h, radius);
+    out
 }
 
 pub fn fast_guided_filter(
@@ -1590,12 +1603,20 @@ fn run_tiled(
                     let t_input = Tensor::from_array(crop)?;
                     let mut sess = session.lock().unwrap();
                     let outputs = gpu_inference(sess.run(ort::inputs![t_input]))?;
-                    outputs[0]
+                    let tile = outputs[0]
                         .try_extract_array::<f32>()?
                         .as_standard_layout()
                         .into_owned()
                         .into_dimensionality::<ndarray::Ix4>()
-                        .map_err(|e| anyhow::anyhow!("Unexpected output shape: {}", e))
+                        .map_err(|e| anyhow::anyhow!("Unexpected output shape: {}", e))?;
+                    // A GPU that returns NaN (seen on some drivers) fails the run instead
+                    // of leaving black holes in the photo and the AI cache (upstream
+                    // `8eba7260`); later runs use the CPU.
+                    if tile.iter().any(|v| !v.is_finite()) {
+                        mark_gpu_failed(&INVALID_AI_OUTPUT);
+                        anyhow::bail!(INVALID_AI_OUTPUT);
+                    }
+                    Ok(tile)
                 })();
                 let failed = tile.is_err();
                 if sender.send(tile).is_err() || failed {
@@ -1698,6 +1719,41 @@ pub fn run_ai_upscale(
     )
 }
 
+/// Box radius of the chroma smoothing in LaMa's output, in inference pixels.
+const LAMA_CHROMA_RADIUS: usize = 4;
+/// Regularisation of the chroma smoothing: how much luma variance a box needs before its
+/// colour follows the luma detail instead of being averaged.
+const LAMA_CHROMA_EPSILON: f32 = 3e-4;
+
+/// Removes the colour noise LaMa leaves in erased areas: each channel's chroma (channel minus
+/// luma) is guided-filtered with the luma as guide, so colour follows real edges and tone
+/// while the speckle averages out; the luma itself is kept (upstream `4a02628a`).
+fn smooth_lama_chroma(image: &mut [[f32; 3]], w: usize, h: usize) {
+    let mean = |value: &dyn Fn(usize) -> f32| {
+        let plane: Vec<f32> = (0..w * h).map(value).collect();
+        box_mean(&plane, w, h, LAMA_CHROMA_RADIUS)
+    };
+    let luma: Vec<f32> = image.iter().map(|p| crate::ai_upscale::luma(p)).collect();
+    let mean_luma = mean(&|i| luma[i]);
+    let mean_square = mean(&|i| luma[i] * luma[i]);
+    for c in 0..3 {
+        let mean_chroma = mean(&|i| image[i][c] - luma[i]);
+        let mean_product = mean(&|i| (image[i][c] - luma[i]) * luma[i]);
+        let slope: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let covariance = mean_product[i] - mean_chroma[i] * mean_luma[i];
+                let variance = mean_square[i] - mean_luma[i] * mean_luma[i];
+                covariance / (variance + LAMA_CHROMA_EPSILON)
+            })
+            .collect();
+        let offset = mean(&|i| mean_chroma[i] - slope[i] * mean_luma[i]);
+        let slope = mean(&|i| slope[i]);
+        for (i, p) in image.iter_mut().enumerate() {
+            p[c] = luma[i] + slope[i] * luma[i] + offset[i];
+        }
+    }
+}
+
 pub fn run_lama_inpainting(
     image: &DynamicImage,
     mask: &GrayImage,
@@ -1795,14 +1851,19 @@ pub fn run_lama_inpainting(
         outputs[0].try_extract_array::<f32>()?.to_owned()
     };
 
+    let (iw, ih) = (fw as usize, fh as usize);
+    let mut inpainted: Vec<[f32; 3]> = (0..iw * ih)
+        .map(|i| {
+            let (x, y) = (i % iw, i / iw);
+            [0, 1, 2].map(|c| (output_tensor[[0, c, y, x]] / 255.0).clamp(0.0, 1.0))
+        })
+        .collect();
+    smooth_lama_chroma(&mut inpainted, iw, ih);
+
     let mut result_inf = RgbaImage::new(fw, fh);
-    for y in 0..fh {
-        for x in 0..fw {
-            let r = output_tensor[[0, 0, y as usize, x as usize]].clamp(0.0, 255.0) as u8;
-            let g = output_tensor[[0, 1, y as usize, x as usize]].clamp(0.0, 255.0) as u8;
-            let b = output_tensor[[0, 2, y as usize, x as usize]].clamp(0.0, 255.0) as u8;
-            result_inf.put_pixel(x, y, Rgba([r, g, b, 255]));
-        }
+    for (pixel, rgb) in result_inf.pixels_mut().zip(&inpainted) {
+        let [r, g, b] = rgb.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
+        *pixel = Rgba([r, g, b, 255]);
     }
 
     let result_crop = if needs_downscale {
@@ -3134,9 +3195,32 @@ mod tests {
     use super::{
         ESAM3_SKY_SCORE_THRESHOLD, ESAM3_TEXT_SCORE_THRESHOLD, clip_mask_to_box,
         fit_foreground_to_photo, hold_to_outline, sam_close_up_region, select_esam3_queries,
-        sliding_min_max, snap_depth_edges, window_min_max,
+        sliding_min_max, smooth_lama_chroma, snap_depth_edges, window_min_max,
     };
     use image::{DynamicImage, GrayImage, RgbImage};
+
+    #[test]
+    fn lama_chroma_noise_averages_out_while_luma_stays() {
+        // Mid grey with a red/cyan speckle that leaves the luma unchanged, as LaMa's colour
+        // noise does in a flat erased area.
+        let (w, h) = (32, 32);
+        let mut image: Vec<[f32; 3]> = (0..w * h)
+            .map(|i| {
+                let d = if (i * 7919) % 3 == 0 { 0.08 } else { -0.04 };
+                let r = 0.5 + d;
+                let gb = 0.5 - d * 0.2126 / (0.7152 + 0.0722);
+                [r, gb, gb]
+            })
+            .collect();
+        let luma_before: Vec<f32> = image.iter().map(|p| crate::ai_upscale::luma(p)).collect();
+        smooth_lama_chroma(&mut image, w, h);
+        let centre = image[(h / 2) * w + w / 2];
+        let spread = centre.iter().fold(0.0f32, |m, v| m.max((v - 0.5).abs()));
+        assert!(spread < 0.01, "colour noise left: {centre:?}");
+        for (p, before) in image.iter().zip(&luma_before) {
+            assert!((crate::ai_upscale::luma(p) - before).abs() < 1e-3);
+        }
+    }
 
     #[test]
     fn foreground_mask_snaps_to_a_hard_photo_edge_and_stays_solid_inside() {

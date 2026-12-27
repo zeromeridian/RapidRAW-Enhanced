@@ -104,8 +104,9 @@ const PLACEHOLDER_PATCH: AiPatch = {
 };
 
 const SUB_MASK_CONFIG: any = {
+  // Hard-edged at first, so the overlay shows exactly the area that gets filled (upstream `c50872f3`).
   [Mask.Radial]: {
-    parameters: [{ key: 'feather', min: 0, max: 100, step: 1, multiplier: 100, defaultValue: 50 }],
+    parameters: [{ key: 'feather', min: 0, max: 100, step: 1, multiplier: 100, defaultValue: 0 }],
   },
   [Mask.Brush]: { showBrushTools: true },
   [Mask.Clone]: { showBrushTools: true },

@@ -31,7 +31,7 @@ import { TextColors, TextVariants, TextWeights } from '../../../types/typography
 import { IconAperture, IconShutter, IconIso, IconFocalLength, IconLens, IconCamera } from '../editor/ExifIcons';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { useLibraryStore } from '../../../store/useLibraryStore';
-import { useSettingsStore } from '../../../store/useSettingsStore';
+import { toggleOpenSection, useOpenSections, useSettingsStore } from '../../../store/useSettingsStore';
 import { useProcessStore } from '../../../store/useProcessStore';
 import { useLibraryActions } from '../../../hooks/useLibraryActions';
 import { useColorLabels } from '../../../hooks/useColorLabels';
@@ -390,6 +390,10 @@ const KEY_CAMERA_SETTINGS_MAP: CameraSettings = {
   },
 };
 
+// The panel's cards in `openTreeSections`, so the ones left open stay open (upstream `5db5e720`).
+const ORGANIZATION_SECTION = 'metadata-organization';
+const iptcSection = (group: IptcGroup) => `metadata-iptc-${group}`;
+
 // The photo whose metadata is shown; a Library photo has no loaded preview, so its thumbnail is optional.
 type MetadataImage = Pick<SelectedImage, 'exif' | 'height' | 'path' | 'width'> & { thumbnailUrl?: string };
 
@@ -399,8 +403,7 @@ interface MetadataPanelProps {
 
 export default function MetadataPanel({ onClose }: MetadataPanelProps) {
   const { t } = useTranslation();
-  const [isOrganizationExpanded, setIsOrganizationExpanded] = useState(false);
-  const [expandedIptcGroups, setExpandedIptcGroups] = useState<ReadonlySet<IptcGroup>>(new Set());
+  const openSections = useOpenSections();
   const [tagInputValue, setTagInputValue] = useState('');
   const [isTagInputFocused, setIsTagInputFocused] = useState(false);
   const editorImage = useEditorStore((s) => s.selectedImage);
@@ -723,14 +726,8 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
                       key={group}
                       icon={<GroupIcon size={16} />}
                       title={t(`editor.metadata.iptc.groups.${group}`)}
-                      isExpanded={expandedIptcGroups.has(group)}
-                      onToggle={() =>
-                        setExpandedIptcGroups((expanded) => {
-                          const next = new Set(expanded);
-                          if (!next.delete(group)) next.add(group);
-                          return next;
-                        })
-                      }
+                      isExpanded={openSections.includes(iptcSection(group))}
+                      onToggle={() => toggleOpenSection(iptcSection(group))}
                       bodyClassName="px-2 pb-3 gap-0.5"
                     >
                       {fields.map((field) => {
@@ -762,8 +759,8 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
               <MetadataCard
                 icon={<Tag size={16} />}
                 title={t('editor.metadata.organization.ratingLabels')}
-                isExpanded={isOrganizationExpanded}
-                onToggle={() => setIsOrganizationExpanded(!isOrganizationExpanded)}
+                isExpanded={openSections.includes(ORGANIZATION_SECTION)}
+                onToggle={() => toggleOpenSection(ORGANIZATION_SECTION)}
                 bodyClassName="px-4 compact:px-3 pb-4 compact:pb-2.5 gap-4 compact:gap-2"
               >
                 <div>

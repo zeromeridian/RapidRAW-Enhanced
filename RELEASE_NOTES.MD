@@ -5,6 +5,31 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.13-fix-sidecar-upstream-small — 2026-12-27
+
+### Develop
+
+- Zooming out of a photo stays clean: the preview averages the pixels
+  it shrinks instead of skipping them, so fine detail no longer
+  shimmers or looks jagged.
+- With Super Resolution on, zooming in now shows the full enlarged
+  detail instead of stopping at the photo's original size.
+- A new Colour or Luminance mask pick reads the average of a small
+  area around the click instead of one pixel, so picks on noisy
+  high-ISO photos select what you see. Masks picked before keep
+  their selection.
+- AI Erase leaves no coloured speckle in the filled area.
+- New Radial masks in the AI panel start with a hard edge, so the
+  overlay shows exactly the area that gets filled.
+- An AI task whose GPU returns broken values now stops with an error
+  instead of leaving black holes in the photo, and later AI tasks
+  run on the CPU.
+
+### Library
+
+- The Metadata panel remembers which cards (IPTC groups, Rating &
+  Labels) you left open.
+
 ## 2.46.12-fix-sidecar-upstream-small — 2026-12-27
 
 ### Develop

@@ -16,6 +16,7 @@ import {
   RelightRemoveLine,
   aiDepthMaskRangeAround,
   luminanceMaskRangeAround,
+  MASK_PICK_RADIUS,
 } from '../../../utils/adjustments';
 import { favoriteKey } from '../../../utils/adjustmentControls';
 import { sampleDepthMap } from '../../ui/depthScope/DepthScope';
@@ -1322,6 +1323,8 @@ const ImageCanvas = memo(
     const isDrawing = useRef(false);
     const drawingStageRef = useRef<any>(null);
     const dragStartPointer = useRef<Coord | null>(null);
+    /** Counts Colour/Luminance picks, so only the latest pick's sampled tone is applied. */
+    const maskPickRef = useRef(0);
     const lastBrushPoint = useRef<Coord | null>(null);
     const currentLine = useRef<DrawnLine | null>(null);
     const previewBoxRef = useRef<{ start: Coord; end: Coord } | null>(null);
@@ -2149,8 +2152,10 @@ const ImageCanvas = memo(
           newParams.flipHorizontal = adjustments.flipHorizontal || false;
           newParams.flipVertical = adjustments.flipVertical || false;
           newParams.orientationSteps = adjustments.orientationSteps || 0;
+          newParams.pickRadius = MASK_PICK_RADIUS;
           delete newParams.isInitialDraw;
 
+          const pick = ++maskPickRef.current;
           if (activeSubMask.type !== Mask.Luminance) {
             updateSubMask(activeId, { parameters: newParams });
             return;
@@ -2162,12 +2167,15 @@ const ImageCanvas = memo(
             jsAdjustments: stripSentMaskData(adjustments, patchesSentToBackend),
             x,
             y,
+            pickRadius: MASK_PICK_RADIUS,
           })
             .catch((err) => {
               console.error('Failed to sample the luminance at the pick:', err);
               return null;
             })
             .then((luminance) => {
+              // A later pick on the photo wins over this one if it answers first.
+              if (pick !== maskPickRef.current) return;
               updateSubMask(activeId, {
                 parameters: luminance === null ? newParams : { ...newParams, ...luminanceMaskRangeAround(luminance) },
               });

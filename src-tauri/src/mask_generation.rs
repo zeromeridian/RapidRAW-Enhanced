@@ -96,10 +96,11 @@ impl MaskPhoto {
         Self { image, scale: 1.0 }
     }
 
-    /// The pixel at `x`, `y` in the original photo's pixels, or `None` outside it.
-    fn pixel_at(&self, x: f64, y: f64) -> Option<Rgba<u8>> {
+    /// The colour a pick at `x`, `y` reads (`source_area_mean`), all in the original photo's
+    /// pixels, or `None` outside it.
+    fn pick_at(&self, x: f64, y: f64, radius: f64) -> Option<[f32; 3]> {
         let scale = f64::from(self.scale);
-        source_pixel_at(&self.image, x * scale, y * scale)
+        source_area_mean(&self.image, x * scale, y * scale, radius * scale)
     }
 }
 
@@ -512,6 +513,11 @@ struct ParametricMaskParameters {
     flip_vertical: bool,
     #[serde(default)]
     orientation_steps: u8,
+    /// Radius in the original photo's pixels of the circle whose mean colour the pick reads.
+    /// Picks made before `2.46.13` have none and read the single pixel, so they render as
+    /// before.
+    #[serde(default)]
+    pick_radius: f64,
 }
 
 fn default_tolerance() -> f32 {
@@ -530,6 +536,7 @@ impl Default for ParametricMaskParameters {
             flip_horizontal: false,
             flip_vertical: false,
             orientation_steps: 0,
+            pick_radius: 0.0,
         }
     }
 }
@@ -549,14 +556,39 @@ struct LuminanceRangeParameters {
 
 /// Rec. 601 luma of a source pixel in 0–255, the tone a Luminance mask selects by.
 fn pixel_luma(pixel: Rgba<u8>) -> f32 {
-    0.299 * pixel[0] as f32 + 0.587 * pixel[1] as f32 + 0.114 * pixel[2] as f32
+    rgb_luma([pixel[0], pixel[1], pixel[2]].map(f32::from))
 }
 
-fn source_pixel_at(warped: &DynamicImage, x: f64, y: f64) -> Option<Rgba<u8>> {
-    let (x, y) = (x.round() as i64, y.round() as i64);
+fn rgb_luma([r, g, b]: [f32; 3]) -> f32 {
+    0.299 * r + 0.587 * g + 0.114 * b
+}
+
+/// The mean colour (0–255) of the pixels within `radius` of `x`, `y`, clipped at the photo's
+/// edges, or `None` when the point is outside it. A radius below 1 reads the one pixel, so a
+/// pick on a noisy photo with a radius averages the noise out (upstream `72db9e0d`).
+fn source_area_mean(warped: &DynamicImage, x: f64, y: f64, radius: f64) -> Option<[f32; 3]> {
+    let (cx, cy) = (x.round() as i64, y.round() as i64);
     let (width, height) = warped.dimensions();
-    (x >= 0 && y >= 0 && x < width as i64 && y < height as i64)
-        .then(|| warped.get_pixel(x as u32, y as u32))
+    let (w, h) = (i64::from(width), i64::from(height));
+    if cx < 0 || cy < 0 || cx >= w || cy >= h {
+        return None;
+    }
+    let r = radius.max(0.0).floor() as i64;
+    let mut sum = [0u64; 3];
+    let mut count = 0u64;
+    for py in (cy - r).max(0)..=(cy + r).min(h - 1) {
+        for px in (cx - r).max(0)..=(cx + r).min(w - 1) {
+            if (px - cx).pow(2) + (py - cy).pow(2) > r * r {
+                continue;
+            }
+            let pixel = warped.get_pixel(px as u32, py as u32);
+            for (total, value) in sum.iter_mut().zip(pixel.0) {
+                *total += u64::from(value);
+            }
+            count += 1;
+        }
+    }
+    Some(sum.map(|total| total as f32 / count as f32))
 }
 
 /// Grows (`pick` = `max`) or shrinks (`min`) a mask: each pixel takes the `pick` of the
@@ -1398,10 +1430,8 @@ fn generate_color_bitmap(
     let (full_w, full_h) = warped.dimensions();
     let scale = scale / photo.scale;
 
-    let ref_pixel = photo.pixel_at(params.target_x, params.target_y)?;
-    let ref_r = ref_pixel[0] as f32;
-    let ref_g = ref_pixel[1] as f32;
-    let ref_b = ref_pixel[2] as f32;
+    let [ref_r, ref_g, ref_b] =
+        photo.pick_at(params.target_x, params.target_y, params.pick_radius)?;
 
     let mut mask = GrayImage::new(width, height);
 
@@ -1508,7 +1538,8 @@ fn generate_luminance_bitmap(
             )
         }),
         None => {
-            let ref_luma = pixel_luma(photo.pixel_at(params.target_x, params.target_y)?);
+            let ref_luma =
+                rgb_luma(photo.pick_at(params.target_x, params.target_y, params.pick_radius)?);
             let tolerance_val = (params.tolerance * 2.55).max(1.0);
             Box::new(move |luma| {
                 let dist = (luma - ref_luma).abs();
@@ -1784,20 +1815,21 @@ pub async fn generate_mask_overlay(
     .await
 }
 
-/// The tone a Luminance mask reads at a picked point (`x`, `y` as in its `targetX`/`targetY`),
-/// in percent, or `None` outside the photo.
+/// The tone a Luminance mask reads at a picked point (`x`, `y`, `pick_radius` as in its
+/// `targetX`, `targetY`, `pickRadius`), in percent, or `None` outside the photo.
 #[tauri::command]
 pub async fn sample_mask_luminance(
     mut js_adjustments: serde_json::Value,
     x: f64,
     y: f64,
+    pick_radius: f64,
     app_handle: tauri::AppHandle,
 ) -> Result<Option<f32>, String> {
     crate::blocking_command::run_blocking(move || {
         let state = app_handle.state::<AppState>();
         crate::adjustment_utils::hydrate_adjustments(&state, &mut js_adjustments);
         let warped = get_cached_full_warped_image(&state, &js_adjustments)?;
-        Ok(source_pixel_at(&warped, x, y).map(|pixel| pixel_luma(pixel) / 2.55))
+        Ok(source_area_mean(&warped, x, y, pick_radius).map(|rgb| rgb_luma(rgb) / 2.55))
     })
     .await
 }
@@ -2128,13 +2160,32 @@ mod tests {
         ai_depth_mask_weight, apply_grow_and_feather, box_blur_mask, brush_stroke_value,
         gaussian_blur_mask, generate_ai_sky_bitmap, generate_brush_bitmap, generate_color_bitmap,
         generate_linear_bitmap, generate_luminance_bitmap, generate_mask_bitmap,
-        generate_radial_bitmap, grayscale_square_filter, mask_cache_key, sub_mask_cache_key,
+        generate_radial_bitmap, grayscale_square_filter, mask_cache_key, source_area_mean,
+        sub_mask_cache_key,
     };
     use crate::ai_processing::AiDepthMaskParameters;
     use image::{DynamicImage, GrayImage, Luma, RgbImage};
     use serde_json::{Value, json};
     use std::f32::consts::PI;
     use std::sync::Arc;
+
+    #[test]
+    fn a_pick_with_a_radius_averages_the_noise_and_an_old_pick_reads_one_pixel() {
+        // Grey 100 with one bright speck at (20, 20), as on a noisy high-ISO photo.
+        let photo = DynamicImage::ImageRgb8(RgbImage::from_fn(40, 40, |x, y| {
+            image::Rgb(if (x, y) == (20, 20) {
+                [255; 3]
+            } else {
+                [100; 3]
+            })
+        }));
+        assert_eq!(source_area_mean(&photo, 20.0, 20.0, 0.0), Some([255.0; 3]));
+        let [r, ..] = source_area_mean(&photo, 20.0, 20.0, 8.0).unwrap();
+        assert!((100.0..102.0).contains(&r), "speck dominates the pick: {r}");
+        // Clipped at the corner, still the mean; outside the photo nothing.
+        assert_eq!(source_area_mean(&photo, 0.0, 0.0, 8.0), Some([100.0; 3]));
+        assert_eq!(source_area_mean(&photo, -1.0, 5.0, 8.0), None);
+    }
 
     #[test]
     fn brush_flow_builds_up_to_density_like_lightroom() {
