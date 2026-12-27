@@ -25,6 +25,9 @@ pub enum TiffSamples {
 const TAG_EXIF_IFD: u16 = 0x8769;
 const TAG_GPS_IFD: u16 = 0x8825;
 
+/// Tags that describe the source file rather than the photo, so no export copies them: image
+/// layout and strips, thumbnails, XMP, the Photoshop, ICC and layer data (0x8649, 0x8773,
+/// 0x935C, upstream `8b43c52f`), the sub-IFD pointers and the maker notes.
 pub fn is_structural_tag(tag: u16) -> bool {
     matches!(
         tag,
@@ -56,8 +59,11 @@ pub fn is_structural_tag(tag: u16) -> bool {
             | 0x0153
             | 0x0201
             | 0x0202
+            | 0x8649
             | 0x8769
+            | 0x8773
             | 0x8825
+            | 0x935C
             | 0xA005
             | 0x927C
     )

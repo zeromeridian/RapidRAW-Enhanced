@@ -1268,9 +1268,42 @@ fn user_comment_bytes(cached: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// The most source EXIF an export inherits, so a JPEG's EXIF segment (64 KB) still holds it
+/// with the tags the export adds (upstream `8b43c52f`).
+const MAX_INHERITED_EXIF_BYTES: usize = 48 * 1024;
+
+/// The part of a source's EXIF an export inherits: the main image's writable tags (IFD0,
+/// Exif, GPS, Interop), never what describes the source file (`is_structural_tag`: strips,
+/// ICC, Photoshop and layer data of a TIFF, maker notes), in tag order until
+/// `MAX_INHERITED_EXIF_BYTES` are taken. `None` when no tag is left.
+fn inheritable_exif(source: &Metadata) -> Option<Metadata> {
+    let mut metadata = Metadata::new();
+    let mut copied_any = false;
+    let mut remaining_bytes = MAX_INHERITED_EXIF_BYTES;
+    let tags = source
+        .get_ifds()
+        .iter()
+        .filter(|ifd| ifd.get_generic_ifd_nr() == 0)
+        .flat_map(|ifd| ifd.get_tags());
+    for tag in tags {
+        let tag_bytes = tag.value_as_u8_vec(&source.get_endian()).len();
+        if !tag.is_writable()
+            || crate::tiff_metadata::is_structural_tag(tag.as_u16())
+            || tag_bytes > remaining_bytes
+        {
+            continue;
+        }
+        remaining_bytes -= tag_bytes;
+        metadata.set_tag(tag.clone());
+        copied_any = true;
+    }
+    copied_any.then_some(metadata)
+}
+
 /// The EXIF an exported or converted image carries: with `inherit_all_exif` the source's
-/// complete EXIF (for a TIFF output only from a non-RAW source, so no RAW- or DNG-only tags
-/// reach it), otherwise the supported fields from the sidecar, the RAW decoder or the file.
+/// EXIF as `inheritable_exif` keeps it (for a TIFF output only from a non-RAW source, so no
+/// RAW- or DNG-only tags reach it), otherwise the supported fields from the sidecar, the RAW
+/// decoder or the file.
 /// GPS is left out with `strip_gps`. `None` when the source file is gone.
 pub fn collect_export_metadata(
     original_path_str: &str,
@@ -1286,7 +1319,10 @@ pub fn collect_export_metadata(
     let copy_all = inherit_all_exif && !(is_tiff_output && is_raw_file(original_path_str));
     let (mut metadata, mut source_read_success) = if copy_all {
         match Metadata::new_from_path(original_path) {
-            Ok(metadata) => (metadata, true),
+            Ok(source) => match inheritable_exif(&source) {
+                Some(metadata) => (metadata, true),
+                None => (Metadata::new(), false),
+            },
             Err(error) => {
                 log::warn!(
                     "Could not inherit complete EXIF from '{}': {}. Falling back to supported metadata fields.",
@@ -2188,6 +2224,37 @@ mod tests {
         );
         assert_eq!(file.bytes_at(bytes.len() - 4, 5), None);
         assert_eq!(file.bytes_at(usize::MAX, 2), None);
+    }
+
+    #[test]
+    fn exports_inherit_no_source_file_data_and_at_most_the_exif_limit() {
+        let undef = |len: usize, tag: u16, group: ExifTagGroup| {
+            ExifTag::UnknownUNDEF(vec![1; len], tag, group)
+        };
+        let mut source = Metadata::new();
+        source.set_tag(ExifTag::Make("Test Camera Co.".to_string()));
+        source.set_tag(undef(300_000, 0x935C, ExifTagGroup::GENERIC));
+        source.set_tag(undef(20_000, 0x8649, ExifTagGroup::GENERIC));
+        source.set_tag(undef(3_000, 0x8773, ExifTagGroup::GENERIC));
+        source.set_tag(undef(40_000, 0x9286, ExifTagGroup::EXIF));
+        source.set_tag(undef(10_000, 0xA420, ExifTagGroup::EXIF));
+        source.set_tag(ExifTag::Software("Editor".to_string()));
+
+        let inherited = inheritable_exif(&source).unwrap();
+        let tags: Vec<u16> = inherited
+            .get_ifds()
+            .iter()
+            .flat_map(|ifd| ifd.get_tags())
+            .map(|tag| tag.as_u16())
+            .collect();
+        for kept in [0x010F, 0x0131, 0x9286] {
+            assert!(tags.contains(&kept), "{kept:#06x} missing from {tags:x?}");
+        }
+        // TIFF file data never follows; a tag past the limit is left out.
+        for dropped in [0x935C, 0x8649, 0x8773, 0xA420] {
+            assert!(!tags.contains(&dropped), "{dropped:#06x} in {tags:x?}");
+        }
+        assert!(inheritable_exif(&Metadata::new()).is_none());
     }
 
     fn encoded_test_tiff() -> Vec<u8> {

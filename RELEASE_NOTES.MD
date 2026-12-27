@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.6-fix-sidecar-upstream-small — 2026-12-26
+
+### Export
+
+- Exporting a large or layered TIFF with all metadata kept no longer
+  gives a broken JPEG. Exports keep the photo's metadata but leave out
+  data that belongs to the source file (Photoshop layers, its colour
+  profile, the camera's maker notes and its old thumbnail), and the
+  copied metadata stays within what a JPEG can hold.
+
 ## 2.46.5-fix-sidecar-upstream-small — 2026-12-26
 
 ### Develop

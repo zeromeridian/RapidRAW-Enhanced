@@ -1462,7 +1462,10 @@ details are in `RELEASE_NOTES.MD`.
   their source's EXIF too. Exports keep the capture, digitized and
   modified dates with their time-zone offsets and fractions of a second
   (EXIF date form), and the comment with its character code (upstream
-  `98580422`, `797cf542`, widened).
+  `98580422`, `797cf542`, widened). Data of the source file itself
+  (strips, thumbnail, colour profile, Photoshop and layer data, maker
+  notes) is never copied, and inherited EXIF is capped at 48 KB so a
+  JPEG holds it (upstream `8b43c52f`).
 - A RAW the decoder cannot read opens with its embedded JPEG preview and a
   notice saying so.
 - XMP synchronization for ratings, color labels, keywords, physical-image
