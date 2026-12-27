@@ -227,6 +227,11 @@ right, Saturation at the bottom left (Linear).
   gives is halved: +60 becomes +30.
 - **Blend Pad on/off** switches the whole pad off. The photo then looks as
   the sliders alone set it. The pad keeps all its settings.
+- **The dot on the tool bar:** the Orbit Blend Pad button in Develop's
+  tool bar shows a small accent dot while the pad changes the photo:
+  it is on and moves at least one slider. A pad that is switched off,
+  at Amount 0, or whose puck sits where every tool gives 0 shows no
+  dot.
 
 ## How the pad and the sliders work together
 

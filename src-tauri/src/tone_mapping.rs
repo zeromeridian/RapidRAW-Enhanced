@@ -51,7 +51,7 @@ pub fn default_tone_mapper(is_raw: bool) -> &'static str {
 
 /// Adjustment keys that hold library metadata rather than an edit (a rating
 /// read from a camera or import XMP, `apply_xmp`).
-const METADATA_ADJUSTMENT_KEYS: [&str; 1] = ["rating"];
+pub const METADATA_ADJUSTMENT_KEYS: [&str; 1] = ["rating"];
 
 /// Whether adjustments hold no edit: nothing saved (`null`), or only library
 /// metadata. Colour labels and flags live in the tags, not here.

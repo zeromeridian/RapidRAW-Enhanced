@@ -59,6 +59,16 @@ export const luminanceOf = (zone: ZoneTintZone) => zone.luminance ?? 0;
 
 const isAdjusted = (zone: ZoneTintZone) => zone.strength > 0 || luminanceOf(zone) !== 0;
 
+/**
+ * Whether Zone Tint acts on the photo, as `ZoneTintSettings::from_json` decides: its panel shown,
+ * switched on, an Amount above 0 and a zone that adds a colour or moves its tones.
+ */
+export const isZoneTintActive = (zoneTint: ZoneTint | null | undefined, isShown: boolean) =>
+  isShown &&
+  !!zoneTint?.enabled &&
+  (zoneTint.amount ?? ZONE_TINT_AMOUNT.default) > 0 &&
+  zoneTint.zones.some(isAdjusted);
+
 /** A zone's colour as a point on the colour wheel: the hue's direction, the strength's length. */
 export const tintVector = ({ hue, strength }: ZoneTintZone) => {
   const angle = (hue * Math.PI) / 180;

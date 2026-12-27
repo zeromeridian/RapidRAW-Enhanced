@@ -24,6 +24,7 @@ it, then move the colour wheel. Each coloured selection becomes a
 
 | Part | What it is |
 |---|---|
+| **Tool bar dot** | The Zone Editor button in Develop's tool bar shows a small accent dot while the tool changes the photo: its eye is on, Amount is above 0 and a zone has a colour or a brightness change. |
 | **Header buttons** | Pipette (pick a zone on the photo), rectangle (pick zones in an area of the photo), eye (switch the whole tool off and on), reset (remove everything). |
 | **Preset bar** | Named looks: pick one to load it, save, update, and the ⋯ menu (rename, delete, export, import). Starts with Selenium, Sepia, Split Tone and Platinum. |
 | **Zone scale** | The eleven zones as an upright grey ramp, X at the top, 0 at the bottom. The names are on the left; an accent bar marks the selected zones, and an outline the zone under the cursor on the photo. |

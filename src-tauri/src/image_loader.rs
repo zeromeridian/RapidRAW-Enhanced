@@ -434,7 +434,12 @@ fn embedded_preview_fallback(bytes: &[u8], path: &str) -> Option<DynamicImage> {
         .ok()?,
     };
 
-    let orientation = exif_processing::read_exif(bytes).and_then(|exif| {
+    let exif = exif_processing::read_exif(bytes);
+    let img = match &exif {
+        Some(exif) => crate::colour_profile::embedded_preview_to_srgb(img, exif, bytes),
+        None => img,
+    };
+    let orientation = exif.and_then(|exif| {
         exif.get_field(Tag::Orientation, exif::In::PRIMARY)?
             .value
             .get_uint(0)

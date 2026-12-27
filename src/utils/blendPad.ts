@@ -307,6 +307,10 @@ export const resolveBlendPad = (
   );
 };
 
+/** Whether the pad acts on the photo: switched on and moving at least one slider. */
+export const isBlendPadActive = (pad: BlendPad | null | undefined, parameters: Array<BlendPadParameter>) =>
+  Object.values(resolveBlendPad(pad, parameters)).some((offset) => offset !== 0);
+
 /** The slider's value with the pad's offset added, as the renderer uses it (`Offsets::apply`). */
 export const withBlendPadOffset = (parameter: BlendPadParameter, value: number, offset: number) =>
   offset === 0 ? value : limit(parameter, value + offset);

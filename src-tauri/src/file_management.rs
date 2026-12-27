@@ -65,6 +65,28 @@ pub const THUMBNAIL_RENDERER_VERSION: &str = "gpu-adjustments-v3";
 /// thumbnails keep their key.
 const NON_RAW_THUMBNAIL_VERSION: &str = "embedded-colour-profile-v1";
 
+/// Part of the thumbnail key of unedited RAW files only, whose thumbnail is the camera's
+/// embedded preview: since Plan item 173 (`2.46.4`) an Adobe RGB preview is converted to sRGB,
+/// so those thumbnails are made again while edited ones keep their key.
+const RAW_PREVIEW_THUMBNAIL_VERSION: &str = "embedded-preview-srgb-v1";
+
+/// Whether the saved adjustments (`thumbnail_adjustments_bytes`) hold no edit, as
+/// `tone_mapping::is_unedited` says, read without building them: none saved, `null`, or an
+/// object of library metadata only.
+fn thumbnail_adjustments_unedited(adjustments_bytes: &[u8]) -> bool {
+    adjustments_bytes.is_empty()
+        || serde_json::from_slice::<Option<HashMap<String, serde::de::IgnoredAny>>>(
+            adjustments_bytes,
+        )
+        .is_ok_and(|map| {
+            map.is_none_or(|map| {
+                map.keys().all(|key| {
+                    crate::tone_mapping::METADATA_ADJUSTMENT_KEYS.contains(&key.as_str())
+                })
+            })
+        })
+}
+
 fn resolve_thumbnail_cache_dir(app_handle: &AppHandle) -> std::result::Result<PathBuf, String> {
     let cache_dir = app_handle
         .path()
@@ -155,6 +177,8 @@ fn compute_thumbnail_cache_hash(
     hasher.update(thumbnail_settings_key(settings, is_raw_file(path_str)).as_bytes());
     if !is_raw_file(path_str) {
         hasher.update(NON_RAW_THUMBNAIL_VERSION.as_bytes());
+    } else if thumbnail_adjustments_unedited(adjustments_bytes) {
+        hasher.update(RAW_PREVIEW_THUMBNAIL_VERSION.as_bytes());
     }
     Some(hasher.finalize().to_hex().to_string())
 }
@@ -691,8 +715,8 @@ mod output_naming_tests {
         parse_virtual_path, photo_sidecars, read_xmp_from_folder_blocking,
         read_xmp_metadata_fields, sanitize_filename_suffix, set_app_xmp_value,
         set_xmp_metadata_field, sync_metadata_from_xmp, sync_metadata_to_xmp,
-        thumbnail_settings_changed, update_exif_fields_for_path, write_xmp_metadata_fields,
-        xmp_metadata_field,
+        thumbnail_adjustments_unedited, thumbnail_settings_changed, update_exif_fields_for_path,
+        write_xmp_metadata_fields, xmp_metadata_field,
     };
     use crate::app_settings::AppSettings;
     use crate::image_processing::ImageMetadata;
@@ -772,6 +796,20 @@ mod output_naming_tests {
             ..AppSettings::default()
         };
         assert_eq!(hash(&settings), hash(&unset));
+    }
+
+    #[test]
+    fn unedited_raw_thumbnails_are_told_apart_by_their_saved_adjustments() {
+        for unedited in [&b""[..], b"null", b"{}", br#"{"rating":3}"#] {
+            assert!(thumbnail_adjustments_unedited(unedited), "{unedited:?}");
+        }
+        for edited in [
+            &br#"{"exposure":0.5}"#[..],
+            br#"{"rating":3,"contrast":10}"#,
+            b"[]",
+        ] {
+            assert!(!thumbnail_adjustments_unedited(edited), "{edited:?}");
+        }
     }
 
     #[test]
@@ -4450,6 +4488,7 @@ fn try_load_embedded_raw_preview(source_path: &Path, target_res: u32) -> Option<
         .and_then(|f| f.value.get_uint(0))
         .unwrap_or(1);
 
+    let img = crate::colour_profile::embedded_preview_to_srgb(img, &exif, &mmap);
     Some(apply_exif_orientation(img, orientation))
 }
 

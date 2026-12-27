@@ -5,6 +5,20 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.4-fix-sidecar-upstream-small — 2026-12-26
+
+### Library
+
+- RAW photos shot in Adobe RGB no longer look washed out in the
+  Library before they are edited: the camera's embedded preview is
+  converted to sRGB (also for Nikon, which records Adobe RGB only in
+  its maker notes). Their thumbnails are made again once.
+
+### Develop
+
+- The Orbit Blend Pad and Zone Editor buttons show a dot when the
+  tool changes the photo, like the Masks button.
+
 ## 2.46.3-fix-sidecar-upstream-small — 2026-12-26
 
 ### Library

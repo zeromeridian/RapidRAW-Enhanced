@@ -1,12 +1,18 @@
 //! Converts decoded non-RAW images from the colours their file declares into the working space
 //! of non-RAW images (sRGB-encoded values in 0–1), the same way on every platform. JPEG, PNG,
 //! TIFF, WebP and JPEG XL pass their embedded ICC profile (Plan item 58); HEIF passes its ICC
-//! profile or code points (Plan item 48).
+//! profile or code points (Plan item 48). A RAW's embedded camera preview shot in Adobe RGB is
+//! converted to sRGB for showing (Plan item 173, upstream `59278099`).
 
-use image::Rgb32FImage;
+use exif::{Exif, In, Tag};
+use image::{DynamicImage, Rgb32FImage, RgbImage};
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformF32Executor, TransformOptions};
 use rayon::prelude::*;
 use std::sync::Arc;
+
+/// EXIF `ColorSpace` "Uncalibrated": DCF's mark for a photo in Adobe RGB.
+const EXIF_COLOR_SPACE_UNCALIBRATED: u32 = 0xffff;
+const DNG_VERSION: Tag = Tag(exif::Context::Tiff, 50706);
 
 /// How far a profile may stay from sRGB and still count as sRGB: half an 8-bit step. Files
 /// tagged with one of the many sRGB profiles then keep their values exactly; the compact
@@ -85,6 +91,74 @@ pub fn to_working_space(image: Rgb32FImage, source: Option<&ColorProfile>) -> Rg
         Err(e) => {
             log::warn!("Ignoring a colour profile that failed to convert: {e}");
             image
+        }
+    }
+}
+
+/// A RAW's embedded camera preview in sRGB. A camera set to Adobe RGB writes its previews in
+/// Adobe RGB, which look washed out when shown as sRGB. The file says so by the EXIF
+/// `ColorSpace` "Uncalibrated", or for Nikon, which keeps that at sRGB, by its maker notes.
+/// A DNG's preview is left as it is: converters write it in sRGB. Colours outside sRGB are
+/// clipped to it.
+pub fn embedded_preview_to_srgb(
+    preview: DynamicImage,
+    exif: &Exif,
+    file_bytes: &[u8],
+) -> DynamicImage {
+    if is_adobe_rgb_raw(exif, file_bytes) {
+        adobe_rgb_to_srgb(preview)
+    } else {
+        preview
+    }
+}
+
+fn is_adobe_rgb_raw(exif: &Exif, file_bytes: &[u8]) -> bool {
+    if exif.get_field(DNG_VERSION, In::PRIMARY).is_some() {
+        return false;
+    }
+    let uncalibrated = exif
+        .get_field(Tag::ColorSpace, In::PRIMARY)
+        .and_then(|field| field.value.get_uint(0))
+        == Some(EXIF_COLOR_SPACE_UNCALIBRATED);
+    let nikon = exif
+        .get_field(Tag::Make, In::PRIMARY)
+        .is_some_and(|make| make.display_value().to_string().contains("NIKON"));
+    uncalibrated || nikon && crate::baseline_exposure::is_nikon_adobe_rgb(file_bytes)
+}
+
+/// Adobe RGB to sRGB in 8 bits, so a full-size preview needs no float copy.
+fn adobe_rgb_to_srgb(preview: DynamicImage) -> DynamicImage {
+    let Some(transform) = ColorProfile::new_adobe_rgb()
+        .create_transform_8bit(
+            Layout::Rgb,
+            &ColorProfile::new_srgb(),
+            Layout::Rgb,
+            TransformOptions::default(),
+        )
+        .inspect_err(|e| log::warn!("Showing an Adobe RGB preview unconverted: {e}"))
+        .ok()
+    else {
+        return preview;
+    };
+    let rgb = preview.into_rgb8();
+    let (width, height) = rgb.dimensions();
+    let row = width as usize * 3;
+    if row == 0 {
+        return DynamicImage::ImageRgb8(rgb);
+    }
+    let mut converted = vec![0u8; rgb.as_raw().len()];
+    let result = converted
+        .par_chunks_mut(row)
+        .zip(rgb.as_raw().par_chunks(row))
+        .try_for_each(|(out, input)| transform.transform(input, out));
+    match result
+        .ok()
+        .and(RgbImage::from_raw(width, height, converted))
+    {
+        Some(converted) => DynamicImage::ImageRgb8(converted),
+        None => {
+            log::warn!("Showing an Adobe RGB preview unconverted: the conversion failed");
+            DynamicImage::ImageRgb8(rgb)
         }
     }
 }
@@ -194,6 +268,54 @@ pub(crate) mod tests {
             out.pixels()
                 .flat_map(|p| p.0)
                 .all(|v| (0.0..=1.0).contains(&v))
+        );
+    }
+
+    /// A RAW-like TIFF whose EXIF `ColorSpace` is `colour_space`, a DNG when `dng`.
+    fn raw_with_colour_space(colour_space: u16, dng: bool) -> Vec<u8> {
+        const EXIF_IFD: usize = 64;
+        let mut entries = vec![(0x8769, 4, 1, EXIF_IFD as u32)];
+        if dng {
+            entries.push((0xc612, 1, 4, u32::from_le_bytes([1, 4, 0, 0])));
+        }
+        let mut bytes = crate::exif_processing::test_tiff::little_endian(256, 8, &entries);
+        bytes[EXIF_IFD..EXIF_IFD + 2].copy_from_slice(&1u16.to_le_bytes());
+        let entry = EXIF_IFD + 2;
+        bytes[entry..entry + 2].copy_from_slice(&0xa001u16.to_le_bytes());
+        bytes[entry + 2..entry + 4].copy_from_slice(&3u16.to_le_bytes());
+        bytes[entry + 4..entry + 8].copy_from_slice(&1u32.to_le_bytes());
+        bytes[entry + 8..entry + 10].copy_from_slice(&colour_space.to_le_bytes());
+        bytes
+    }
+
+    fn preview_of(bytes: &[u8], rgb: [u8; 3]) -> [u8; 3] {
+        let exif = crate::exif_processing::read_exif(bytes).unwrap();
+        let preview = DynamicImage::ImageRgb8(RgbImage::from_pixel(3, 2, Rgb(rgb)));
+        embedded_preview_to_srgb(preview, &exif, bytes)
+            .to_rgb8()
+            .get_pixel(2, 1)
+            .0
+    }
+
+    #[test]
+    fn adobe_rgb_previews_convert_like_their_profile() {
+        let colour = [51, 178, 102];
+        let expected = convert(
+            colour.map(|v| v as f32 / 255.0),
+            &ColorProfile::new_adobe_rgb().encode().unwrap(),
+        );
+        let actual = preview_of(&raw_with_colour_space(0xffff, false), colour);
+        assert_close(actual.map(|v| v as f32 / 255.0), expected, 2.5 / 255.0);
+        assert_ne!(actual, colour);
+    }
+
+    #[test]
+    fn srgb_and_dng_previews_are_kept() {
+        let colour = [51, 178, 102];
+        assert_eq!(preview_of(&raw_with_colour_space(1, false), colour), colour);
+        assert_eq!(
+            preview_of(&raw_with_colour_space(0xffff, true), colour),
+            colour
         );
     }
 

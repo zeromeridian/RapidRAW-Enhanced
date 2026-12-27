@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import clsx from 'clsx';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
 import { Panel } from '../../ui/AppProperties';
@@ -24,6 +25,10 @@ import { useIsTitleBarShown } from '../../../window/TitleBar';
 import { LEFT_PANEL_TABS } from '../../../store/useUIStore';
 import { useEditorStore } from '../../../store/useEditorStore';
 import { hasActiveMasks } from '../../../utils/maskUtils';
+import { isBlendPadActive } from '../../../utils/blendPad';
+import { isZoneTintActive } from '../../../utils/zoneTint';
+import { isGroupVisible } from '../../../utils/adjustments';
+import { useBlendPadParameters } from '../../../hooks/useBlendPadParameters';
 
 interface PanelOptions {
   icon: LucideIcon;
@@ -81,8 +86,19 @@ export default function RightPanelSwitcher({
   hasDevelopLeftPanel,
 }: RightPanelSwitcherProps) {
   const { t } = useTranslation();
-  // The Masks button marks a photo whose masks act on it (Plan item 170).
-  const hasMasks = useEditorStore((state) => hasActiveMasks(state.adjustments.masks));
+  // The Masks, Orbit Blend Pad and Zone Editor buttons mark a photo their tool acts on (Plan
+  // items 170 and 173).
+  const blendPadParameters = useBlendPadParameters();
+  const panelsInUse: Partial<Record<Panel, boolean>> = useEditorStore(
+    useShallow(({ adjustments }) => ({
+      [Panel.Masks]: hasActiveMasks(adjustments.masks),
+      [Panel.BlendPad]: isBlendPadActive(adjustments.blendPad, blendPadParameters),
+      [Panel.ZoneTint]: isZoneTintActive(
+        adjustments.zoneTint,
+        isGroupVisible(adjustments.sectionVisibility, 'zoneTint'),
+      ),
+    })),
+  );
   const allGroups = useIsTitleBarShown() ? editingPanelGroups : panelGroupsWithoutTopBar;
   const panelGroups = hasDevelopLeftPanel
     ? allGroups
@@ -116,7 +132,7 @@ export default function RightPanelSwitcher({
                 )}
                 <span className="relative z-10 flex shrink-0">
                   <Icon size={22} />
-                  {id === Panel.Masks && hasMasks && <ToolbarIndicatorDot isTight />}
+                  {panelsInUse[id] && <ToolbarIndicatorDot isTight />}
                 </span>
               </button>
             ))}
