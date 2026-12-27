@@ -23,7 +23,7 @@ use tauri::{AppHandle, Manager};
 use walkdir::WalkDir;
 
 use crate::ai_background::AiCheckboxes;
-use crate::exif_processing::{get_primary_sidecar_path, load_sidecar};
+use crate::exif_processing::{SidecarRead, get_primary_sidecar_path, load_sidecar, read_sidecar};
 use crate::file_management::{
     is_cloud_placeholder, modified_nanos, parse_virtual_path, sync_metadata_from_xmp,
     sync_metadata_to_xmp, write_metadata_file,
@@ -127,21 +127,45 @@ pub(crate) fn read(path: &str) -> ImageMetadata {
 ///
 /// A photo without a `.tirdata` first reads its XMP when `xmp` is set (first sight, as a
 /// listing would), and that import is written even when `change` returns `false`.
+///
+/// A `.tirdata` that cannot be read is never lost: one this build cannot read at all is replaced
+/// by what the photo's XMP holds, read as on first sight by whichever change comes first (also
+/// one without `xmp`, such as cached EXIF; never for a virtual copy), and one read without some
+/// fields (`Partial`) keeps its readable fields; before either is written over, a copy is kept
+/// beside it (`keep_unreadable_copy`). A file that exists but cannot be opened fails the change.
 pub(crate) fn update(
     path: &str,
     xmp: Option<bool>,
     change: impl FnOnce(&mut ImageMetadata) -> Result<bool, String>,
 ) -> Result<Updated, String> {
     let (source_path, sidecar_path) = parse_virtual_path(path);
-    let xmp = xmp.filter(|_| !path.contains("?vc="));
+    let virtual_copy = path.contains("?vc=");
+    let xmp = xmp.filter(|_| !virtual_copy);
     with_stem_locks(&[&source_path], || {
-        let mut metadata = load_sidecar(&sidecar_path);
-        let imported = xmp.is_some()
-            && !sidecar_path.exists()
-            && sync_metadata_from_xmp(&source_path, &mut metadata, false);
+        let read = read_sidecar(&sidecar_path)
+            .map_err(|error| format!("Could not read {}: {error}", sidecar_path.display()))?;
+        let reads_xmp = match read {
+            SidecarRead::Missing => xmp.is_some(),
+            SidecarRead::Unparseable => !virtual_copy,
+            SidecarRead::Whole(_) | SidecarRead::Partial(..) => false,
+        };
+        let (mut metadata, unreadable) = match read {
+            SidecarRead::Missing => (ImageMetadata::default(), None),
+            SidecarRead::Whole(metadata) => (metadata, None),
+            SidecarRead::Partial(metadata, fields) => {
+                (metadata, Some(format!("fields {}", fields.join(", "))))
+            }
+            SidecarRead::Unparseable => {
+                (ImageMetadata::default(), Some("the whole file".to_string()))
+            }
+        };
+        let imported = reads_xmp && sync_metadata_from_xmp(&source_path, &mut metadata, false);
         let ai_before = AiCheckboxes::of(&metadata.adjustments);
         let written = change(&mut metadata)? || imported;
         if written {
+            if let Some(unreadable) = unreadable {
+                keep_unreadable_copy(&sidecar_path, &unreadable)?;
+            }
             write(&source_path, &sidecar_path, &mut metadata, xmp)?;
             crate::ai_background::cancel_unticked(path, ai_before, &metadata.adjustments);
         }
@@ -186,6 +210,35 @@ pub(crate) fn update_prepared<P>(
         }
         attempt += 1;
     }
+}
+
+/// Copies a `.tirdata` that could not be read whole (`unreadable` says what) to
+/// `<name>.tirdata.unreadable-<time>` before it is written over, so nothing in it is lost; the
+/// copy does not end in `.tirdata`, so no listing takes it for a sidecar. An empty file holds
+/// nothing to keep.
+fn keep_unreadable_copy(sidecar_path: &Path, unreadable: &str) -> Result<(), String> {
+    if fs::metadata(sidecar_path).is_ok_and(|file| file.len() == 0) {
+        log::warn!("Replacing the empty {}", sidecar_path.display());
+        return Ok(());
+    }
+    let mut copy = sidecar_path.as_os_str().to_os_string();
+    copy.push(format!(
+        ".unreadable-{}",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    ));
+    let copy = PathBuf::from(copy);
+    fs::copy(sidecar_path, &copy).map_err(|error| {
+        format!(
+            "Could not keep a copy of {} before changing it: {error}",
+            sidecar_path.display()
+        )
+    })?;
+    log::error!(
+        "Could not read {unreadable} of {}; kept the file as {} before writing it again",
+        sidecar_path.display(),
+        copy.display()
+    );
+    Ok(())
 }
 
 /// Writes `metadata` as the photo's `.tirdata`, and its XMP first with `xmp` when the photo
@@ -616,5 +669,112 @@ mod tests {
         let adjustments = read(&path).adjustments;
         assert_eq!(adjustments["exposure"], 1.0);
         assert_eq!(adjustments["contrast"], 1.0);
+    }
+
+    fn unreadable_copies(folder: &tempfile::TempDir) -> Vec<String> {
+        fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".tirdata.unreadable-"))
+            .collect()
+    }
+
+    /// One field of another type (e.g. from a newer build) no longer costs the edit: the
+    /// other fields are read, and the file is kept as a copy before the next change writes it.
+    #[test]
+    fn a_sidecar_with_an_unreadable_field_keeps_the_rest_and_a_copy() {
+        let folder = folder_with(&["IMG_1.RAF"]);
+        let path = folder.path().join("IMG_1.RAF");
+        let sidecar = get_primary_sidecar_path(&path);
+        let original = r#"{"version":1,"rating":"five","adjustments":{"exposure":1.5},
+            "tags":["user:kept"],"snapshots":[{"unknown":true}]}"#;
+        fs::write(&sidecar, original).unwrap();
+
+        let path = path.to_string_lossy().into_owned();
+        let seen = read(&path);
+        assert_eq!(seen.adjustments["exposure"], 1.5);
+        assert_eq!(seen.tags, Some(vec!["user:kept".to_string()]));
+        assert_eq!(seen.rating, 0);
+        assert!(
+            unreadable_copies(&folder).is_empty(),
+            "reading writes nothing"
+        );
+
+        update(&path, None, |metadata| {
+            metadata.rating = 3;
+            Ok(true)
+        })
+        .unwrap();
+        let written = read(&path);
+        assert_eq!(written.rating, 3);
+        assert_eq!(written.adjustments["exposure"], 1.5);
+        assert_eq!(written.tags, Some(vec!["user:kept".to_string()]));
+        let copies = unreadable_copies(&folder);
+        assert_eq!(copies.len(), 1);
+        assert_eq!(
+            fs::read_to_string(folder.path().join(&copies[0])).unwrap(),
+            original
+        );
+
+        update(&path, None, |metadata| {
+            metadata.rating = 4;
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(
+            unreadable_copies(&folder).len(),
+            1,
+            "a whole file needs no copy"
+        );
+    }
+
+    /// A file that is no sidecar at all (cut off, empty) gets the photo's XMP back on the first
+    /// change, also one that does not sync the XMP (cached EXIF); a cut-off file is kept as a
+    /// copy, an empty one is not.
+    #[test]
+    fn an_unparseable_sidecar_is_replaced_by_the_xmp_on_the_first_change() {
+        let folder = folder_with(&["IMG_1.RAF"]);
+        let path = folder.path().join("IMG_1.RAF");
+        let sidecar = get_primary_sidecar_path(&path);
+        let path = path.to_string_lossy().into_owned();
+        update(&path, Some(true), |metadata| {
+            metadata.rating = 4;
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(xmp_rating(&folder), Some(4));
+
+        fs::write(&sidecar, r#"{"version":1,"rat"#).unwrap();
+        let updated = update(&path, None, |metadata| {
+            metadata.exif = Some(Default::default());
+            Ok(true)
+        })
+        .unwrap();
+        assert!(updated.written);
+        assert_eq!(read(&path).rating, 4);
+        assert_eq!(unreadable_copies(&folder).len(), 1);
+
+        fs::write(&sidecar, "").unwrap();
+        update(&path, Some(true), |_| Ok(false)).unwrap();
+        assert_eq!(read(&path).rating, 4);
+        assert_eq!(
+            unreadable_copies(&folder).len(),
+            1,
+            "an empty file is not kept"
+        );
+    }
+
+    /// A sidecar that exists but cannot be opened fails the change instead of being replaced.
+    #[test]
+    fn a_sidecar_that_cannot_be_opened_is_never_written_over() {
+        let folder = folder_with(&["IMG_1.RAF"]);
+        let path = folder.path().join("IMG_1.RAF");
+        fs::create_dir(get_primary_sidecar_path(&path)).unwrap();
+        let result = update(&path.to_string_lossy(), None, |metadata| {
+            metadata.rating = 5;
+            Ok(true)
+        });
+        assert!(result.is_err());
+        assert!(get_primary_sidecar_path(&path).is_dir());
     }
 }

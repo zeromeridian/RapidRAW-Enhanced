@@ -215,10 +215,12 @@ fn resolve_image_metadata(
     read_xmp: bool,
     settings: &AppSettings,
 ) -> ImageFileMetadata {
-    let mut metadata = crate::exif_processing::load_sidecar(sidecar_path);
-    if read_xmp {
-        metadata = import_xmp_on_sight(image_path, sidecar_path, metadata);
-    }
+    let loaded = crate::exif_processing::load_sidecar_on_sight(sidecar_path);
+    let metadata = if read_xmp {
+        import_xmp_on_sight(image_path, sidecar_path, loaded)
+    } else {
+        loaded.0
+    };
 
     let is_raw = crate::formats::is_raw_file(image_path);
     let tm_override = crate::image_processing::resolve_tonemapper_override(settings, is_raw);
@@ -2125,7 +2127,8 @@ mod output_naming_tests {
         )
         .unwrap();
 
-        let first = super::import_xmp_on_sight(&image, &sidecar, ImageMetadata::default());
+        let on_sight = || crate::exif_processing::load_sidecar_on_sight(&sidecar);
+        let first = super::import_xmp_on_sight(&image, &sidecar, on_sight());
         assert_eq!(first.rating, 5);
         assert_eq!(crate::exif_processing::load_sidecar(&sidecar).rating, 5);
 
@@ -2133,13 +2136,15 @@ mod output_naming_tests {
         here.rating = 2;
         save(&image, &mut here, None);
         let written = fs::read_to_string(&sidecar).unwrap();
-        let listed = super::import_xmp_on_sight(
-            &image,
-            &sidecar,
-            crate::exif_processing::load_sidecar(&sidecar),
-        );
+        let listed = super::import_xmp_on_sight(&image, &sidecar, on_sight());
         assert_eq!(listed.rating, 2);
         assert_eq!(fs::read_to_string(&sidecar).unwrap(), written);
+
+        // A `.tirdata` that cannot be read is first sight again: the listing takes the XMP.
+        fs::write(&sidecar, "").unwrap();
+        let recovered = super::import_xmp_on_sight(&image, &sidecar, on_sight());
+        assert_eq!(recovered.rating, 5);
+        assert_eq!(crate::exif_processing::load_sidecar(&sidecar).rating, 5);
     }
 
     #[test]
@@ -7520,10 +7525,12 @@ fn load_metadata_blocking(path: String, app_handle: AppHandle) -> Result<LoadedM
     let enable_xmp_sync = settings.enable_xmp_sync.unwrap_or(false);
 
     let (source_path, sidecar_path) = parse_virtual_path(&path);
-    let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
-    if enable_xmp_sync && !path.contains("?vc=") {
-        metadata = import_xmp_on_sight(&source_path, &sidecar_path, metadata);
-    }
+    let loaded = crate::exif_processing::load_sidecar_on_sight(&sidecar_path);
+    let mut metadata = if enable_xmp_sync && !path.contains("?vc=") {
+        import_xmp_on_sight(&source_path, &sidecar_path, loaded)
+    } else {
+        loaded.0
+    };
 
     let edit_history = crate::edit_history::summary(&mut metadata);
     let mut metadata = crate::edit_history::without_history(metadata);
@@ -9524,16 +9531,17 @@ fn read_xmp_into_sidecar(image_path: &Path) -> Result<Option<XmpEdit>, String> {
 }
 
 /// Reads the photo's XMP into its `.tirdata` where a listing or opening the photo may: on first
-/// sight (no `.tirdata` yet), and its embedded XMP after the image file changed
-/// (`embedded_xmp_modified`). Otherwise the `.tirdata` is the source of truth (Plan item 141)
-/// and only Read XMP from Folder reads the XMP. Returns the photo's metadata, written when the
-/// import changed it. Virtual copies never read the XMP; callers skip them.
+/// sight (`first_sight`: no readable `.tirdata` yet, `load_sidecar_on_sight`), and its embedded
+/// XMP after the image file changed (`embedded_xmp_modified`). Otherwise the `.tirdata` is the
+/// source of truth (Plan item 141) and only Read XMP from Folder reads the XMP. Returns the
+/// photo's metadata, written when the import changed it. Virtual copies never read the XMP;
+/// callers skip them.
 fn import_xmp_on_sight(
     image_path: &Path,
     sidecar_path: &Path,
-    metadata: ImageMetadata,
+    (metadata, first_sight): (ImageMetadata, bool),
 ) -> ImageMetadata {
-    let due = !sidecar_path.exists()
+    let due = first_sight
         || embedded_xmp_due(
             image_path,
             resolve_xmp_path(image_path).as_deref(),
@@ -9544,8 +9552,10 @@ fn import_xmp_on_sight(
     if !due {
         return metadata;
     }
+    // `update` itself reads the XMP in for a `.tirdata` it cannot read, so only a missing one
+    // is first sight here.
     match crate::sidecar_store::update(&image_path.to_string_lossy(), None, |fresh| {
-        Ok(read_xmp_on_sight(image_path, sidecar_path, fresh))
+        Ok(read_xmp_on_sight(image_path, !sidecar_path.exists(), fresh))
     }) {
         Ok(updated) => updated.metadata,
         Err(error) => {
@@ -9559,13 +9569,13 @@ fn import_xmp_on_sight(
 }
 
 /// What `import_xmp_on_sight` reads, into `metadata` only (nothing is written); returns whether
-/// it changed.
+/// it changed. `first_sight`: the photo has no readable `.tirdata`.
 pub(crate) fn read_xmp_on_sight(
     image_path: &Path,
-    sidecar_path: &Path,
+    first_sight: bool,
     metadata: &mut ImageMetadata,
 ) -> bool {
-    if !sidecar_path.exists() {
+    if first_sight {
         return sync_metadata_from_xmp(image_path, metadata, false);
     }
     let stamp = metadata.embedded_xmp_modified;

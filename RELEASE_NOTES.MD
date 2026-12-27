@@ -5,6 +5,30 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.3-fix-sidecar-upstream-small — 2026-12-26
+
+### Library
+
+- A `.tirdata` file that cannot be read at all now gets the photo's
+  edit back from its XMP as soon as the folder is shown, also after a
+  restart, not only on the next change you make.
+- No copy is kept of an empty `.tirdata` file; it holds nothing to
+  keep.
+
+## 2.46.2-fix-sidecar-upstream-small — 2026-12-26
+
+### Library
+
+- A photo's edit is no longer lost when its `.tirdata` file cannot be
+  fully read (for example one value written by a newer version, or an
+  empty or cut-off file). Everything readable is kept; a file that
+  cannot be read at all is treated as missing, so the photo's XMP
+  brings its edit back. Before such a file is saved again, a copy is
+  kept beside it as `.tirdata.unreadable-<date>`.
+- A `.tirdata` file that cannot be opened (no permission, a cloud file
+  that is not available) is no longer replaced; the change fails
+  instead.
+
 ## 2.46.1-dev-brush-presets-relight — 2026-12-26
 
 ### Develop

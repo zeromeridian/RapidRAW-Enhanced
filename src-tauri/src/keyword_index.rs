@@ -193,9 +193,9 @@ fn read_entry(
     settings: &AppSettings,
     stamp: String,
 ) -> KeywordIndexEntry {
-    let mut metadata = crate::exif_processing::load_sidecar(sidecar_path);
+    let (mut metadata, first_sight) = crate::exif_processing::load_sidecar_on_sight(sidecar_path);
     if is_xmp_sync_enabled(settings) && !is_virtual_copy {
-        read_xmp_on_sight(source_path, sidecar_path, &mut metadata);
+        read_xmp_on_sight(source_path, first_sight, &mut metadata);
     }
 
     let image_path = match metadata

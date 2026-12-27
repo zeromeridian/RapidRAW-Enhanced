@@ -40,20 +40,97 @@ pub fn truncate_large_exif(value: &str) -> String {
     value.to_string()
 }
 
-/// Reads a `.tirdata` sidecar (defaults when it has none) without writing it: oversized EXIF
-/// values are trimmed here, and the trim reaches the file with the photo's next change
+/// What reading a `.tirdata` sidecar found (`read_sidecar`).
+pub(crate) enum SidecarRead {
+    /// The photo has no sidecar.
+    Missing,
+    /// The sidecar, read whole.
+    Whole(ImageMetadata),
+    /// The sidecar without the fields named, which this build cannot read (a value of another
+    /// type, e.g. written by a newer build); rewriting it would lose them.
+    Partial(ImageMetadata, Vec<String>),
+    /// A file this build cannot read as a sidecar at all (empty, cut off, not JSON).
+    Unparseable,
+}
+
+/// Reads a `.tirdata` sidecar without writing it; an error only when the file exists but
+/// cannot be read (no permission, a cloud file that is not available). Oversized EXIF values
+/// are trimmed here, and the trim reaches the file with the photo's next change
 /// (`sidecar_store::update`).
-pub fn load_sidecar(sidecar_path: &Path) -> ImageMetadata {
-    if !sidecar_path.exists() {
-        return ImageMetadata::default();
-    }
-
-    let Ok(content) = fs::read_to_string(sidecar_path) else {
-        return ImageMetadata::default();
+pub(crate) fn read_sidecar(sidecar_path: &Path) -> std::io::Result<SidecarRead> {
+    let content = match fs::read_to_string(sidecar_path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(SidecarRead::Missing);
+        }
+        Err(error) => return Err(error),
     };
+    Ok(match parse_sidecar(&content) {
+        Some((meta, unreadable)) if unreadable.is_empty() => SidecarRead::Whole(tidy(meta)),
+        Some((meta, unreadable)) => SidecarRead::Partial(tidy(meta), unreadable),
+        None => SidecarRead::Unparseable,
+    })
+}
 
-    let mut meta = serde_json::from_str::<ImageMetadata>(&content).unwrap_or_default();
+/// The sidecar in `content` and the names of the fields left out because they cannot be read
+/// (missing fields take their defaults); `None` when `content` is not a JSON object.
+fn parse_sidecar(content: &str) -> Option<(ImageMetadata, Vec<String>)> {
+    if let Ok(meta) = serde_json::from_str::<ImageMetadata>(content) {
+        return Some((meta, Vec::new()));
+    }
+    let serde_json::Value::Object(mut fields) = serde_json::from_str(content).ok()? else {
+        return None;
+    };
+    let serde_json::Value::Object(defaults) =
+        serde_json::to_value(ImageMetadata::default()).expect("default metadata serializes")
+    else {
+        unreachable!("metadata serializes as an object");
+    };
+    let mut unreadable = Vec::new();
+    fields.retain(|key, value| {
+        let mut probe = defaults.clone();
+        probe.insert(key.clone(), value.clone());
+        let readable = serde_json::from_value::<ImageMetadata>(probe.into()).is_ok();
+        if !readable {
+            unreadable.push(key.clone());
+        }
+        readable
+    });
+    for (key, value) in defaults {
+        fields.entry(key).or_insert(value);
+    }
+    let meta = serde_json::from_value(fields.into()).ok()?;
+    Some((meta, unreadable))
+}
 
+/// A sidecar's metadata, or defaults when it has none or cannot be read (logged), and whether
+/// the photo is seen for the first time: it has no sidecar this build can read, so its XMP is
+/// read in as on first sight (a file that cannot be read at all gets its edit back from the
+/// XMP). Writes nothing.
+pub(crate) fn load_sidecar_on_sight(sidecar_path: &Path) -> (ImageMetadata, bool) {
+    match read_sidecar(sidecar_path) {
+        Ok(SidecarRead::Whole(meta) | SidecarRead::Partial(meta, _)) => (meta, false),
+        Ok(SidecarRead::Missing) => (ImageMetadata::default(), true),
+        Ok(SidecarRead::Unparseable) => {
+            log::warn!("Unreadable sidecar {}", sidecar_path.display());
+            (ImageMetadata::default(), true)
+        }
+        Err(error) => {
+            log::warn!("Could not read {}: {error}", sidecar_path.display());
+            (ImageMetadata::default(), false)
+        }
+    }
+}
+
+/// A sidecar's metadata, or defaults when it has none or cannot be read (logged); writes
+/// nothing. A change goes through `sidecar_store::update`, which never writes over a sidecar it
+/// could not read whole without keeping a copy.
+pub fn load_sidecar(sidecar_path: &Path) -> ImageMetadata {
+    load_sidecar_on_sight(sidecar_path).0
+}
+
+/// Trims oversized cached EXIF and drops what a fresh read would not give.
+fn tidy(mut meta: ImageMetadata) -> ImageMetadata {
     if let Some(ref mut exif_map) = meta.exif {
         for val in exif_map.values_mut() {
             if val.len() > 500 {
