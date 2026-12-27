@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.11-fix-sidecar-upstream-small — 2026-12-27
+
+### General
+
+- Typing to filter an open dropdown list now works on macOS too.
+- Once a dropdown list is closed (by picking an option, clicking its
+  button or elsewhere, or Escape), the next key goes to the app again,
+  so shortcuts such as ratings work straight away.
+
 ## 2.46.10-fix-sidecar-upstream-small — 2026-12-27
 
 ### Develop

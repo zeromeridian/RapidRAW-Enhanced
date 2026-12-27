@@ -89,6 +89,7 @@ const Dropdown = <T extends React.Key>({
       const target = event.target as Node;
       // The list is rendered into the document body, so it is outside `dropdownRef`.
       if (dropdownRef.current && !dropdownRef.current.contains(target) && !menuRef.current?.contains(target)) {
+        triggerRef.current?.blur();
         setIsOpen(false);
       }
     };
@@ -127,8 +128,10 @@ const Dropdown = <T extends React.Key>({
     };
   }, [isOpen]);
 
+  // Picking lets go of the focus too, so keys such as ratings reach the app, not the search.
   const handleSelect = (option: OptionItem<T>) => {
     onChange(option.value);
+    triggerRef.current?.blur();
     setIsOpen(false);
   };
 
@@ -145,6 +148,7 @@ const Dropdown = <T extends React.Key>({
   const handleContainerKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.stopPropagation();
+      (e.target as HTMLElement).blur();
       setIsOpen(false);
       return;
     }
@@ -182,7 +186,13 @@ const Dropdown = <T extends React.Key>({
           'focus:ring-accent focus:border-accent focus:outline-hidden focus:ring-2',
           triggerClassName || 'bg-surface',
         )}
-        onClick={() => setIsOpen(!isOpen)}
+        // macOS's web view does not focus a clicked button, so typing would not reach the search
+        // (upstream `e4415412`); a closed list lets go, so the next key reaches the app (`08798e5b`).
+        onClick={(e) => {
+          if (isOpen) e.currentTarget.blur();
+          else e.currentTarget.focus({ preventScroll: true });
+          setIsOpen(!isOpen);
+        }}
         type="button"
       >
         <span className="flex min-w-0 items-center gap-1">
