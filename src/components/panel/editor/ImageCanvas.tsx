@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
 import ReactCrop from 'react-image-crop';
 import 'react-image-crop/dist/ReactCrop.css';
 import { Stage, Layer, Ellipse, Line, Transformer, Group, Circle, Rect } from 'react-konva';
+import type Konva from 'konva';
 import { PercentCrop, Crop } from 'react-image-crop';
 import { Stamp, Bandage } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
@@ -25,6 +26,7 @@ import { RenderSize } from '../../../hooks/useImageRenderSize';
 import { useImageNaturalSize } from '../../../hooks/useImageNaturalSize';
 import { useOsPlatform } from '../../../hooks/useOsPlatform';
 import { useTargetedAdjustment } from '../../../hooks/useTargetedAdjustment';
+import { useCanvasHover } from '../../../hooks/useCanvasHover';
 import { isClickPickTarget } from '../../../utils/targetedAdjustment';
 import { useZoneHoverReadout } from '../../../hooks/useZoneHoverReadout';
 import { useZoneTintOverlay } from '../../../hooks/useZoneTintOverlay';
@@ -178,8 +180,8 @@ interface MaskOverlayProps {
   isToolActive: boolean;
   isSelected: boolean;
   showBrushStrokes?: boolean;
-  onMaskMouseEnter(): void;
-  onMaskMouseLeave(): void;
+  /** The pointer entered or left the shape, or the shape went away while hovered (`useCanvasHover`). */
+  onHoverChange(isHovered: boolean): void;
   onPreviewUpdate?(id: string, subMask: Partial<SubMask>): void;
   onSelect(): void;
   onUpdate(id: string, subMask: Partial<SubMask>): void;
@@ -293,8 +295,7 @@ const MaskOverlay = memo(
     isToolActive,
     isSelected,
     showBrushStrokes = true,
-    onMaskMouseEnter,
-    onMaskMouseLeave,
+    onHoverChange,
     onPreviewUpdate,
     onSelect,
     onUpdate,
@@ -304,6 +305,9 @@ const MaskOverlay = memo(
     offsetY,
     stageScale,
   }: MaskOverlayProps) => {
+    const setHovered = useCanvasHover(onHoverChange, !isToolActive && subMask.visible);
+    const onMaskMouseEnter = () => !isToolActive && setHovered(true);
+    const onMaskMouseLeave = () => !isToolActive && setHovered(false);
     const shapeRef = useRef<any>(null);
     const trRef = useRef<any>(null);
     const rotateStartRef = useRef<any>(null);
@@ -2075,6 +2079,14 @@ const ImageCanvas = memo(
       return markers;
     }, [adjustments, isAiEditing, isMasking]);
 
+    // A Clone or Heal marker removed under the pointer (deleted, its panel closed) fires no mouse leave.
+    useEffect(() => {
+      if (hoveredMarkerId && !cloneHealMarkers.some((marker) => marker.id === hoveredMarkerId)) {
+        setHoveredMarkerId(null);
+        setIsMaskHovered(false);
+      }
+    }, [cloneHealMarkers, hoveredMarkerId, setIsMaskHovered]);
+
     useEffect(() => {
       if (isCropping && uncroppedAdjustedPreviewUrl) {
         const timer = setTimeout(() => setIsCropViewVisible(true), 10);
@@ -2977,6 +2989,18 @@ const ImageCanvas = memo(
     // pipeline without the crossfade, and the full render and the save follow the release. The
     // overlay is hidden meanwhile (`maskOpacity`), so the editor skips it (`isMaskCanvasDragging`).
     const isMaskShapeDragRef = useRef(false);
+
+    // A shape's hover; when it ends the shape's move or resize cursor goes too, also for a shape
+    // removed under the pointer (`useCanvasHover`).
+    const maskStageRef = useRef<Konva.Stage>(null);
+    const handleShapeHoverChange = useCallback(
+      (isHovered: boolean) => {
+        setIsMaskHovered(isHovered);
+        if (!isHovered && maskStageRef.current) maskStageRef.current.container().style.cursor = '';
+      },
+      [setIsMaskHovered],
+    );
+
     const handleMaskInteractionStart = useCallback(
       (e?: any) => {
         setIsMaskInteractionActive(true);
@@ -3218,6 +3242,7 @@ const ImageCanvas = memo(
                 resetKey={`${selectedImage.path}|${activeMaskContainerId}|${activeAiPatchContainerId}`}
               >
                 <Stage
+                  ref={maskStageRef}
                   width={stageWidth * maxSafeScale}
                   height={stageHeight * maxSafeScale}
                   onMouseDown={handleStart}
@@ -3289,8 +3314,7 @@ const ImageCanvas = memo(
                                 key={renderSubMask.id}
                                 onMaskInteractionEnd={handleMaskInteractionEnd}
                                 onMaskInteractionStart={handleMaskInteractionStart}
-                                onMaskMouseEnter={() => !isToolActive && setIsMaskHovered(true)}
-                                onMaskMouseLeave={() => !isToolActive && setIsMaskHovered(false)}
+                                onHoverChange={handleShapeHoverChange}
                                 onPreviewUpdate={handlePreviewUpdate}
                                 onSelect={() =>
                                   isMasking ? onSelectMask(renderSubMask.id) : onSelectAiSubMask(renderSubMask.id)
@@ -3364,7 +3388,7 @@ const ImageCanvas = memo(
                               onMove={(pos) => moveRelightLight(light.id, pos)}
                               onAim={(angle, elevation) => aimRelightLight(light.id, angle, elevation)}
                               onDragStateChange={(isDragging) => setEditor({ isSliderDragging: isDragging })}
-                              onHoverChange={setIsMaskHovered}
+                              onHoverChange={handleShapeHoverChange}
                               onTouchInteraction={() => setIsMaskTouchInteracting(true)}
                             />
                           ))}
@@ -3378,7 +3402,7 @@ const ImageCanvas = memo(
                             onMove={setCenterMarker}
                             onReset={() => setCenterMarker(null)}
                             onDragStateChange={(isDragging) => setEditor({ isSliderDragging: isDragging })}
-                            onHoverChange={setIsMaskHovered}
+                            onHoverChange={handleShapeHoverChange}
                             onTouchInteraction={() => setIsMaskTouchInteracting(true)}
                           />
                         )}

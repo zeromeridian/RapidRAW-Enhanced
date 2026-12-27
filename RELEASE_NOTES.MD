@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.10-fix-sidecar-upstream-small — 2026-12-27
+
+### Develop
+
+- When a mask shape, a Clone or Heal marker, a Relight light or the
+  centre marker disappears under the pointer (deleted, deselected or
+  its panel closed), the move cursor no longer stays and the photo can
+  be dragged again at once.
+
 ## 2.46.9-fix-sidecar-upstream-small — 2026-12-27
 
 ### Develop
