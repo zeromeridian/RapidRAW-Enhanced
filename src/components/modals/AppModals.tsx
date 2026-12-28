@@ -2,7 +2,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
-import { useUIStore } from '../../store/useUIStore';
+import { closeMergeModal, useUIStore } from '../../store/useUIStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useProcessStore } from '../../store/useProcessStore';
@@ -11,7 +11,7 @@ import CopyPasteSettingsModal from './CopyPasteSettingsModal';
 import LabelSetsModal from './LabelSetsModal';
 import MapLabelsModal from './MapLabelsModal';
 import FindDuplicatesModal from './FindDuplicatesModal';
-import PanoramaModal from './PanoramaModal';
+import MergeModal from './MergeModal';
 import HdrModal from './HdrModal';
 import NegativeConversionModal from './NegativeConversionModal';
 import DenoiseModal from './DenoiseModal';
@@ -33,11 +33,14 @@ import { AppSettings, Invokes, AlbumItem, Album, AlbumGroup } from '../ui/AppPro
 import { findSmartAlbum } from '../../utils/smartAlbums';
 import { ImportSettings } from '../ui/ExportImportProperties';
 import { CopyPasteSettings } from '../../utils/adjustments';
+import { MergeSettings } from '../../utils/photoMerge';
 
 export interface AppModalsProps {
   handleImageSelect: (path: string) => void;
-  handleSavePanorama: () => Promise<string>;
-  handleStartPanorama: (paths: string[]) => void;
+  handleMergeCreateStackChange: (createStack: boolean) => void;
+  handleMergeSettingsChange: (settings: MergeSettings) => void;
+  handleSaveMerge: () => Promise<void>;
+  handleStartMerge: (previewSize: number) => void;
   handleSaveHdr: () => Promise<string>;
   handleStartHdr: (paths: string[]) => void;
   refreshImageList: () => Promise<void>;
@@ -86,7 +89,7 @@ export default function AppModals(props: AppModalsProps) {
     albumActionTarget,
     smartAlbumEditor,
     confirmModalState,
-    panoramaModalState,
+    mergeModalState,
     hdrModalState,
     negativeModalState,
     denoiseModalState,
@@ -117,7 +120,7 @@ export default function AppModals(props: AppModalsProps) {
       albumActionTarget: state.albumActionTarget,
       smartAlbumEditor: state.smartAlbumEditor,
       confirmModalState: state.confirmModalState,
-      panoramaModalState: state.panoramaModalState,
+      mergeModalState: state.mergeModalState,
       hdrModalState: state.hdrModalState,
       negativeModalState: state.negativeModalState,
       denoiseModalState: state.denoiseModalState,
@@ -215,35 +218,18 @@ export default function AppModals(props: AppModalsProps) {
         isOpen={isFindDuplicatesModalOpen}
         onClose={() => setUI({ isFindDuplicatesModalOpen: false })}
       />
-      <PanoramaModal
-        error={panoramaModalState.error}
-        finalImageBase64={panoramaModalState.finalImageBase64}
-        imageCount={panoramaModalState.stitchingSourcePaths.length}
-        isOpen={panoramaModalState.isOpen}
-        isProcessing={panoramaModalState.isProcessing}
+      <MergeModal
         loadingImageUrl={
-          panoramaModalState.stitchingSourcePaths.length > 0
-            ? thumbnails[
-                panoramaModalState.stitchingSourcePaths[Math.floor(panoramaModalState.stitchingSourcePaths.length / 2)]
-              ] || null
+          mergeModalState.sourcePaths.length > 0
+            ? thumbnails[mergeModalState.sourcePaths[Math.floor(mergeModalState.sourcePaths.length / 2)]] || null
             : null
         }
-        onClose={() =>
-          setUI({
-            panoramaModalState: {
-              isOpen: false,
-              isProcessing: false,
-              progressMessage: '',
-              finalImageBase64: null,
-              error: null,
-              stitchingSourcePaths: [],
-            },
-          })
-        }
-        onOpenFile={(path: string) => props.handleImageSelect(path)}
-        onSave={props.handleSavePanorama}
-        onStitch={() => props.handleStartPanorama(panoramaModalState.stitchingSourcePaths)}
-        progressMessage={panoramaModalState.progressMessage}
+        onClose={closeMergeModal}
+        onCreateStackChange={props.handleMergeCreateStackChange}
+        onSave={props.handleSaveMerge}
+        onSettingsChange={props.handleMergeSettingsChange}
+        onStart={props.handleStartMerge}
+        state={mergeModalState}
       />
       <HdrModal
         error={hdrModalState.error}

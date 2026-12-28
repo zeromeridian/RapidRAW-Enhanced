@@ -1407,6 +1407,19 @@ details are in `RELEASE_NOTES.MD`.
 
 ## Files, export, and metadata
 
+- Photo Merge › Panorama (upstream's merge engine, `19c99d4c`): a
+  near full-window dialog like Lightroom Classic's Merge Preview that
+  starts stitching as it opens, with a live preview filling the dialog
+  at the screen's resolution and, in a column beside it, Projection
+  (Auto, Spherical, Cylindrical, Perspective; Auto says which it used),
+  Boundary Warp, Auto Crop, Exposure Compensation and Create Stack
+  (the panorama on top of its sources), remembered for the next merge.
+  Saving closes the dialog with the new panorama selected.
+  RAW frames save as a linear DNG that edits like any RAW (`-Pano.dng`
+  beside the first frame); JPEG/TIFF frames as a 16-bit TIFF. With Auto
+  Crop off, the DNG marks the empty corners transparent, so they show
+  white as in Lightroom. The merged file records its source photos
+  (relative names, in its sidecar and XMP).
 - HEIF photos (`.heic`, `.heif`, and cameras' `.hif`) open, edit and get
   thumbnails like other non-RAW images, read-only, decoded by the operating
   system (macOS ImageIO, Linux libheif, Windows' HEIF/HEVC extensions; a
@@ -1461,7 +1474,7 @@ details are in `RELEASE_NOTES.MD`.
 - Complete readable EXIF preservation for JPEG and TIFF (TIFF exports write
   their EXIF and GPS blocks while encoding, with UTF-8 text), and EXIF in
   JPEG XL and WebP exports, with ThisIsRAW recorded as the exporting
-  software. Denoised, negative-converted, panorama and HDR images embed
+  software. Denoised, negative-converted and HDR images embed
   their source's EXIF too. Exports keep the capture, digitized and
   modified dates with their time-zone offsets and fractions of a second
   (EXIF date form), and the comment with its character code (upstream

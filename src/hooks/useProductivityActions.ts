@@ -1,50 +1,97 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { useUIStore } from '../store/useUIStore';
+import { toast } from 'react-toastify';
+import { closeMergeModal, MergeModalState, useUIStore } from '../store/useUIStore';
+import { useLibraryStore } from '../store/useLibraryStore';
 import { Invokes } from '../components/ui/AppProperties';
+import { MergePreview, MergeSettings, rememberMergeSettings } from '../utils/photoMerge';
+import { stackImagesUnder } from './useLibraryActions';
 
 export function useProductivityActions(refreshImageList: () => Promise<void>) {
   const setUI = useUIStore((state) => state.setUI);
+  const mergeRequest = useRef(0);
 
-  const handleStartPanorama = useCallback(
-    (paths: string[]) => {
-      setUI((state) => ({
-        panoramaModalState: {
-          ...state.panoramaModalState,
-          isProcessing: true,
-          error: null,
-          finalImageBase64: null,
-          progressMessage: 'Starting panorama process...',
-        },
-      }));
-      invoke(Invokes.StitchPanorama, { paths }).catch((err) => {
-        setUI((state) => ({
-          panoramaModalState: { ...state.panoramaModalState, isProcessing: false, error: String(err) },
-        }));
-      });
+  const updateMerge = useCallback(
+    (patch: Partial<MergeModalState>) => {
+      setUI((state) => ({ mergeModalState: { ...state.mergeModalState, ...patch } }));
     },
     [setUI],
   );
 
-  const handleSavePanorama = useCallback(async (): Promise<string> => {
-    const { panoramaModalState } = useUIStore.getState();
-    if (panoramaModalState.stitchingSourcePaths.length === 0) {
-      const err = 'Source paths for panorama not found.';
-      setUI((state) => ({ panoramaModalState: { ...state.panoramaModalState, error: err } }));
-      throw new Error(err);
-    }
-    try {
-      const savedPath: string = await invoke(Invokes.SavePanorama, {
-        firstPathStr: panoramaModalState.stitchingSourcePaths[0],
+  const handleStartMerge = useCallback(
+    async (previewSize: number) => {
+      const request = ++mergeRequest.current;
+      const { kind, settings, sourcePaths } = useUIStore.getState().mergeModalState;
+      updateMerge({
+        error: null,
+        isProcessing: true,
+        isUpdatingPreview: false,
+        preview: null,
+        previewSize,
+        progressMessage: null,
       });
+      try {
+        const preview: MergePreview = await invoke(Invokes.StartMerge, {
+          kind,
+          paths: sourcePaths,
+          previewSize,
+          settings,
+        });
+        if (request !== mergeRequest.current || !useUIStore.getState().mergeModalState.isOpen) return;
+        updateMerge({ isProcessing: false, preview, progressMessage: null });
+      } catch (err) {
+        if (request !== mergeRequest.current || !useUIStore.getState().mergeModalState.isOpen) return;
+        updateMerge({ error: String(err), isProcessing: false, progressMessage: null });
+      }
+    },
+    [updateMerge],
+  );
+
+  const handleMergeSettingsChange = useCallback(
+    async (settings: MergeSettings) => {
+      const request = ++mergeRequest.current;
+      const previousSettings = useUIStore.getState().mergeModalState.settings;
+      updateMerge({ isUpdatingPreview: true, settings });
+      try {
+        const { previewSize } = useUIStore.getState().mergeModalState;
+        const preview: MergePreview = await invoke(Invokes.UpdateMergePreview, { previewSize, settings });
+        if (request !== mergeRequest.current) return;
+        updateMerge({ isUpdatingPreview: false, preview });
+      } catch (err) {
+        if (request !== mergeRequest.current) return;
+        console.error('Failed to update the merge preview:', err);
+        toast.error(String(err));
+        updateMerge({ isUpdatingPreview: false, settings: previousSettings });
+      }
+    },
+    [updateMerge],
+  );
+
+  const handleMergeCreateStackChange = useCallback(
+    (createStack: boolean) => updateMerge({ createStack }),
+    [updateMerge],
+  );
+
+  /** Saves the merge, stacks it on its sources if asked, then closes the dialog with it selected, as LrC. */
+  const handleSaveMerge = useCallback(async () => {
+    const { createStack, kind, settings, sourcePaths } = useUIStore.getState().mergeModalState;
+    try {
+      const savedPath: string = await invoke(Invokes.SaveMerge, { settings });
+      rememberMergeSettings(kind, settings, createStack);
+      if (createStack) stackImagesUnder(savedPath, sourcePaths);
       await refreshImageList();
-      return savedPath;
+      useLibraryStore.getState().setLibrary({
+        libraryActivePath: savedPath,
+        multiSelectedPaths: [savedPath],
+        selectionAnchorPath: savedPath,
+      });
+      closeMergeModal();
     } catch (err) {
-      console.error('Failed to save panorama:', err);
-      setUI((state) => ({ panoramaModalState: { ...state.panoramaModalState, error: String(err) } }));
+      console.error('Failed to save the merged image:', err);
+      updateMerge({ error: String(err) });
       throw err;
     }
-  }, [refreshImageList, setUI]);
+  }, [refreshImageList, updateMerge]);
 
   const handleStartHdr = useCallback(
     (paths: string[]) => {
@@ -150,8 +197,10 @@ export function useProductivityActions(refreshImageList: () => Promise<void>) {
   );
 
   return {
-    handleStartPanorama,
-    handleSavePanorama,
+    handleMergeSettingsChange,
+    handleMergeCreateStackChange,
+    handleSaveMerge,
+    handleStartMerge,
     handleStartHdr,
     handleSaveHdr,
     handleApplyDenoise,

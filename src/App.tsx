@@ -585,8 +585,10 @@ function App() {
   );
 
   const {
-    handleStartPanorama,
-    handleSavePanorama,
+    handleMergeCreateStackChange,
+    handleMergeSettingsChange,
+    handleSaveMerge,
+    handleStartMerge,
     handleStartHdr,
     handleSaveHdr,
     handleApplyDenoise,
@@ -1127,8 +1129,10 @@ function App() {
         <LightsOutVeil />
         <AppModals
           handleImageSelect={handleImageSelect}
-          handleSavePanorama={handleSavePanorama}
-          handleStartPanorama={handleStartPanorama}
+          handleMergeCreateStackChange={handleMergeCreateStackChange}
+          handleMergeSettingsChange={handleMergeSettingsChange}
+          handleSaveMerge={handleSaveMerge}
+          handleStartMerge={handleStartMerge}
           handleSaveHdr={handleSaveHdr}
           handleStartHdr={handleStartHdr}
           refreshImageList={handleLibraryRefresh}

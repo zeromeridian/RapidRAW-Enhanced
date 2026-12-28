@@ -110,6 +110,10 @@ pub struct ImageMetadata {
     /// picked, until the user confirms it (Plan item 155, decision 11). Library-only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ambiguous_label: Option<crate::color_labels::AmbiguousLabel>,
+    /// The photos Photo Merge made this file from, as paths relative to its folder (Plan item
+    /// 108, decision 5); recorded once when it is saved, in XMP as `rr:MergeSources`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merge_sources: Vec<String>,
     /// Top-level fields this version does not know (written by a newer ThisIsRAW), kept as they
     /// are when the sidecar is rewritten.
     #[serde(flatten)]
@@ -135,6 +139,7 @@ impl Default for ImageMetadata {
             mask_bitmaps: std::collections::BTreeMap::new(),
             xmp_label: None,
             ambiguous_label: None,
+            merge_sources: Vec::new(),
             unknown_fields: serde_json::Map::new(),
         }
     }

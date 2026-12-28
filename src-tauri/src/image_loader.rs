@@ -975,7 +975,6 @@ pub async fn load_image(
 
         *state.denoise_result.lock().unwrap() = None;
         *state.hdr_result.lock().unwrap() = None;
-        *state.panorama_result.lock().unwrap() = None;
     }
 
     let (source_path, sidecar_path) = parse_virtual_path(&path);

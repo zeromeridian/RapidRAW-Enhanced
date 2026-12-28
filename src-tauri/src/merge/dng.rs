@@ -1,5 +1,5 @@
+use crate::merge::fork_compat::WORKING;
 use crate::merge::raster::Raster;
-use crate::render::color_space::WORKING;
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
 use half::f16;
@@ -13,6 +13,10 @@ const DEFLATE: u16 = 8;
 const LINEAR_RAW: u16 = 34892;
 const ILLUMINANT_D65: u16 = 21;
 const RATIONAL_DENOMINATOR: i32 = 1_000_000;
+const SUB_IFDS: u16 = 330;
+const MASK_TILE_SIZE: usize = 512;
+const TRANSPARENCY_MASK_SUBFILE: u32 = 4;
+const TRANSPARENCY_MASK_PHOTOMETRIC: u16 = 4;
 
 const BYTE: u16 = 1;
 const ASCII: u16 = 2;
@@ -25,6 +29,8 @@ pub struct DngDescription<'a> {
     pub make: &'a str,
     pub model: &'a str,
     pub baseline_exposure: f32,
+    /// Which pixels hold image (fork): written as a transparency mask when given.
+    pub coverage: Option<&'a Raster>,
 }
 
 struct Entry {
@@ -212,10 +218,78 @@ pub fn encode_linear_dng(raster: &Raster, description: &DngDescription) -> Resul
         Entry::signed_rationals(50730, &[description.baseline_exposure as f64]),
         Entry::shorts(50778, &[ILLUMINANT_D65]),
     ];
-    entries.sort_by_key(|entry| entry.tag);
-
-    let ifd_offset = out.len() as u32;
+    if let Some(coverage) = description.coverage {
+        let mask_offset = write_transparency_mask(&mut out, coverage)?;
+        entries.push(Entry::longs(SUB_IFDS, &[mask_offset]));
+    }
+    let ifd_offset = write_ifd(&mut out, entries);
     out[4..8].copy_from_slice(&ifd_offset.to_le_bytes());
+    Ok(out)
+}
+
+/// A DNG transparency mask (NewSubFileType 4) from `coverage` (one channel, 1 covered, 0
+/// not): 8-bit deflated tiles, opaque where covered (rawler writes masks deflated too;
+/// Lightroom's JPEG XL is avoided: jxl-encoder 0.3.1 writes uniform Gray8 tiles that
+/// jxl-oxide cannot read).
+/// Returns its IFD's offset for the raw image's SubIFDs (fork, owner 2026-12-28).
+fn write_transparency_mask(out: &mut Vec<u8>, coverage: &Raster) -> Result<u32, String> {
+    let tiles_across = coverage.width.div_ceil(MASK_TILE_SIZE);
+    let tiles_down = coverage.height.div_ceil(MASK_TILE_SIZE);
+    let mut offsets = Vec::with_capacity(tiles_across * tiles_down);
+    let mut counts = Vec::with_capacity(tiles_across * tiles_down);
+    for tile_y in 0..tiles_down {
+        let row: Vec<Vec<u8>> = (0..tiles_across)
+            .into_par_iter()
+            .map(|tile_x| {
+                let samples: Vec<u8> = (0..MASK_TILE_SIZE * MASK_TILE_SIZE)
+                    .map(|i| {
+                        let x =
+                            (tile_x * MASK_TILE_SIZE + i % MASK_TILE_SIZE).min(coverage.width - 1);
+                        let y =
+                            (tile_y * MASK_TILE_SIZE + i / MASK_TILE_SIZE).min(coverage.height - 1);
+                        if coverage.get(x, y, 0) > 0.5 { 255 } else { 0 }
+                    })
+                    .collect();
+                let mut encoder = ZlibEncoder::new(Vec::new(), Compression::new(6));
+                encoder
+                    .write_all(&samples)
+                    .and_then(|_| encoder.finish())
+                    .map_err(|e| format!("Failed to compress the DNG transparency mask: {}", e))
+            })
+            .collect::<Result<_, _>>()?;
+        for tile in row {
+            offsets.push(out.len() as u32);
+            counts.push(tile.len() as u32);
+            out.extend_from_slice(&tile);
+            if out.len() % 2 == 1 {
+                out.push(0);
+            }
+        }
+    }
+    let entries = vec![
+        Entry::longs(254, &[TRANSPARENCY_MASK_SUBFILE]),
+        Entry::longs(256, &[coverage.width as u32]),
+        Entry::longs(257, &[coverage.height as u32]),
+        Entry::shorts(258, &[8]),
+        Entry::shorts(259, &[DEFLATE]),
+        Entry::shorts(262, &[TRANSPARENCY_MASK_PHOTOMETRIC]),
+        Entry::shorts(277, &[1]),
+        Entry::shorts(284, &[1]),
+        Entry::longs(322, &[MASK_TILE_SIZE as u32]),
+        Entry::longs(323, &[MASK_TILE_SIZE as u32]),
+        Entry::longs(324, &offsets),
+        Entry::longs(325, &counts),
+    ];
+    Ok(write_ifd(out, entries))
+}
+
+/// Appends an IFD of `entries` (sorted by tag) with its out-of-line values; returns its offset.
+fn write_ifd(out: &mut Vec<u8>, mut entries: Vec<Entry>) -> u32 {
+    entries.sort_by_key(|entry| entry.tag);
+    if out.len() % 2 == 1 {
+        out.push(0);
+    }
+    let ifd_offset = out.len() as u32;
     let mut data_offset = ifd_offset as usize + 2 + entries.len() * 12 + 4;
     let mut directory = Vec::with_capacity(entries.len() * 12);
     let mut extra = Vec::new();
@@ -240,5 +314,5 @@ pub fn encode_linear_dng(raster: &Raster, description: &DngDescription) -> Resul
     out.extend_from_slice(&directory);
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&extra);
-    Ok(out)
+    ifd_offset
 }

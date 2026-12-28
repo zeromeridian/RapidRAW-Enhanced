@@ -1,25 +1,24 @@
-pub mod align;
+//! Photo Merge (Plan item 108): upstream's `merge/` backend (`19c99d4c`), one session per
+//! merge kind. Ported a kind per step; `fork_compat` maps what it takes from upstream modules
+//! the fork does not have.
+
 pub mod blending;
-pub mod burst;
 pub mod dng;
 pub mod features;
-pub mod flow;
-pub mod focus;
-pub mod hdr;
+pub mod fork_compat;
+#[cfg(test)]
+mod fork_tests;
 pub mod homography;
 pub mod matching;
-pub mod noise;
 pub mod output;
 pub mod panorama;
 pub mod raster;
 pub mod source;
 
-use crate::app::memory_budget::MemoryBudget;
-use crate::app::settings::{AppSettings, load_settings};
-use crate::app::state::AppState;
-use crate::library::sidecars::parse_virtual_path;
-use base64::{Engine as _, engine::general_purpose};
-use output::{MergeOutput, MergePreview, save_output, write_output};
+use crate::app_settings::{AppSettings, load_settings};
+use crate::app_state::AppState;
+use crate::memory_budget::MemoryBudget;
+use output::{MergeOutput, MergePreview, save_output};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -28,8 +27,13 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter};
 
+/// The preview's long side the dialog may ask for, in device pixels: the fork sizes it to the
+/// dialog's preview area (owner 2026-12-28), where upstream fixes it at 1600 px.
+const PREVIEW_SIZE_RANGE: (usize, usize) = (1024, 4096);
+
 pub trait MergeSession: Send {
-    fn preview(&mut self, settings: &Value) -> Result<MergePreview, String>;
+    /// `max_dimension`: the preview's longest side at most, within `PREVIEW_SIZE_RANGE`.
+    fn preview(&mut self, settings: &Value, max_dimension: usize) -> Result<MergePreview, String>;
     fn render(&mut self, settings: &Value, context: &MergeContext) -> Result<MergeOutput, String>;
 }
 
@@ -37,10 +41,6 @@ pub trait MergeSession: Send {
 #[serde(rename_all = "camelCase")]
 pub enum MergeKind {
     Panorama,
-    Hdr,
-    FocusStack,
-    BurstDenoise,
-    LongExposure,
 }
 
 pub const CANCELLED: &str = "The merge was cancelled.";
@@ -73,6 +73,10 @@ pub fn parse_settings<T: DeserializeOwned>(settings: &Value) -> Result<T, String
     serde_json::from_value(settings.clone()).map_err(|e| format!("Invalid merge settings: {}", e))
 }
 
+fn preview_dimension(preview_size: usize) -> usize {
+    preview_size.clamp(PREVIEW_SIZE_RANGE.0, PREVIEW_SIZE_RANGE.1)
+}
+
 fn build_session(
     kind: MergeKind,
     paths: &[String],
@@ -80,16 +84,6 @@ fn build_session(
 ) -> Result<Box<dyn MergeSession>, String> {
     Ok(match kind {
         MergeKind::Panorama => Box::new(panorama::build_session(paths, context)?),
-        MergeKind::Hdr => Box::new(hdr::build_session(paths, context)?),
-        MergeKind::FocusStack => Box::new(focus::build_session(paths, context)?),
-        MergeKind::BurstDenoise => {
-            Box::new(burst::build_session(burst::Mode::Denoise, paths, context)?)
-        }
-        MergeKind::LongExposure => Box::new(burst::build_session(
-            burst::Mode::LongExposure,
-            paths,
-            context,
-        )?),
     })
 }
 
@@ -98,6 +92,7 @@ pub async fn start_merge(
     kind: MergeKind,
     paths: Vec<String>,
     settings: Value,
+    preview_size: usize,
     app_handle: AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<MergePreview, String> {
@@ -126,7 +121,7 @@ pub async fn start_merge(
         let start = std::time::Instant::now();
         let mut session = build_session(kind, &paths, &context)?;
         context.report("Creating preview...");
-        let preview = session.preview(&settings)?;
+        let preview = session.preview(&settings, preview_dimension(preview_size))?;
         log::info!(
             "{:?} merge of {} images took {:.2?}",
             kind,
@@ -147,6 +142,7 @@ pub async fn start_merge(
 #[tauri::command]
 pub async fn update_merge_preview(
     settings: Value,
+    preview_size: usize,
     state: tauri::State<'_, AppState>,
 ) -> Result<MergePreview, String> {
     let slot = state.merge_session.clone();
@@ -155,7 +151,7 @@ pub async fn update_merge_preview(
         let session = guard
             .as_mut()
             .ok_or("The merge is no longer available. Please run it again.")?;
-        session.preview(&settings)
+        session.preview(&settings, preview_dimension(preview_size))
     })
     .await
     .map_err(|e| format!("Merge preview task failed: {}", e))?
@@ -192,7 +188,7 @@ pub async fn save_merge(
             Ok(output) => {
                 drop(session);
                 context.report("Saving...");
-                let path = save_output(output);
+                let path = save_output(output, &app_settings);
                 log::info!("Full resolution merge saved in {:.2?}", start.elapsed());
                 path
             }
@@ -214,26 +210,4 @@ pub async fn discard_merge(state: tauri::State<'_, AppState>) -> Result<(), Stri
     let session = state.merge_session.lock().unwrap().take();
     drop(session);
     Ok(())
-}
-
-#[tauri::command]
-pub async fn save_collage(base64_data: String, first_path_str: String) -> Result<String, String> {
-    let data_url_prefix = "data:image/png;base64,";
-    if !base64_data.starts_with(data_url_prefix) {
-        return Err("Invalid base64 data format".to_string());
-    }
-    let encoded_data = &base64_data[data_url_prefix.len()..];
-
-    let decoded_bytes = general_purpose::STANDARD
-        .decode(encoded_data)
-        .map_err(|e| format!("Failed to decode base64: {}", e))?;
-
-    let (first_path, _) = parse_virtual_path(&first_path_str);
-    let output_path = write_output(
-        &first_path.to_string_lossy(),
-        "Collage",
-        "png",
-        &decoded_bytes,
-    )?;
-    Ok(output_path.to_string_lossy().to_string())
 }

@@ -51,7 +51,7 @@ import {
 import Text from '../ui/Text';
 import { getZoomPixelSize, useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
-import { useUIStore } from '../../store/useUIStore';
+import { openMergeModal, useUIStore } from '../../store/useUIStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { storedColorLabel } from '../../utils/colorLabels';
 import { useColorLabels } from '../../hooks/useColorLabels';
@@ -487,17 +487,7 @@ export default function BottomBar({
     });
   };
 
-  const openPanorama = () =>
-    setUI({
-      panoramaModalState: {
-        error: null,
-        finalImageBase64: null,
-        isOpen: true,
-        isProcessing: false,
-        progressMessage: null,
-        stitchingSourcePaths: productivityPaths,
-      },
-    });
+  const openPanorama = () => openMergeModal('panorama', productivityPaths);
 
   const openHdr = () =>
     setUI({

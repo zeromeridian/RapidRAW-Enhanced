@@ -245,7 +245,7 @@ export enum Invokes {
   SaveMetadataAndUpdateThumbnail = 'save_metadata_and_update_thumbnail',
   SaveCollage = 'save_collage',
   SaveDenoisedImage = 'save_denoised_image',
-  SavePanorama = 'save_panorama',
+  SaveMerge = 'save_merge',
   SaveHdr = 'save_hdr',
   SavePresets = 'save_presets',
   SaveSettings = 'save_settings',
@@ -264,7 +264,9 @@ export enum Invokes {
   GetKeywordImagePaths = 'get_keyword_image_paths',
   StartKeywordJob = 'start_keyword_job',
   CancelKeywordJob = 'cancel_keyword_job',
-  StitchPanorama = 'stitch_panorama',
+  StartMerge = 'start_merge',
+  UpdateMergePreview = 'update_merge_preview',
+  DiscardMerge = 'discard_merge',
   MergeHdr = 'merge_hdr',
   TestAIConnectorConnection = 'test_ai_connector_connection',
   UpdateWgpuTransform = 'update_wgpu_transform',
@@ -625,6 +627,8 @@ export interface AppSettings {
   filenameCustomTexts?: Array<string> | null;
   /** The Import dialog's last choices as saved; read them through `readLastImportSettings`. */
   lastImportSettings?: unknown;
+  /** Photo Merge's last saved options per kind; read them through `readLastMergeSettings`. */
+  lastMergeSettings?: unknown;
   /** Import Presets as saved; read them through `sanitizeImportPresets`. */
   importPresets?: Array<unknown>;
   /** Metadata presets as saved; read them through `sanitizeMetadataPresets`. */

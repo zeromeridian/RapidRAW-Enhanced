@@ -25,6 +25,10 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+/// The brightest value float RAW data (a merged HDR DNG) keeps: scene light many stops above
+/// white, as upstream's `HIGHLIGHT_HEADROOM`.
+const FLOAT_HEADROOM: f32 = 1000.0;
+
 thread_local! {
     static READING_PREFIX: Cell<bool> = const { Cell::new(false) };
     static PREFIX_WARNED: Cell<bool> = const { Cell::new(false) };
@@ -138,6 +142,7 @@ fn develop_internal(
 
     check_cancel()?;
     let mut raw_image: RawImage = decoder.raw_image(&source, &RawDecodeParams::default(), false)?;
+    let is_floating_point = matches!(raw_image.data, RawImageData::Float(_));
     // A DNG's OpcodeList1 and LinearizationTable work on the stored samples (upstream
     // `7ab6241f`); OpcodeList2 follows once they are scaled to 0–1.
     apply_opcodes(&mut raw_image, OpcodeStage::List1);
@@ -168,8 +173,14 @@ fn develop_internal(
     let safe_highlight_compression = highlight_compression.max(1.01);
 
     // Fast (thumbnail) decodes keep the same highlight headroom as full
-    // decodes, so thumbnails match the editor in bright highlights.
-    let clamp_limit = safe_highlight_compression;
+    // decodes, so thumbnails match the editor in bright highlights. Float data (merged HDR
+    // DNGs) is scene light, not clipped sensor values: it keeps its headroom and skips the
+    // compression (upstream `3bb44170`).
+    let clamp_limit = if is_floating_point {
+        FLOAT_HEADROOM
+    } else {
+        safe_highlight_compression
+    };
 
     check_cancel()?;
 
@@ -181,7 +192,7 @@ fn develop_internal(
         let [r, g, b] = pixels[(y * width + x) as usize];
         let max_c = r.max(g).max(b);
 
-        let (final_r, final_g, final_b) = if max_c > 1.0 {
+        let (final_r, final_g, final_b) = if max_c > 1.0 && !is_floating_point {
             let min_c = r.min(g).min(b);
             let compression_factor =
                 (1.0 - (max_c - 1.0) / (safe_highlight_compression - 1.0)).clamp(0.0, 1.0);
@@ -205,11 +216,12 @@ fn develop_internal(
         };
 
         // Lightroom shows what a DNG's transparency mask leaves out (a panorama's empty
-        // corners) white: here the brightest value a decode keeps, blended by the opacity.
+        // corners) white: here the Highlight Compression limit (also for float data, whose
+        // own limit is far brighter), blended by the opacity.
         let alpha = opacity
             .as_ref()
             .map_or(1.0, |o| o[(y * width + x) as usize]);
-        let show = |c: f32| c.min(clamp_limit) * alpha + clamp_limit * (1.0 - alpha);
+        let show = |c: f32| c.min(clamp_limit) * alpha + safe_highlight_compression * (1.0 - alpha);
         Rgba([show(final_r), show(final_g), show(final_b), 1.0])
     });
 
@@ -221,6 +233,17 @@ fn develop_internal(
         },
         orientation,
     ))
+}
+
+/// The stored RAW's width and height from its headers, for memory estimates (upstream
+/// `raw_dimensions`).
+pub fn raw_dimensions(file_bytes: &[u8]) -> Option<(usize, usize)> {
+    let source = RawSource::new_from_slice(file_bytes);
+    let decoder = rawler::get_decoder(&source).ok()?;
+    let raw_img = decoder
+        .raw_image(&source, &RawDecodeParams::default(), true)
+        .ok()?;
+    Some((raw_img.width, raw_img.height))
 }
 
 /// Applies a DNG opcode list; one that fails is logged and skipped.

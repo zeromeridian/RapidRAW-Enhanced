@@ -227,6 +227,40 @@ pub fn apply_cpu_natural_tonemap(image: &mut DynamicImage, exposure_ev: f32) {
     *image = crate::image_processing::apply_linear_to_srgb(DynamicImage::ImageRgb32F(f32_image));
 }
 
+/// Tone mapper mode of an unedited image: the override setting's, else the image type's
+/// default.
+pub fn default_tone_mapper_mode(is_raw: bool, settings: &crate::app_settings::AppSettings) -> u32 {
+    crate::image_processing::resolve_tonemapper_override(settings, is_raw)
+        .unwrap_or_else(|| tone_mapper_mode(default_tone_mapper(is_raw)))
+}
+
+/// The default look of an unedited image rendered on the CPU (thumbnails, Photo Merge's
+/// preview) with tone mapper `mode` (`default_tone_mapper_mode`). A RAW arrives linear and
+/// leaves sRGB-encoded; `natural_exposure_ev` (asked only for Natural) is its compensation
+/// (`baseline_exposure::natural_exposure_ev`).
+pub fn apply_cpu_default_look(
+    image: &mut DynamicImage,
+    is_raw: bool,
+    mode: u32,
+    natural_exposure_ev: impl FnOnce() -> f32,
+) {
+    match mode {
+        TONE_MAPPER_MODE_AGX => {
+            if !is_raw {
+                *image = crate::image_processing::apply_srgb_to_linear(std::mem::take(image));
+            }
+            crate::image_processing::apply_cpu_agx_tonemap(image);
+        }
+        TONE_MAPPER_MODE_NATURAL if is_raw => {
+            apply_cpu_natural_tonemap(image, natural_exposure_ev());
+        }
+        TONE_MAPPER_MODE_BASIC if is_raw => {
+            crate::image_processing::apply_cpu_default_raw_processing(image);
+        }
+        _ => {}
+    }
+}
+
 fn wgsl_mat3(m: Mat3) -> String {
     let values: Vec<String> = m.to_cols_array().iter().map(|v| format!("{v:?}")).collect();
     format!("mat3x3<f32>({})", values.join(", "))

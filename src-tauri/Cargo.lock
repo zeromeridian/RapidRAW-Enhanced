@@ -19,6 +19,7 @@ dependencies = [
  "engine",
  "fern",
  "filetime",
+ "flate2",
  "futures",
  "futures-util",
  "fuzzy-matcher",

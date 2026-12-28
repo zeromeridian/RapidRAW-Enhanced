@@ -1114,6 +1114,10 @@ pub struct AppSettings {
     /// `components/modals/ImportSettingsModal.tsx`), cleaned there.
     #[serde(default)]
     pub last_import_settings: Option<Value>,
+    /// Photo Merge's last saved options per kind (`MergeSettingsByKind` in
+    /// `utils/photoMerge.ts`, Plan item 108) and Create Stack, cleaned there.
+    #[serde(default)]
+    pub last_merge_settings: Option<Value>,
     /// Named Import Presets (`ImportPreset` in `utils/importPresets.ts`), cleaned there.
     #[serde(default)]
     pub import_presets: Vec<Value>,
@@ -1369,6 +1373,7 @@ impl Default for AppSettings {
             filename_templates: None,
             filename_custom_texts: Vec::new(),
             last_import_settings: None,
+            last_merge_settings: None,
             import_presets: Vec::new(),
             metadata_presets: Vec::new(),
             duplicate_finder_presets: Vec::new(),

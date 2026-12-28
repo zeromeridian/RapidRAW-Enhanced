@@ -1,6 +1,6 @@
 use super::camera::{Camera, Lens};
+use crate::merge::fork_compat::luminance;
 use crate::merge::raster::Raster;
-use crate::render::color_space::luminance;
 use nalgebra::{DMatrix, DVector, Vector2};
 use rayon::prelude::*;
 

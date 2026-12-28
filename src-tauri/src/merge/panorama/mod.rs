@@ -7,18 +7,18 @@ pub mod photometric;
 pub mod projection;
 pub mod seams;
 
-use crate::decode::formats::is_raw_file;
+use crate::exif_processing::read_focal_length_35mm;
+use crate::formats::is_raw_file;
 use crate::merge::features::{FeatureSet, detect_features};
 use crate::merge::output::{MergeOutput, MergePreview, Rendition, encode_jpeg_base64};
 use crate::merge::raster::Interpolation;
 use crate::merge::raster::{encoded_luminance, srgb_decoded};
 use crate::merge::source::{SourceLoader, file_name};
 use crate::merge::{MergeContext, MergeSession, parse_settings};
-use crate::metadata::exif_processing::read_focal_length_35mm;
 use alignment::{Alignment, AlignmentImage, align_images};
 use compositor::{
     CompositionPlan, Scene, SourceImage, StitchSettings, build_levels, level_for_magnification,
-    level_for_size, plan_composition, render_composition,
+    level_for_size, plan_composition, render_composition, render_composition_with_coverage,
 };
 use serde_json::Value;
 use std::time::Instant;
@@ -28,7 +28,6 @@ const PHOTOMETRIC_MAX_DIMENSION: usize = 512;
 const MIN_LEVEL_DIMENSION: usize = 128;
 const SESSION_MAX_DIMENSION: usize = 2048;
 const MAX_FEATURES: usize = 3000;
-const PREVIEW_MAX_DIMENSION: f64 = 1600.0;
 
 pub struct PanoramaSession {
     paths: Vec<String>,
@@ -83,15 +82,31 @@ impl PanoramaSession {
     fn scene_referred(&self) -> bool {
         matches!(self.rendition, Rendition::Scene { .. })
     }
+
+    /// The largest scale at which no frame is enlarged beyond its biggest session level: past it
+    /// a preview only gets more pixels, not more detail (fork, with the dialog-sized preview).
+    fn session_detail_scale(&self) -> f64 {
+        let plan = self.plan();
+        self.alignment
+            .cameras
+            .iter()
+            .zip(&self.sources)
+            .map(|(camera, source)| {
+                source.levels[0].width as f64 / camera.width / plan.magnification(camera, 1.0)
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
 }
 
 impl MergeSession for PanoramaSession {
-    fn preview(&mut self, settings: &Value) -> Result<MergePreview, String> {
+    fn preview(&mut self, settings: &Value, max_dimension: usize) -> Result<MergePreview, String> {
         let settings: StitchSettings = parse_settings(settings)?;
         self.prepare_plan(&settings)?;
         let plan = self.plan();
         let (w, h) = plan.output_size(1.0, self.alignment.orientation);
-        let scale = (PREVIEW_MAX_DIMENSION / w.max(h) as f64).min(plan.full_scale());
+        let scale = (max_dimension as f64 / w.max(h) as f64)
+            .min(self.session_detail_scale())
+            .min(plan.full_scale());
         let image = srgb_decoded(render_composition(
             &self.scene(),
             plan,
@@ -124,7 +139,7 @@ impl MergeSession for PanoramaSession {
             load_for_render(&loader, path, camera, plan.magnification(camera, scale))
         })?;
         let progress = |message: String| context.report(message);
-        let image = render_composition(
+        let (image, covered) = render_composition_with_coverage(
             &self.scene_with(&sources),
             plan,
             scale,
@@ -139,7 +154,8 @@ impl MergeSession for PanoramaSession {
             name_source: self.name_source.clone(),
             metadata_source: self.paths[0].clone(),
             keeps_lens_geometry: false,
-            tone_mapper: None,
+            coverage: covered.data.contains(&0.0).then_some(covered),
+            sources: self.paths.clone(),
         })
     }
 }

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useUIStore } from '../store/useUIStore';
+import { closeMergeModal, useUIStore } from '../store/useUIStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 
 export function useAndroidBackHandler() {
@@ -66,17 +66,8 @@ export function useAndroidBackHandler() {
         ui.setUI({ smartAlbumEditor: null });
         return;
       }
-      if (ui.panoramaModalState.isOpen) {
-        ui.setUI({
-          panoramaModalState: {
-            isOpen: false,
-            isProcessing: false,
-            progressMessage: '',
-            finalImageBase64: null,
-            error: null,
-            stitchingSourcePaths: [],
-          },
-        });
+      if (ui.mergeModalState.isOpen) {
+        closeMergeModal();
         return;
       }
       if (ui.hdrModalState.isOpen) {

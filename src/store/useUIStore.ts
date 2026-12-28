@@ -1,8 +1,10 @@
 import { create } from 'zustand';
+import { invoke } from '@tauri-apps/api/core';
 import {
   CollapsibleSectionsState,
   DevelopSection,
   ImageFile,
+  Invokes,
   LibraryViewMode,
   Panel,
   UiVisibility,
@@ -11,6 +13,14 @@ import {
 import { pickCropGeometry } from '../utils/adjustments';
 import type { LibraryRuleSet } from '../utils/libraryRules';
 import { lightsOutCycle, normalizeLightsOutBorderWidth } from '../utils/lightsOut';
+import {
+  DEFAULT_MERGE_SETTINGS,
+  MergeKind,
+  MergePreview,
+  MergeSettings,
+  readLastMergeSettings,
+  readMergeCreateStack,
+} from '../utils/photoMerge';
 import { useEditorStore } from './useEditorStore';
 import { useSettingsStore } from './useSettingsStore';
 
@@ -115,14 +125,35 @@ export interface CollageModalState {
   sourceImages: Array<Pick<ImageFile, 'path'>>;
 }
 
-export interface PanoramaModalState {
+export interface MergeModalState {
+  /** Stack the merged photo on top of its sources, as Lightroom Classic's Create Stack. */
+  createStack: boolean;
   error: string | null;
-  finalImageBase64: string | null;
   isOpen: boolean;
   isProcessing: boolean;
+  isUpdatingPreview: boolean;
+  kind: MergeKind;
+  preview: MergePreview | null;
+  /** The preview's long side in device pixels, measured from the dialog's preview area. */
+  previewSize: number;
   progressMessage: string | null;
-  stitchingSourcePaths: Array<string>;
+  settings: MergeSettings;
+  sourcePaths: Array<string>;
 }
+
+const CLOSED_MERGE_MODAL_STATE: MergeModalState = {
+  createStack: true,
+  error: null,
+  isOpen: false,
+  isProcessing: false,
+  isUpdatingPreview: false,
+  kind: 'panorama',
+  preview: null,
+  previewSize: 0,
+  progressMessage: null,
+  settings: DEFAULT_MERGE_SETTINGS.panorama,
+  sourcePaths: [],
+};
 
 export interface HdrModalState {
   error: string | null;
@@ -251,7 +282,7 @@ interface UIState {
 
   // Complex Modal States
   confirmModalState: ConfirmModalState;
-  panoramaModalState: PanoramaModalState;
+  mergeModalState: MergeModalState;
   hdrModalState: HdrModalState;
   negativeModalState: NegativeConversionModalState;
   denoiseModalState: DenoiseModalState;
@@ -304,7 +335,7 @@ export const isModalOpen = (ui: UIState) =>
   ui.isMapLabelsModalOpen ||
   ui.isFindDuplicatesModalOpen ||
   ui.confirmModalState.isOpen ||
-  ui.panoramaModalState.isOpen ||
+  ui.mergeModalState.isOpen ||
   ui.cullingModalState.isOpen ||
   ui.collageModalState.isOpen ||
   ui.lightroomImportModalState.isOpen ||
@@ -385,14 +416,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   smartAlbumEditor: null,
 
   confirmModalState: { isOpen: false },
-  panoramaModalState: {
-    error: null,
-    finalImageBase64: null,
-    isOpen: false,
-    isProcessing: false,
-    progressMessage: '',
-    stitchingSourcePaths: [],
-  },
+  mergeModalState: CLOSED_MERGE_MODAL_STATE,
   hdrModalState: {
     error: null,
     finalImageBase64: null,
@@ -502,3 +526,24 @@ export const useUIStore = create<UIState>((set, get) => ({
       return { lightsOutMode: modes[(currentIndex + direction + modes.length) % modes.length] };
     }),
 }));
+
+/** Opens the Photo Merge dialog for these photos with the kind's last saved options. */
+export const openMergeModal = (kind: MergeKind, sourcePaths: Array<string>) => {
+  const appSettings = useSettingsStore.getState().appSettings;
+  useUIStore.getState().setUI({
+    mergeModalState: {
+      ...CLOSED_MERGE_MODAL_STATE,
+      createStack: readMergeCreateStack(appSettings),
+      isOpen: true,
+      kind,
+      settings: readLastMergeSettings(appSettings?.lastMergeSettings)[kind],
+      sourcePaths,
+    },
+  });
+};
+
+/** Closes the Photo Merge dialog and drops the merge Rust keeps for its preview. */
+export const closeMergeModal = () => {
+  useUIStore.getState().setUI({ mergeModalState: CLOSED_MERGE_MODAL_STATE });
+  invoke(Invokes.DiscardMerge).catch((err) => console.error('Failed to discard the merge:', err));
+};

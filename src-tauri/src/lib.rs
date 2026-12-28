@@ -49,6 +49,7 @@ mod gpu_compute;
 mod gpu_processing;
 mod guided_filter;
 mod guided_perspective;
+mod hdr_alignment;
 mod hdr_deghosting;
 mod heif;
 mod hot_pixels;
@@ -73,6 +74,8 @@ mod lights_out_cover;
 mod lut_processing;
 mod lut_studio;
 mod mask_generation;
+mod memory_budget;
+mod merge;
 mod models_location;
 mod monochrome_mix;
 mod motion_blur;
@@ -80,8 +83,6 @@ mod multi_exposure;
 mod naming;
 mod negative_conversion;
 mod noise_reduction;
-mod panorama_stitching;
-mod panorama_utils;
 mod photo_import;
 mod preset_converter;
 mod preset_file;
@@ -3016,7 +3017,9 @@ pub fn run() {
             duplicate_task_token: Arc::new(Mutex::new(None)),
             import_scan_generation: AtomicUsize::new(0),
             hdr_result: Arc::new(Mutex::new(None)),
-            panorama_result: Arc::new(Mutex::new(None)),
+            merge_session: Arc::new(Mutex::new(None)),
+            merge_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            memory_budget: crate::memory_budget::MemoryBudget::from_total_ram(0.6),
             denoise_result: Arc::new(Mutex::new(None)),
             indexing_task_handle: Mutex::new(None),
             indexing_generation: AtomicUsize::new(0),
@@ -3157,8 +3160,10 @@ pub fn run() {
             image_loader::load_image,
             image_loader::is_image_cached,
             image_preload::preload_images,
-            panorama_stitching::stitch_panorama,
-            panorama_stitching::save_panorama,
+            merge::start_merge,
+            merge::update_merge_preview,
+            merge::save_merge,
+            merge::discard_merge,
             export_processing::export_images,
             export_processing::copy_originals,
             export_processing::find_export_conflicts,

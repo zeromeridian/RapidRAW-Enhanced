@@ -1,0 +1,416 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  Cylinder,
+  Globe,
+  Loader2,
+  Save,
+  Square,
+  SquaresUnite,
+  TriangleAlert,
+  WandSparkles,
+  XCircle,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import clsx from 'clsx';
+import Button from '../ui/Button';
+import Slider from '../ui/Slider';
+import Switch from '../ui/Switch';
+import Text from '../ui/Text';
+import { TextColors, TextVariants } from '../../types/typography';
+import { MergeSettings, PanoramaProjectionMode } from '../../utils/photoMerge';
+import { MergeModalState } from '../../store/useUIStore';
+
+const SETTINGS_COMMIT_DELAY_MS = 250;
+
+const PROJECTION_OPTIONS = [
+  { id: 'auto', label: 'modals.panorama.projectionAuto', icon: WandSparkles },
+  { id: 'spherical', label: 'modals.panorama.projectionSpherical', icon: Globe },
+  { id: 'cylindrical', label: 'modals.panorama.projectionCylindrical', icon: Cylinder },
+  { id: 'perspective', label: 'modals.panorama.projectionPerspective', icon: Square },
+] as const;
+
+interface MergeModalProps {
+  loadingImageUrl: string | null;
+  onClose(): void;
+  onCreateStackChange(createStack: boolean): void;
+  /** Saves the merge and closes the dialog with the merged photo selected. */
+  onSave(): Promise<void>;
+  onSettingsChange(settings: MergeSettings): void;
+  /** `previewSize`: the preview area's long side in device pixels. */
+  onStart(previewSize: number): void;
+  state: MergeModalState;
+}
+
+/**
+ * Photo Merge's dialog (Plan item 108): upstream's `MergeModal` laid out like Lightroom Classic's
+ * Merge Preview (owner 2026-12-28): a near full-window dialog, the preview filling the left at the
+ * screen's resolution, the options in a column on the right, the merge starting as it opens and
+ * the dialog closing once it is saved. Panorama for now.
+ */
+export default function MergeModal({
+  loadingImageUrl,
+  onClose,
+  onCreateStackChange,
+  onSave,
+  onSettingsChange,
+  onStart,
+  state,
+}: MergeModalProps) {
+  const { t } = useTranslation();
+  const {
+    createStack,
+    error,
+    isOpen,
+    isProcessing,
+    isUpdatingPreview,
+    preview,
+    progressMessage,
+    settings,
+    sourcePaths,
+  } = state;
+  const count = sourcePaths.length;
+  const [isMounted, setIsMounted] = useState(false);
+  const [show, setShow] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [draftSettings, setDraftSettings] = useState<MergeSettings>(settings);
+
+  const mouseDownTarget = useRef<EventTarget | null>(null);
+  const previewArea = useRef<HTMLDivElement>(null);
+  const commitTimer = useRef<number | null>(null);
+  const pendingSettings = useRef<MergeSettings | null>(null);
+  const projectionNote = useRef<string | null>(null);
+  const hasStarted = useRef(false);
+
+  useEffect(() => {
+    setDraftSettings(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setIsMounted(true);
+      const timer = setTimeout(() => setShow(true), 10);
+      return () => clearTimeout(timer);
+    }
+    hasStarted.current = false;
+    setShow(false);
+    const timer = setTimeout(() => {
+      setIsMounted(false);
+      setIsSaving(false);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
+
+  // Starts once the preview area is laid out; its layout size ignores the opening zoom animation.
+  useEffect(() => {
+    const area = previewArea.current;
+    if (!isOpen || !isMounted || !area || hasStarted.current) return;
+    hasStarted.current = true;
+    onStart(Math.round(Math.max(area.offsetWidth, area.offsetHeight) * window.devicePixelRatio));
+  }, [isOpen, isMounted, onStart]);
+
+  useEffect(
+    () => () => {
+      if (commitTimer.current !== null) {
+        window.clearTimeout(commitTimer.current);
+      }
+    },
+    [],
+  );
+
+  const flushSettings = useCallback(() => {
+    if (commitTimer.current !== null) {
+      window.clearTimeout(commitTimer.current);
+      commitTimer.current = null;
+    }
+    if (pendingSettings.current) {
+      onSettingsChange(pendingSettings.current);
+      pendingSettings.current = null;
+    }
+  }, [onSettingsChange]);
+
+  const updateSettings = (patch: Partial<MergeSettings>) => {
+    const next = { ...draftSettings, ...patch };
+    setDraftSettings(next);
+    pendingSettings.current = next;
+    if (commitTimer.current !== null) {
+      window.clearTimeout(commitTimer.current);
+    }
+    commitTimer.current = window.setTimeout(flushSettings, SETTINGS_COMMIT_DELAY_MS);
+  };
+
+  const handleClose = useCallback(() => {
+    if (isSaving) return;
+    if (commitTimer.current !== null) {
+      window.clearTimeout(commitTimer.current);
+      commitTimer.current = null;
+    }
+    pendingSettings.current = null;
+    onClose();
+  }, [onClose, isSaving]);
+
+  const handleBackdropMouseDown = (e: React.MouseEvent) => {
+    mouseDownTarget.current = e.target;
+  };
+
+  const handleBackdropClick = (e: React.MouseEvent) => {
+    if (e.target === e.currentTarget && mouseDownTarget.current === e.currentTarget) {
+      handleClose();
+    }
+    mouseDownTarget.current = null;
+  };
+
+  const handleSave = async () => {
+    flushSettings();
+    setIsSaving(true);
+    try {
+      await onSave();
+    } catch (e) {
+      console.error(e);
+      setIsSaving(false);
+    }
+  };
+
+  const projectionLabel = (value: PanoramaProjectionMode) =>
+    t(PROJECTION_OPTIONS.find((option) => option.id === value)?.label ?? 'modals.panorama.projectionAuto');
+
+  if (!isUpdatingPreview) {
+    const requested = settings.projection;
+    let note = null;
+    if (preview?.projection && requested === 'auto') {
+      note = t('modals.panorama.autoProjectionUsed', { projection: projectionLabel(preview.projection) });
+    } else if (preview?.projection && requested !== preview.projection) {
+      note = t('modals.panorama.projectionFallback', {
+        requested: projectionLabel(requested),
+        projection: projectionLabel(preview.projection),
+      });
+    }
+    projectionNote.current = note;
+  }
+
+  const renderProgress = () => (
+    <div className="absolute inset-0 flex items-center justify-center">
+      {loadingImageUrl && (
+        <img src={loadingImageUrl} alt="" className="absolute inset-0 w-full h-full object-cover opacity-20 blur-sm" />
+      )}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.1, duration: 0.4 }}
+        className="relative flex flex-col items-center px-12"
+      >
+        <SquaresUnite className="w-10 h-10 text-accent mb-4" />
+        <Text variant={TextVariants.title} className="mb-2 text-center">
+          {t('modals.panorama.stitchingProgress')}
+        </Text>
+        <Text className="text-center font-mono h-6 flex justify-center items-center">
+          {progressMessage || t('modals.panorama.initializing')}
+        </Text>
+        <div className="mt-8 w-64 h-1 bg-surface rounded-full overflow-hidden relative shadow-xs">
+          <motion.div
+            className="absolute inset-y-0 w-[80%] bg-linear-to-r from-transparent via-accent to-transparent mix-blend-screen"
+            style={{ filter: 'blur(3px)' }}
+            animate={{ x: ['-150%', '150%'] }}
+            transition={{ repeat: Infinity, duration: 1.5, ease: [0.4, 0, 0.2, 1] }}
+          />
+          <motion.div
+            className="absolute inset-y-0 w-[40%] bg-linear-to-r from-transparent via-white/90 to-transparent"
+            style={{ filter: 'blur(1px)' }}
+            animate={{ x: ['-250%', '250%'] }}
+            transition={{ repeat: Infinity, duration: 1.5, ease: [0.4, 0, 0.2, 1] }}
+          />
+        </div>
+        <Text variant={TextVariants.small} className="mt-6 text-center max-w-xs opacity-60">
+          {t('modals.panorama.speedNotice')}
+        </Text>
+      </motion.div>
+    </div>
+  );
+
+  const renderPreviewArea = () => {
+    if (error) {
+      return (
+        <div className="absolute inset-0 flex flex-col items-center justify-center px-8">
+          <XCircle className="w-12 h-12 text-red-500 mb-6" />
+          <Text variant={TextVariants.title} className="mb-2 text-center">
+            {t('modals.panorama.failed')}
+          </Text>
+          <Text className="text-center p-4 rounded-lg bg-bg-primary max-w-md mt-2 leading-relaxed">
+            {String(error)}
+          </Text>
+        </div>
+      );
+    }
+    if (isProcessing || !preview) return renderProgress();
+    return (
+      <>
+        <img
+          src={preview.base64}
+          alt={t('modals.panorama.title')}
+          className="absolute inset-0 w-full h-full object-contain"
+          draggable={false}
+        />
+        <AnimatePresence>
+          {isUpdatingPreview && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="absolute inset-0 flex items-center justify-center bg-black/30"
+            >
+              <Loader2 className="w-8 h-8 animate-spin text-white" />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </>
+    );
+  };
+
+  const renderStatus = () => {
+    if (!preview || isProcessing || error) return null;
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-2 min-h-5">
+        <Text variant={TextVariants.small}>
+          {isSaving && progressMessage
+            ? progressMessage
+            : t('modals.merge.outputInfo', {
+                images: preview.imageCount,
+                width: preview.width,
+                height: preview.height,
+              })}
+        </Text>
+        {(preview.excludedCount > 0 || preview.unalignedCount > 0) && (
+          <Text as="div" variant={TextVariants.small} color={TextColors.accent} className="flex items-center gap-1.5">
+            <TriangleAlert size={14} />
+            {preview.excludedCount > 0
+              ? t('modals.merge.excludedImages', { count: preview.excludedCount })
+              : t('modals.merge.unalignedImages', { count: preview.unalignedCount })}
+          </Text>
+        )}
+      </div>
+    );
+  };
+
+  const renderOptions = () => {
+    const isLocked = !preview || isProcessing || isSaving || !!error;
+    return (
+      <div className={clsx('flex flex-col gap-6', isLocked && 'opacity-50 pointer-events-none')}>
+        <div>
+          <Text variant={TextVariants.heading} className="mb-2">
+            {t('modals.panorama.projection')}
+          </Text>
+          <div className="flex flex-col gap-1" role="radiogroup">
+            {PROJECTION_OPTIONS.map(({ id, label, icon: Icon }) => (
+              <button
+                aria-checked={draftSettings.projection === id}
+                className={clsx(
+                  'flex items-center gap-2 px-3 py-1.5 rounded-md text-sm text-left transition-colors',
+                  draftSettings.projection === id
+                    ? 'bg-accent text-button-text shadow-sm'
+                    : 'bg-bg-primary text-text-secondary hover:bg-card-active hover:text-text-primary',
+                )}
+                key={id}
+                onClick={() => updateSettings({ projection: id })}
+                role="radio"
+              >
+                <Icon size={14} />
+                {t(label)}
+              </button>
+            ))}
+          </div>
+          <Text variant={TextVariants.small} className="mt-2 min-h-8">
+            {projectionNote.current}
+          </Text>
+        </div>
+        <Slider
+          label={t('modals.panorama.boundaryWarp')}
+          min={0}
+          max={100}
+          step={1}
+          defaultValue={0}
+          value={draftSettings.boundaryWarp}
+          onChange={(e) => updateSettings({ boundaryWarp: Number(e.target.value) })}
+          fillOrigin="min"
+        />
+        <div className="space-y-3">
+          <Switch
+            label={t('modals.merge.autoCrop')}
+            checked={draftSettings.autoCrop}
+            onChange={(autoCrop) => updateSettings({ autoCrop })}
+            tooltip={t('modals.merge.autoCropHint')}
+          />
+          <Switch
+            label={t('modals.panorama.exposureCompensation')}
+            checked={draftSettings.exposureCompensation}
+            onChange={(exposureCompensation) => updateSettings({ exposureCompensation })}
+            tooltip={t('modals.panorama.exposureCompensationHint')}
+          />
+          <Switch
+            label={t('modals.merge.createStack')}
+            checked={createStack}
+            onChange={onCreateStackChange}
+            tooltip={t('modals.merge.createStackHint')}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  const renderButtons = () => (
+    <div className={clsx('flex justify-end gap-2', isSaving && 'opacity-50 pointer-events-none')}>
+      <button
+        onClick={handleClose}
+        className="px-4 py-2 rounded-md text-text-secondary hover:bg-card-active transition-colors text-sm"
+      >
+        {preview || error ? t('modals.panorama.close') : t('modals.panorama.cancel')}
+      </button>
+      {!error && (
+        <Button onClick={handleSave} disabled={!preview || isSaving || isProcessing || isUpdatingPreview}>
+          {isSaving ? <Loader2 className="animate-spin mr-2" size={16} /> : <Save className="mr-2" size={16} />}
+          {isSaving ? t('modals.merge.saving') : t('modals.panorama.save')}
+        </Button>
+      )}
+    </div>
+  );
+
+  if (!isMounted) return null;
+
+  return (
+    <div
+      className={clsx(
+        'fixed inset-0 flex items-center justify-center z-50 bg-black/40 backdrop-blur-xs transition-opacity duration-300 ease-in-out',
+        show ? 'opacity-100' : 'opacity-0',
+      )}
+      onMouseDown={handleBackdropMouseDown}
+      onClick={handleBackdropClick}
+    >
+      <div
+        className={clsx(
+          'bg-surface rounded-xl shadow-2xl p-5 w-[94vw] h-[90vh] flex gap-5 transform transition-all duration-300 ease-out',
+          show ? 'scale-100 opacity-100 translate-y-0' : 'scale-95 opacity-0 -translate-y-4',
+        )}
+        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex-1 min-w-0 flex flex-col">
+          <div
+            ref={previewArea}
+            className="relative flex-1 min-h-0 bg-[#111] rounded-lg overflow-hidden border border-surface select-none"
+          >
+            {renderPreviewArea()}
+          </div>
+          {renderStatus()}
+        </div>
+        <div className="w-72 shrink-0 flex flex-col">
+          <Text variant={TextVariants.title}>{t('modals.panorama.title')}</Text>
+          <Text variant={TextVariants.small} className="mt-1 mb-6 text-text-secondary">
+            {count ? t('modals.panorama.descCount', { count }) : t('modals.panorama.descGeneric')}
+          </Text>
+          <div className="flex-1 min-h-0 overflow-y-auto">{renderOptions()}</div>
+          <div className="pt-4 mt-4 border-t border-surface/50">{renderButtons()}</div>
+        </div>
+      </div>
+    </div>
+  );
+}

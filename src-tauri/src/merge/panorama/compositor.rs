@@ -4,8 +4,8 @@ use super::photometric::Photometric;
 use super::projection::{Projection, ProjectionMode, plan_canvas};
 use super::seams::{NO_LABEL, SeamLayer, find_seams};
 use crate::merge::blending::{MultiBandBlender, band_count};
+use crate::merge::fork_compat::srgb_transfer;
 use crate::merge::raster::{Interpolation, Raster, Rect, push_pull_fill};
-use crate::render::color_space::srgb_transfer;
 use nalgebra::Vector3;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -326,6 +326,18 @@ pub fn render_composition(
     interpolation: Interpolation,
     progress: &dyn Fn(String),
 ) -> Raster {
+    render_composition_with_coverage(scene, plan, scale, interpolation, progress).0
+}
+
+/// `render_composition` with which output pixels a frame covers (one channel, 1 or 0), for
+/// the DNG's transparency mask (fork, owner 2026-12-28; upstream leaves them black).
+pub fn render_composition_with_coverage(
+    scene: &Scene,
+    plan: &CompositionPlan,
+    scale: f64,
+    interpolation: Interpolation,
+    progress: &dyn Fn(String),
+) -> (Raster, Raster) {
     let width = ((plan.layout.crop.width * scale).round() as usize).max(1);
     let height = ((plan.layout.crop.height * scale).round() as usize).max(1);
     let bands = band_count(width, height);
@@ -353,6 +365,7 @@ pub fn render_composition(
         .collect();
 
     let mut output = Raster::new(width, height, 3);
+    let mut covered = Raster::new(width, height, 1);
     let strip_count = height.div_ceil(core);
     for strip in 0..strip_count {
         if strip_count > 1 {
@@ -442,11 +455,18 @@ pub fn render_composition(
                     }
                 }
             });
+        covered.data[y_start * width..y_end * width]
+            .iter_mut()
+            .zip(&coverage)
+            .for_each(|(c, &on)| *c = if on { 1.0 } else { 0.0 });
     }
 
     match scene.orientation {
-        Orientation::Horizontal => output,
-        Orientation::Vertical => rotate_counter_clockwise(&output),
+        Orientation::Horizontal => (output, covered),
+        Orientation::Vertical => (
+            rotate_counter_clockwise(&output),
+            rotate_counter_clockwise(&covered),
+        ),
     }
 }
 

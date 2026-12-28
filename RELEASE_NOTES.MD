@@ -5,6 +5,55 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.47.2-dev-photo-merge — 2026-12-28
+
+### Photo Merge
+
+- The panorama preview fills the preview area and is made at your
+  screen's resolution, so it stays sharp on large and high-resolution
+  screens.
+- New "Create Stack" option stacks the panorama on top of the photos it
+  was made from. It is remembered for the next merge and starts as
+  "Auto-stack created images" is set.
+- Saving closes the dialog and selects the new panorama in the grid.
+
+## 2.47.1-dev-photo-merge — 2026-12-28
+
+### Photo Merge
+
+- The panorama dialog fills almost the whole window, like Lightroom
+  Classic's Merge Preview: a large preview on the left and the options
+  in a column on the right, with the size and any left-out photos
+  under the preview.
+- Stitching starts as soon as the dialog opens, with the options last
+  used; there is no Start step any more.
+
+## 2.47.0-dev-photo-merge — 2026-12-28
+
+### Photo Merge
+
+- New panorama engine. Stitch Panorama now opens a dialog with a live
+  preview and the options Projection (Auto, Spherical, Cylindrical,
+  Perspective), Boundary Warp, Auto Crop and Exposure Compensation;
+  the preview updates as they change, and the options are kept for the
+  next panorama.
+- Panoramas of RAW photos are saved as a DNG that edits like any RAW,
+  with the full range of the originals; panoramas of JPEG or TIFF
+  photos are saved as a 16-bit TIFF. The file is named after the first
+  photo with "-Pano" and placed beside it.
+- With Auto Crop off, the empty corners of a RAW panorama show white,
+  as in Lightroom.
+- The panorama records which photos it was made from, in its sidecar
+  and its XMP.
+- Photos that cannot be matched are left out, and the dialog says how
+  many.
+
+### RAW decoding
+
+- Floating-point DNGs (such as HDR merges) keep highlights brighter
+  than white instead of clipping them; Lightroom's merged DNGs look as
+  before.
+
 ## 2.46.16-dev-photo-merge — 2026-12-28
 
 ### Develop

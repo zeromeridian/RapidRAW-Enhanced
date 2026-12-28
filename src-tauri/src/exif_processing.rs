@@ -490,6 +490,15 @@ pub fn read_exif(file_bytes: &[u8]) -> Option<Exif> {
         .ok()
 }
 
+/// The 35 mm equivalent focal length a photo records, for Photo Merge's panorama lens
+/// estimate (upstream `read_focal_length_35mm`).
+pub fn read_focal_length_35mm(file_bytes: &[u8]) -> Option<f32> {
+    let exif = read_exif(file_bytes)?;
+    let field = exif.get_field(exif::Tag::FocalLengthIn35mmFilm, exif::In::PRIMARY)?;
+    let value = field.value.get_uint(0)? as f32;
+    (value > 0.0).then_some(value)
+}
+
 pub fn read_exif_from_path(path: &Path) -> Option<Exif> {
     match crate::file_management::read_file_mapped(path) {
         Ok(mmap) => read_exif(&mmap),
@@ -2043,21 +2052,31 @@ pub fn save_converted_image(
 }
 
 pub fn write_exif_sidecar(source_path_str: &str, target_image_path: &Path) -> Result<(), String> {
+    write_exif_map_sidecar(target_image_path, source_exif(source_path_str))
+}
+
+/// The EXIF of the photo at `source_path_str`: its sidecar's copy, else read from the file
+/// (empty when neither has any).
+pub fn source_exif(source_path_str: &str) -> HashMap<String, String> {
     let source_path = Path::new(source_path_str);
+    read_sidecar_exif(source_path)
+        .or_else(|| {
+            fs::read(source_path)
+                .ok()
+                .map(|bytes| read_exif_data_from_bytes(source_path_str, &bytes))
+        })
+        .unwrap_or_default()
+}
 
-    let exif_data = if let Some(existing) = read_sidecar_exif(source_path) {
-        existing
-    } else if let Ok(bytes) = fs::read(source_path) {
-        read_exif_data_from_bytes(source_path_str, &bytes)
-    } else {
-        return Ok(());
-    };
-
-    if exif_data.is_empty() {
+/// Records `exif` in the `.tirdata` of the image at `target_image_path` (nothing when empty).
+pub fn write_exif_map_sidecar(
+    target_image_path: &Path,
+    exif: HashMap<String, String>,
+) -> Result<(), String> {
+    if exif.is_empty() {
         return Ok(());
     }
-
-    cache_exif(target_image_path, exif_data, false)
+    cache_exif(target_image_path, exif, false)
         .map_err(|e| format!("Failed to write sidecar: {}", e))
 }
 

@@ -10,6 +10,7 @@ import { useUIStore } from '../store/useUIStore';
 import { Invokes, ImageFile, ImageStack, AlbumItem, Album, AlbumGroup } from '../components/ui/AppProperties';
 import {
   createImageStack,
+  findImageStack,
   moveImageToTopOfStack,
   moveImagesToTopOfStacks,
   restoreStackOrders,
@@ -61,6 +62,14 @@ export const saveImageStacks = (update: (stacks: ImageStack[]) => ImageStack[]) 
 
 export const stackImages = (paths: string[], coverPath: string) =>
   saveImageStacks((stacks) => createImageStack(stacks, paths, coverPath));
+
+/** Stacks `paths` with `topPath` on top, even when they join a stack that another photo tops. */
+export const stackImagesUnder = (topPath: string, paths: string[]) =>
+  saveImageStacks((stacks) => {
+    const stacked = createImageStack(stacks, [topPath, ...paths], topPath);
+    const stack = findImageStack(stacked, topPath);
+    return stack ? moveImageToTopOfStack(stacked, stack.id, topPath) : stacked;
+  });
 
 /** Collapses or expands the stack of the target photo among `paths` (and the other stacks wholly in `paths`). */
 export const toggleStacksOfPaths = (paths: string[]) =>

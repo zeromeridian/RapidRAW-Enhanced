@@ -1,23 +1,16 @@
-use crate::app::settings::AppSettings;
-use crate::decode::baseline_exposure::BaselineOptions;
-use crate::decode::formats::is_raw_file;
-use crate::library::sidecars::parse_virtual_path;
+use crate::app_settings::AppSettings;
+use crate::exif_processing::{save_converted_image, source_exif, write_exif_map_sidecar};
+use crate::file_management::{parse_virtual_path, record_merge_sources, xmp_sync_for_path};
+use crate::formats::is_raw_file;
 use crate::merge::dng::{DngDescription, encode_linear_dng};
+use crate::merge::fork_compat::{srgb_transfer, write_unique_output};
 use crate::merge::panorama::projection::Projection;
 use crate::merge::raster::Raster;
-use crate::metadata::exif_processing::{read_exif_data_from_bytes, read_rrexif_sidecar};
-use crate::render::agx::agx;
-use crate::render::color_space::srgb_transfer;
-use crate::render::hdr::basic_raw_display;
-use crate::render::image_processing::working_display_to_srgb8;
 use base64::{Engine as _, engine::general_purpose};
-use glam::Vec3;
 use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageBuffer, Rgb, RgbImage};
 use rayon::prelude::*;
 use serde::Serialize;
-use serde_json::Value;
-use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
@@ -31,14 +24,14 @@ const LENS_KEYS: [&str; 6] = [
     "FocalLengthIn35mmFilm",
 ];
 
-fn tone_mapper_override(settings: &AppSettings) -> Option<bool> {
-    crate::render::options::resolve_tonemapper_override(settings, true).map(|mode| mode == 1)
-}
-
+/// How a merge's linear result is shown and saved: display-referred sources (JPEG, TIFF) as
+/// an sRGB TIFF; RAW sources as scene light in a linear DNG, previewed with the look the DNG
+/// opens with (fork: the default tone mapper of an unedited RAW, `tone_mapper`, and the
+/// reference frame's compensation `exposure`, which the DNG stores as BaselineExposure).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Rendition {
     Display,
-    Scene { exposure: f32, agx: bool },
+    Scene { exposure: f32, tone_mapper: u32 },
 }
 
 impl Rendition {
@@ -47,65 +40,44 @@ impl Rendition {
             return Rendition::Display;
         }
         let exposure = if is_raw_file(reference) {
-            crate::decode::as_shot::as_shot(reference)
-                .exposure
-                .compensation(BaselineOptions::from_settings(settings))
+            crate::baseline_exposure::natural_exposure_ev(reference)
         } else {
             0.0
         };
-        let default_agx = is_raw_file(reference)
-            && crate::adjustments::develop_defaults::overlay(Path::new(reference))
-                .get("toneMapper")
-                .and_then(|v| v.as_str())
-                == Some("agx");
         Rendition::Scene {
             exposure,
-            agx: tone_mapper_override(settings).unwrap_or(default_agx),
-        }
-    }
-
-    pub fn with_agx(self, settings: &AppSettings) -> Self {
-        match self {
-            Rendition::Scene { exposure, .. } => Rendition::Scene {
-                exposure,
-                agx: tone_mapper_override(settings).unwrap_or(true),
-            },
-            display => display,
-        }
-    }
-
-    fn display_pixel(self, linear: [f32; 3]) -> [f32; 3] {
-        let transfer = srgb_transfer();
-        match self {
-            Rendition::Display => linear.map(|v| transfer.encode(v.max(0.0))),
-            Rendition::Scene {
-                exposure,
-                agx: false,
-            } => {
-                let gain = exposure.exp2();
-                linear.map(|v| transfer.encode(basic_raw_display((v * gain).max(0.0))))
-            }
-            Rendition::Scene {
-                exposure,
-                agx: true,
-            } => {
-                let gain = exposure.exp2();
-                agx().tonemap(Vec3::from_array(linear) * gain).to_array()
-            }
+            tone_mapper: crate::tone_mapping::default_tone_mapper_mode(true, settings),
         }
     }
 
     pub fn to_srgb8(self, image: &Raster) -> RgbImage {
-        let encoded: Vec<f32> = image
-            .data
-            .par_chunks_exact(3)
-            .flat_map_iter(|p| self.display_pixel([p[0], p[1], p[2]]))
-            .collect();
-        RgbImage::from_raw(
-            image.width as u32,
-            image.height as u32,
-            working_display_to_srgb8(&encoded),
-        )
+        let (width, height) = (image.width as u32, image.height as u32);
+        match self {
+            Rendition::Display => {
+                let transfer = srgb_transfer();
+                let encoded = image
+                    .data
+                    .par_iter()
+                    .map(|v| (transfer.encode(v.max(0.0)).min(1.0) * 255.0).round() as u8)
+                    .collect();
+                RgbImage::from_raw(width, height, encoded)
+            }
+            Rendition::Scene {
+                exposure,
+                tone_mapper,
+            } => {
+                let linear = image::Rgb32FImage::from_raw(width, height, image.data.clone())
+                    .expect("preview buffer matches its dimensions");
+                let mut preview = DynamicImage::ImageRgb32F(linear);
+                crate::tone_mapping::apply_cpu_default_look(
+                    &mut preview,
+                    true,
+                    tone_mapper,
+                    || exposure,
+                );
+                Some(preview.to_rgb8())
+            }
+        }
         .expect("preview buffer matches its dimensions")
     }
 }
@@ -141,25 +113,17 @@ pub struct MergeOutput {
     pub name_source: String,
     pub metadata_source: String,
     pub keeps_lens_geometry: bool,
-    pub tone_mapper: Option<&'static str>,
+    /// Which pixels the sources cover (one channel, 1 or 0) when some are not: a DNG marks
+    /// the rest transparent, which Lightroom and ThisIsRAW show white (fork, owner
+    /// 2026-12-28).
+    pub coverage: Option<Raster>,
+    /// The photos merged, recorded with the output (fork, decision 5).
+    pub sources: Vec<String>,
 }
 
-fn source_exif(path: &str) -> HashMap<String, String> {
-    read_rrexif_sidecar(Path::new(path))
-        .or_else(|| {
-            std::fs::read(path)
-                .ok()
-                .map(|bytes| read_exif_data_from_bytes(path, &bytes))
-        })
-        .unwrap_or_default()
-}
-
-pub fn write_output(
-    name_source: &str,
-    suffix: &str,
-    extension: &str,
-    bytes: &[u8],
-) -> Result<PathBuf, String> {
+/// The folder and file stem of a merge's output: beside `name_source`, named
+/// `<stem>-<suffix>` (decision 8, Lightroom's style; upstream `<stem>_<suffix>`).
+fn output_location(name_source: &str, suffix: &str) -> Result<(PathBuf, String), String> {
     let (first_path, _) = parse_virtual_path(name_source);
     let parent_dir = first_path
         .parent()
@@ -168,16 +132,27 @@ pub fn write_output(
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| suffix.to_lowercase());
-    crate::library::file_ops::write_unique_output(
-        parent_dir,
-        &format!("{}_{}", stem, suffix),
-        extension,
-        bytes,
-    )
-    .map_err(|e| format!("Failed to save the merged image: {}", e))
+    Ok((parent_dir.to_path_buf(), format!("{}-{}", stem, suffix)))
 }
 
-fn encode_display_tiff(image: &Raster, metadata_source: &str) -> Result<Vec<u8>, String> {
+pub fn write_output(
+    name_source: &str,
+    suffix: &str,
+    extension: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, String> {
+    let (dir, stem) = output_location(name_source, suffix)?;
+    write_unique_output(&dir, &stem, extension, bytes)
+        .map_err(|e| format!("Failed to save the merged image: {}", e))
+}
+
+/// Saves a display-referred result as a 16-bit sRGB TIFF with the source's EXIF embedded.
+fn save_display_tiff(
+    image: &Raster,
+    name_source: &str,
+    suffix: &str,
+    metadata_source: &str,
+) -> Result<PathBuf, String> {
     let transfer = srgb_transfer();
     let data: Vec<u16> = image
         .data
@@ -187,14 +162,13 @@ fn encode_display_tiff(image: &Raster, metadata_source: &str) -> Result<Vec<u8>,
     let rgb =
         ImageBuffer::<Rgb<u16>, Vec<u16>>::from_raw(image.width as u32, image.height as u32, data)
             .ok_or("Failed to create the merged image.")?;
-    crate::metadata::export_metadata::encode_converted_image(
-        &DynamicImage::ImageRgb16(rgb),
-        "tiff",
-        metadata_source,
-    )
+    let (dir, stem) = output_location(name_source, suffix)?;
+    let path = crate::file_management::unique_output_path(&dir, &stem, "tiff");
+    save_converted_image(&DynamicImage::ImageRgb16(rgb), &path, metadata_source)?;
+    Ok(path)
 }
 
-pub fn save_output(output: MergeOutput) -> Result<String, String> {
+pub fn save_output(output: MergeOutput, settings: &AppSettings) -> Result<String, String> {
     let mut exif = source_exif(&output.metadata_source);
     if !output.keeps_lens_geometry {
         for key in LENS_KEYS {
@@ -202,7 +176,7 @@ pub fn save_output(output: MergeOutput) -> Result<String, String> {
         }
     }
 
-    let (bytes, extension) = match output.rendition {
+    let path = match output.rendition {
         Rendition::Scene { exposure, .. } => {
             let text = |key: &str| {
                 exif.get(key)
@@ -214,28 +188,26 @@ pub fn save_output(output: MergeOutput) -> Result<String, String> {
                 make: &make,
                 model: &model,
                 baseline_exposure: exposure,
+                coverage: output.coverage.as_ref(),
             };
-            (encode_linear_dng(&output.image, &description)?, "dng")
+            let bytes = encode_linear_dng(&output.image, &description)?;
+            drop(output.image);
+            write_output(&output.name_source, output.suffix, "dng", &bytes)?
         }
-        Rendition::Display => (
-            encode_display_tiff(&output.image, &output.metadata_source)?,
-            "tiff",
-        ),
+        Rendition::Display => save_display_tiff(
+            &output.image,
+            &output.name_source,
+            output.suffix,
+            &output.metadata_source,
+        )?,
     };
-    drop(output.image);
-
-    let path = write_output(&output.name_source, output.suffix, extension, &bytes)?;
-    if !exif.is_empty() {
-        let _ = crate::metadata::sidecar::update_primary_metadata(&path, true, |metadata| {
-            metadata.exif = Some(exif);
-        });
+    if let Err(e) = write_exif_map_sidecar(&path, exif) {
+        log::warn!("Merged image saved without its EXIF sidecar: {}", e);
     }
-    if let Some(tone_mapper) = output.tone_mapper {
-        let mut adjustments = crate::render::adjustment_utils::default_adjustments(&path);
-        adjustments["toneMapper"] = Value::from(tone_mapper);
-        let _ = crate::metadata::sidecar::update_primary_metadata(&path, true, |metadata| {
-            metadata.adjustments = adjustments;
-        });
+    let path = path.to_string_lossy().into_owned();
+    let xmp = xmp_sync_for_path(settings, &path);
+    if let Err(e) = record_merge_sources(Path::new(&path), &output.sources, xmp) {
+        log::warn!("Merged image saved without its source list: {}", e);
     }
-    Ok(path.to_string_lossy().into_owned())
+    Ok(path)
 }

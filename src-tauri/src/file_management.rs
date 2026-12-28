@@ -41,8 +41,7 @@ use crate::image_loader;
 use crate::image_processing::GpuContext;
 use crate::image_processing::{
     Crop, ImageMetadata, MONOCHROME_MIX_KEY, XmpStackMetadata, apply_coarse_rotation,
-    apply_cpu_default_raw_processing, auto_results_to_json, get_adjustments_for_file,
-    perform_auto_analysis,
+    auto_results_to_json, get_adjustments_for_file, perform_auto_analysis,
 };
 use crate::lens_correction::LensCorrectionVersion;
 use crate::mask_generation::MaskDefinition;
@@ -716,8 +715,8 @@ mod output_naming_tests {
         find_all_associated_files, generate_filename_from_template,
         import_rapidraw_sidecars_blocking, is_sidecar_of, names_by_folder, parse_sidecar_filename,
         parse_virtual_path, photo_sidecars, read_xmp_from_folder_blocking,
-        read_xmp_metadata_fields, sanitize_filename_suffix, set_app_xmp_value,
-        set_xmp_metadata_field, sync_metadata_from_xmp, sync_metadata_to_xmp,
+        read_xmp_metadata_fields, record_merge_sources, sanitize_filename_suffix,
+        set_app_xmp_value, set_xmp_metadata_field, sync_metadata_from_xmp, sync_metadata_to_xmp,
         thumbnail_adjustments_unedited, thumbnail_settings_changed, update_exif_fields_for_path,
         write_xmp_metadata_fields, xmp_metadata_field,
     };
@@ -726,7 +725,7 @@ mod output_naming_tests {
     use base64::{Engine as _, engine::general_purpose};
     use serde_json::Value;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::AtomicBool;
 
     #[test]
@@ -1660,6 +1659,40 @@ mod output_naming_tests {
             imported.preserved_file_name.as_deref(),
             Some("IMG_0042.CR3")
         );
+    }
+
+    #[test]
+    fn merge_sources_are_recorded_relative_and_travel_through_xmp() {
+        let folder = tempfile::tempdir().unwrap();
+        let merged = folder.path().join("trip").join("IMG_1-Pano.dng");
+        fs::create_dir_all(merged.parent().unwrap()).unwrap();
+        fs::write(&merged, []).unwrap();
+        let sources = [
+            folder.path().join("trip").join("IMG_1.CR3"),
+            folder.path().join("trip").join("day 2").join("IMG_2.CR3"),
+            folder.path().join("other").join("IMG_3.CR3"),
+        ]
+        .map(|path| path.to_string_lossy().into_owned());
+
+        record_merge_sources(&merged, &sources, Some(true)).unwrap();
+
+        let expected = vec![
+            "IMG_1.CR3".to_string(),
+            Path::new("day 2")
+                .join("IMG_2.CR3")
+                .to_string_lossy()
+                .into_owned(),
+            Path::new("..")
+                .join("other")
+                .join("IMG_3.CR3")
+                .to_string_lossy()
+                .into_owned(),
+        ];
+        let stored = crate::sidecar_store::read(&merged.to_string_lossy());
+        assert_eq!(stored.merge_sources, expected);
+        let mut imported = ImageMetadata::default();
+        assert!(sync_metadata_from_xmp(&merged, &mut imported, false));
+        assert_eq!(imported.merge_sources, expected);
     }
 
     #[test]
@@ -4867,30 +4900,10 @@ fn generate_thumbnail_data_with(
     };
 
     if adjustments.is_null() {
-        let tone_mapper_mode = crate::image_processing::resolve_tonemapper_override(
-            settings, is_raw,
-        )
-        .unwrap_or_else(|| {
-            crate::tone_mapping::tone_mapper_mode(crate::tone_mapping::default_tone_mapper(is_raw))
+        let mode = crate::tone_mapping::default_tone_mapper_mode(is_raw, settings);
+        crate::tone_mapping::apply_cpu_default_look(&mut final_image, is_raw, mode, || {
+            crate::baseline_exposure::natural_exposure_ev(path_str)
         });
-        match tone_mapper_mode {
-            crate::tone_mapping::TONE_MAPPER_MODE_AGX => {
-                if !is_raw {
-                    final_image = crate::image_processing::apply_srgb_to_linear(final_image);
-                }
-                crate::image_processing::apply_cpu_agx_tonemap(&mut final_image);
-            }
-            crate::tone_mapping::TONE_MAPPER_MODE_NATURAL if is_raw => {
-                crate::tone_mapping::apply_cpu_natural_tonemap(
-                    &mut final_image,
-                    crate::baseline_exposure::natural_exposure_ev(path_str),
-                );
-            }
-            crate::tone_mapping::TONE_MAPPER_MODE_BASIC if is_raw => {
-                apply_cpu_default_raw_processing(&mut final_image);
-            }
-            _ => {}
-        }
     }
 
     let fallback_orientation_steps = adjustments["orientationSteps"].as_u64().unwrap_or(0) as u8;
@@ -8970,6 +8983,46 @@ pub(crate) fn remember_original_file_name(
     })
 }
 
+/// `path` relative to the folder `base`, climbing with `..` where needed; `path` as it is when
+/// they share no root (another drive).
+fn relative_to(path: &Path, base: &Path) -> String {
+    let path_parts: Vec<_> = path.components().collect();
+    let base_parts: Vec<_> = base.components().collect();
+    let shared = path_parts
+        .iter()
+        .zip(&base_parts)
+        .take_while(|(a, b)| a == b)
+        .count();
+    if shared == 0 {
+        return path.to_string_lossy().into_owned();
+    }
+    let mut relative = PathBuf::new();
+    for _ in shared..base_parts.len() {
+        relative.push("..");
+    }
+    relative.extend(&path_parts[shared..]);
+    relative.to_string_lossy().into_owned()
+}
+
+/// Records the photos a Photo Merge made `merged` from (Plan item 108, decision 5), relative to
+/// its folder, in its `.tirdata` and, with `xmp` (`xmp_sync_for_path`), its XMP.
+pub(crate) fn record_merge_sources(
+    merged: &Path,
+    sources: &[String],
+    xmp: Option<bool>,
+) -> Result<(), String> {
+    let folder = merged.parent().unwrap_or(Path::new(""));
+    let names: Vec<String> = sources
+        .iter()
+        .map(|source| relative_to(&parse_virtual_path(source).0, folder))
+        .collect();
+    crate::sidecar_store::update(&merged.to_string_lossy(), xmp, |metadata| {
+        metadata.merge_sources = names;
+        Ok(true)
+    })
+    .map(|_| ())
+}
+
 /// Records `name` as the preserved file name in the XMP at `xmp_path`, unless it already has
 /// one. Only that property is touched.
 fn add_preserved_file_name_to_xmp_file(xmp_path: &Path, name: &str) {
@@ -9786,6 +9839,16 @@ fn apply_xmp(content: &str, metadata: &mut ImageMetadata, force: bool) -> XmpApp
         changed = true;
     }
 
+    // Recorded once at merge time, so the XMP's list only fills a sidecar that has none.
+    if metadata.merge_sources.is_empty()
+        && let Some(sources) = extract_app_xmp_value(content, "MergeSources")
+            .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
+            .filter(|sources| !sources.is_empty())
+    {
+        metadata.merge_sources = sources;
+        changed = true;
+    }
+
     let xmp_stack = extract_xmp_stack(content);
     if metadata.xmp_stack != xmp_stack {
         metadata.xmp_stack = xmp_stack;
@@ -10170,6 +10233,10 @@ pub fn sync_metadata_to_xmp(
             set_app_xmp_value(&mut content, "StackCover", None);
             set_app_xmp_value(&mut content, "StackCollapsed", None);
         }
+
+        let merge_sources = (!metadata.merge_sources.is_empty())
+            .then(|| serde_json::to_string(&metadata.merge_sources).unwrap_or_default());
+        set_app_xmp_value(&mut content, "MergeSources", merge_sources.as_deref());
 
         let auto_mode = metadata
             .adjustments

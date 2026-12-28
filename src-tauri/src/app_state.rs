@@ -350,7 +350,12 @@ pub struct AppState {
     /// Bumped by every Import source listing; older listings stop (`photo_import::scan_import_source`).
     pub import_scan_generation: AtomicUsize,
     pub hdr_result: Arc<Mutex<Option<DynamicImage>>>,
-    pub panorama_result: Arc<Mutex<Option<DynamicImage>>>,
+    /// The open Photo Merge dialog's session (`merge::start_merge`), replaced by the next.
+    pub merge_session: Arc<Mutex<Option<Box<dyn crate::merge::MergeSession>>>>,
+    /// Bumped by every merge start and discard; a running merge whose number is stale stops.
+    pub merge_generation: Arc<AtomicU64>,
+    /// Memory that merges reserve per full-size source while decoding.
+    pub memory_budget: Arc<crate::memory_budget::MemoryBudget>,
     pub denoise_result: Arc<Mutex<Option<DynamicImage>>>,
     pub indexing_task_handle: Mutex<Option<JoinHandle<()>>>,
     pub indexing_generation: AtomicUsize,
