@@ -34,6 +34,13 @@ struct Params {
     lens_scales: vec4<f32>,
     tca_red: vec4<f32>,
     tca_blue: vec4<f32>,
+    // The distortion polynomial's 5th and 6th terms after `lens_k` (a DNG's warp).
+    lens_k_high: vec2<f32>,
+    // A DNG's gain map (`WARP_GAIN_MAP`): points across and down (gains in `data`), and the
+    // matrices to camera RGB (`gain_inverse`) and back (`gain_camera`).
+    gain_size: vec2<u32>,
+    gain_camera: mat3x3<f32>,
+    gain_inverse: mat3x3<f32>,
 }
 
 @group(0) @binding(7) var<uniform> params: Params;
@@ -45,6 +52,7 @@ const WARP_TCA: u32 = 4u;
 const WARP_VIGNETTE: u32 = 8u;
 const WARP_DISTORTION: u32 = 16u;
 const WARP_V2: u32 = 32u;
+const WARP_GAIN_MAP: u32 = 64u;
 
 // The warp's sources lie inside the image when bilinear sampling has all four taps there, as
 // `is_outside_source`; outside it is black.
@@ -89,6 +97,30 @@ fn radial(r2: f32, k: vec4<f32>) -> f32 {
     return 1.0 + k.x * r2 + k.y * (r2 * r2) + k.z * (r2 * r2 * r2);
 }
 
+// One axis of the gain map at `t` (0–1): the two points either side and the weight between.
+fn gain_axis(t: f32, n: u32) -> vec3<f32> {
+    let last = f32(n - 1u);
+    let q = clamp(t * last, 0.0, last);
+    let i = floor(q);
+    return vec3<f32>(i, min(i + 1.0, last), q - i);
+}
+
+// The gain map's gains at `uv`, bilinear (`GainMap::gain`).
+fn gain_at(uv: vec2<f32>) -> vec3<f32> {
+    let n = params.gain_size;
+    let x = gain_axis(uv.x, n.x);
+    let y = gain_axis(uv.y, n.y);
+    let row0 = u32(y.x) * n.x;
+    let row1 = u32(y.y) * n.x;
+    let a = data[row0 + u32(x.x)].rgb;
+    let b = data[row0 + u32(x.y)].rgb;
+    let c = data[row1 + u32(x.x)].rgb;
+    let d = data[row1 + u32(x.y)].rgb;
+    let top = a + (b - a) * x.z;
+    let bottom = c + (d - c) * x.z;
+    return top + (bottom - top) * y.z;
+}
+
 // Version 2: red or blue's source, scaled about the centre by `v + c·r + b·r²`
 // (`LensWarp::tca_scales`).
 fn tca_point(c: vec2<f32>, p: vec2<f32>, k: vec4<f32>) -> vec2<f32> {
@@ -123,7 +155,8 @@ fn tf_warp(@builtin(global_invocation_id) id: vec3<u32>) {
             let d = p - c;
             let r = length(d) * params.lens_scales.x;
             let k = params.lens_k;
-            p = c + d * (1.0 + r * (k.x + r * (k.y + r * (k.z + r * k.w))));
+            let kh = params.lens_k_high;
+            p = c + d * (1.0 + r * (k.x + r * (k.y + r * (k.z + r * (k.w + r * (kh.x + r * kh.y))))));
         }
         if ((flags & WARP_TCA) != 0u) {
             // As version 1: black where the green source lies outside the image (`1.28.2`).
@@ -143,6 +176,10 @@ fn tf_warp(@builtin(global_invocation_id) id: vec3<u32>) {
             if (factor > 1e-6) {
                 rgb *= 1.0 + (1.0 / factor - 1.0) * params.vignette_amount;
             }
+        }
+        if ((flags & WARP_GAIN_MAP) != 0u) {
+            let gain = 1.0 + (gain_at((p + 0.5) / vec2<f32>(size)) - 1.0) * params.vignette_amount;
+            rgb = params.gain_camera * (params.gain_inverse * rgb * gain);
         }
     } else if (abs(h.z) > 1e-6) {
         let flags = params.warp_flags;

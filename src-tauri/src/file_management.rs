@@ -59,8 +59,9 @@ use crate::tagging::{
 /// fitted to Lightroom Classic and Canon Auto Lighting Optimizer no longer compensated (Plan
 /// item 1, `1.140.0`); `v4` for the switch to upstream's `dnglab` decoder (thumbnails binned
 /// by `Mosaic::bin`, DNG opcodes and linearization tables applied; Plan item 108 step 1); `v5`
-/// for DNG transparency masks shown white (Lightroom panoramas' padded corners, `2.46.15`).
-pub const THUMBNAIL_RENDERER_VERSION: &str = "gpu-adjustments-v5";
+/// for DNG transparency masks shown white (Lightroom panoramas' padded corners, `2.46.15`);
+/// `v6` for a DNG's own lens corrections in automatic mode (upstream `17ad87f8`, `2.46.16`).
+pub const THUMBNAIL_RENDERER_VERSION: &str = "gpu-adjustments-v6";
 
 /// Part of the thumbnail key of non-RAW files only: since Plan item 58 (`1.127.0`) they are
 /// read with their embedded colour profile, so their thumbnails are made again while RAW
@@ -2281,6 +2282,7 @@ mod output_naming_tests {
             &AppSettings::default(),
             Some(&db),
             olympus_12_40_exif,
+            || panic!("a Lensfun lens needs no DNG corrections"),
         );
 
         // A new edit: version 2, its profile looked up at each render, none stored (D1, D3).
@@ -2297,6 +2299,7 @@ mod output_naming_tests {
             &AppSettings::default(),
             Some(&db),
             olympus_12_40_exif,
+            || false,
         );
         assert_eq!(unadjusted["lensCorrectionMode"], "auto");
     }
@@ -2311,8 +2314,27 @@ mod output_naming_tests {
             &AppSettings::default(),
             Some(&db),
             || None,
+            || false,
         );
         assert_eq!(adjustments, serde_json::json!({ "rating": 3 }));
+    }
+
+    /// A DNG Lensfun has no lens for, whose own corrections correct it (a DJI drone's), starts
+    /// in automatic mode too (owner, 2026-12-28).
+    #[test]
+    fn default_lens_profile_takes_a_dng_s_own_corrections() {
+        let db = olympus_lens_db();
+        let mut adjustments = serde_json::json!({ "rating": 3 });
+        super::link_default_lens_profile(
+            &mut adjustments,
+            true,
+            &AppSettings::default(),
+            Some(&db),
+            || None,
+            || true,
+        );
+        assert_eq!(adjustments["lensCorrectionMode"], "auto");
+        assert_eq!(adjustments[LensCorrectionVersion::KEY], 2);
     }
 
     #[test]
@@ -2344,6 +2366,7 @@ mod output_naming_tests {
                 &settings,
                 Some(&db),
                 || panic!("EXIF must not be read for an ineligible image"),
+                || panic!("the DNG must not be read for an ineligible image"),
             );
             assert_eq!(adjustments, original);
         }
@@ -2414,6 +2437,7 @@ mod output_naming_tests {
             &AppSettings::default(),
             Some(&db),
             olympus_12_40_exif,
+            || false,
         );
         assert!(!crate::image_processing::is_image_edited(
             &adjustments,
@@ -5741,8 +5765,9 @@ pub fn resolve_lens_params_in_adjustments(
 /// Starts an unedited RAW image in automatic lens correction when
 /// `auto_apply_lens_profile` is on. Images that already store a lens-correction
 /// choice or any edit are left unchanged, as are images without a matching
-/// profile, which therefore stay in manual mode. Deliberate fork deviation
-/// (upstream defaults to manual); see `docs/UPSTREAM_FEATURE_GAP.md`.
+/// profile or DNG corrections of their own, which therefore stay in manual mode.
+/// Deliberate fork deviation (upstream defaults to manual); see
+/// `docs/UPSTREAM_FEATURE_GAP.md`.
 pub fn apply_default_lens_profile(
     adjustments: &mut Value,
     sidecar_exif: &Option<HashMap<String, String>>,
@@ -5756,15 +5781,19 @@ pub fn apply_default_lens_profile(
         settings,
         lens_db,
         || exif_processing::exif_for_lens_lookup(sidecar_exif, source_path),
+        || crate::lens_correction::corrects_with_embedded_lens(source_path),
     );
 }
 
+/// `load_exif` feeds the Lensfun lookup; `embedded` tells whether a photo Lensfun has no lens
+/// for corrects through its DNG's own corrections (owner, 2026-12-28).
 fn link_default_lens_profile(
     adjustments: &mut Value,
     is_raw: bool,
     settings: &AppSettings,
     lens_db: Option<&crate::lens_correction::LensDatabase>,
     load_exif: impl FnOnce() -> Option<HashMap<String, String>>,
+    embedded: impl FnOnce() -> bool,
 ) {
     if !settings.auto_apply_lens_profile
         || !is_raw
@@ -5781,7 +5810,7 @@ fn link_default_lens_profile(
     let detected = lens_db
         .zip(load_exif())
         .is_some_and(|(db, exif)| crate::lens_correction::detects_lens(db, &exif));
-    if !detected {
+    if !detected && !embedded() {
         return;
     }
     // A photo set up now is a new edit, so it takes version 2 (decision D1).
@@ -6611,6 +6640,7 @@ pub async fn apply_adjustments_to_paths(
                 &write_settings,
                 lens_db,
                 || exif_processing::exif_for_lens_lookup(&existing_metadata.exif, &source_path),
+                || crate::lens_correction::corrects_with_embedded_lens(&source_path),
             );
             DehazeVersion::start_unless_used(&mut new_adjustments);
             let previous = (prepares_masks && editor_path.as_ref() != Some(path))

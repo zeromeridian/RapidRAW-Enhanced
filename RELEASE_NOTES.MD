@@ -5,6 +5,20 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.16-dev-photo-merge — 2026-12-28
+
+### Develop
+
+- Automatic lens correction uses the corrections a DNG stores itself
+  (distortion, colour fringing and vignetting, as written by DJI drones
+  and many phones) when the lens database has no profile for the
+  lens. The Lens panel names the camera as the profile, and the amount
+  sliders and switches apply to these corrections too.
+- Such DNGs start in automatic lens correction when "Apply Lens
+  Profile Automatically" is on, as photos with a known lens do.
+  Earlier edits and a lens chosen by hand are unchanged. Thumbnails
+  are rebuilt once after the update.
+
 ## 2.46.15-dev-photo-merge — 2026-12-28
 
 ### RAW decoding

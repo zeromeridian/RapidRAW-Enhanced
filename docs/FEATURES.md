@@ -939,11 +939,14 @@ details are in `RELEASE_NOTES.MD`.
   the panel marks them and offers **Use Updated Lens Correction**, also for
   a selection in the right-click Productivity menu. Changing the lens
   choice moves an edit to the updated correction. The panel shows the lens
-  found and greys out corrections the profile lacks.
+  found and greys out corrections the profile lacks. Without a Lensfun
+  lens, Auto uses the corrections a DNG stores itself (DJI drones, phones;
+  distortion, colour fringing, vignetting and colour shading), named after
+  the camera (`2.46.16`).
 - **Apply Lens Profile Automatically** (Settings → Editor → My Lenses, on by default)
   starts unedited RAW images in Auto lens correction with the profile detected
-  from EXIF, in Develop, exports, and thumbnails. Images without a matching
-  profile stay in Manual mode, edited images keep their own lens settings,
+  from EXIF, in Develop, exports, and thumbnails (also DNGs with their own
+  corrections). Images without a matching profile stay in Manual mode, edited images keep their own lens settings,
   Reset returns to Manual with no profile, and an automatic profile alone does
   not mark an image as edited.
 - The Masking module presents every mask source directly, without an additional

@@ -1,13 +1,13 @@
 use crate::capture_sharpening::Capture;
-use crate::demosaic::{Mosaic, black_levels};
+use crate::demosaic::{MIN_DOMAIN, Mosaic, active_domain, black_levels};
 use crate::image_processing::apply_orientation;
 use crate::white_balance::CameraWhite;
 use anyhow::{Result, anyhow};
 use image::{DynamicImage, ImageBuffer, Rgba};
 use rawler::{
     RawImageData,
-    decoders::{Orientation, RawDecodeParams},
-    dng::opcodes::OpcodeStage,
+    decoders::{Decoder, Orientation, RawDecodeParams},
+    dng::opcodes::{Opcode, OpcodeStage},
     imgop::{
         Dim2, Point, Rect,
         matrix::{multiply, normalize, pseudo_inverse},
@@ -149,12 +149,7 @@ fn develop_internal(
         crate::hot_pixels::repair_hot_pixels(&mut raw_image);
     }
 
-    let metadata = decoder.raw_metadata(&source, &RawDecodeParams::default())?;
-    let orientation = metadata
-        .exif
-        .orientation
-        .and_then(Orientation::from_u16)
-        .unwrap_or(Orientation::Normal);
+    let orientation = metadata_orientation(decoder.as_ref(), &source)?;
 
     raw_image.wb_coeffs =
         crate::multi_exposure::neutralize_wb_if_multiexposure(raw_image.wb_coeffs, file_bytes);
@@ -289,12 +284,7 @@ fn develop_mosaic(
     let Some(mosaic) = Mosaic::new(raw_image, wb_multipliers(raw_image)) else {
         return Ok(None);
     };
-    let domain = mosaic.domain();
-    let crop = raw_image
-        .crop_area
-        .and_then(|crop| crop.intersect(&domain))
-        .filter(|crop| !crop.is_empty())
-        .unwrap_or(domain);
+    let crop = mosaic_crop(raw_image, mosaic.domain());
 
     let cam2rgb = camera_to_srgb(raw_image);
     let (mut rgb, size, radius) = if fast_demosaic {
@@ -337,13 +327,7 @@ fn develop_linear(mut raw_image: RawImage) -> Result<LinearPixels> {
         return Err(anyhow!("Raw image data was not scaled"));
     };
     let (width, channels) = (raw_image.width, raw_image.cpp);
-    let full = Rect::new(Point::zero(), raw_image.dim());
-    let crop = raw_image
-        .crop_area
-        .or(raw_image.active_area)
-        .filter(|crop| !crop.is_empty())
-        .and_then(|crop| crop.intersect(&full))
-        .unwrap_or(full);
+    let crop = linear_crop(&raw_image);
 
     let wb = raw_image
         .wb_coeffs
@@ -386,6 +370,91 @@ fn crop_opacity(raw_image: &mut RawImage, crop: Rect) -> Option<Vec<f32>> {
     mask.crop(crop).ok()?;
     let alpha = mask.alpha();
     alpha.iter().any(|&a| a < 1.0).then_some(alpha)
+}
+
+/// The crop a demosaiced mosaic is developed to: the DefaultCrop within the sensor area
+/// demosaicing reads (`domain`), else all of it.
+fn mosaic_crop(raw_image: &RawImage, domain: Rect) -> Rect {
+    raw_image
+        .crop_area
+        .and_then(|crop| crop.intersect(&domain))
+        .filter(|crop| !crop.is_empty())
+        .unwrap_or(domain)
+}
+
+/// The crop `develop_linear` develops to: the DefaultCrop, else the active area, else the
+/// whole image.
+fn linear_crop(raw_image: &RawImage) -> Rect {
+    let full = Rect::new(Point::zero(), raw_image.dim());
+    raw_image
+        .crop_area
+        .or(raw_image.active_area)
+        .filter(|crop| !crop.is_empty())
+        .and_then(|crop| crop.intersect(&full))
+        .unwrap_or(full)
+}
+
+/// The photo's EXIF orientation, `Normal` when it has none.
+fn metadata_orientation(decoder: &dyn Decoder, source: &RawSource) -> Result<Orientation> {
+    let metadata = decoder.raw_metadata(source, &RawDecodeParams::default())?;
+    Ok(metadata
+        .exif
+        .orientation
+        .and_then(Orientation::from_u16)
+        .unwrap_or(Orientation::Normal))
+}
+
+/// A DNG's own lens corrections (its OpcodeList3: distortion, colour fringing, gain maps and
+/// radial vignetting, as DJI drones and phones write them) with what placing them on the
+/// developed photo needs (upstream `17ad87f8`).
+pub struct EmbeddedLens {
+    pub opcodes: Vec<Opcode>,
+    /// The image the opcodes work on: the active area.
+    pub stage: Dim2,
+    /// The developed photo within `stage`.
+    pub crop: Rect,
+    pub orientation: Orientation,
+    /// Camera RGB to the decode's linear sRGB, rows.
+    pub camera: [[f32; 3]; 3],
+}
+
+/// The DNG's own lens corrections, read from its tags only (no pixels are decoded); `None`
+/// for a file without an OpcodeList3 or a colour matrix.
+pub fn embedded_lens(file_bytes: &[u8]) -> Option<EmbeddedLens> {
+    let source = RawSource::new_from_slice(file_bytes);
+    let decoder = rawler::get_decoder(&source).ok()?;
+    let mut raw_image = decoder
+        .raw_image(&source, &RawDecodeParams::default(), true)
+        .ok()?;
+    let opcodes = raw_image
+        .take_opcode_list(OpcodeStage::List3)?
+        .opcodes()
+        .to_vec();
+    let stage = raw_image
+        .active_area
+        .unwrap_or(Rect::new(Point::zero(), raw_image.dim()));
+    // As the decode crops: a mosaic it can demosaic itself to `mosaic_crop`, anything else to
+    // `linear_crop` (a mosaic `Mosaic::new` turns down for another reason is the rare case
+    // this places differently).
+    let crop = match raw_image.photometric {
+        RawPhotometricInterpretation::Cfa(_) => {
+            mosaic_crop(&raw_image, active_domain(&raw_image, MIN_DOMAIN)?)
+        }
+        _ => linear_crop(&raw_image),
+    };
+    Some(EmbeddedLens {
+        opcodes,
+        stage: stage.d,
+        crop: Rect::new(
+            Point::new(
+                crop.p.x.saturating_sub(stage.p.x),
+                crop.p.y.saturating_sub(stage.p.y),
+            ),
+            crop.d,
+        ),
+        orientation: metadata_orientation(decoder.as_ref(), &source).ok()?,
+        camera: camera_to_srgb(&raw_image)?.map(|row| [row[0], row[1], row[2]]),
+    })
 }
 
 /// `map` of every pixel of `crop` in interleaved samples `width` pixels wide, row by row.

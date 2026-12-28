@@ -30,6 +30,7 @@ const WARP_TCA: u32 = 4;
 const WARP_VIGNETTE: u32 = 8;
 const WARP_DISTORTION: u32 = 16;
 const WARP_V2: u32 = 32;
+const WARP_GAIN_MAP: u32 = 64;
 
 /// The parameters of every stage in `shaders/transform.wgsl` (its `Params`).
 #[repr(C)]
@@ -63,6 +64,13 @@ pub(crate) struct TransformParams {
     lens_scales: [f32; 4],
     tca_red: [f32; 4],
     tca_blue: [f32; 4],
+    /// The distortion polynomial's 5th and 6th terms after `lens_k`'s four (a DNG's warp).
+    lens_k_high: [f32; 2],
+    /// A DNG's gain map (`WARP_GAIN_MAP`, upstream `17ad87f8`): its points across and down
+    /// (the gains in `data`), and the matrices to camera RGB and back, by column.
+    gain_size: [u32; 2],
+    gain_camera: [[f32; 4]; 3],
+    gain_inverse: [[f32; 4]; 3],
 }
 
 impl TransformParams {
@@ -193,6 +201,10 @@ fn warp(
     dst: &Slot,
 ) {
     let model = WarpModel::new(geometry, src.size.0, src.size.1);
+    let gain_map = model
+        .v2
+        .and_then(|lens| lens.gain_map)
+        .and_then(crate::lens_correction::gain_map);
     let column = |c: usize| {
         [
             model.inverse[(0, c)],
@@ -208,6 +220,7 @@ fn warp(
         (model.has_vignetting, WARP_VIGNETTE),
         (model.k_distortion.abs() > 1e-5, WARP_DISTORTION),
         (model.v2.is_some(), WARP_V2),
+        (gain_map.is_some(), WARP_GAIN_MAP),
     ]
     .iter()
     .filter(|(on, _)| *on)
@@ -246,16 +259,31 @@ fn warp(
             lens_scales: to_f32(&[lens.lens_scale, lens.tca_scale, lens.vignette_scale]),
             tca_red: to_f32(&lens.tca_red),
             tca_blue: to_f32(&lens.tca_blue),
+            lens_k_high: [lens.lens_k[4] as f32, lens.lens_k[5] as f32],
             ..params
         },
     };
+    let columns = |m: [[f32; 3]; 3]| m.map(|[x, y, z]| [x, y, z, 0.0]);
+    let params = match &gain_map {
+        None => params,
+        Some(map) => TransformParams {
+            gain_size: map.size.map(|n| n as u32),
+            gain_camera: columns(map.camera),
+            gain_inverse: columns(map.camera_inverse),
+            ..params
+        },
+    };
+    let gains = gain_map.as_ref().map(|map| {
+        let texels: Vec<[f32; 4]> = map.gains.iter().map(|&[r, g, b]| [r, g, b, 0.0]).collect();
+        enc.buffer("Lens Gain Map", bytemuck::cast_slice(&texels))
+    });
     enc.run(
         Group::Transform,
         "tf_warp",
         &params,
         dst.size,
         Out::F16(&dst.view),
-        Bind::reading(&[&src.view]),
+        Bind::reading(&[&src.view]).with_data(gains.as_ref()),
     );
 }
 
@@ -1298,7 +1326,11 @@ mod tests {
             ),
             (
                 "pincushion auto crop",
-                v2(Some(only(Some([0.95, 0.0, 0.05, 0.0, 0.0]), None, None))),
+                v2(Some(only(
+                    Some([0.95, 0.0, 0.05, 0.0, 0.0, 0.0, 0.0]),
+                    None,
+                    None,
+                ))),
             ),
             (
                 "TCA per radius",

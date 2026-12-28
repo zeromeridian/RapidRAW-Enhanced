@@ -30,7 +30,7 @@ const TILE_BUDGET: u64 = 320 << 20;
 const MAX_TILE: u32 = 2048;
 const RAW_ROW_SLACK: usize = 8;
 /// Smallest side of a sensor area worth demosaicing here.
-const MIN_DOMAIN: usize = 64;
+pub(crate) const MIN_DOMAIN: usize = 64;
 /// Bytes of one demosaiced pixel (camera RGB, `f32` each).
 const PIXEL_BYTES: usize = 12;
 /// Pixels copied back from the GPU at a time (48 MB), so the staging buffer stays small.

@@ -1,7 +1,7 @@
 use crate::dehaze::DehazeVersion;
 use crate::gpu_processing::WgpuDisplay;
 use crate::guided_perspective::GuidedPerspective;
-use crate::lens_correction::{LensCorrectionVersion, LensProfile};
+use crate::lens_correction::{GainMapKey, LensCorrectionVersion, LensProfile};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Vec2, Vec3};
 use image::{DynamicImage, GenericImageView, Rgb32FImage, Rgba};
@@ -249,7 +249,7 @@ impl Default for GeometryParams {
 
 impl GeometryParams {
     /// The version 2 distortion polynomial, when it applies.
-    fn lens_distortion(&self) -> Option<&[f64; 5]> {
+    fn lens_distortion(&self) -> Option<&[f64; 7]> {
         self.lens
             .as_ref()
             .and_then(|l| l.distortion.as_ref())
@@ -269,6 +269,15 @@ impl GeometryParams {
         self.lens
             .as_ref()
             .and_then(|l| l.vignetting.as_ref())
+            .filter(|_| self.lens_vignette_enabled && self.lens_vignette_amount != 0.0)
+    }
+
+    /// The version 2 gain map (a DNG's own vignetting), when it applies: the Vignetting switch
+    /// and amount act on it as on `lens_vignetting`.
+    fn lens_gain_map(&self) -> Option<GainMapKey> {
+        self.lens
+            .as_ref()
+            .and_then(|l| l.gain_map)
             .filter(|_| self.lens_vignette_enabled && self.lens_vignette_amount != 0.0)
     }
 
@@ -1028,7 +1037,7 @@ pub(crate) struct WarpModel {
 pub(crate) struct LensWarp {
     /// The distortion polynomial divided by its linear term (and the amount applied), in the
     /// radius times `lens_scale`.
-    pub lens_k: [f64; 4],
+    pub lens_k: [f64; 6],
     pub lens_scale: f64,
     /// `[v, c, b]` per channel for `v + c·r + b·r²`, amount applied.
     pub tca_red: [f64; 3],
@@ -1036,7 +1045,10 @@ pub(crate) struct LensWarp {
     pub tca_scale: f64,
     pub vignette_k: [f64; 3],
     pub vignette_scale: f64,
+    /// The amount of the vignetting terms and of the gain map.
     pub vignette_amount: f64,
+    /// A DNG's own vignetting, sampled at each pixel's source (`GainMap::apply`).
+    pub gain_map: Option<GainMapKey>,
 }
 
 impl LensWarp {
@@ -1078,9 +1090,9 @@ impl WarpModel {
         // Divided by the linear term, the polynomial maps the centre's neighbourhood 1:1; the
         // uniform scale it leaves out only resizes the corrected image (upstream).
         let amount = params.lens_distortion_amount as f64;
-        let (lens_k, lens_scale) = params.lens_distortion().map_or(([0.0; 4], 0.0), |c| {
+        let (lens_k, lens_scale) = params.lens_distortion().map_or(([0.0; 6], 0.0), |c| {
             (
-                [c[1], c[2], c[3], c[4]].map(|k| k / c[0] * amount),
+                std::array::from_fn(|i| c[i + 1] / c[0] * amount),
                 radial_scale / c[0],
             )
         });
@@ -1103,6 +1115,7 @@ impl WarpModel {
             vignette_k: params.lens_vignetting().copied().unwrap_or_default(),
             vignette_scale: params.lens.map_or(0.0, |l| l.vignetting_scale) / half_diagonal,
             vignette_amount: params.lens_vignette_amount as f64,
+            gain_map: params.lens_gain_map(),
         };
         let mut model = Self {
             inverse,
@@ -1133,8 +1146,8 @@ impl WarpModel {
     fn v2_radial_factor(&self, lens: &LensWarp, radius: f64) -> f64 {
         let user = 1.0 + self.k_distortion * radius * radius * self.max_radius_sq_inv;
         let r = radius * user * lens.lens_scale;
-        let [k1, k2, k3, k4] = lens.lens_k;
-        user * (1.0 + r * (k1 + r * (k2 + r * (k3 + r * k4))))
+        let [k1, k2, k3, k4, k5, k6] = lens.lens_k;
+        user * (1.0 + r * (k1 + r * (k2 + r * (k3 + r * (k4 + r * (k5 + r * k6))))))
     }
 
     /// Version 2's exact auto crop: the smallest zoom that keeps every border point's source
@@ -1402,6 +1415,9 @@ pub fn warp_image_geometry(image: &DynamicImage, params: GeometryParams) -> Dyna
     let step_vec_y = NaVector3::new(inv[(0, 1)], inv[(1, 1)], inv[(2, 1)]);
     let origin_vec = NaVector3::new(inv[(0, 2)], inv[(1, 2)], inv[(2, 2)]);
 
+    let gain_map = v2
+        .and_then(|lens| lens.gain_map)
+        .and_then(crate::lens_correction::gain_map);
     let src_raw = src_img.as_raw();
     let width_usize = width as usize;
     let height_usize = height as usize;
@@ -1448,6 +1464,14 @@ pub fn warp_image_geometry(image: &DynamicImage, params: GeometryParams) -> Dyna
                         if has_vignetting {
                             let gain = lens.vignette_gain(dx, dy);
                             pixel.iter_mut().for_each(|c| *c *= gain);
+                        }
+                        if let Some(map) = &gain_map {
+                            map.apply(
+                                pixel,
+                                (src_x + 0.5) / width as f32,
+                                (src_y + 0.5) / height as f32,
+                                lens.vignette_amount as f32,
+                            );
                         }
                         continue;
                     }
@@ -1973,6 +1997,7 @@ pub fn is_geometry_identity(params: &GeometryParams) -> bool {
             params.lens_distortion().is_none()
                 && params.lens_tca().is_none()
                 && params.lens_vignetting().is_none()
+                && params.lens_gain_map().is_none()
         }
     };
 
@@ -4806,7 +4831,7 @@ mod tests {
     }
 
     /// The Olympus profile's distortion alone.
-    fn v2_distortion(distortion: [f64; 5]) -> GeometryParams {
+    fn v2_distortion(distortion: [f64; 7]) -> GeometryParams {
         v2_params(Some(LensProfile {
             distortion: Some(distortion),
             tca: None,
@@ -4832,7 +4857,7 @@ mod tests {
         let (width, height) = (300u32, 200u32);
         let source = coordinates(width, height);
         let barrel = v2_distortion(olympus_12_40_profile().distortion.unwrap());
-        let pincushion = v2_distortion([0.95, 0.0, 0.05, 0.0, 0.0]);
+        let pincushion = v2_distortion([0.95, 0.0, 0.05, 0.0, 0.0, 0.0, 0.0]);
         let cases = [
             (barrel, false),
             (pincushion, true),
@@ -4898,7 +4923,7 @@ mod tests {
             distortion: -10.0,
             ..v2_distortion(olympus_12_40_profile().distortion.unwrap())
         };
-        let pincushion = v2_distortion([0.95, 0.0, 0.05, 0.0, 0.0]);
+        let pincushion = v2_distortion([0.95, 0.0, 0.05, 0.0, 0.0, 0.0, 0.0]);
         for params in [lens, pincushion] {
             let model = super::WarpModel::new(&params, width, height);
             let warp = model.v2.unwrap();

@@ -1,16 +1,22 @@
 use crate::exif_processing::read_exif_without_caching;
-use crate::file_management::parse_virtual_path;
+use crate::file_management::{parse_virtual_path, read_file_mapped};
+use crate::raw_processing::{EmbeddedLens, embedded_lens};
 use fuzzy_matcher::FuzzyMatcher;
+use glam::{DMat3, DVec3, Mat3, Vec3};
 #[cfg(target_os = "android")]
 use include_dir::{Dir, include_dir};
+use rawler::decoders::Orientation;
+use rawler::dng::opcodes::{FixVignetteRadial, GainMap as DngGainMap, Opcode, WarpRectilinear};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::Manager;
 use walkdir::WalkDir;
 #[cfg(target_os = "android")]
@@ -554,6 +560,10 @@ const DEFAULT_DISTANCE: f32 = 1000.0;
 /// TCA terms interpolated as `term × focal` (Lensfun): the radius terms, not
 /// the scale factors `vr` / `vb`.
 const TCA_FOCAL_SCALED: [bool; 6] = [false, false, true, true, true, true];
+/// Radii the TCA fit of a DNG's `WarpRectilinear` samples (`plane_tca`).
+const TCA_FIT_SAMPLES: usize = 64;
+/// Points across and down a DNG's gain maps are resampled to (`embedded_gain_map`).
+const GAIN_MAP_POINTS: usize = 65;
 
 /// Which lens correction an edit uses (`lensCorrectionVersion`): `V1`, the
 /// stored `lensDistortionParams` and the maths of builds before the rework,
@@ -620,14 +630,17 @@ pub fn detects_lens(db: &LensDatabase, exif: &HashMap<String, String>) -> bool {
 /// A lens's correction at one shot's focal length, aperture and distance.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct LensProfile {
-    /// Source radius as a polynomial in the corrected radius: `[c0, c1, c2,
-    /// c3, c4]` for `c0·r + c1·r² + c2·r³ + c3·r⁴ + c4·r⁵`.
-    pub distortion: Option<[f64; 5]>,
+    /// Source radius as a polynomial in the corrected radius: `[c0, …, c6]` for
+    /// `c0·r + c1·r² + … + c6·r⁷` (Lensfun's models reach `r⁵`, a DNG's `WarpRectilinear`
+    /// `r⁷`).
+    pub distortion: Option<[f64; 7]>,
     /// Red and blue scale per radius: `[vr, vb, cr, cb, br, bb]` for
     /// `v + c·r + b·r²`.
     pub tca: Option<[f64; 6]>,
     /// Pablo d'Angelo falloff `1 + k1·r² + k2·r⁴ + k3·r⁶`.
     pub vignetting: Option<[f64; 3]>,
+    /// A DNG's own vignetting as a gain map (`gain_map`), in place of `vignetting`.
+    pub gain_map: Option<GainMapKey>,
     /// Multiplies the radius normalized to the image's half diagonal for the
     /// distortion and TCA terms (Lensfun normalizes to the short side's half).
     pub distortion_scale: f64,
@@ -641,9 +654,10 @@ pub struct LensProfile {
 pub(crate) fn olympus_12_40_profile() -> LensProfile {
     let (a, b, c) = (0.03659f32 as f64, -0.11322f32 as f64, 0.0294f32 as f64);
     LensProfile {
-        distortion: Some([1.0 - a - b - c, c, b, a, 0.0]),
+        distortion: Some([1.0 - a - b - c, c, b, a, 0.0, 0.0, 0.0]),
         tca: Some([1.0004733f32, 0.9998876, 0.0, 0.0, -0.0001355, 0.0001043].map(f64::from)),
         vignetting: Some([-0.2230f32, -0.1020, -0.1210].map(f64::from)),
+        gain_map: None,
         distortion_scale: (4.0f64 / 3.0).hypot(1.0),
         vignetting_scale: 1.0,
     }
@@ -752,12 +766,28 @@ fn distortion_terms(d: &Distortion) -> Option<[f64; 3]> {
     }
 }
 
-fn distortion_polynomial(model: &str, [t0, t1, t2]: [f64; 3]) -> [f64; 5] {
+fn distortion_polynomial(model: &str, [t0, t1, t2]: [f64; 3]) -> [f64; 7] {
     match model {
-        "poly3" => [1.0 - t0, 0.0, t0, 0.0, 0.0],
-        "poly5" => [1.0, 0.0, t0, 0.0, t1],
-        _ => [1.0 - t0 - t1 - t2, t2, t1, t0, 0.0],
+        "poly3" => [1.0 - t0, 0.0, t0, 0.0, 0.0, 0.0, 0.0],
+        "poly5" => [1.0, 0.0, t0, 0.0, t1, 0.0, 0.0],
+        _ => [1.0 - t0 - t1 - t2, t2, t1, t0, 0.0, 0.0, 0.0],
     }
+}
+
+/// `polynomial` when it moves anything: a usable linear term and some other term.
+fn significant_distortion(polynomial: [f64; 7]) -> Option<[f64; 7]> {
+    (polynomial[0].abs() > 1e-6 && polynomial[1..].iter().any(|c| c.abs() > 1e-9))
+        .then_some(polynomial)
+}
+
+/// `terms` when they scale red or blue at all.
+fn significant_tca(terms: [f64; 6]) -> Option<[f64; 6]> {
+    let identity = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+    terms
+        .iter()
+        .zip(identity)
+        .any(|(t, i)| (t - i).abs() > 1e-9)
+        .then_some(terms)
 }
 
 fn tca_terms(t: &Tca) -> Option<[f64; 6]> {
@@ -848,7 +878,7 @@ impl Lens {
         })
     }
 
-    fn distortion_at(&self, focal: f32) -> Option<[f64; 5]> {
+    fn distortion_at(&self, focal: f32) -> Option<[f64; 7]> {
         let mut model = None;
         let samples = self
             .calibrations()
@@ -862,9 +892,7 @@ impl Lens {
             })
             .collect();
         let terms = interpolate_by_focal(samples, focal, [true; 3])?;
-        let polynomial = distortion_polynomial(model?, terms);
-        (polynomial[0].abs() > 1e-6 && polynomial[1..].iter().any(|c| c.abs() > 1e-9))
-            .then_some(polynomial)
+        significant_distortion(distortion_polynomial(model?, terms))
     }
 
     fn tca_at(&self, focal: f32) -> Option<[f64; 6]> {
@@ -880,13 +908,7 @@ impl Lens {
                 (*model.get_or_insert(t.model.as_str()) == t.model).then_some((t.focal, terms))
             })
             .collect();
-        let terms = interpolate_by_focal(samples, focal, TCA_FOCAL_SCALED)?;
-        let identity = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
-        terms
-            .iter()
-            .zip(identity)
-            .any(|(t, i)| (t - i).abs() > 1e-9)
-            .then_some(terms)
+        significant_tca(interpolate_by_focal(samples, focal, TCA_FOCAL_SCALED)?)
     }
 
     /// Lensfun's vignetting interpolation: inverse-distance weighting over
@@ -943,6 +965,7 @@ impl Lens {
             vignetting: shot.aperture.and_then(|aperture| {
                 self.vignetting_at(focal, aperture, shot.distance.unwrap_or(DEFAULT_DISTANCE))
             }),
+            gain_map: None,
             distortion_scale: self.aspect_ratio().hypot(1.0) * crop_ratio,
             vignetting_scale: crop_ratio,
         }
@@ -1061,10 +1084,21 @@ fn resolve_for_path(path: &str, selection: Selection) -> ResolvedLens {
     // Not cached while the database is still loading.
     let db = database()?;
     let exif = read_exif_without_caching(Path::new(&key.0)).unwrap_or_default();
-    let resolved = db.resolve(&Shot::from_exif(&exif), &key.1);
+    let shot = Shot::from_exif(&exif);
+    // Automatic mode falls back to a DNG's own corrections when Lensfun has no lens (upstream
+    // `17ad87f8`); a chosen lens never does.
+    let resolved = db
+        .resolve(&shot, &key.1)
+        .or_else(|| key.1.is_none().then(|| embedded(&key.0, &shot)).flatten());
     let mut cache = profile_cache().lock().unwrap();
     if cache.len() >= MAX_CACHED_PROFILES {
         cache.clear();
+        // The gain maps go with the profiles that name them, but for this one's.
+        let kept = resolved.as_ref().and_then(|(_, profile)| profile.gain_map);
+        gain_maps()
+            .lock()
+            .unwrap()
+            .retain(|key, _| Some(*key) == kept);
     }
     cache.insert(key, resolved.clone());
     resolved
@@ -1120,6 +1154,277 @@ pub fn resolved_lens_profile(adjustments: &Value) -> Option<LensProfile> {
     adjustments
         .get(RESOLVED_LENS_PROFILE_KEY)
         .and_then(|value| LensProfile::deserialize(value).ok())
+}
+
+/// A DNG's own vignetting and colour shading as gains over the developed photo (upstream
+/// `17ad87f8`): `size` points across and down, red, green and blue gains in camera RGB, which
+/// `camera_inverse` and `camera` (column-major, for glam) lead to and from the decode's sRGB.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GainMap {
+    pub size: [usize; 2],
+    pub gains: Vec<[f32; 3]>,
+    pub camera: [[f32; 3]; 3],
+    pub camera_inverse: [[f32; 3]; 3],
+}
+
+impl GainMap {
+    /// `rgb` at `(u, v)` (0–1 across the photo) corrected by the gains, `amount` of them.
+    pub fn apply(&self, rgb: &mut [f32], u: f32, v: f32, amount: f32) {
+        let gain = 1.0 + (Vec3::from(self.gain(u, v)) - 1.0) * amount;
+        let camera = Mat3::from_cols_array_2d(&self.camera_inverse) * Vec3::from_slice(rgb) * gain;
+        rgb[..3].copy_from_slice(&(Mat3::from_cols_array_2d(&self.camera) * camera).to_array());
+    }
+
+    /// The gains at `(u, v)`, bilinear between the points (as the shader's `gain_at`).
+    fn gain(&self, u: f32, v: f32) -> [f32; 3] {
+        let axis = |t: f32, n: usize| {
+            let q = (t * (n - 1) as f32).clamp(0.0, (n - 1) as f32);
+            let i = q.floor() as usize;
+            (i, (i + 1).min(n - 1), q - i as f32)
+        };
+        let (x0, x1, wx) = axis(u, self.size[0]);
+        let (y0, y1, wy) = axis(v, self.size[1]);
+        let at = |x: usize, y: usize| self.gains[y * self.size[0] + x];
+        let (a, b, c, d) = (at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1));
+        std::array::from_fn(|i| {
+            let top = a[i] + (b[i] - a[i]) * wx;
+            let bottom = c[i] + (d[i] - c[i]) * wx;
+            top + (bottom - top) * wy
+        })
+    }
+}
+
+/// Names a `GainMap` in `gain_maps`, so a profile stays small and `Copy` (render copies of
+/// edits carry it as JSON) though a map holds thousands of values: the hash of the map, so
+/// a changed map is a new key for the caches that hash the profile.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GainMapKey(u64);
+
+fn gain_maps() -> &'static Mutex<HashMap<GainMapKey, Arc<GainMap>>> {
+    static MAPS: OnceLock<Mutex<HashMap<GainMapKey, Arc<GainMap>>>> = OnceLock::new();
+    MAPS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The gain map a profile names; `None` once the caches were cleared since its lookup.
+pub fn gain_map(key: GainMapKey) -> Option<Arc<GainMap>> {
+    gain_maps().lock().unwrap().get(&key).cloned()
+}
+
+fn store_gain_map(map: GainMap) -> GainMapKey {
+    let mut hasher = DefaultHasher::new();
+    map.size.hash(&mut hasher);
+    map.gains
+        .iter()
+        .flatten()
+        .chain(map.camera.iter().flatten())
+        .for_each(|value| value.to_bits().hash(&mut hasher));
+    let key = GainMapKey(hasher.finish());
+    gain_maps().lock().unwrap().insert(key, Arc::new(map));
+    key
+}
+
+/// Red's or blue's TCA terms `[v, c, b]` (`v + c·r + b·r²`, relative to green) that fit a
+/// DNG plane's radial warp `plane` against green's `green`, least squares over the radius;
+/// `warped`: green's own warp is applied as distortion, so `r` is green's source radius.
+fn plane_tca(plane: [f64; 7], green: [f64; 7], warped: bool) -> [f64; 3] {
+    let at = |p: &[f64; 7], u: f64| p.iter().rev().fold(0.0, |sum, c| sum * u + c);
+    let (mut normal, mut target) = (DMat3::ZERO, DVec3::ZERO);
+    for i in 0..=TCA_FIT_SAMPLES {
+        let u = i as f64 / TCA_FIT_SAMPLES as f64;
+        let g = at(&green, u);
+        let r = if warped { u * g } else { u };
+        let basis = DVec3::new(1.0, r, r * r);
+        normal += DMat3::from_cols(basis * basis.x, basis * basis.y, basis * basis.z);
+        target += basis * (at(&plane, u) / g);
+    }
+    (normal.inverse() * target).to_array()
+}
+
+/// A DNG `WarpRectilinear` as distortion (green's warp) and TCA (red's and blue's against it).
+fn warp_terms(warp: &WarpRectilinear) -> (Option<[f64; 7]>, Option<[f64; 6]>) {
+    let planes = match warp.coeffs.as_slice() {
+        [plane] => [plane; 3],
+        [red, green, blue] => [red, green, blue],
+        _ => return (None, None),
+    };
+    let [red, green, blue] = planes.map(|c| [c.k_r0, 0.0, c.k_r1, 0.0, c.k_r2, 0.0, c.k_r3]);
+    let distortion = significant_distortion(green);
+    let [r, b] = [red, blue].map(|plane| plane_tca(plane, green, distortion.is_some()));
+    (
+        distortion,
+        significant_tca([r[0], b[0], r[1], b[1], r[2], b[2]]),
+    )
+}
+
+/// A DNG `GainMap`'s red, green and blue gains at `(x, y)` (0–1 across its image), bilinear.
+fn map_gain(map: &DngGainMap, x: f64, y: f64) -> [f64; 3] {
+    let axis = |t: f64, points: u32, spacing: f64, origin: f64| {
+        let last = points as usize - 1;
+        if last == 0 {
+            return (0, 0, 0.0);
+        }
+        let index = ((t - origin) / spacing).clamp(0.0, last as f64);
+        let i = (index as usize).min(last - 1);
+        (i, i + 1, index - i as f64)
+    };
+    let (v0, v1, fv) = axis(y, map.map_points_v, map.map_spacing_v, map.map_origin_v);
+    let (h0, h1, fh) = axis(x, map.map_points_h, map.map_spacing_h, map.map_origin_h);
+    let planes = map.area.plane_range(3);
+    let map_planes = map.map_planes as usize;
+    std::array::from_fn(|c| {
+        if !planes.contains(&c) {
+            return 1.0;
+        }
+        let plane = (c - planes.start).min(map_planes - 1);
+        let at = |v: usize, h: usize| {
+            map.gain_map[(v * map.map_points_h as usize + h) * map_planes + plane] as f64
+        };
+        let top = at(v0, h0) + (at(v0, h1) - at(v0, h0)) * fh;
+        let bottom = at(v1, h0) + (at(v1, h1) - at(v1, h0)) * fh;
+        top + (bottom - top) * fv
+    })
+}
+
+/// A DNG `FixVignetteRadial`'s gain at pixel `(x, y)` of an image `w` × `h`.
+fn radial_gain(vignette: &FixVignetteRadial, (w, h): (f64, f64), x: f64, y: f64) -> f64 {
+    let (cx, cy) = (vignette.c_x * w, vignette.c_y * h);
+    let radius = cx.max(w - cx).hypot(cy.max(h - cy));
+    let r2 = ((x - cx).powi(2) + (y - cy).powi(2)) / (radius * radius);
+    let [k0, k1, k2, k3, k4] = vignette.k;
+    1.0 + r2 * (k0 + r2 * (k1 + r2 * (k2 + r2 * (k3 + r2 * k4))))
+}
+
+/// The DNG's whole-image gain maps and radial vignetting, sampled over the developed (cropped,
+/// oriented) photo; `None` without either, or when they change nothing.
+fn embedded_gain_map(lens: &EmbeddedLens) -> Option<GainMap> {
+    let (stage, crop) = (lens.stage, lens.crop);
+    let maps: Vec<&DngGainMap> = lens
+        .opcodes
+        .iter()
+        .filter_map(|op| match op {
+            Opcode::GainMap(map)
+                if map.area.top == 0
+                    && map.area.left == 0
+                    && map.area.bottom as usize >= stage.h
+                    && map.area.right as usize >= stage.w
+                    && map.area.row_pitch == 1
+                    && map.area.col_pitch == 1 =>
+            {
+                Some(map)
+            }
+            _ => None,
+        })
+        .collect();
+    let vignettes: Vec<&FixVignetteRadial> = lens
+        .opcodes
+        .iter()
+        .filter_map(|op| match op {
+            Opcode::FixVignetteRadial(vignette) => Some(vignette),
+            _ => None,
+        })
+        .collect();
+    if maps.is_empty() && vignettes.is_empty() {
+        return None;
+    }
+    let full = (stage.w as f64, stage.h as f64);
+    // The developed photo is oriented; the opcodes work on the stored image.
+    let stored = |u: f64, v: f64| match lens.orientation {
+        Orientation::Normal => (u, v),
+        Orientation::HorizontalFlip => (1.0 - u, v),
+        Orientation::Rotate180 => (1.0 - u, 1.0 - v),
+        Orientation::VerticalFlip => (u, 1.0 - v),
+        Orientation::Transpose => (v, u),
+        Orientation::Rotate90 => (v, 1.0 - u),
+        Orientation::Transverse => (1.0 - v, 1.0 - u),
+        Orientation::Rotate270 => (1.0 - v, u),
+    };
+    let last = (GAIN_MAP_POINTS - 1) as f64;
+    let gains: Vec<[f32; 3]> = (0..GAIN_MAP_POINTS * GAIN_MAP_POINTS)
+        .map(|n| {
+            let (u, v) = stored(
+                (n % GAIN_MAP_POINTS) as f64 / last,
+                (n / GAIN_MAP_POINTS) as f64 / last,
+            );
+            let x = crop.p.x as f64 + u * crop.d.w as f64;
+            let y = crop.p.y as f64 + v * crop.d.h as f64;
+            let radial: f64 = vignettes
+                .iter()
+                .map(|vignette| radial_gain(vignette, full, x, y))
+                .product();
+            let mut gain = [radial; 3];
+            for map in &maps {
+                let map = map_gain(map, x / full.0, y / full.1);
+                gain.iter_mut().zip(map).for_each(|(g, m)| *g *= m);
+            }
+            gain.map(|g| g as f32)
+        })
+        .collect();
+    if gains.iter().flatten().all(|&g| g == 1.0) {
+        return None;
+    }
+    let camera = Mat3::from_cols_array_2d(&lens.camera).transpose();
+    Some(GainMap {
+        size: [GAIN_MAP_POINTS; 2],
+        gains,
+        camera: camera.to_cols_array_2d(),
+        camera_inverse: camera.inverse().to_cols_array_2d(),
+    })
+}
+
+/// The DNG's own corrections as a profile: its first `WarpRectilinear` and its gain maps and
+/// radial vignetting; `None` when they correct nothing.
+fn embedded_profile(lens: &EmbeddedLens) -> Option<LensProfile> {
+    let (distortion, tca) = lens
+        .opcodes
+        .iter()
+        .find_map(|op| match op {
+            Opcode::WarpRectilinear(warp) => Some(warp_terms(warp)),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let gain_map = embedded_gain_map(lens).map(store_gain_map);
+    if distortion.is_none() && tca.is_none() && gain_map.is_none() {
+        return None;
+    }
+    let diagonal = |d: rawler::imgop::Dim2| (d.w as f64).hypot(d.h as f64);
+    Some(LensProfile {
+        distortion,
+        tca,
+        vignetting: None,
+        gain_map,
+        distortion_scale: diagonal(lens.crop.d) / diagonal(lens.stage),
+        vignetting_scale: 1.0,
+    })
+}
+
+/// The DNG at `source`'s own corrections, named after its camera, as `LensDatabase::resolve`
+/// gives a Lensfun lens.
+fn embedded(source: &str, shot: &Shot) -> ResolvedLens {
+    let path = Path::new(source);
+    let is_dng = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("dng"));
+    if !is_dng {
+        return None;
+    }
+    let bytes = read_file_mapped(path).ok()?;
+    let profile = embedded_profile(&embedded_lens(&bytes)?)?;
+    let info = LensCorrectionInfo {
+        maker: shot.make.clone(),
+        model: shot.model.clone(),
+        distortion: profile.distortion.is_some(),
+        tca: profile.tca.is_some(),
+        vignetting: profile.gain_map.is_some(),
+    };
+    Some((info, profile))
+}
+
+/// Whether automatic mode corrects the photo at `path`, asked by the automatic default
+/// (`file_management::apply_default_lens_profile`) when Lensfun has no lens for it, so only a
+/// DNG's own corrections can answer yes; the lookup stays cached for the photo's first render.
+pub fn corrects_with_embedded_lens(path: &Path) -> bool {
+    resolve_for_path(&path.to_string_lossy(), None)
+        .is_some_and(|(info, _)| info.distortion || info.tca || info.vignetting)
 }
 
 fn load_lensfun_db(app_handle: &tauri::AppHandle) -> LensDatabase {
@@ -1620,7 +1925,10 @@ mod tests {
 
         // PTLens a = 0.03659, b = -0.11322, c = 0.0294 at 12 mm.
         let (a, b, c) = (0.03659f32 as f64, -0.11322f32 as f64, 0.0294f32 as f64);
-        assert_close(profile.distortion.unwrap(), [1.0 - a - b - c, c, b, a, 0.0]);
+        assert_close(
+            profile.distortion.unwrap(),
+            [1.0 - a - b - c, c, b, a, 0.0, 0.0, 0.0],
+        );
         // poly3 TCA at 12 mm: vr, vb, cr, cb, br, bb.
         assert_close(
             profile.tca.unwrap(),
@@ -1780,5 +2088,25 @@ mod tests {
         );
         forget_lens_profiles(&wide);
         assert_eq!(profile_of(&wide), profile_of(&long));
+    }
+
+    /// Lightroom's merged DNGs (panorama, HDR) store no lens corrections of their own, so the
+    /// automatic fallback to a DNG's corrections leaves them as they were.
+    #[test]
+    #[ignore = "needs the owner's merged DNGs in images/"]
+    fn lightroom_merged_dngs_store_no_lens_corrections() {
+        let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../images");
+        for name in [
+            "250823-0176-R7-RAW-Pano.dng",
+            "260503-2718-XM5-RAW-Pano.dng",
+            "261010-8443-XM5-RAW-HDR.dng",
+        ] {
+            let bytes = std::fs::read(images.join(name)).unwrap();
+            let lens = crate::raw_processing::embedded_lens(&bytes);
+            assert!(
+                lens.as_ref().and_then(super::embedded_profile).is_none(),
+                "{name} has its own corrections"
+            );
+        }
     }
 }
