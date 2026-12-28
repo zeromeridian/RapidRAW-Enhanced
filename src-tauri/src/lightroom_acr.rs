@@ -13,12 +13,13 @@ use std::path::Path;
 use anyhow::{Context, Result, anyhow, ensure};
 use image::GrayImage;
 use jxl_oxide::JxlImage;
-use rawler::formats::tiff::GenericTiffReader;
 use rawler::formats::tiff::reader::TiffReader;
+use rawler::formats::tiff::{GenericTiffReader, IFD};
 use rawler::tags::TiffCommonTag;
+use rayon::prelude::*;
 
-use crate::dng_float_jxl::{COMPRESSION_JPEG_XL, decode_tiles};
-
+/// TIFF Compression of JPEG XL (DNG 1.7).
+const COMPRESSION_JPEG_XL: u32 = 52546;
 const MAGIC: &[u8; 4] = b"ACR\0";
 const HEADER_LEN: usize = 16;
 const ENTRY_LEN: usize = 32;
@@ -112,12 +113,62 @@ fn decode_mask(tiff: &[u8]) -> Result<GrayImage> {
     );
     let width = tag(TiffCommonTag::ImageWidth).context("A .acr mask has no width")?;
     let height = tag(TiffCommonTag::ImageLength).context("A .acr mask has no height")?;
-    let samples = decode_tiles(ifd, tiff, width as usize, height as usize, 1, decode_tile)?;
+    let samples = decode_tiles(ifd, tiff, width as usize, height as usize)?;
     let bytes = samples
         .iter()
         .map(|sample| (sample * 255.0).round().clamp(0.0, 255.0) as u8)
         .collect();
     GrayImage::from_raw(width, height, bytes).context("A .acr mask has the wrong size")
+}
+
+/// The samples of a tiled grey image, cropped to `width` × `height`. Each row of tiles is
+/// decoded in parallel into its own band of the result.
+fn decode_tiles(ifd: &IFD, tiff: &[u8], width: usize, height: usize) -> Result<Vec<f32>> {
+    let entry = |tag: TiffCommonTag| {
+        ifd.get_entry(tag)
+            .with_context(|| format!("A .acr mask has no {tag:?}"))
+    };
+    let tile_width = entry(TiffCommonTag::TileWidth)?.force_usize(0);
+    let tile_height = entry(TiffCommonTag::TileLength)?.force_usize(0);
+    let offsets = entry(TiffCommonTag::TileOffsets)?;
+    let lengths = entry(TiffCommonTag::TileByteCounts)?;
+    ensure!(
+        tile_width > 0 && tile_height > 0,
+        "A .acr mask has empty tiles"
+    );
+    let across = width.div_ceil(tile_width);
+    ensure!(
+        offsets.count() as usize >= across * height.div_ceil(tile_height),
+        "A .acr mask lists too few tiles"
+    );
+
+    let mut samples = vec![0.0; width * height];
+    samples
+        .par_chunks_mut(width * tile_height)
+        .enumerate()
+        .try_for_each(|(tile_row, band)| -> Result<()> {
+            let band_rows = band.len() / width;
+            for tile_column in 0..across {
+                let index = tile_row * across + tile_column;
+                let start = offsets.force_usize(index);
+                let bytes = tiff
+                    .get(start..start + lengths.force_usize(index))
+                    .context("A .acr mask tile lies outside the file")?;
+                let (tile, rendered_width) = decode_tile(bytes)?;
+                let left = tile_column * tile_width;
+                let copied = rendered_width.min(width - left);
+                for (y, tile_line) in tile
+                    .chunks_exact(rendered_width)
+                    .take(band_rows)
+                    .enumerate()
+                {
+                    let at = y * width + left;
+                    band[at..at + copied].copy_from_slice(&tile_line[..copied]);
+                }
+            }
+            Ok(())
+        })?;
+    Ok(samples)
 }
 
 /// One tile's samples (0–1) and its width.

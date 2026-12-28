@@ -2275,14 +2275,6 @@
         "enableTonemapperOverride": "Ativar Substituição de Mapeador de Tons",
         "highlightRecovery": "Recuperação de Realces RAW",
         "highlightRecoveryDesc": "Controla a quantidade de detalhes recuperados de realces estourados em arquivos RAW. Valores mais altos recuperam mais detalhes, mas podem introduzir artefatos roxos.",
-        "linearOptions": {
-          "auto": "Auto",
-          "gamma": "Aplicar Gama",
-          "gamma_skip_calib": "Aplicar Gama e Ignorar Calibração",
-          "skip_calib": "Ignorar Calibração"
-        },
-        "linearRaw": "Processamento Linear RAW",
-        "linearRawDesc": "Corrige tons de cor ou tonalidade rosa em alguns arquivos DNG. Controla como os dados LinearRAW já processados são interpretados.",
         "title": "Pré-processamento de Imagem",
         "tonemapperOptions": {
           "agx": "AgX",

@@ -108,7 +108,7 @@ fn read_file(path: &Path) -> Option<FocusRecord> {
 impl FocusRecord {
     /// The areas as fractions of the photo as it loads at `width` × `height` pixels.
     fn areas(&self, width: u32, height: u32) -> Vec<FocusArea> {
-        let orientation = Orientation::from_u16(self.orientation);
+        let orientation = Orientation::from_u16(self.orientation).unwrap_or(Orientation::Normal);
         let sensor_areas = match &self.recorded {
             Recorded::Areas(areas) => areas.clone(),
             Recorded::Pixel(x, y) => {
@@ -167,7 +167,7 @@ fn clamp_area(area: FocusArea) -> Option<FocusArea> {
 /// A point of the sensor's frame in the photo as it loads, as `apply_orientation` turns it.
 fn orient_point((x, y): (f64, f64), orientation: Orientation) -> (f64, f64) {
     match orientation {
-        Orientation::Normal | Orientation::Unknown => (x, y),
+        Orientation::Normal => (x, y),
         Orientation::HorizontalFlip => (1.0 - x, y),
         Orientation::Rotate180 => (1.0 - x, 1.0 - y),
         Orientation::VerticalFlip => (x, 1.0 - y),

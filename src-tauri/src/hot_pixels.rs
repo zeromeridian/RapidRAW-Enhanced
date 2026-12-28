@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use anyhow::{Result, anyhow};
 use rawler::RawImageData;
+use rawler::cfa::CFALayout;
 use rawler::rawimage::{RawImage, RawPhotometricInterpretation};
 use rayon::prelude::*;
 use wgpu::util::DeviceExt;
@@ -200,12 +201,10 @@ fn sites(
 /// Replaces the hot and dead pixels of a Bayer or X-Trans `raw_image` in place. Other sensors,
 /// and images too small to check, are left alone.
 pub fn repair_hot_pixels(raw_image: &mut RawImage) {
-    // Upstream also skips rotated colour patterns (`CFALayout`); the fork's rawler reads only
-    // rectangular ones.
     let RawPhotometricInterpretation::Cfa(config) = &raw_image.photometric else {
         return;
     };
-    if raw_image.cpp != 1 {
+    if raw_image.cpp != 1 || config.layout != CFALayout::Rectangular {
         return;
     }
     let Some(domain) = active_domain(raw_image, 2 * MARGIN + 1) else {

@@ -698,7 +698,10 @@ fn camera_preview(id: &str, max_size: u32, app_handle: &AppHandle) -> Result<Dyn
         Err(_) => 1,
     };
     let image = image::load_from_memory(&bytes).map_err(|error| error.to_string())?;
-    let image = apply_orientation(image, Orientation::from_u16(orientation));
+    let image = apply_orientation(
+        image,
+        Orientation::from_u16(orientation).unwrap_or(Orientation::Normal),
+    );
     // Phase 1 measures what the camera sends (`IMPORT_PLAN.md`, open point B).
     log::info!(
         "[import] Camera preview of {id}: {}x{} px, {} KB, orientation {orientation}, {} ms",

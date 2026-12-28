@@ -687,10 +687,6 @@ pub fn default_export_presets() -> Vec<ExportPreset> {
     ]
 }
 
-pub fn default_linear_raw_mode() -> String {
-    "auto".to_string()
-}
-
 /// Number of keywords in a keyword set, one per Option/Alt+1…9 shortcut.
 pub const KEYWORD_SET_SIZE: usize = 9;
 
@@ -949,8 +945,6 @@ pub struct AppSettings {
     pub check_for_updates: Option<bool>,
     #[serde(default)]
     pub display_edit_icon: Option<bool>,
-    #[serde(default = "default_linear_raw_mode")]
-    pub linear_raw_mode: String,
     #[serde(default)]
     pub enable_xmp_sync: Option<bool>,
     #[serde(default)]
@@ -1297,7 +1291,6 @@ impl Default for AppSettings {
             hide_empty_folders: Some(false),
             check_for_updates: Some(true),
             display_edit_icon: Some(true),
-            linear_raw_mode: default_linear_raw_mode(),
             enable_xmp_sync: Some(true),
             create_xmp_if_missing: Some(false),
             is_waveform_visible: Some(false),

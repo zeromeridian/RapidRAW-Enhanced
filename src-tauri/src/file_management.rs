@@ -57,8 +57,10 @@ use crate::tagging::{
 /// again: `v2` for the Furka engine (wave 5: tone sliders, Dehaze, sharpening, demosaic,
 /// capture sharpening, Whites/Blacks retune; `1.135.0`–`1.139.0`); `v3` for Natural's curve
 /// fitted to Lightroom Classic and Canon Auto Lighting Optimizer no longer compensated (Plan
-/// item 1, `1.140.0`).
-pub const THUMBNAIL_RENDERER_VERSION: &str = "gpu-adjustments-v3";
+/// item 1, `1.140.0`); `v4` for the switch to upstream's `dnglab` decoder (thumbnails binned
+/// by `Mosaic::bin`, DNG opcodes and linearization tables applied; Plan item 108 step 1); `v5`
+/// for DNG transparency masks shown white (Lightroom panoramas' padded corners, `2.46.15`).
+pub const THUMBNAIL_RENDERER_VERSION: &str = "gpu-adjustments-v5";
 
 /// Part of the thumbnail key of non-RAW files only: since Plan item 58 (`1.127.0`) they are
 /// read with their embedded colour profile, so their thumbnails are made again while RAW

@@ -210,7 +210,6 @@ fn decode_pixels(
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<DecodedPixels> {
     let highlight_compression = settings.raw_highlight_compression.unwrap_or(2.5);
-    let linear_mode = settings.linear_raw_mode.clone();
     let color_nr_setting = settings.raw_preprocessing_color_nr.unwrap_or(0.5);
     let color_nr_amount = if color_nr_setting <= 0.0 {
         0.0
@@ -233,7 +232,6 @@ fn decode_pixels(
                 bytes,
                 use_fast_raw_dev,
                 highlight_compression,
-                linear_mode,
                 remove_hot_pixels,
                 cancel_token,
             )
@@ -445,10 +443,12 @@ fn embedded_preview_fallback(bytes: &[u8], path: &str) -> Option<DynamicImage> {
             .get_uint(0)
     });
 
-    Some(match orientation {
-        Some(o) if o > 1 => apply_orientation(img, Orientation::from_u16(o as u16)),
-        _ => img,
-    })
+    Some(
+        match orientation.and_then(|o| Orientation::from_u16(o as u16)) {
+            Some(orientation) => apply_orientation(img, orientation),
+            None => img,
+        },
+    )
 }
 
 fn safe_embedded_preview_fallback(bytes: &[u8], path: &str) -> Option<DynamicImage> {
@@ -525,10 +525,11 @@ pub fn load_image_with_orientation(
         exif.get_field(Tag::Orientation, exif::In::PRIMARY)?
             .value
             .get_uint(0)
+            .and_then(|o| Orientation::from_u16(o as u16))
     });
     let oriented_image = if let Some(orientation) = orientation {
         check_cancel()?;
-        apply_orientation(image, Orientation::from_u16(orientation as u16))
+        apply_orientation(image, orientation)
     } else {
         image
     };

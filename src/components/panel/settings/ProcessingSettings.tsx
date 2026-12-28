@@ -92,16 +92,6 @@ export default function ProcessingSettings({ query }: SettingsPageProps) {
     [t, osPlatform],
   );
 
-  const linearRawOptions = useMemo<OptionItem<string>[]>(
-    () => [
-      { value: 'auto', label: t('settings.processing.preprocessing.linearOptions.auto') },
-      { value: 'gamma', label: t('settings.processing.preprocessing.linearOptions.gamma') },
-      { value: 'skip_calib', label: t('settings.processing.preprocessing.linearOptions.skip_calib') },
-      { value: 'gamma_skip_calib', label: t('settings.processing.preprocessing.linearOptions.gamma_skip_calib') },
-    ],
-    [t],
-  );
-
   const tonemapperOptions = useMemo<OptionItem<string>[]>(
     () => [
       { value: 'agx', label: t('settings.processing.preprocessing.tonemapperOptions.agx') },
@@ -421,20 +411,6 @@ export default function ProcessingSettings({ query }: SettingsPageProps) {
                   id="preprocessing-non-raws-toggle"
                   label={t('settings.processing.preprocessing.enablePreprocessingNonRaws')}
                   onChange={(checked) => change('applyPreprocessingToNonRaws', checked)}
-                />
-              ),
-            },
-            {
-              id: 'linear-raw',
-              label: t('settings.processing.preprocessing.linearRaw'),
-              description: t('settings.processing.preprocessing.linearRawDesc'),
-              control: (
-                <Dropdown
-                  onChange={(value) => updateSetting('linearRawMode', value)}
-                  options={linearRawOptions}
-                  value={appSettings?.linearRawMode || 'auto'}
-                  className="w-full"
-                  triggerClassName="bg-bg-primary"
                 />
               ),
             },

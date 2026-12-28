@@ -1627,7 +1627,6 @@ mod tests {
                 &std::fs::read(&raw).unwrap(),
                 false,
                 2.5,
-                String::new(),
                 false,
                 None,
             )

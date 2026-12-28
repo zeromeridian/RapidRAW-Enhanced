@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use rawler::RawImageData;
-use rawler::imgop::{Point, Rect};
+use rawler::cfa::CFALayout;
+use rawler::imgop::{Dim2, Point, Rect};
 use rawler::rawimage::{RawImage, RawPhotometricInterpretation};
 use rayon::prelude::*;
 use wgpu::util::DeviceExt;
@@ -109,6 +110,14 @@ impl Pattern {
         match self {
             Pattern::Bayer => 2,
             Pattern::XTrans => 6,
+        }
+    }
+
+    /// Side of the blocks [`Mosaic::bin`] averages.
+    fn bin(self) -> usize {
+        match self {
+            Pattern::Bayer => 2,
+            Pattern::XTrans => 3,
         }
     }
 
@@ -384,10 +393,21 @@ pub(crate) fn active_domain(raw_image: &RawImage, min_size: usize) -> Option<Rec
         .then_some(domain)
 }
 
-/// One black level per 2×2 position, as rawler subtracts them (`as_bayer_array`).
+/// One black level per 2×2 position (upstream `7ab6241f`); `None` when the levels vary by
+/// row or column beyond that (DNG `BlackLevelDeltaH`/`V`) or per sample.
 pub(crate) fn black_levels(raw_image: &RawImage) -> Option<[f32; 4]> {
     let black = &raw_image.blacklevel;
-    (black.cpp == 1).then(|| black.as_bayer_array())
+    if black.cpp != 1 || black.delta_h.iter().chain(&black.delta_v).any(|d| d.n != 0) {
+        return None;
+    }
+    let area = Rect::new(Point::zero(), raw_image.dim());
+    let levels: [f32; 4] = std::array::from_fn(|i| black.level(i / 2, i % 2, 0, area));
+    (0..2 * black.height)
+        .all(|row| {
+            (0..2 * black.width)
+                .all(|col| black.level(row, col, 0, area) == levels[(row & 1) * 2 + (col & 1)])
+        })
+        .then_some(levels)
 }
 
 pub(crate) fn white_level(raw_image: &RawImage) -> f32 {
@@ -493,6 +513,7 @@ impl<'a> Mosaic<'a> {
             RawImageData::Float(data) => data.len(),
         };
         if raw_image.cpp != 1
+            || config.layout != CFALayout::Rectangular
             || len < raw_image.width * raw_image.height
             || wb.iter().any(|c| !c.is_finite() || *c <= 0.0)
         {
@@ -697,6 +718,62 @@ impl<'a> Mosaic<'a> {
             started.elapsed()
         );
         rgb
+    }
+
+    /// `crop` (sensor coordinates, inside [`Self::domain`]) shrunk by averaging each colour
+    /// over blocks of one pattern period (2×2 Bayer, 3×3 X-Trans): white-balanced camera RGB at
+    /// a quarter (Bayer) or a ninth (X-Trans) of the pixels, and its size. For fast decodes
+    /// (thumbnails), after upstream's `Mosaic::bin` (`7ab6241f`); nothing is clamped, so no
+    /// pedestal is needed.
+    pub fn bin(&self, crop: Rect) -> (Vec<[f32; 3]>, Dim2) {
+        let size = self.pattern.bin();
+        let align = |start: usize, solitary: usize| match self.pattern {
+            Pattern::Bayer => start,
+            Pattern::XTrans => start + (solitary + 2 + 3 - start % 3) % 3,
+        };
+        let x0 = align(crop.p.x, self.solitary[1]);
+        let y0 = align(crop.p.y, self.solitary[0]);
+        let width = (crop.p.x + crop.d.w).saturating_sub(x0) / size;
+        let height = (crop.p.y + crop.d.h).saturating_sub(y0) / size;
+
+        let gain: [[(usize, f32, f32); 6]; 6] = std::array::from_fn(|y| {
+            std::array::from_fn(|x| {
+                let c = self.colors[y][x] as usize;
+                (
+                    c,
+                    self.black[(y & 1) * 2 + (x & 1)],
+                    self.scale * self.wb[c],
+                )
+            })
+        });
+        let mut counts = [0f32; 3];
+        for y in 0..size {
+            for x in 0..size {
+                counts[gain[(y0 + y) % 6][(x0 + x) % 6].0] += 1.0;
+            }
+        }
+        let norm = counts.map(|n| 1.0 / n);
+
+        let mut out = vec![[0.0f32; 3]; width * height];
+        out.par_chunks_exact_mut(width.max(1))
+            .enumerate()
+            .for_each(|(by, row)| {
+                let top = y0 + by * size;
+                for (bx, px) in row.iter_mut().enumerate() {
+                    let left = x0 + bx * size;
+                    let mut sum = [0.0f32; 3];
+                    for y in top..top + size {
+                        let line = y * self.stride;
+                        let lut = &gain[y % 6];
+                        for x in left..left + size {
+                            let (c, black, mul) = lut[x % 6];
+                            sum[c] += (self.sample(line + x) - black) * mul;
+                        }
+                    }
+                    *px = std::array::from_fn(|c| sum[c] * norm[c]);
+                }
+            });
+        (out, Dim2::new(width, height))
     }
 
     fn params(&self) -> Params {

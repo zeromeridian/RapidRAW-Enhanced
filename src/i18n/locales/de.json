@@ -2228,14 +2228,6 @@
         "enableTonemapperOverride": "Tonemapper-Override aktivieren",
         "highlightRecovery": "RAW-Lichterwiederherstellung",
         "highlightRecoveryDesc": "Steuert, wie viele Details aus beschnittenen Lichtern wiederhergestellt werden. Höhere Werte stellen mehr her, können aber rosa Artefakte einführen.",
-        "linearOptions": {
-          "auto": "Auto",
-          "gamma": "Gamma anwenden",
-          "gamma_skip_calib": "Gamma anwenden & Kalibrierung überspringen",
-          "skip_calib": "Kalibrierung überspringen"
-        },
-        "linearRaw": "Lineare RAW-Verarbeitung",
-        "linearRawDesc": "Behebt Farbstiche in einigen DNG-Dateien. Steuert, wie bereits verarbeitete lineare RAW-Daten interpretiert werden.",
         "title": "Bildvorverarbeitung",
         "tonemapperOptions": {
           "agx": "AgX",

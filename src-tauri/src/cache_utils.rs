@@ -275,9 +275,8 @@ pub fn calculate_full_job_hash(path: &str, adjustments: &serde_json::Value) -> u
 /// (`DecodeFingerprint`). The text is stable across builds, which on-disk cache keys rely on.
 pub fn raw_decode_settings_key(settings: &AppSettings) -> String {
     format!(
-        "{:?}|{}|{:?}|{:?}|{:?}",
+        "{:?}|{:?}|{:?}|{:?}",
         settings.raw_highlight_compression,
-        settings.linear_raw_mode,
         settings.raw_preprocessing_color_nr,
         settings.capture_sharpening,
         settings.apply_preprocessing_to_non_raws,

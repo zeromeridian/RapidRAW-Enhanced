@@ -2323,14 +2323,6 @@
         "enableTonemapperOverride": "Włącz nadpisywanie mapowania tonów",
         "highlightRecovery": "Odzyskiwanie świateł w RAW",
         "highlightRecoveryDesc": "Decyduje o tym, ile detali zostanie odzyskanych z obciętych świateł w plikach RAW. Wyższe wartości odzyskują więcej, ale mogą wprowadzać fioletowe artefakty.",
-        "linearOptions": {
-          "auto": "Auto",
-          "gamma": "Zastosuj gammę",
-          "gamma_skip_calib": "Zastosuj gammę i pomiń kalibrację",
-          "skip_calib": "Pomiń kalibrację"
-        },
-        "linearRaw": "Liniowe przetwarzanie RAW",
-        "linearRawDesc": "Koryguje zabarwienia koloru i różowy tint w niektórych plikach DNG. Zarządza sposobem interpretowania wstępnie przetworzonych danych liniowych.",
         "title": "Wstępne przetwarzanie obrazu",
         "tonemapperOptions": {
           "agx": "AgX",

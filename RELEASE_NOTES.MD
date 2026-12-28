@@ -5,6 +5,30 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.46.15-dev-photo-merge — 2026-12-28
+
+### RAW decoding
+
+- Lightroom panoramas no longer show smeared streaks in their empty
+  corners: the parts Lightroom marks as outside the panorama show
+  white, as in Lightroom. Thumbnails are rebuilt once after the update.
+
+## 2.46.14-dev-photo-merge — 2026-12-27
+
+### RAW decoding
+
+- RAW files are read by the newest DngLab decoder, the same one
+  RapidRAW uses, which supports more cameras and reads DNG files more
+  completely.
+- GoPro RAW (`.gpr`) photos open.
+- Canon CR3 photos use the white level each file records instead of a
+  fixed value, so they render slightly darker (about 0.1 EV) than
+  before.
+- Library thumbnails and fast previews match the finished render more
+  closely; thumbnails are rebuilt once after the update.
+- The Linear RAW Processing setting is gone: linear DNGs (such as
+  Lightroom HDR and Panorama merges) are always read correctly.
+
 ## 2.46.13-fix-sidecar-upstream-small — 2026-12-27
 
 ### Develop

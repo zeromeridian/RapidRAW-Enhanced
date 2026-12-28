@@ -1,17 +1,19 @@
 use crate::capture_sharpening::Capture;
-use crate::demosaic::Mosaic;
+use crate::demosaic::{Mosaic, black_levels};
 use crate::image_processing::apply_orientation;
 use crate::white_balance::CameraWhite;
 use anyhow::{Result, anyhow};
 use image::{DynamicImage, ImageBuffer, Rgba};
 use rawler::{
+    RawImageData,
     decoders::{Orientation, RawDecodeParams},
+    dng::opcodes::OpcodeStage,
     imgop::{
-        develop::{DemosaicAlgorithm, Intermediate, ProcessingStep, RawDevelop},
+        Dim2, Point, Rect,
         matrix::{multiply, normalize, pseudo_inverse},
-        xyz::{Illuminant, SRGB_TO_XYZ_D65},
+        raw::apply_linearization_table,
+        xyz::SRGB_TO_XYZ_D65,
     },
-    pixarray::RgbF32,
     rawimage::{RawImage, RawPhotometricInterpretation},
     rawsource::RawSource,
 };
@@ -97,7 +99,6 @@ pub fn develop_raw_image(
     file_bytes: &[u8],
     fast_demosaic: bool,
     highlight_compression: f32,
-    linear_mode: String,
     remove_hot_pixels: bool,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<DevelopedRaw> {
@@ -105,7 +106,6 @@ pub fn develop_raw_image(
         file_bytes,
         fast_demosaic,
         highlight_compression,
-        linear_mode,
         remove_hot_pixels,
         cancel_token,
     )?;
@@ -115,27 +115,10 @@ pub fn develop_raw_image(
     })
 }
 
-fn is_linear_raw_format(raw_image: &RawImage) -> bool {
-    matches!(
-        raw_image.photometric,
-        RawPhotometricInterpretation::LinearRaw
-    )
-}
-
-#[inline]
-fn srgb_to_linear(value: f32) -> f32 {
-    if value <= 0.04045 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(3.0)
-    }
-}
-
 fn develop_internal(
     file_bytes: &[u8],
     fast_demosaic: bool,
     highlight_compression: f32,
-    linear_mode: String,
     remove_hot_pixels: bool,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<(DevelopedRaw, Orientation)> {
@@ -154,11 +137,11 @@ fn develop_internal(
     let decoder = rawler::get_decoder(&source)?;
 
     check_cancel()?;
-    let mut raw_image: RawImage =
-        match crate::dng_float_jxl::raw_image(decoder.as_ref(), &source, file_bytes)? {
-            Some(raw_image) => raw_image,
-            None => decoder.raw_image(&source, &RawDecodeParams::default(), false)?,
-        };
+    let mut raw_image: RawImage = decoder.raw_image(&source, &RawDecodeParams::default(), false)?;
+    // A DNG's OpcodeList1 and LinearizationTable work on the stored samples (upstream
+    // `7ab6241f`); OpcodeList2 follows once they are scaled to 0–1.
+    apply_opcodes(&mut raw_image, OpcodeStage::List1);
+    linearize_samples(&mut raw_image);
     // Fast decodes (thumbnails, culling) skip it, unlike upstream: a stuck pixel vanishes when
     // the photo shrinks, and the pass would add about 30 ms to each (owner, 2026-12-11).
     if remove_hot_pixels && !fast_demosaic {
@@ -170,48 +153,22 @@ fn develop_internal(
     let orientation = metadata
         .exif
         .orientation
-        .map(Orientation::from_u16)
+        .and_then(Orientation::from_u16)
         .unwrap_or(Orientation::Normal);
-
-    let is_linear_format = is_linear_raw_format(&raw_image);
-    if is_linear_format {
-        check_cancel()?;
-        crate::dng_opcodes::apply_map_polynomials(&mut raw_image, decoder.as_ref())?;
-    }
-
-    let (apply_ungamma, apply_calibration) = match linear_mode.as_str() {
-        "gamma" => (true, true),
-        "skip_calib" => (false, false),
-        "gamma_skip_calib" => (true, false),
-        _ => (false, true),
-    };
 
     raw_image.wb_coeffs =
         crate::multi_exposure::neutralize_wb_if_multiexposure(raw_image.wb_coeffs, file_bytes);
-    let white = (apply_calibration || !is_linear_format)
-        .then(|| camera_white(&raw_image))
-        .flatten();
+    let white = camera_white(&raw_image);
 
     check_cancel()?;
-    let demosaiced = if is_linear_format || fast_demosaic {
-        None
-    } else {
-        demosaic_calibrated(&raw_image)
-    };
-    let (mut developed_intermediate, rescale_factor, capture) = match demosaiced {
-        Some((rgb, capture)) => (Intermediate::ThreeColor(rgb), 1.0, capture),
+    let (pixels, size, capture, opacity) = match develop_mosaic(&mut raw_image, fast_demosaic)? {
+        Some((pixels, size, capture)) => (pixels, size, capture, None),
         None => {
-            let (intermediate, rescale_factor) = develop_with_rawler(
-                &mut raw_image,
-                is_linear_format,
-                fast_demosaic,
-                apply_calibration,
-            )?;
-            (intermediate, rescale_factor, Capture::default())
+            check_cancel()?;
+            let (pixels, size, opacity) = develop_linear(raw_image)?;
+            (pixels, size, Capture::default(), opacity)
         }
     };
-
-    drop(raw_image);
 
     let safe_highlight_compression = highlight_compression.max(1.01);
 
@@ -221,105 +178,49 @@ fn develop_internal(
 
     check_cancel()?;
 
-    match &mut developed_intermediate {
-        Intermediate::Monochrome(pixels) => {
-            pixels.data.iter_mut().for_each(|p| {
-                let mut linear_val = *p * rescale_factor;
-                if is_linear_format && apply_ungamma {
-                    linear_val = srgb_to_linear(linear_val.clamp(0.0, 1.0));
-                }
-                *p = linear_val.clamp(0.0, clamp_limit);
-            });
-        }
-        Intermediate::ThreeColor(pixels) => {
-            // Values below black stay (upstream `798e846a`): the read noise around black
-            // averages out to black only with its negative half, which noise reduction, the
-            // preview's downscale and the photo's averages need; clipping it lifts and tints
-            // the shadows.
-            pixels.data.iter_mut().for_each(|p| {
-                let mut r = p[0] * rescale_factor;
-                let mut g = p[1] * rescale_factor;
-                let mut b = p[2] * rescale_factor;
+    // Values below black stay (upstream `798e846a`): the read noise around black averages out
+    // to black only with its negative half, which noise reduction, the preview's downscale and
+    // the photo's averages need; clipping it lifts and tints the shadows.
+    let (width, height) = (size.w as u32, size.h as u32);
+    let buffer = ImageBuffer::<Rgba<f32>, _>::from_fn(width, height, |x, y| {
+        let [r, g, b] = pixels[(y * width + x) as usize];
+        let max_c = r.max(g).max(b);
 
-                if is_linear_format && apply_ungamma {
-                    r = srgb_to_linear(r.clamp(0.0, 1.0));
-                    g = srgb_to_linear(g.clamp(0.0, 1.0));
-                    b = srgb_to_linear(b.clamp(0.0, 1.0));
-                }
+        let (final_r, final_g, final_b) = if max_c > 1.0 {
+            let min_c = r.min(g).min(b);
+            let compression_factor =
+                (1.0 - (max_c - 1.0) / (safe_highlight_compression - 1.0)).clamp(0.0, 1.0);
+            let compressed_r = min_c + (r - min_c) * compression_factor;
+            let compressed_g = min_c + (g - min_c) * compression_factor;
+            let compressed_b = min_c + (b - min_c) * compression_factor;
+            let compressed_max = compressed_r.max(compressed_g).max(compressed_b);
 
-                let max_c = r.max(g).max(b);
+            if compressed_max > 1e-6 {
+                let rescale = max_c / compressed_max;
+                (
+                    compressed_r * rescale,
+                    compressed_g * rescale,
+                    compressed_b * rescale,
+                )
+            } else {
+                (max_c, max_c, max_c)
+            }
+        } else {
+            (r, g, b)
+        };
 
-                let (final_r, final_g, final_b) = if max_c > 1.0 {
-                    let min_c = r.min(g).min(b);
-                    let compression_factor =
-                        (1.0 - (max_c - 1.0) / (safe_highlight_compression - 1.0)).clamp(0.0, 1.0);
-                    let compressed_r = min_c + (r - min_c) * compression_factor;
-                    let compressed_g = min_c + (g - min_c) * compression_factor;
-                    let compressed_b = min_c + (b - min_c) * compression_factor;
-                    let compressed_max = compressed_r.max(compressed_g).max(compressed_b);
-
-                    if compressed_max > 1e-6 {
-                        let rescale = max_c / compressed_max;
-                        (
-                            compressed_r * rescale,
-                            compressed_g * rescale,
-                            compressed_b * rescale,
-                        )
-                    } else {
-                        (max_c, max_c, max_c)
-                    }
-                } else {
-                    (r, g, b)
-                };
-
-                p[0] = final_r.min(clamp_limit);
-                p[1] = final_g.min(clamp_limit);
-                p[2] = final_b.min(clamp_limit);
-            });
-        }
-        Intermediate::FourColor(pixels) => {
-            pixels.data.iter_mut().for_each(|p| {
-                p.iter_mut().for_each(|c| {
-                    let mut linear_val = *c * rescale_factor;
-                    if is_linear_format && apply_ungamma {
-                        linear_val = srgb_to_linear(linear_val.clamp(0.0, 1.0));
-                    }
-                    *c = linear_val.clamp(0.0, clamp_limit);
-                });
-            });
-        }
-    }
-
-    let (width, height) = {
-        let dim = developed_intermediate.dim();
-        (dim.w as u32, dim.h as u32)
-    };
-
-    check_cancel()?;
-
-    let dynamic_image = match developed_intermediate {
-        Intermediate::ThreeColor(pixels) => {
-            let buffer = ImageBuffer::<Rgba<f32>, _>::from_fn(width, height, |x, y| {
-                let p = pixels.data[(y * width + x) as usize];
-                Rgba([p[0], p[1], p[2], 1.0])
-            });
-            DynamicImage::ImageRgba32F(buffer)
-        }
-        Intermediate::Monochrome(pixels) => {
-            let buffer = ImageBuffer::<Rgba<f32>, _>::from_fn(width, height, |x, y| {
-                let p = pixels.data[(y * width + x) as usize];
-                Rgba([p, p, p, 1.0])
-            });
-            DynamicImage::ImageRgba32F(buffer)
-        }
-        _ => {
-            return Err(anyhow!("Unsupported intermediate format for conversion"));
-        }
-    };
+        // Lightroom shows what a DNG's transparency mask leaves out (a panorama's empty
+        // corners) white: here the brightest value a decode keeps, blended by the opacity.
+        let alpha = opacity
+            .as_ref()
+            .map_or(1.0, |o| o[(y * width + x) as usize]);
+        let show = |c: f32| c.min(clamp_limit) * alpha + clamp_limit * (1.0 - alpha);
+        Rgba([show(final_r), show(final_g), show(final_b), 1.0])
+    });
 
     Ok((
         DevelopedRaw {
-            image: dynamic_image,
+            image: DynamicImage::ImageRgba32F(buffer),
             capture,
             white,
         },
@@ -327,74 +228,83 @@ fn develop_internal(
     ))
 }
 
-/// rawler's development without its sRGB gamma, and the factor that scales its result to 0–1
-/// of the white level: the white level is lifted first, so highlights are not clipped.
-fn develop_with_rawler(
-    raw_image: &mut RawImage,
-    is_linear_format: bool,
-    fast_demosaic: bool,
-    apply_calibration: bool,
-) -> Result<(Intermediate, f32)> {
-    let original_white_level = raw_image
-        .whitelevel
-        .0
-        .first()
-        .cloned()
-        .unwrap_or(u16::MAX as u32) as f32;
-    let original_black_level = raw_image
-        .blacklevel
-        .levels
-        .first()
-        .map(|r| r.as_f32())
-        .unwrap_or(0.0);
-
-    for level in raw_image.whitelevel.0.iter_mut() {
-        *level = u32::MAX;
+/// Applies a DNG opcode list; one that fails is logged and skipped.
+fn apply_opcodes(raw_image: &mut RawImage, stage: OpcodeStage) {
+    if let Err(e) = raw_image.apply_opcode_list(stage) {
+        log::warn!("DNG {} was not applied: {}", stage, e);
     }
-
-    let mut developer = RawDevelop::default();
-
-    if is_linear_format {
-        developer.steps.retain(|&step| {
-            step != ProcessingStep::SRgb
-                && step != ProcessingStep::Demosaic
-                && (apply_calibration || step != ProcessingStep::Calibrate)
-        });
-    } else if fast_demosaic {
-        developer.demosaic_algorithm = DemosaicAlgorithm::Speed;
-        developer.steps.retain(|&step| step != ProcessingStep::SRgb);
-    } else {
-        developer.steps.retain(|&step| step != ProcessingStep::SRgb);
-    }
-
-    let intermediate = developer.develop_intermediate(raw_image)?;
-
-    let denominator = (original_white_level - original_black_level).max(1.0);
-    let rescale_factor = (u32::MAX as f32 - original_black_level) / denominator;
-    Ok((intermediate, rescale_factor))
 }
 
-/// What `develop_with_rawler` gives for a full decode, already scaled to 0–1, with upstream's
-/// demosaicing (`crate::demosaic`) in place of rawler's PPG and X-Trans demosaicing: white
-/// balance, demosaic, rawler's camera matrix and rawler's default crop. `None` for a sensor
-/// it does not handle (four colours, unusual black levels, Fuji's rotated sensors), which
-/// rawler then develops. Also gives the blur radius the mosaic shows and the matrix, for
-/// capture sharpening.
-fn demosaic_calibrated(raw_image: &RawImage) -> Option<(RgbF32, Capture)> {
-    if raw_image.fuji_rotation_width.is_some() {
-        return None;
+/// Maps the stored samples through the DNG LinearizationTable, if there is one.
+fn linearize_samples(raw_image: &mut RawImage) {
+    let row = raw_image.width * raw_image.cpp;
+    if let Some(table) = raw_image.linearization_table.take()
+        && let RawImageData::Integer(samples) = &mut raw_image.data
+    {
+        apply_linearization_table(samples, row, &table);
     }
-    let mosaic = Mosaic::new(raw_image, wb_multipliers(raw_image))?;
+}
+
+/// Scales the samples to 0–1 by the black and white levels (below black clipped, no upper
+/// limit), then applies the DNG OpcodeList2.
+fn scale_linear(raw_image: &mut RawImage) -> Result<()> {
+    raw_image.apply_scaling()?;
+    apply_opcodes(raw_image, OpcodeStage::List2);
+    Ok(())
+}
+
+/// `scale_linear` for a mosaic that `Mosaic` cannot read as stored: floating-point samples,
+/// black levels that vary beyond the 2×2 pattern, or an OpcodeList2 to apply first. Ordinary
+/// camera RAWs stay as stored.
+fn scale_mosaic(raw_image: &mut RawImage) -> Result<()> {
+    let stored = matches!(raw_image.data, RawImageData::Integer(_))
+        && black_levels(raw_image).is_some()
+        && raw_image.dng_opcodes_2.is_none();
+    if stored {
+        return Ok(());
+    }
+    scale_linear(raw_image)
+}
+
+/// Linear RGB pixels row by row, their size, and what capture sharpening needs.
+type DevelopedPixels = (Vec<[f32; 3]>, Dim2, Capture);
+
+/// Linear RGB pixels row by row, their size, and their opacity (`crop_opacity`).
+type LinearPixels = (Vec<[f32; 3]>, Dim2, Option<Vec<f32>>);
+
+/// A Bayer or X-Trans RAW with upstream's demosaicing (`crate::demosaic`), or for a fast
+/// decode binned (`Mosaic::bin`): white balance, demosaic, the camera matrix to linear sRGB and
+/// the default crop, as linear RGB with its size. `None` for a sensor it does not handle (four
+/// colours, Fuji's rotated sensors), which `develop_linear` then develops. A full decode also
+/// gives the blur radius the mosaic shows and the matrix, for capture sharpening.
+fn develop_mosaic(
+    raw_image: &mut RawImage,
+    fast_demosaic: bool,
+) -> Result<Option<DevelopedPixels>> {
+    if !matches!(raw_image.photometric, RawPhotometricInterpretation::Cfa(_)) {
+        return Ok(None);
+    }
+    scale_mosaic(raw_image)?;
+    let raw_image = &*raw_image;
+    let Some(mosaic) = Mosaic::new(raw_image, wb_multipliers(raw_image)) else {
+        return Ok(None);
+    };
     let domain = mosaic.domain();
     let crop = raw_image
         .crop_area
-        .map(|crop| crop.intersection(&domain))
+        .and_then(|crop| crop.intersect(&domain))
         .filter(|crop| !crop.is_empty())
         .unwrap_or(domain);
 
-    // The blur radius is a CPU scan of the mosaic; it runs while the GPU demosaics.
-    let (mut rgb, radius) = rayon::join(|| mosaic.demosaic_crop(crop), || mosaic.blur_radius());
     let cam2rgb = camera_to_srgb(raw_image);
+    let (mut rgb, size, radius) = if fast_demosaic {
+        let (rgb, size) = mosaic.bin(crop);
+        (rgb, size, None)
+    } else {
+        // The blur radius is a CPU scan of the mosaic; it runs while the GPU demosaics.
+        let (rgb, radius) = rayon::join(|| mosaic.demosaic_crop(crop), || mosaic.blur_radius());
+        (rgb, crop.d, radius)
+    };
     if let Some(cam2rgb) = cam2rgb {
         rgb.par_iter_mut().for_each(|p| {
             let [r, g, b] = *p;
@@ -403,11 +313,99 @@ fn demosaic_calibrated(raw_image: &RawImage) -> Option<(RgbF32, Capture)> {
     } else {
         log::warn!("No colour matrix for this camera, keeping camera RGB.");
     }
-    let capture = Capture {
-        radius,
-        camera: cam2rgb.map(|matrix| matrix.map(|row| [row[0], row[1], row[2]])),
+    let capture = if fast_demosaic {
+        Capture::default()
+    } else {
+        Capture {
+            radius,
+            camera: cam2rgb.map(|matrix| matrix.map(|row| [row[0], row[1], row[2]])),
+        }
     };
-    Some((RgbF32::new_with(rgb, crop.d.w, crop.d.h), capture))
+    Ok(Some((rgb, size, capture)))
+}
+
+/// Any other RAW, through rawler: a mosaic demosaiced by rawler (`RawImage::linearize`), or a
+/// LinearRaw DNG scaled to 0–1; then white balance, the camera matrix to linear sRGB (below 0
+/// clipped, as rawler's calibration did) and the default crop. A monochrome RAW gives grey.
+fn develop_linear(mut raw_image: RawImage) -> Result<LinearPixels> {
+    if matches!(raw_image.photometric, RawPhotometricInterpretation::Cfa(_)) {
+        raw_image = raw_image.linearize()?;
+    } else {
+        scale_linear(&mut raw_image)?;
+    }
+    let RawImageData::Float(data) = &raw_image.data else {
+        return Err(anyhow!("Raw image data was not scaled"));
+    };
+    let (width, channels) = (raw_image.width, raw_image.cpp);
+    let full = Rect::new(Point::zero(), raw_image.dim());
+    let crop = raw_image
+        .crop_area
+        .or(raw_image.active_area)
+        .filter(|crop| !crop.is_empty())
+        .and_then(|crop| crop.intersect(&full))
+        .unwrap_or(full);
+
+    let wb = raw_image
+        .wb_coeffs
+        .map(|c| if c.is_nan() { 1.0 } else { c });
+    let calibrate = |cam2rgb: [[f32; 4]; 3], n: usize| {
+        move |p: &[f32]| {
+            cam2rgb.map(|row| (0..n).map(|c| row[c] * p[c] * wb[c]).sum::<f32>().max(0.0))
+        }
+    };
+    let cam2rgb = camera_to_srgb(&raw_image);
+    let pixels = match (channels, cam2rgb) {
+        (1, _) => map_crop(data, width, channels, crop, |p| [p[0].max(0.0); 3]),
+        (3, Some(cam2rgb)) => map_crop(data, width, channels, crop, calibrate(cam2rgb, 3)),
+        (4, Some(cam2rgb)) => map_crop(data, width, channels, crop, calibrate(cam2rgb, 4)),
+        (3, None) => {
+            log::warn!("No colour matrix for this camera, keeping camera RGB.");
+            map_crop(data, width, channels, crop, |p| {
+                std::array::from_fn(|c| p[c].max(0.0))
+            })
+        }
+        _ => return Err(anyhow!("Unsupported raw image with {} channels", channels)),
+    };
+    let opacity = crop_opacity(&mut raw_image, crop);
+    Ok((pixels, crop.d, opacity))
+}
+
+/// The opacity (0 to 1) of each pixel of `crop` from the DNG's transparency mask, which marks
+/// pixels that are no part of the photo, such as the padded corners of a Lightroom panorama.
+/// `None` without a mask, when it doesn't fit the image data, or when all of `crop` is opaque.
+fn crop_opacity(raw_image: &mut RawImage, crop: Rect) -> Option<Vec<f32>> {
+    let mut mask = raw_image.transparency_mask.take()?;
+    if mask.dim() != raw_image.dim() {
+        log::warn!(
+            "Transparency mask of {:?} doesn't match the image of {:?}, it is ignored",
+            mask.dim(),
+            raw_image.dim()
+        );
+        return None;
+    }
+    mask.crop(crop).ok()?;
+    let alpha = mask.alpha();
+    alpha.iter().any(|&a| a < 1.0).then_some(alpha)
+}
+
+/// `map` of every pixel of `crop` in interleaved samples `width` pixels wide, row by row.
+fn map_crop(
+    data: &[f32],
+    width: usize,
+    channels: usize,
+    crop: Rect,
+    map: impl Fn(&[f32]) -> [f32; 3] + Sync,
+) -> Vec<[f32; 3]> {
+    let mut out = vec![[0.0; 3]; crop.d.w * crop.d.h];
+    out.par_chunks_exact_mut(crop.d.w.max(1))
+        .enumerate()
+        .for_each(|(y, row)| {
+            let start = ((crop.p.y + y) * width + crop.p.x) * channels;
+            for (pixel, samples) in row.iter_mut().zip(data[start..].chunks_exact(channels)) {
+                *pixel = map(samples);
+            }
+        });
+    out
 }
 
 /// The white balance multipliers the decode applies: the as-shot ones, or none when the file
@@ -424,13 +422,11 @@ fn wb_multipliers(raw_image: &RawImage) -> [f32; 3] {
     }
 }
 
-/// The XYZ to camera matrix the decode uses (flat rows): the D65 colour matrix, or the first.
+/// The XYZ to camera matrix the decode uses (flat rows): the as-shot camera profile's matrix
+/// nearest D65 (rawler's `best_color_matrix`).
 fn colour_matrix(raw_image: &RawImage) -> Option<&[f32]> {
     raw_image
-        .color_matrix
-        .iter()
-        .find(|(illuminant, _)| **illuminant == Illuminant::D65)
-        .or_else(|| raw_image.color_matrix.iter().next())
+        .best_color_matrix()
         .map(|(_, matrix)| matrix.as_slice())
 }
 
@@ -585,16 +581,16 @@ mod tests {
     }
 
     /// The owner's Lightroom Classic panorama and HDR merges (`images/`, HANDOFF.md) develop
-    /// to plausible colour: the panorama rendered pink and the HDR did not decode (Plan
-    /// item 52). Prints each one's mean linear RGB.
+    /// to plausible colour: the panorama (a JPEG XL linear DNG with MapPolynomial curves in its
+    /// OpcodeList2) rendered pink and the HDR (floating-point JPEG XL tiles) did not decode
+    /// (Plan item 52). Prints each one's mean linear RGB.
     #[test]
     #[ignore = "needs the owner's merged DNGs in images/ (HANDOFF.md)"]
     fn lightroom_merges_develop_without_a_colour_cast() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../images");
         for name in ["250823-0176-R7-RAW-Pano.dng", "261010-8443-XM5-RAW-HDR.dng"] {
             let bytes = std::fs::read(dir.join(name)).unwrap();
-            let developed =
-                develop_raw_image(&bytes, false, 2.5, "auto".to_string(), false, None).unwrap();
+            let developed = develop_raw_image(&bytes, false, 2.5, false, None).unwrap();
             let pixels = developed.image.to_rgb32f();
             let count = f64::from(pixels.width() * pixels.height());
             let mean: [f64; 3] = std::array::from_fn(|c| {
@@ -607,5 +603,64 @@ mod tests {
                 "{mean:?}"
             );
         }
+    }
+
+    /// The owner's Lightroom Classic panorama: its OpcodeList2 curves bring full scale down to
+    /// 0.228 (red), 0.432 (green) and 0.302 (blue), the sums of their coefficients, which its
+    /// clipped highlights reach once `scale_linear` has applied them.
+    #[test]
+    #[ignore = "needs the owner's panorama DNG in images/"]
+    fn lightroom_panorama_is_mapped_to_linear_light() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../images/250823-0176-R7-RAW-Pano.dng");
+        let bytes = std::fs::read(path).unwrap();
+        let source = RawSource::new_from_slice(&bytes);
+        let decoder = rawler::get_decoder(&source).unwrap();
+        let mut raw_image = decoder
+            .raw_image(&source, &RawDecodeParams::default(), false)
+            .unwrap();
+        scale_linear(&mut raw_image).unwrap();
+        let RawImageData::Float(samples) = &raw_image.data else {
+            panic!("not scaled");
+        };
+        let highest: Vec<f32> = (0..3)
+            .map(|c| {
+                samples
+                    .iter()
+                    .skip(c)
+                    .step_by(3)
+                    .fold(0.0f32, |a, &b| a.max(b))
+            })
+            .collect();
+        let full_scale = [0.2276, 0.4316, 0.3025];
+        assert!(
+            highest
+                .iter()
+                .zip(full_scale)
+                .all(|(h, f)| (h - f).abs() < 1e-3),
+            "{highest:?}"
+        );
+    }
+
+    /// The owner's Lightroom Classic panorama with uncropped corners: its transparency mask
+    /// leaves the corners out, which Lightroom pads with smeared edge pixels and shows white.
+    /// They develop white (the brightest value kept), not as the smeared padding.
+    #[test]
+    #[ignore = "needs the owner's panorama DNG with a transparency mask in images/"]
+    fn lightroom_panorama_corners_develop_white() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../images/260503-2718-XM5-RAW-Pano.dng");
+        let bytes = std::fs::read(path).unwrap();
+        let clamp_limit = 2.5;
+        let image = develop_raw_image(&bytes, false, clamp_limit, false, None)
+            .unwrap()
+            .image
+            .to_rgb32f();
+        let white = |p: &image::Rgb<f32>| p.0.iter().all(|&c| c == clamp_limit);
+        let share = image.pixels().filter(|p| white(p)).count() as f64
+            / f64::from(image.width() * image.height());
+        println!("white share {:.2} %", 100.0 * share);
+        assert!((0.005..0.3).contains(&share), "{share}");
+        assert!(white(image.get_pixel(0, image.height() - 1)));
     }
 }

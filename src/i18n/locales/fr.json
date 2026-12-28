@@ -2275,14 +2275,6 @@
         "enableTonemapperOverride": "Activer la surcharge du mappeur de tons",
         "highlightRecovery": "Récupération des hautes lumières RAW",
         "highlightRecoveryDesc": "Contrôle la quantité de détails récupérés des hautes lumières écrêtées dans les fichiers RAW. Des valeurs plus élevées récupèrent plus de détails mais peuvent introduire des artefacts violets.",
-        "linearOptions": {
-          "auto": "Auto",
-          "gamma": "Appliquer un Gamma",
-          "gamma_skip_calib": "Appliquer un Gamma & Ignorer le calibrage",
-          "skip_calib": "Ignorer le calibrage"
-        },
-        "linearRaw": "Traitement RAW linéaire",
-        "linearRawDesc": "Corrige les dominantes de couleur ou les teintes roses dans certains fichiers DNG. Contrôle la manière dont les données LinearRAW déjà traitées sont interprétées.",
         "title": "Prétraitement de l'image",
         "tonemapperOptions": {
           "agx": "AgX",

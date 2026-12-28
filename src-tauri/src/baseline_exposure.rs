@@ -19,7 +19,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::SystemTime;
 
 use rawler::bits::Endian;
-use rawler::decoders::{Decoder, FormatHint, WellKnownIFD};
+use rawler::decoders::{Decoder, FormatHint, RawDecodeParams, WellKnownIFD};
 use rawler::formats::bmff::Bmff;
 use rawler::formats::tiff::reader::TiffReader;
 use rawler::formats::tiff::{IFD, Value, ifd::OffsetMode};
@@ -96,13 +96,14 @@ pub fn exposure_compensation(file_bytes: &[u8]) -> f32 {
         };
         let highlight_preservation = highlight_preservation(decoder.format_hint(), file_bytes)
             .clamp(HIGHLIGHT_BIAS_MIN, HIGHLIGHT_BIAS_MAX);
-        dng_baseline(decoder.as_ref()) + highlight_preservation
+        dng_baseline(decoder.as_ref(), &source) + highlight_preservation
     }))
     .unwrap_or(0.0)
 }
 
-fn dng_baseline(decoder: &dyn Decoder) -> f32 {
-    let Ok(Some(tags)) = decoder.ifd(WellKnownIFD::VirtualDngRootTags) else {
+fn dng_baseline(decoder: &dyn Decoder, source: &RawSource) -> f32 {
+    let Ok(Some(tags)) = decoder.ifd(source, &RawDecodeParams::default(), WellKnownIFD::Root)
+    else {
         return 0.0;
     };
     [DngTag::BaselineExposure, DngTag::BaselineExposureOffset]

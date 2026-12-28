@@ -548,7 +548,6 @@ export interface AppSettings {
   /** The start screen asks GitHub for the latest release; off makes no request. Default on. */
   checkForUpdates?: boolean;
   displayEditIcon?: boolean;
-  linearRawMode?: string;
   enableXmpSync?: boolean;
   createXmpIfMissing?: boolean;
   isWaveformVisible?: boolean;

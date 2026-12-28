@@ -33,8 +33,6 @@ mod custom_profile;
 mod dehaze;
 mod demosaic;
 mod denoising;
-mod dng_float_jxl;
-mod dng_opcodes;
 mod duplicate_finder;
 mod edit_history;
 mod editor_round_trip;

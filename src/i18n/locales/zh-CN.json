@@ -2226,14 +2226,6 @@
         "enableTonemapperOverride": "启用色调映射覆盖",
         "highlightRecovery": "RAW 高光恢复",
         "highlightRecoveryDesc": "控制从 RAW 文件的裁剪高光中恢复细节的程度。较高的值可恢复更多细节，但可能引入紫色伪影。",
-        "linearOptions": {
-          "auto": "自动",
-          "gamma": "应用 Gamma",
-          "gamma_skip_calib": "应用 Gamma 并跳过校准",
-          "skip_calib": "跳过校准"
-        },
-        "linearRaw": "线性 RAW 处理",
-        "linearRawDesc": "修复某些 DNG 文件中的色偏或粉色色调。控制如何处理已处理的 LinearRAW 数据。",
         "title": "图像预处理",
         "tonemapperOptions": {
           "agx": "AgX",
