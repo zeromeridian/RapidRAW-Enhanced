@@ -7,24 +7,20 @@ import {
   ChevronsRight,
   ChevronUp,
   ClipboardPaste,
-  Clock,
   Combine,
   Copy,
   CopyPlus,
   FileImage,
-  FileStack,
   Film,
   Images,
   LayoutTemplate,
   Layers,
   PencilSparkles,
-  ListCollapse,
   RotateCcw,
   Settings,
   SlidersHorizontal,
   Star,
   Trash2,
-  Ungroup,
   Users,
   SwatchBook,
   Wand2,
@@ -44,6 +40,7 @@ import {
   LibraryDisplayMode,
   MAX_THUMBNAIL_SIZE,
   MIN_THUMBNAIL_SIZE,
+  type Option,
   SelectedImage,
   THUMBNAIL_SIZE_STEP,
   ThumbnailAspectRatio,
@@ -58,20 +55,10 @@ import { useColorLabels } from '../../hooks/useColorLabels';
 import CustomLabelChip from '../ui/CustomLabelChip';
 import { applyBatchEditToPaths } from '../../hooks/useEditorActions';
 import { runShortcutAction } from '../../hooks/useKeyboardShortcuts';
-import { mergeCommand, photoMergeTools } from '../../hooks/usePhotoCommands';
+import { mergeCommand, photoMergeTools, stackingOptions } from '../../hooks/usePhotoCommands';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import { canMergePhotos } from '../../utils/photoMerge';
-import { canMoveImagesToTopOfStacks, findToggleTargetStack, unstackImagePaths } from '../../utils/imageStacks';
-import {
-  getStackTargetPath,
-  keepPairSide,
-  moveImagesToStackTop,
-  openCaptureTimeStackModal,
-  openStackByNameModal,
-  saveImageStacks,
-  stackImages,
-  toggleStacksOfPaths,
-} from '../../hooks/useLibraryActions';
+import { keepPairSide } from '../../hooks/useLibraryActions';
 import { autoStackCreatedImages } from '../../utils/autoStacking';
 import { getEnabledCopySuffix } from '../../utils/outputNaming';
 import { createdFromHistoryLabel } from '../../utils/editHistory';
@@ -91,7 +78,6 @@ import {
   FLAG_TOOLBAR_IDS,
   PRODUCTIVITY_TOOLBAR_IDS,
   SETTINGS_TOOLBAR_IDS,
-  STACK_TOOLBAR_IDS,
   TITLE_BAR_TOOLBAR_IDS,
   copyLayoutToAllContexts,
   getToolbarContext,
@@ -394,12 +380,6 @@ export default function BottomBar({
   const activeCustomLabel = activeColor ? colorLabels.labelOf(firstProductivityImage?.tags) : null;
   const activeFlag = getImageFlag(firstProductivityImage?.tags);
   const rejectedInCurrentFolder = getRejectedPathsForLoadedFolder(allLibraryImages, currentFolderPath);
-  const imageStacks = appSettings?.imageStacks || [];
-  const stackTargetPath = getStackTargetPath(productivityPaths);
-  const toggleTargetStack = findToggleTargetStack(imageStacks, productivityPaths, stackTargetPath);
-  const hasSelectedStacks = imageStacks.some((stack) =>
-    stack.paths.some((stackPath) => productivityPaths.includes(stackPath)),
-  );
   // Items that cannot act now: greyed out, or hidden with "Hide unavailable buttons" (Plan item 158).
   const isNothingSelected = productivityCount === 0;
   const mergeTools = photoMergeTools(t);
@@ -419,17 +399,12 @@ export default function BottomBar({
     cullImage: productivityCount < 2,
     physicalCopy: productivityCount !== 1,
     virtualCopy: productivityCount !== 1,
-    stackSelected: productivityCount < 2,
-    toggleStack: !toggleTargetStack,
-    setStackCover: !canMoveImagesToTopOfStacks(imageStacks, productivityPaths),
-    unstack: !hasSelectedStacks,
   };
   const isToolbarItemVisible = (id: string) =>
     isToolbarItemTicked(id) && !(appSettings?.toolbarHidesUnavailable && unavailableItems[id]);
   const isToolbarGroupVisible = (ids: readonly string[]) => ids.some(isToolbarItemVisible);
   const hasProductivityActions = isToolbarGroupVisible(PRODUCTIVITY_TOOLBAR_IDS);
   const hasCopyActions = isToolbarGroupVisible(COPY_TOOLBAR_IDS);
-  const hasStackActions = isToolbarGroupVisible(STACK_TOOLBAR_IDS);
   const hasFlagActions = isToolbarGroupVisible(FLAG_TOOLBAR_IDS);
   const hasColorActions = isToolbarGroupVisible(COLOR_TOOLBAR_IDS);
   const hasSettingsActions =
@@ -458,12 +433,7 @@ export default function BottomBar({
     { id: 'cullImage', label: t('contextMenus.thumbnail.cullImage', { count: 2 }) },
     { id: 'physicalCopy', label: t('contextMenus.thumbnail.physicalCopy') },
     { id: 'virtualCopy', label: t('contextMenus.thumbnail.virtualCopy') },
-    { id: 'stackSelected', label: t('ui.bottomBar.tooltips.stackSelected') },
-    { id: 'toggleStack', label: t('ui.bottomBar.tooltips.toggleStack') },
-    { id: 'setStackCover', label: t('contextMenus.thumbnail.moveToTopOfStack') },
-    { id: 'unstack', label: t('contextMenus.thumbnail.unstack') },
-    { id: 'autoStack', label: t('contextMenus.thumbnail.autoStackByCaptureTime') },
-    { id: 'stackByName', label: t('contextMenus.thumbnail.stackByName') },
+    { id: 'stacking', label: t('contextMenus.thumbnail.stacking') },
     { id: 'quickFilter', label: t('ui.bottomBar.tooltips.quickFilter') },
     { id: 'selectBy', label: t('ui.bottomBar.selectBy.title', 'Select by') },
     { id: 'metadata', label: t('editor.switcher.tooltips.info') },
@@ -490,11 +460,17 @@ export default function BottomBar({
     });
   };
 
-  const openPhotoMergeMenu = (event: MouseEvent<HTMLButtonElement>) => {
+  const openToolbarMenu = (event: MouseEvent<HTMLButtonElement>, options: Option[]) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    showContextMenu(
-      rect.left,
-      rect.bottom,
+    showContextMenu(rect.left, rect.bottom, options);
+  };
+
+  const openStackingMenu = (event: MouseEvent<HTMLButtonElement>) =>
+    openToolbarMenu(event, stackingOptions(t, productivityPaths));
+
+  const openPhotoMergeMenu = (event: MouseEvent<HTMLButtonElement>) =>
+    openToolbarMenu(
+      event,
       mergeTools.map(({ kind, icon, label }) => {
         const command = mergeCommand(kind, async () => onLibraryRefresh?.());
         return {
@@ -506,7 +482,6 @@ export default function BottomBar({
         };
       }),
     );
-  };
 
   const refreshAfterDuplicate = async () => {
     const { activeAlbumId } = useLibraryStore.getState();
@@ -549,20 +524,6 @@ export default function BottomBar({
       console.error('Failed to create virtual copy:', err);
       toast.error(t('contextMenus.toasts.failedCreateVirtualCopy', { err }));
     }
-  };
-
-  const handleStackSelected = () => {
-    if (productivityCount < 2 || !stackTargetPath) return;
-    stackImages(productivityPaths, stackTargetPath);
-  };
-
-  const handleToggleStack = () => toggleStacksOfPaths(productivityPaths);
-
-  const handleMoveToTopOfStack = () => moveImagesToStackTop(productivityPaths, stackTargetPath);
-
-  const handleUnstack = () => {
-    if (!hasSelectedStacks) return;
-    saveImageStacks((stacks) => unstackImagePaths(stacks, productivityPaths));
   };
 
   useEffect(() => {
@@ -1039,74 +1000,18 @@ export default function BottomBar({
         </div>
       ),
     },
-    hasStackActions && {
+    isToolbarItemVisible('stacking') && {
       id: 'stacks',
       cluster: 'actions',
       node: (
-        <div className="flex items-center gap-1">
-          {isToolbarItemVisible('stackSelected') && (
-            <button
-              className={productivityButtonClass}
-              disabled={unavailableItems.stackSelected}
-              onClick={handleStackSelected}
-              data-tooltip={t('contextMenus.thumbnail.stackSelected', { count: productivityCount })}
-            >
-              <Layers size={TOOLBAR_ICON_SIZE} />
-            </button>
-          )}
-          {isToolbarItemVisible('toggleStack') && (
-            <button
-              className={productivityButtonClass}
-              disabled={unavailableItems.toggleStack}
-              onClick={handleToggleStack}
-              data-tooltip={
-                toggleTargetStack?.collapsed
-                  ? t('contextMenus.thumbnail.expandStack')
-                  : t('contextMenus.thumbnail.collapseStack')
-              }
-            >
-              <ListCollapse size={TOOLBAR_ICON_SIZE} />
-            </button>
-          )}
-          {isToolbarItemVisible('setStackCover') && (
-            <button
-              className={productivityButtonClass}
-              disabled={unavailableItems.setStackCover}
-              onClick={handleMoveToTopOfStack}
-              data-tooltip={t('contextMenus.thumbnail.moveToTopOfStack')}
-            >
-              <Star size={TOOLBAR_ICON_SIZE} />
-            </button>
-          )}
-          {isToolbarItemVisible('unstack') && (
-            <button
-              className={productivityButtonClass}
-              disabled={unavailableItems.unstack}
-              onClick={handleUnstack}
-              data-tooltip={t('contextMenus.thumbnail.unstack')}
-            >
-              <Ungroup size={TOOLBAR_ICON_SIZE} />
-            </button>
-          )}
-          {isToolbarItemVisible('autoStack') && (
-            <button
-              className={productivityButtonClass}
-              onClick={() => openCaptureTimeStackModal(productivityPaths)}
-              data-tooltip={t('contextMenus.thumbnail.autoStackByCaptureTime')}
-            >
-              <Clock size={TOOLBAR_ICON_SIZE} />
-            </button>
-          )}
-          {isToolbarItemVisible('stackByName') && (
-            <button
-              className={productivityButtonClass}
-              onClick={() => openStackByNameModal(productivityPaths)}
-              data-tooltip={t('contextMenus.thumbnail.stackByName')}
-            >
-              <FileStack size={TOOLBAR_ICON_SIZE} />
-            </button>
-          )}
-        </div>
+        <button
+          className={productivityButtonClass}
+          onClick={openStackingMenu}
+          data-tooltip={t('contextMenus.thumbnail.stacking')}
+          aria-haspopup="menu"
+        >
+          <Layers size={TOOLBAR_ICON_SIZE} />
+        </button>
       ),
     },
     // Quick Filter and Select by live in the title bar; only without one do they stay here.

@@ -118,6 +118,7 @@ export const useAppInitialization = ({
     activeSmartAlbumId,
     activeKeywords,
     keywordMatchAll,
+    activeFolderPaths,
     expandedAlbumGroups,
     setSortCriteria,
     setFilterCriteria,
@@ -133,6 +134,7 @@ export const useAppInitialization = ({
       activeKeywords: state.activeKeywords,
       // How a keyword view of several keywords combines them, kept with it.
       keywordMatchAll: state.activeKeywords.length > 1 && state.searchCriteria.mode === 'AND',
+      activeFolderPaths: state.activeFolderPaths,
       expandedAlbumGroups: state.expandedAlbumGroups,
       setSortCriteria: state.setSortCriteria,
       setFilterCriteria: state.setFilterCriteria,
@@ -412,10 +414,12 @@ export const useAppInitialization = ({
     const keywordChanged =
       JSON.stringify(prevFolderState.activeKeywords ?? []) !== JSON.stringify(activeKeywords) ||
       !!prevFolderState.keywordMatchAll !== keywordMatchAll;
+    const foldersChanged =
+      JSON.stringify(prevFolderState.activeFolderPaths ?? []) !== JSON.stringify(activeFolderPaths);
     const albumExpandedChanged =
       JSON.stringify(prevFolderState.expandedAlbumGroups || []) !== JSON.stringify(currentExpandedAlbums);
 
-    if (pathChanged || expandedChanged || albumChanged || keywordChanged || albumExpandedChanged) {
+    if (pathChanged || expandedChanged || albumChanged || keywordChanged || foldersChanged || albumExpandedChanged) {
       handleSettingsChange({
         ...appSettings,
         lastFolderState: {
@@ -425,6 +429,7 @@ export const useAppInitialization = ({
           activeSmartAlbumId,
           activeKeywords,
           keywordMatchAll,
+          activeFolderPaths,
           expandedAlbumGroups: currentExpandedAlbums,
         },
       });
@@ -436,6 +441,7 @@ export const useAppInitialization = ({
     activeSmartAlbumId,
     activeKeywords,
     keywordMatchAll,
+    activeFolderPaths,
     expandedAlbumGroups,
     appSettings,
     handleSettingsChange,

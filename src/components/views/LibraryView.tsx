@@ -113,12 +113,10 @@ export default function LibraryView({
     })),
   );
 
-  const { aiModelDownloadStatus, importState, indexingProgress, isIndexing, isCopied, isPasted } = useProcessStore(
+  const { aiModelDownloadStatus, importState, isCopied, isPasted } = useProcessStore(
     useShallow((state) => ({
       aiModelDownloadStatus: state.aiModelDownloadStatus,
       importState: state.importState,
-      indexingProgress: state.indexingProgress,
-      isIndexing: state.isIndexing,
       isCopied: state.isCopied,
       isPasted: state.isPasted,
     })),
@@ -146,8 +144,6 @@ export default function LibraryView({
             imageList={sortedImageList}
             imageRatings={imageRatings}
             importState={importState}
-            indexingProgress={indexingProgress}
-            isIndexing={isIndexing}
             isLoading={isViewLoading}
             isTreeLoading={isTreeLoading}
             isAndroid={isAndroid}

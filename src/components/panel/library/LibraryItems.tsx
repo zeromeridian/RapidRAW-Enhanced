@@ -39,8 +39,8 @@ import { lightsOutTarget } from '../../../utils/lightsOut';
 import { getImageDimensions } from '../../../utils/imageDimensions';
 import { getShotDetails } from '../../../utils/exifValues';
 import type { PublishSection } from '../../../utils/albums';
-import type { DuplicateGroup, DuplicateReason } from '../../../utils/duplicates';
-import { rejectDuplicateOthers } from '../../../hooks/useLibraryActions';
+import { type DuplicateGroup, type DuplicateReason, rejectDuplicateOthers } from '../../../utils/duplicates';
+import { DuplicateKeeperNote, DuplicateRoleControl } from './DuplicateRoleControl';
 import { CLOUD_THUMBNAIL_RETRY_MS } from '../../../hooks/useThumbnails';
 import { useCtrlClickMenuGuard } from '../../../hooks/useCtrlClickMenuGuard';
 import { isLutNotSaved, useLutFingerprints } from '../../../hooks/useLuts';
@@ -85,6 +85,7 @@ const ThumbnailComponent = ({
   stackVisual,
   isRaw,
   isStackDraggable,
+  duplicateGroup,
   onStackDragStart,
   onStackDragOver,
   onStackDrop,
@@ -512,6 +513,13 @@ const ThumbnailComponent = ({
         </div>
 
         <RejectedDim flag={imageFlag} className="z-30" />
+        {duplicateGroup && (
+          <DuplicateRoleControl
+            group={duplicateGroup}
+            path={path}
+            className="absolute top-1.5 left-1/2 z-40 -translate-x-1/2"
+          />
+        )}
       </div>
     </div>
   );
@@ -539,6 +547,7 @@ const ListItemComponent = ({
   stackVisual,
   isRaw,
   isStackDraggable,
+  duplicateGroup,
   onStackDragStart,
   onStackDragOver,
   onStackDrop,
@@ -796,6 +805,9 @@ const ListItemComponent = ({
             VC
           </Text>
         )}
+        {duplicateGroup && (
+          <DuplicateRoleControl group={duplicateGroup} path={path} className="relative z-40 ml-auto" />
+        )}
       </div>
 
       <div style={{ width: getW('date') }} className="flex items-center px-3 h-full overflow-hidden">
@@ -1004,6 +1016,8 @@ const RowComponent = ({
     ),
   };
 
+  const duplicateGroup: DuplicateGroup | null = row.section?.kind === 'duplicate' ? row.section.group : null;
+
   if (row.type === 'header') {
     const isFolder = row.kind === 'folder';
     let title: string;
@@ -1022,7 +1036,6 @@ const RowComponent = ({
     } else {
       title = t(`library.items.publishSection.${row.id as PublishSection}`);
     }
-    const duplicateGroup: DuplicateGroup | null = row.section?.kind === 'duplicate' ? row.section.group : null;
     const ToggleIcon = isFolder ? (row.isExpanded ? FolderOpen : Folder) : row.isExpanded ? ChevronDown : ChevronRight;
 
     return (
@@ -1061,18 +1074,11 @@ const RowComponent = ({
           >
             {title}
           </Text>
-          {duplicateGroup?.keeper && (
-            <Text variant={TextVariants.small} color={TextColors.secondary} className="truncate">
-              {t(duplicateGroup.keeperRule ? 'library.duplicates.keepBecause' : 'library.duplicates.keep', {
-                name: getDisplayFilename(duplicateGroup.keeper).baseName,
-                reason: duplicateGroup.keeperRule && t(`library.duplicates.keeperRule.${duplicateGroup.keeperRule}`),
-              })}
-            </Text>
-          )}
+          {duplicateGroup?.keeper && <DuplicateKeeperNote group={duplicateGroup} keeper={duplicateGroup.keeper} />}
           <Text variant={TextVariants.small} color={TextColors.secondary} className="ml-auto shrink-0">
             {t('library.items.imagesCount', { count: row.count })}
           </Text>
-          {duplicateGroup?.keeper && (
+          {duplicateGroup && (duplicateGroup.keeper || !!duplicateGroup.kept?.length) && (
             <button
               type="button"
               className={`${TEXT_COLOR_KEYS[TextColors.secondary]} shrink-0 rounded border border-border-color px-2 py-0.5 text-xs transition-colors hover:bg-surface-hover hover:text-text-primary cursor-pointer`}
@@ -1159,6 +1165,7 @@ const RowComponent = ({
                 stackBadgeCount={stackBadge?.count}
                 stackVisual={stackBadge?.stackVisual}
                 isStackDraggable={isStackDraggable}
+                duplicateGroup={duplicateGroup}
                 onStackDragStart={handleStackDragStart}
                 onStackDragOver={getStackDropEdge}
                 onStackDrop={handleStackDrop}
@@ -1167,6 +1174,7 @@ const RowComponent = ({
               />
             ) : (
               <Thumbnail
+                duplicateGroup={duplicateGroup}
                 isActive={activePath === imageFile.path}
                 isSelected={multiSelectedSet.has(imageFile.path)}
                 onContextMenu={onContextMenu}

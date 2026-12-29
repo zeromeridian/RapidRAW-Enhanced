@@ -15,12 +15,14 @@ import { ColumnWidths } from '../components/panel/MainLibrary';
 
 export interface NavHistoryItem {
   /** A smart album's `path` is its id. */
-  type: 'folder' | 'album' | 'smartAlbum' | 'keyword' | 'previousImport' | 'duplicates';
+  type: 'folder' | 'folders' | 'album' | 'smartAlbum' | 'keyword' | 'previousImport' | 'duplicates';
   path: string;
   albumName?: string;
   images?: string[];
   /** A keyword view's tags; its `path` joins them, so the same view is not added twice. */
   keywords?: string[];
+  /** The folders of a view of several; its `path` joins them. */
+  folders?: string[];
   /** Where the grid was scrolled when this view was left, restored by Back and Forward. */
   scrollTop?: number;
 }
@@ -57,6 +59,9 @@ export interface LibraryState {
 
   // Keyword view: the stored tags whose images are listed (all or any, by the search's AND/OR); empty outside it
   activeKeywords: string[];
+
+  // Several folders shown together; empty outside that view
+  activeFolderPaths: string[];
 
   // Images & Selection
   imageList: Array<ImageFile>;
@@ -119,6 +124,7 @@ export const useLibraryStore = create<LibraryState>((set) => ({
   duplicateGroups: null,
 
   activeKeywords: [],
+  activeFolderPaths: [],
 
   imageList: [],
   imageRatings: {},

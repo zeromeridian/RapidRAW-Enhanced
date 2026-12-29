@@ -7,7 +7,7 @@ import { toast, type Id, type TypeOptions } from 'react-toastify';
  * in the notice color (owner, 2026-12-16: "very obvious … with consistent design").
  */
 export const TOAST_CLASS =
-  'relative flex min-h-16 p-4 rounded-lg justify-between overflow-hidden cursor-pointer mb-4 bg-notice-ground! text-text-primary! border! border-notice! shadow-2xl! max-w-[420px]!';
+  'relative flex min-h-16 p-4 rounded-lg justify-between overflow-hidden cursor-pointer mb-4 bg-notice-ground! text-text-primary! border! border-notice! shadow-2xl! tabular-nums min-w-[min(320px,100vw)]! max-w-[min(640px,calc(100vw-2rem))]!';
 export const TOAST_PROGRESS_CLASS = 'bg-notice!';
 
 /** How long a task runs before `showLoadingToastAfterDelay` (or the library activity toast) shows its note. */

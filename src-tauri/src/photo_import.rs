@@ -1032,8 +1032,10 @@ pub async fn import_files(
         .map(|settings| settings.enable_xmp_sync.unwrap_or(false))
         .unwrap_or(false);
     let task_app_handle = app_handle.clone();
+    let interactive = state.interactive_work.begin();
 
     let task = tauri::async_runtime::spawn_blocking(move || {
+        let _interactive = interactive;
         let app_handle = task_app_handle;
         let started = Instant::now();
         let destination = PathBuf::from(&destination_folder);

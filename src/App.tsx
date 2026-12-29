@@ -85,6 +85,7 @@ import { findSmartAlbum } from './utils/smartAlbums';
 import {
   ALBUM_VIEW_PREFIX,
   DUPLICATES_VIEW,
+  FOLDERS_VIEW_PREFIX,
   KEYWORD_VIEW_PREFIX,
   PREVIOUS_IMPORT_VIEW,
   SMART_ALBUM_VIEW_PREFIX,
@@ -389,6 +390,7 @@ function App() {
     handleBackToLibrary,
     handleImageSelect,
     handleSelectSubfolder,
+    handleSelectFolders,
     handleSelectAlbum,
     handleSelectSmartAlbum,
     refreshSmartAlbumView,
@@ -491,7 +493,10 @@ function App() {
     void refreshPreviousImport();
     void refreshDuplicateResult();
     if (currentFolderPath) {
-      if (currentFolderPath.startsWith(KEYWORD_VIEW_PREFIX)) {
+      if (currentFolderPath.startsWith(FOLDERS_VIEW_PREFIX)) {
+        const { activeFolderPaths } = useLibraryStore.getState();
+        if (activeFolderPaths.length > 0) await handleSelectFolders(activeFolderPaths, true, true);
+      } else if (currentFolderPath.startsWith(KEYWORD_VIEW_PREFIX)) {
         const { activeKeywords } = useLibraryStore.getState();
         if (activeKeywords.length > 0) await handleSelectKeyword(activeKeywords, true, true);
       } else if (currentFolderPath.startsWith(SMART_ALBUM_VIEW_PREFIX)) {
@@ -520,6 +525,7 @@ function App() {
   }, [
     currentFolderPath,
     handleSelectSubfolder,
+    handleSelectFolders,
     handleSelectAlbum,
     handleSelectSmartAlbum,
     handleSelectKeyword,
@@ -922,7 +928,7 @@ function App() {
           onSelectSmartAlbum={(smartAlbumId) => void handleSelectSmartAlbum(smartAlbumId)}
           onSelectPreviousImport={() => void handleSelectPreviousImport()}
           onSelectDuplicates={() => void handleSelectDuplicates()}
-          onFolderSelect={(path) => handleSelectSubfolder(path, false)}
+          onFoldersSelect={(paths) => void handleSelectFolders(paths)}
           onToggleFolder={handleToggleFolder}
           onOpenFolder={handleOpenFolder}
           onNavBack={handleNavBack}

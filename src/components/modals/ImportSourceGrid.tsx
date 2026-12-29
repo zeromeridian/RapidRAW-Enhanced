@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
-import { ImageOff, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, ImageOff, Loader2 } from 'lucide-react';
 import clsx from 'clsx';
 import { Invokes } from '../ui/AppProperties';
 import { ImportCandidate } from '../ui/ExportImportProperties';
@@ -129,7 +129,10 @@ interface ImportSourceGridProps {
   isScanning: boolean;
 }
 
-/** The photos of an import source by capture day, each day with its own tick (Lightroom Classic's grid). */
+/**
+ * The photos of an import source by capture day, each day with its own tick (Lightroom Classic's grid) and
+ * collapsible; a collapsed day keeps its ticks and is imported all the same.
+ */
 export default function ImportSourceGrid({
   candidates,
   checked,
@@ -138,6 +141,14 @@ export default function ImportSourceGrid({
   isScanning,
 }: ImportSourceGridProps) {
   const { t, i18n } = useTranslation();
+  const [collapsedDays, setCollapsedDays] = useState<ReadonlySet<string>>(new Set());
+
+  const toggleDay = (day: string) =>
+    setCollapsedDays((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(day)) next.add(day);
+      return next;
+    });
 
   const days = useMemo(() => {
     const groups = new Map<string, Array<ImportCandidate>>();
@@ -205,37 +216,54 @@ export default function ImportSourceGrid({
         const state = getTickState(tickedCount, importable.length);
         // `YYYY-MM-DD` read as a local date, so the day shown is the camera's day.
         const [year, month, date] = day.split('-').map(Number);
+        const isCollapsed = collapsedDays.has(day);
+        const ToggleIcon = isCollapsed ? ChevronRight : ChevronDown;
+        const toggleLabel = t(isCollapsed ? 'library.items.expandSection' : 'library.items.collapseSection');
         return (
           <section key={day}>
-            <button
-              className="flex items-center gap-2 mb-2 text-left"
-              onClick={() =>
-                setPaths(
-                  importable.map((photo) => photo.path),
-                  state !== 'all',
-                )
-              }
-              type="button"
-            >
-              <TickBox state={state} />
-              <Text as="span" variant={TextVariants.label} color={TextColors.primary}>
-                {dayFormat.format(new Date(year, month - 1, date))}
-              </Text>
-              <Text as="span" variant={TextVariants.small}>
-                {t('modals.importSettings.selectedCount', { selected: tickedCount, total: importable.length })}
-              </Text>
-            </button>
-            <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(186px, 1fr))' }}>
-              {photos.map((photo) => (
-                <ImportTile
-                  candidate={photo}
-                  isChecked={checked.has(photo.path)}
-                  isDuplicate={duplicates.has(photo.path)}
-                  key={photo.path}
-                  onToggle={(isRange) => togglePhoto(photo.path, isRange)}
-                />
-              ))}
+            <div className="flex items-center gap-1 mb-2">
+              <button
+                aria-expanded={!isCollapsed}
+                aria-label={toggleLabel}
+                className="p-0.5 rounded text-text-secondary hover:text-text-primary transition-colors"
+                data-tooltip={toggleLabel}
+                onClick={() => toggleDay(day)}
+                type="button"
+              >
+                <ToggleIcon size={16} />
+              </button>
+              <button
+                className="flex items-center gap-2 text-left"
+                onClick={() =>
+                  setPaths(
+                    importable.map((photo) => photo.path),
+                    state !== 'all',
+                  )
+                }
+                type="button"
+              >
+                <TickBox state={state} />
+                <Text as="span" variant={TextVariants.label} color={TextColors.primary}>
+                  {dayFormat.format(new Date(year, month - 1, date))}
+                </Text>
+                <Text as="span" variant={TextVariants.small}>
+                  {t('modals.importSettings.selectedCount', { selected: tickedCount, total: importable.length })}
+                </Text>
+              </button>
             </div>
+            {!isCollapsed && (
+              <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(186px, 1fr))' }}>
+                {photos.map((photo) => (
+                  <ImportTile
+                    candidate={photo}
+                    isChecked={checked.has(photo.path)}
+                    isDuplicate={duplicates.has(photo.path)}
+                    key={photo.path}
+                    onToggle={(isRange) => togglePhoto(photo.path, isRange)}
+                  />
+                ))}
+              </div>
+            )}
           </section>
         );
       })}

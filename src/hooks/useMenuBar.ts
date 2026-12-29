@@ -55,7 +55,8 @@ import {
   setMenuCommandSource,
 } from './useKeyboardShortcuts';
 import { saveColorLabelSettings, useColorLabels } from './useColorLabels';
-import { getActionPaths, rejectAllDuplicateOthers } from './useLibraryActions';
+import { rejectAllDuplicateOthers } from '../utils/duplicates';
+import { getActionPaths } from './useLibraryActions';
 import type { PathCommand, PhotoCommand } from './usePhotoCommands';
 
 interface MenuBarProps {

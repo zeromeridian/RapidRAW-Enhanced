@@ -1257,8 +1257,6 @@
     "header": {
       "search": {
         "addFilterOrSearch": "フィルターまたは検索を追加...",
-        "indexingImages": "画像をインデックス中...",
-        "indexingProgress": "インデックス中... ({{current}}/{{total}})",
         "matchAll": "すべてのタグに一致",
         "matchAny": "いずれかのタグに一致",
         "searchOrQuery": "検索またはクエリを入力",

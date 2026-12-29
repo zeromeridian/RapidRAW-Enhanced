@@ -706,8 +706,10 @@
   }
 }
 
-/* Every toast's spinner in the notice color, as its frame and bar (`TOAST_CLASS`). */
+/* Every toast is as wide as its text, within the limits of `TOAST_CLASS` (the library fixes it at 320px), its
+   spinner in the notice color, as its frame and bar. */
 .Toastify__toast-container {
+  --toastify-toast-width: max-content;
   --toastify-spinner-color: var(--color-notice);
   --toastify-spinner-color-empty-area: var(--color-border-color);
 }

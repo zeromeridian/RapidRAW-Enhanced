@@ -69,6 +69,11 @@ interface DrawnLine {
 }
 
 const RELIGHT_FAVORITES = [favoriteKey('tool', 'relight'), favoriteKey('section', 'lightAtmosphere')];
+/** The brush cursor's outline, in screen pixels, drawn in this order. */
+const BRUSH_OUTLINE_STROKES = [
+  { stroke: 'rgba(0, 0, 0, 0.6)', width: 3 },
+  { stroke: 'rgba(255, 255, 255, 0.9)', width: 1.25 },
+];
 const STROKE_SMOOTHING_SPACING = 4;
 const STROKE_SMOOTHING_MAX_STEPS = 16;
 const MASK_CANVAS_DRAG_ENDED = { isSliderDragging: false, isMaskShapeDragging: false, isMaskCanvasDragging: false };
@@ -1776,6 +1781,10 @@ const ImageCanvas = memo(
     const isManualCleanupActive =
       isAiEditing && (activeSubMask?.type === Mask.Clone || activeSubMask?.type === Mask.Heal);
 
+    // The next click sets the point Clone or Heal copies from, instead of painting.
+    const isPickingCleanupSource =
+      isManualCleanupActive && (activeSubMask?.parameters?.sourceX === undefined || isCtrlPressed);
+
     const isCloneOrHealActive =
       (isMasking || isAiEditing) && (activeSubMask?.type === Mask.Clone || activeSubMask?.type === Mask.Heal);
 
@@ -2947,11 +2956,8 @@ const ImageCanvas = memo(
       if (isParametricActive) return EYEDROPPER_CURSOR;
       if (isInitialDrawing) return 'crosshair';
 
-      if (isBrushActive && !isManualCleanupActive) return 'none';
-
-      if (isManualCleanupActive) {
-        if (activeSubMask?.parameters?.sourceX === undefined || isCtrlPressed) {
-          const targetSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" style="filter: drop-shadow(0px 1px 2px rgba(0,0,0,0.8));">
+      if (isPickingCleanupSource) {
+        const targetSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" style="filter: drop-shadow(0px 1px 2px rgba(0,0,0,0.8));">
         <circle cx="12" cy="12" r="5" />
         <line x1="12" y1="2" x2="12" y2="10" />
         <line x1="12" y1="14" x2="12" y2="22" />
@@ -2959,10 +2965,10 @@ const ImageCanvas = memo(
         <line x1="14" y1="12" x2="22" y2="12" />
       </svg>`;
 
-          return `url('data:image/svg+xml;utf8,${encodeURIComponent(targetSvg)}') 12 12, crosshair`;
-        }
-        return 'none';
+        return `url('data:image/svg+xml;utf8,${encodeURIComponent(targetSvg)}') 12 12, crosshair`;
       }
+
+      if (isBrushActive) return 'none';
 
       if (isAiSubjectActive) return 'crosshair';
 
@@ -2972,12 +2978,10 @@ const ImageCanvas = memo(
       isClickPicking,
       isInitialDrawing,
       isBrushActive,
-      isManualCleanupActive,
-      activeSubMask,
+      isPickingCleanupSource,
       isAiSubjectActive,
       isParametricActive,
       cursorStyle,
-      isCtrlPressed,
     ]);
 
     const handlePreviewUpdate = useCallback(
@@ -3361,28 +3365,35 @@ const ImageCanvas = memo(
                             listening={false}
                           />
                         )}
-                        {isBrushActive &&
-                          !isTargetedAdjustmentActive &&
-                          cursorPreview.visible &&
-                          (!isManualCleanupActive ||
-                            (activeSubMask?.parameters?.sourceX !== undefined && !isCtrlPressed)) && (
-                            <Circle
-                              {...(brushCursorPreview.colorStops
-                                ? {
-                                    fillRadialGradientColorStops: brushCursorPreview.colorStops,
-                                    fillRadialGradientEndPoint: { x: 0, y: 0 },
-                                    fillRadialGradientEndRadius: brushCursorPreview.radius,
-                                    fillRadialGradientStartPoint: { x: 0, y: 0 },
-                                    fillRadialGradientStartRadius: 0,
-                                  }
-                                : { fill: brushCursorPreview.fill })}
-                              listening={false}
-                              perfectDrawEnabled={false}
-                              radius={brushCursorPreview.radius}
-                              x={cursorPreview.x}
-                              y={cursorPreview.y}
-                            />
-                          )}
+                        {isBrushActive && !isTargetedAdjustmentActive && cursorPreview.visible && (
+                          <Group x={cursorPreview.x} y={cursorPreview.y} listening={false}>
+                            {!isPickingCleanupSource && (
+                              <Circle
+                                {...(brushCursorPreview.colorStops
+                                  ? {
+                                      fillRadialGradientColorStops: brushCursorPreview.colorStops,
+                                      fillRadialGradientEndPoint: { x: 0, y: 0 },
+                                      fillRadialGradientEndRadius: brushCursorPreview.radius,
+                                      fillRadialGradientStartPoint: { x: 0, y: 0 },
+                                      fillRadialGradientStartRadius: 0,
+                                    }
+                                  : { fill: brushCursorPreview.fill })}
+                                perfectDrawEnabled={false}
+                                radius={brushCursorPreview.radius}
+                              />
+                            )}
+                            {/* The brush's size: a white line on a dark one, so it shows on every photo. */}
+                            {BRUSH_OUTLINE_STROKES.map(({ stroke, width }) => (
+                              <Circle
+                                key={stroke}
+                                perfectDrawEnabled={false}
+                                radius={brushCursorPreview.radius}
+                                stroke={stroke}
+                                strokeWidth={width / effectiveZoomScale}
+                              />
+                            ))}
+                          </Group>
+                        )}
                         {showRelightLights &&
                           (adjustments.relightLights || []).map((light: RelightLight) => (
                             <RelightLightShape

@@ -10,7 +10,7 @@ import { useProcessStore } from '../store/useProcessStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { Invokes, LibraryViewMode } from '../components/ui/AppProperties';
 import { ImportSettings, Status } from '../components/ui/ExportImportProperties';
-import { isCollectionView, isPathWithin } from '../utils/libraryViews';
+import { isCollectionView, isPathWithin, openFoldersOf } from '../utils/libraryViews';
 import { getRejectedPathsForLoadedFolder } from '../utils/imageFlags';
 import { getRejectedBreakdown } from '../utils/pairs';
 import { debouncedSave } from './useEditorActions';
@@ -234,7 +234,7 @@ export function useFileOperations(
   const handleRenameFolder = useCallback(
     async (newName: string) => {
       const { folderActionTarget } = useUIStore.getState();
-      const { rootPaths, currentFolderPath, setLibrary } = useLibraryStore.getState();
+      const { rootPaths, currentFolderPath, activeFolderPaths, setLibrary } = useLibraryStore.getState();
       const { appSettings, handleSettingsChange } = useSettingsStore.getState();
 
       if (newName && newName.trim() !== '' && folderActionTarget) {
@@ -264,11 +264,15 @@ export function useFileOperations(
           if (currentFolderPath && isInRenamedFolder(currentFolderPath)) {
             setLibrary({ currentFolderPath: renamePath(currentFolderPath) });
           } else if (
-            currentFolderPath &&
-            isPathWithin(oldPath, currentFolderPath) &&
-            appSettings?.libraryViewMode === LibraryViewMode.Recursive
+            activeFolderPaths.some(isInRenamedFolder) ||
+            (openFoldersOf({ currentFolderPath, activeFolderPaths }).some((folder) => isPathWithin(oldPath, folder)) &&
+              appSettings?.libraryViewMode === LibraryViewMode.Recursive)
           ) {
-            // The recursive view of a parent folder still lists the old paths.
+            // A view of several folders, or the recursive view of a parent folder, still lists the old paths.
+            setLibrary((state) => ({
+              activeFolderPaths: activeFolderPaths.map(renamePath),
+              selectedFolderPaths: state.selectedFolderPaths.map(renamePath),
+            }));
             await refreshImageList();
           }
 

@@ -1257,8 +1257,6 @@
     "header": {
       "search": {
         "addFilterOrSearch": "新增過濾或搜尋...",
-        "indexingImages": "索引影像中...",
-        "indexingProgress": "索引中...（{{current}}/{{total}}）",
         "matchAll": "匹配所有標籤",
         "matchAny": "匹配任意標籤",
         "searchOrQuery": "搜尋或新增查詢",

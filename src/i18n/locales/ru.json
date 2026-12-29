@@ -1313,8 +1313,6 @@
     "header": {
       "search": {
         "addFilterOrSearch": "Добавить фильтр или найти...",
-        "indexingImages": "Индексация изображений...",
-        "indexingProgress": "Индексация... ({{current}}/{{total}})",
         "matchAll": "Совпадение по ВСЕМ тегам",
         "matchAny": "Совпадение по ЛЮБОМУ тегу",
         "searchOrQuery": "Поиск или поисковый запрос",

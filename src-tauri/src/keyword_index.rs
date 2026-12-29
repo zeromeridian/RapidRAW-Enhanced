@@ -8,17 +8,18 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
 use std::time::Duration;
 
 use chrono::NaiveDateTime;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use walkdir::WalkDir;
 
 use crate::AppSettings;
+use crate::app_state::AppState;
 use crate::color_label_check::PhotoLabel;
 use crate::color_labels::AmbiguousLabel;
 use crate::embedded_xmp::can_embed_xmp;
@@ -300,6 +301,7 @@ fn removed_keys(
 
 /// Brings the index up to date with `scopes`: reads the sidecars whose stamp changed, saving
 /// as it goes so a quit keeps what was read, then removes the entries of images that are gone.
+/// Pauses between two images while the user's own work runs (`InteractiveWork`).
 fn scan_scopes(app_handle: &AppHandle, scopes: &[ScanScope]) -> Result<(), String> {
     let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
     let enable_xmp_sync = is_xmp_sync_enabled(&settings);
@@ -319,11 +321,13 @@ fn scan_scopes(app_handle: &AppHandle, scopes: &[ScanScope]) -> Result<(), Strin
         .num_threads(SCAN_THREADS)
         .build()
         .map_err(|error| error.to_string())?;
+    let interactive_work = Arc::clone(&app_handle.state::<AppState>().interactive_work);
     for batch in entries.chunks(WRITE_BATCH_SIZE) {
         let changed: Vec<KeywordIndexEntry> = scan_pool.install(|| {
             batch
                 .par_iter()
                 .filter_map(|(source_path, copy_id)| {
+                    interactive_work.wait_until_quiet();
                     let key = source_key(source_path, copy_id.as_deref());
                     let (_, sidecar_path) = parse_virtual_path(&key);
                     // Reading a cloud placeholder would download it; keep what the index has.

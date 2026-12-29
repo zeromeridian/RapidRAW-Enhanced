@@ -47,26 +47,28 @@ export const THEMES: Array<ThemeProps> = [
     id: Theme.Dark,
     name: 'settings.themes.dark',
     splashImage: '/splash-dark.jpg',
+    // Separation by grey levels as in Graphite, about halfway to it but still dark (Plan item 175, owner
+    // 2026-12-29). Labels at 178 keep 4.5:1 on the controls' 68.
     cssVariables: {
       ...CELL_COLORS,
       // The active cell is brighter than Lightroom Classic's 196.
       '--app-cell-active': grey(235),
-      '--app-cell-selected': selectedCell(28 + STACK_CELL_STEP, 235),
-      '--app-cell-stack': grey(28 + STACK_CELL_STEP), // from the cell, `--app-surface` 28
-      '--app-cell-stack-frame': grey(28 + STACK_FRAME_STEP),
-      '--app-bg-primary': 'rgb(24, 24, 24)',
-      '--app-bg-secondary': 'rgb(35, 35, 35)',
-      '--app-surface': 'rgb(28, 28, 28)',
-      '--app-card-active': 'rgb(43, 43, 43)',
+      '--app-cell-selected': selectedCell(48 + STACK_CELL_STEP, 235),
+      '--app-cell-stack': grey(48 + STACK_CELL_STEP), // from the cell, `--app-surface` 48
+      '--app-cell-stack-frame': grey(48 + STACK_FRAME_STEP),
+      '--app-bg-primary': 'rgb(18, 18, 18)',
+      '--app-bg-secondary': 'rgb(32, 32, 32)',
+      '--app-surface': 'rgb(48, 48, 48)',
+      '--app-card-active': 'rgb(68, 68, 68)',
       '--app-button-text': 'rgb(0, 0, 0)',
       '--app-text-primary': 'rgb(232, 234, 237)',
-      '--app-text-secondary': 'rgb(158, 158, 158)',
+      '--app-text-secondary': 'rgb(178, 178, 178)',
       '--app-accent': 'rgb(255, 255, 255)',
-      '--app-border-color': 'rgb(45, 45, 45)',
+      '--app-border-color': 'rgb(58, 58, 58)',
       '--app-hover-color': 'rgb(255, 255, 255)',
-      '--app-subband': 'rgb(23, 23, 23)',
-      '--app-divider-dark': 'rgb(12, 12, 12)',
-      '--app-divider-light': 'rgb(44, 44, 44)',
+      '--app-subband': 'rgb(41, 41, 41)',
+      '--app-divider-dark': 'rgb(24, 24, 24)',
+      '--app-divider-light': 'rgb(62, 62, 62)',
     },
   },
   {

@@ -1286,8 +1286,6 @@
     "header": {
       "search": {
         "addFilterOrSearch": "Aggiungi filtro o cerca...",
-        "indexingImages": "Indicizzazione Immagini...",
-        "indexingProgress": "Indicizzazione... ({{current}}/{{total}})",
         "matchAll": "Corrispondenza di TUTTI i tag",
         "matchAny": "Corrispondenza di QUALSIASI tag",
         "searchOrQuery": "Cerca o aggiungi query",

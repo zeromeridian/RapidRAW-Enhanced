@@ -42,7 +42,6 @@ const check = (condition, message) => condition || failures.push(message);
   check(shown('libraryGrid', 'keepRawOnly'), 'the pair keep buttons turn on in Grid');
   check(!shown('libraryGrid', 'keepRenderedOnly'), 'a keep button turned off stays off');
   check(!shown('develop', 'keepRawOnly'), 'the pair keep buttons stay opt-in in Develop');
-  check(shown('libraryGrid', 'stackByName') && !shown('develop', 'stackByName'), 'Stack by Name: on in Grid only');
   check(shown('develop', 'convertNegative'), 'Develop keeps the shared layout too');
   check(!shown('developCrop', 'colorRed') && shown('developCrop', 'autoStraighten'), 'Crop starts from its defaults');
   check(!shown('libraryCull', 'thumbnailSize'), 'Cull offers no thumbnail size');
@@ -58,7 +57,24 @@ const check = (condition, message) => condition || failures.push(message);
     }
   }
   check(!isSharedToolbarItemShown({}, 'keepRawOnly'), 'the shared layout keeps the keep buttons opt-in');
-  check(isSharedToolbarItemShown({}, 'stackByName'), 'the shared layout shows Stack by Name');
+  check(isSharedToolbarItemShown({}, 'stacking'), 'the shared layout shows Stacking');
+}
+
+// The Stacking menu takes over the ticks of the six buttons it replaced (Plan item 175).
+{
+  const formerIds = ['stackSelected', 'toggleStack', 'setStackCover', 'unstack', 'autoStack'];
+  const allOff = Object.fromEntries(formerIds.map((id) => [id, false]));
+  check(!isSharedToolbarItemShown(allOff, 'stacking'), 'hidden when every stack button was off');
+  check(isSharedToolbarItemShown({ ...allOff, unstack: true }, 'stacking'), 'shown when one stack button was on');
+  check(isSharedToolbarItemShown({ ...allOff, stackByName: true }, 'stacking'), 'shown when Stack by Name was on');
+  check(isSharedToolbarItemShown({ toggleStack: false }, 'stacking'), 'shown when only some buttons were turned off');
+  check(!isSharedToolbarItemShown({ unstack: true, stacking: false }, 'stacking'), 'its own tick wins');
+  const inGrid = (settings) => isContextToolbarItemShown(settings, 'libraryGrid', 'stacking');
+  check(!inGrid({ bottomToolbarVisibility: allOff }), 'Grid inherits the hidden buttons');
+  check(
+    inGrid({ bottomToolbarVisibility: allOff, bottomToolbarProfiles: { libraryGrid: { autoStack: true } } }),
+    "Grid's own former tick wins over the shared layout",
+  );
 }
 
 // A tick changes one context; the two Customize actions (plan tests 7–9).

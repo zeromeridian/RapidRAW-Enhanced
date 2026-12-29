@@ -24,13 +24,16 @@ where
 
 /// Like [`run_blocking`], but one at a time in call order with the other file commands, as
 /// they ran on the main thread: a rating set after a rename reaches the renamed photo, and a
-/// load after a save sees it. Sidecar writes do not rely on it (`sidecar_store`).
+/// load after a save sees it. Sidecar writes do not rely on it (`sidecar_store`). Background
+/// work pauses from the call until it is done, its wait for its turn included
+/// (`InteractiveWork`).
 pub async fn run_in_file_order<T, F>(app_handle: &AppHandle, work: F) -> Result<T, String>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, String> + Send + 'static,
 {
     let state = app_handle.state::<AppState>();
+    let _interactive = state.interactive_work.begin();
     let _turn = state.file_command_order.lock().await;
     run_blocking(work).await
 }

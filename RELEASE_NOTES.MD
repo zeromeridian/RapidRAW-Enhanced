@@ -5,6 +5,48 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.52.0-dev-library-batch — 2026-12-29
+
+### Library
+
+- Select several folders to see their photos together: Cmd-click (Ctrl on
+  Windows and Linux) adds or removes a folder, Shift-click selects a
+  range. Back, Forward and the next start return to the same folders.
+- Show in Library Folder (before: Go to Folder) in the right-click menu
+  opens the photo's own folder with the photo selected. It is now offered
+  wherever that folder is not the open one, not only in albums.
+- Deleting, moving, copying, renaming and importing photos now go first:
+  AI tagging, reading keywords and preparing thumbnails wait and carry on
+  by themselves afterwards. They also wait while Develop, an AI mask or an
+  export is working.
+- Fixed: deleting a photo while it was being indexed could leave a new
+  edit file behind for the deleted photo.
+- Moving photos or folders and deleting folders no longer freeze the
+  window.
+- The search field stays usable while photos are indexed. Progress shows
+  only in the note at the bottom right, which is now as wide as its text.
+- The stacking buttons in the bottom toolbar are one button with a menu,
+  like Photo Merge.
+- Import: each day can be collapsed. Its ticks stay as they are.
+
+### Duplicates
+
+- Each photo in the Duplicates view has a Keep / Cull button, starting
+  from the suggestion. You can keep several photos of a group. Cull marks
+  a photo as rejected, Keep clears that; nothing is deleted.
+- If Find Duplicates adds keywords for kept or duplicate photos, they
+  follow what you choose.
+
+### Masks and retouching
+
+- Every brush shows its size with a clear outline, light and dark, on any
+  photo. Clone and Heal show it before a source is picked too.
+
+### Appearance
+
+- The Dark theme separates panels, boxes and controls more clearly, about
+  halfway to Graphite.
+
 ## 2.51.0-dev-photo-merge — 2026-12-29
 
 ### Photo Merge

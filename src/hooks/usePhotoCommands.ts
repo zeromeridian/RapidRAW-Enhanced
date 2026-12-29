@@ -2,10 +2,24 @@ import { useMemo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { ParseKeys, TFunction } from 'i18next';
-import { Focus, GalleryHorizontalEnd, Images, Maximize2, Sparkles, SquaresUnite, Waves } from 'lucide-react';
+import {
+  Clock,
+  FileStack,
+  Focus,
+  GalleryHorizontalEnd,
+  Images,
+  Layers,
+  ListCollapse,
+  Maximize2,
+  Sparkles,
+  SquaresUnite,
+  Star,
+  Ungroup,
+  Waves,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
-import { AlbumItem, Invokes } from '../components/ui/AppProperties';
+import { AlbumItem, Invokes, type Option } from '../components/ui/AppProperties';
 import { type SnapshotSummary, useEditorStore } from '../store/useEditorStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
@@ -19,19 +33,23 @@ import {
   toastAddedToAlbum,
 } from '../utils/albums';
 import { autoStackCreatedImages } from '../utils/autoStacking';
-import { unstackImagePaths } from '../utils/imageStacks';
+import { canMoveImagesToTopOfStacks, findToggleTargetStack, unstackImagePaths } from '../utils/imageStacks';
 import { getEnabledCopySuffix } from '../utils/outputNaming';
 import { createdFromHistoryLabel } from '../utils/editHistory';
 import { mergeWithoutDialog } from '../utils/mergeWithoutDialog';
+import { isPhotoDirectlyIn } from '../utils/libraryViews';
 import { canMergePhotos, type MergeKind } from '../utils/photoMerge';
 import { showProgressToast } from '../utils/progressToast';
 import { applyBatchEditToPaths, debouncedSave, useEditorActions } from './useEditorActions';
 import {
   getStackTargetPath,
   keepPairSide,
+  moveImagesToStackTop,
   openCaptureTimeStackModal,
   openStackByNameModal,
   saveImageStacks,
+  stackImages,
+  toggleStacksOfPaths,
 } from './useLibraryActions';
 
 /**
@@ -118,6 +136,57 @@ export const mergeCommand = (kind: MergeKind, refreshImageList: () => Promise<vo
     run: (sourcePaths) => openMergeModal(kind, sourcePaths),
     runWithShift: (sourcePaths) => void mergeWithoutDialog(kind, sourcePaths, refreshImageList),
   }) satisfies PathCommand;
+
+const getImageStacks = () => useSettingsStore.getState().appSettings?.imageStacks || [];
+
+const unstackCommand: PathCommand = {
+  canRun: (paths) => getImageStacks().some((stack) => stack.paths.some((stackPath) => paths.includes(stackPath))),
+  run: (paths) => saveImageStacks((stacks) => unstackImagePaths(stacks, paths)),
+};
+
+/** The entries of every Stacking menu (right-click, bottom toolbar), on `paths` with `targetPath` as the stack's top. */
+export const stackingOptions = (t: TFunction, paths: string[], targetPath = getStackTargetPath(paths)): Option[] => {
+  const imageStacks = getImageStacks();
+  const toggleTarget = findToggleTargetStack(imageStacks, paths, targetPath);
+  return [
+    {
+      label: t('contextMenus.thumbnail.stackSelected', { count: paths.length }),
+      icon: Layers,
+      disabled: paths.length < 2,
+      onClick: () => targetPath && stackImages(paths, targetPath),
+    },
+    {
+      label: toggleTarget?.collapsed
+        ? t('contextMenus.thumbnail.expandStack')
+        : t('contextMenus.thumbnail.collapseStack'),
+      icon: ListCollapse,
+      disabled: !toggleTarget,
+      onClick: () => toggleStacksOfPaths(paths, targetPath),
+    },
+    {
+      label: t('contextMenus.thumbnail.moveToTopOfStack'),
+      icon: Star,
+      disabled: !canMoveImagesToTopOfStacks(imageStacks, paths),
+      onClick: () => moveImagesToStackTop(paths, targetPath),
+    },
+    {
+      label: t('contextMenus.thumbnail.unstack'),
+      icon: Ungroup,
+      disabled: !unstackCommand.canRun(paths),
+      onClick: () => unstackCommand.run(paths),
+    },
+    {
+      label: t('contextMenus.thumbnail.autoStackByCaptureTime'),
+      icon: Clock,
+      onClick: () => openCaptureTimeStackModal(paths),
+    },
+    {
+      label: t('contextMenus.thumbnail.stackByName'),
+      icon: FileStack,
+      onClick: () => openStackByNameModal(paths),
+    },
+  ];
+};
 
 /** A collage frames up to this many photos. */
 const MAX_COLLAGE_PHOTOS = 9;
@@ -330,12 +399,13 @@ export function usePhotoCommands({
       focusStack: mergeCommand('focusStack', refreshImageList),
       burstDenoise: mergeCommand('burstDenoise', refreshImageList),
       longExposure: mergeCommand('longExposure', refreshImageList),
-      // Inside an album or smart album (Plan item 136): the active photo among `paths`, so a right-click passes
-      // the clicked photo and the menu bar and key the active one.
+      // Show in Library Folder (Plan items 136, 175), wherever the photo's folder is not the open one: the active
+      // photo among `paths`, so a right-click passes the clicked photo and the menu bar and key the active one.
       goToFolder: {
         canRun: (paths) => {
-          const { activeAlbumId, activeSmartAlbumId } = useLibraryStore.getState();
-          return hasPhotos(paths) && !!(activeAlbumId || activeSmartAlbumId);
+          const path = getStackTargetPath(paths);
+          const { currentFolderPath } = useLibraryStore.getState();
+          return !!path && !!currentFolderPath && !isPhotoDirectlyIn(path, currentFolderPath);
         },
         run: (paths) => {
           const path = getStackTargetPath(paths);
@@ -361,13 +431,7 @@ export function usePhotoCommands({
       stackByName: { canRun: () => true, run: (paths) => openStackByNameModal(paths) },
       // Runs without a target too, so the key can say how to set one.
       toggleTargetAlbum: { canRun: hasPhotos, run: (paths) => void toggleTargetAlbum(paths) },
-      unstack: {
-        canRun: (paths) =>
-          (useSettingsStore.getState().appSettings?.imageStacks || []).some((stack) =>
-            stack.paths.some((stackPath) => paths.includes(stackPath)),
-          ),
-        run: (paths) => saveImageStacks((stacks) => unstackImagePaths(stacks, paths)),
-      },
+      unstack: unstackCommand,
       upgradeDehaze: {
         canRun: hasPhotos,
         run: (paths) =>

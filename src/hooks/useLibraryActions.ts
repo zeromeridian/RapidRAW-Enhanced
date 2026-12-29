@@ -20,9 +20,7 @@ import { globalImageCache } from '../utils/ImageLRUCache';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { computeFilteredLibrary, computeGroupedLibrary, computeSortedLibrary } from './useSortedLibrary';
 import { expandPathsToShots, PairSide, planKeep } from '../utils/pairs';
-import { getImageFlag, getRefineChanges, ImageFlag, IMAGE_FLAG_PREFIX } from '../utils/imageFlags';
-import type { DuplicateGroup } from '../utils/duplicates';
-import { DUPLICATES_VIEW } from '../utils/libraryViews';
+import { getRefineChanges, ImageFlag, IMAGE_FLAG_PREFIX } from '../utils/imageFlags';
 import { COLOR_LABEL_PREFIX, storedColorLabel } from '../utils/colorLabels';
 import { USER_TAG_PREFIX, isSameKeyword } from '../utils/keywords';
 import { refreshAlbumTree } from '../utils/albums';
@@ -72,8 +70,8 @@ export const stackImagesUnder = (topPath: string, paths: string[]) =>
   });
 
 /** Collapses or expands the stack of the target photo among `paths` (and the other stacks wholly in `paths`). */
-export const toggleStacksOfPaths = (paths: string[]) =>
-  saveImageStacks((stacks) => toggleImageStacks(stacks, paths, getStackTargetPath(paths)));
+export const toggleStacksOfPaths = (paths: string[], targetPath = getStackTargetPath(paths)) =>
+  saveImageStacks((stacks) => toggleImageStacks(stacks, paths, targetPath));
 
 /**
  * The photos a stacking dialog works on, in grid order: the selection, or every photo in the current view
@@ -214,7 +212,7 @@ export const saveColorLabel = async (color: string | null, paths: string[]) => {
 };
 
 /** Saves several flags at once, each on its paths, without moving the selection; false if any save failed. */
-const saveFlags = async (...changes: Array<[ImageFlag, string[]]>) => {
+export const saveFlags = async (...changes: Array<[ImageFlag, string[]]>) => {
   const pending = changes.filter(([, paths]) => paths.length > 0);
   const results = await Promise.allSettled(
     pending.map(([flag, paths]) => invoke(Invokes.SetFlagForPaths, { paths, flag })),
@@ -258,45 +256,6 @@ export const keepPairSide = async (keep: PairSide, paths: string[] = getActionPa
     void saveFlags(...plan.previousFlags);
     if (movedStackIds.length > 0) saveImageStacks((stacks) => restoreStackOrders(stacks, stacksBefore, movedStackIds));
   });
-};
-
-/**
- * Reject the others (Plan item 151, owner decision 4): rejects every photo of `groups` the grid shows except the
- * suggested keeper; nothing is deleted. An Undo toast restores the flags they had.
- */
-export const rejectDuplicateOthers = async (groups: DuplicateGroup[]) => {
-  const shown = computeSortedLibrary(useLibraryStore.getState(), useSettingsStore.getState());
-  const flagOf = new Map(shown.map((image) => [image.path, getImageFlag(image.tags)]));
-  const others = groups.flatMap(({ keeper, paths }) =>
-    keeper
-      ? paths.filter((path) => path !== keeper && flagOf.has(path) && flagOf.get(path) !== ImageFlag.Rejected)
-      : [],
-  );
-  if (others.length === 0) {
-    toast.info(i18n.t('library.duplicates.nothingToReject'));
-    return;
-  }
-  const previousFlags = new Map<ImageFlag, string[]>();
-  others.forEach((path) => {
-    const flag = flagOf.get(path)!;
-    previousFlags.set(flag, [...(previousFlags.get(flag) ?? []), path]);
-  });
-  if (!(await saveFlags([ImageFlag.Rejected, others]))) return;
-  // Recorded as the finder's, so clearing its marks gives them back (owner decision 10).
-  const recordRejects = (rejected: boolean) =>
-    invoke(Invokes.RecordDuplicateRejects, { paths: others, rejected }).catch((error) =>
-      console.error('Could not record the duplicate rejects:', error),
-    );
-  void recordRejects(true);
-  showActionToast(i18n.t('library.duplicates.rejected', { count: others.length }), i18n.t('pairs.undo'), () => {
-    void saveFlags(...previousFlags.entries()).then((isSaved) => isSaved && recordRejects(false));
-  });
-};
-
-/** Library → Reject Suggested Duplicates: Reject the others for every group the Duplicates view shows. */
-export const rejectAllDuplicateOthers = () => {
-  const { currentFolderPath, duplicateGroups } = useLibraryStore.getState();
-  if (currentFolderPath === DUPLICATES_VIEW && duplicateGroups) void rejectDuplicateOthers(duplicateGroups);
 };
 
 /** What Refine Photos would change: the photos the grid shows after filters and search, hidden stack members too. */

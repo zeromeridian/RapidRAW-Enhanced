@@ -6,7 +6,10 @@ import { useLibraryStore } from '../store/useLibraryStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
 import { toast as notify } from 'react-toastify';
-import { setFlagInLibrary, setTagInLibrary } from '../hooks/useLibraryActions';
+import { useShallow } from 'zustand/react/shallow';
+import { showActionToast } from '../components/ui/ActionToast';
+import { saveFlags, setFlagInLibrary, setTagInLibrary } from '../hooks/useLibraryActions';
+import { computeSortedLibrary } from '../hooks/useSortedLibrary';
 import { refreshAlbumTree } from './albums';
 import {
   DUPLICATE_MARK_KEYWORDS,
@@ -14,10 +17,12 @@ import {
   DuplicateScope,
   hasLikelyAnchor,
   KeeperRule,
+  readDuplicateOptions,
   rememberDuplicateOptions,
 } from './duplicateOptions';
-import { ImageFlag } from './imageFlags';
-import type { LibrarySection } from './libraryViews';
+import { type DuplicateDecision, duplicateDecision, type DuplicateRole, pathsWithRole } from './duplicateRoles';
+import { getImageFlag, ImageFlag } from './imageFlags';
+import { DUPLICATES_VIEW, type LibrarySection } from './libraryViews';
 import { showProgressToast } from './progressToast';
 
 /** The duplicate finder (Plan item 151, `duplicate_finder.rs`): its search and its result (options: `duplicateOptions.ts`). */
@@ -34,13 +39,17 @@ export interface DuplicateGroup {
   keeper: string | null;
   /** The rule that chose the keeper; null when no rule told the photos apart. */
   keeperRule: KeeperRule | null;
+  /** The photos the user chose to keep; absent when none (`duplicateRoles.ts`). */
+  kept?: string[];
 }
+
+type KeywordMarks = Array<{ tag: string; paths: string[] }>;
 
 /** What the finder marked, or cleared (`Marks` in `marks.rs`). */
 export interface DuplicateMarks {
   rejected: string[];
   /** Each keyword as stored, with the photos the finder gave it. */
-  keywords: Array<{ tag: string; paths: string[] }>;
+  keywords: KeywordMarks;
   /** The ids of the album folders the finder made. */
   albumFolders: string[];
 }
@@ -125,6 +134,130 @@ const showMarks = async ({ rejected, keywords, albumFolders }: DuplicateMarks, i
   if (!isAdded) setFlagInLibrary(ImageFlag.Unflagged, rejected);
   keywords.forEach(({ tag, paths }) => setTagInLibrary(tag, paths, isAdded));
   if (albumFolders.length > 0) await refreshAlbumTree();
+};
+
+/** A group's identity while the photos of its result stay where they are. */
+const groupId = (group: DuplicateGroup) => group.paths[0];
+
+// The rejected photos of an image list, read once per list: every cell of the Duplicates view asks for them.
+const rejectedByList = new WeakMap<ImageFile[], ReadonlySet<string>>();
+const rejectedPathsOf = (imageList: ImageFile[]): ReadonlySet<string> => {
+  const known = rejectedByList.get(imageList);
+  if (known) return known;
+  const rejected = new Set(
+    imageList.filter((image) => getImageFlag(image.tags) === ImageFlag.Rejected).map((image) => image.path),
+  );
+  rejectedByList.set(imageList, rejected);
+  return rejected;
+};
+
+/** Whether `path` of `group` shows Keep or Cull, and whether the user chose it. */
+export const useDuplicateDecision = (group: DuplicateGroup, path: string): DuplicateDecision =>
+  useLibraryStore(useShallow((state) => duplicateDecision(group, path, rejectedPathsOf(state.imageList))));
+
+/**
+ * Gives photos of the shown duplicate groups new roles: Cull rejects, Keep takes the reject back and is remembered.
+ * The finder's keywords follow when Find Duplicates has them switched on. Resolves to a function that restores what
+ * was there before, or null when the flags could not be saved.
+ */
+const decideDuplicates = async (roles: Map<string, DuplicateRole>): Promise<(() => Promise<void>) | null> => {
+  const { imageList, duplicateGroups } = useLibraryStore.getState();
+  const groupsBefore = (duplicateGroups ?? []).filter((group) => group.paths.some((path) => roles.has(path)));
+  const flagOf = new Map(imageList.map((image) => [image.path, getImageFlag(image.tags)]));
+  const isRejected = (path: string) => flagOf.get(path) === ImageFlag.Rejected;
+  const decided = [...roles.keys()].filter((path) => flagOf.has(path));
+  const rejected = decided.filter((path) => roles.get(path) === 'cull' && !isRejected(path));
+  const unrejected = decided.filter((path) => roles.get(path) === 'keep' && isRejected(path));
+
+  /** Saves the flags, then `groups` with their kept photos and the finder's marks. */
+  const save = async (
+    flags: Array<[ImageFlag, string[]]>,
+    groups: DuplicateGroup[],
+    marks: { rejected: string[]; unrejected: string[] },
+  ) => {
+    if (!(await saveFlags(...flags))) return false;
+    const changed = new Map(groups.map((group) => [groupId(group), group]));
+    useLibraryStore.getState().setLibrary((state) => ({
+      duplicateGroups: state.duplicateGroups?.map((group) => changed.get(groupId(group)) ?? group) ?? null,
+    }));
+    const nowRejected = rejectedPathsOf(useLibraryStore.getState().imageList);
+    try {
+      const { added, removed } = await invoke<{ added: KeywordMarks; removed: KeywordMarks }>(
+        Invokes.DecideDuplicates,
+        {
+          decisions: {
+            keep: groups.flatMap((group) => pathsWithRole(group, 'keep', nowRejected)),
+            cull: groups.flatMap((group) => pathsWithRole(group, 'cull', nowRejected)),
+            kept: groups.flatMap((group) => group.kept ?? []),
+            ...marks,
+            keywords: markRequest(readDuplicateOptions()),
+          },
+        },
+      );
+      removed.forEach(({ tag, paths }) => setTagInLibrary(tag, paths, false));
+      added.forEach(({ tag, paths }) => setTagInLibrary(tag, paths, true));
+    } catch (error) {
+      notify.error(i18n.t('library.duplicates.decideFailed', { error: String(error) }));
+    }
+    return true;
+  };
+
+  const groupsAfter = groupsBefore.map((group) => ({
+    ...group,
+    kept: group.paths.filter((path) => (roles.get(path) ?? (group.kept?.includes(path) ? 'keep' : null)) === 'keep'),
+  }));
+  const isSaved = await save(
+    [
+      [ImageFlag.Rejected, rejected],
+      [ImageFlag.Unflagged, unrejected],
+    ],
+    groupsAfter,
+    { rejected, unrejected },
+  );
+  if (!isSaved) return null;
+
+  const flagsBefore = new Map<ImageFlag, string[]>();
+  [...rejected, ...unrejected].forEach((path) => {
+    const flag = flagOf.get(path)!;
+    flagsBefore.set(flag, [...(flagsBefore.get(flag) ?? []), path]);
+  });
+  return async () => {
+    await save([...flagsBefore], groupsBefore, { rejected: [], unrejected: rejected });
+  };
+};
+
+/** Keep or Cull on one photo of the Duplicates view. */
+export const decideDuplicate = (path: string, role: DuplicateRole) => void decideDuplicates(new Map([[path, role]]));
+
+/**
+ * Reject the others (Plan item 151, owner decision 4): culls every photo of `groups` the grid shows that is suggested
+ * for it, so the suggested keeper and the photos the user keeps stay; nothing is deleted. An Undo toast restores the
+ * flags they had.
+ */
+export const rejectDuplicateOthers = async (groups: DuplicateGroup[]) => {
+  const libraryState = useLibraryStore.getState();
+  const shown = new Set(computeSortedLibrary(libraryState, useSettingsStore.getState()).map((image) => image.path));
+  const rejected = rejectedPathsOf(libraryState.imageList);
+  const others = groups.flatMap((group) =>
+    pathsWithRole(group, 'cull', rejected).filter((path) => shown.has(path) && !rejected.has(path)),
+  );
+  if (others.length === 0) {
+    notify.info(i18n.t('library.duplicates.nothingToReject'));
+    return;
+  }
+  const undo = await decideDuplicates(new Map(others.map((path) => [path, 'cull'])));
+  if (!undo) return;
+  showActionToast(
+    i18n.t('library.duplicates.rejected', { count: others.length }),
+    i18n.t('pairs.undo'),
+    () => void undo(),
+  );
+};
+
+/** Library → Reject Suggested Duplicates: Reject the others for every group the Duplicates view shows. */
+export const rejectAllDuplicateOthers = () => {
+  const { currentFolderPath, duplicateGroups } = useLibraryStore.getState();
+  if (currentFolderPath === DUPLICATES_VIEW && duplicateGroups) void rejectDuplicateOthers(duplicateGroups);
 };
 
 /** The finder's marks still to clear. */

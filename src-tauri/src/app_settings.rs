@@ -105,6 +105,9 @@ pub struct LastFolderState {
     /// rather than any of them (OR).
     #[serde(default)]
     pub keyword_match_all: bool,
+    /// The folders shown together (Plan item 175); empty outside that view.
+    #[serde(default)]
+    pub active_folder_paths: Vec<String>,
     #[serde(default)]
     pub expanded_album_groups: Vec<String>,
 }

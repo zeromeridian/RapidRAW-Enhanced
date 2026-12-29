@@ -19,14 +19,13 @@ export const PRODUCTIVITY_TOOLBAR_IDS = [
   'cullImage',
 ] as const;
 export const COPY_TOOLBAR_IDS = ['physicalCopy', 'virtualCopy'] as const;
-export const STACK_TOOLBAR_IDS = [
-  'stackSelected',
-  'toggleStack',
-  'setStackCover',
-  'unstack',
-  'autoStack',
-  'stackByName',
-] as const;
+/**
+ * The Stacking menu's button (Plan item 175) and the buttons it replaced. Settings saved before it tick those,
+ * so the menu shows where one of them did and hides where all were off (Stack by Name came later than the rest).
+ */
+const STACKING_TOOLBAR_ID = 'stacking';
+const FORMER_STACK_IDS = ['stackSelected', 'toggleStack', 'setStackCover', 'unstack', 'autoStack'] as const;
+const FORMER_STACK_BY_NAME_ID = 'stackByName';
 const FLAG_IDS = ['flagRejected', 'flagSelected', 'flagDeferred', 'flagUnflagged'] as const;
 const PAIR_KEEP_IDS = ['keepRawOnly', 'keepRenderedOnly'] as const;
 export const FLAG_TOOLBAR_IDS = [...FLAG_IDS, ...PAIR_KEEP_IDS, 'deleteRejected'] as const;
@@ -56,9 +55,16 @@ export const TITLE_BAR_TOOLBAR_IDS: readonly string[] = [...FILTER_TOOLBAR_IDS, 
 /** Items shown only once ticked, also in settings saved before they existed (Plan item 157). */
 const OPT_IN_TOOLBAR_IDS: readonly string[] = PAIR_KEEP_IDS;
 
+/** The saved tick of `id`, or undefined when the settings hold no choice for it. */
+function savedTick(ticks: Record<string, boolean> | undefined, id: string): boolean | undefined {
+  if (!ticks || id in ticks || id !== STACKING_TOOLBAR_ID) return ticks?.[id];
+  if ([...FORMER_STACK_IDS, FORMER_STACK_BY_NAME_ID].some((formerId) => ticks[formerId])) return true;
+  return FORMER_STACK_IDS.every((formerId) => ticks[formerId] === false) ? false : undefined;
+}
+
 /** Whether `id` shows in the one shared layout (`bottomToolbarVisibility`): shown unless unticked. */
 export const isSharedToolbarItemShown = (visibility: Record<string, boolean> | undefined, id: string): boolean =>
-  visibility?.[id] ?? !OPT_IN_TOOLBAR_IDS.includes(id);
+  savedTick(visibility, id) ?? !OPT_IN_TOOLBAR_IDS.includes(id);
 
 export const TOOLBAR_CONTEXTS = [
   'libraryGrid',
@@ -106,7 +112,7 @@ export const CONTEXT_LAYOUTS: Record<ToolbarContext, Record<string, boolean>> = 
     [FLAG_IDS, true],
     [PAIR_KEEP_IDS, true],
     [SETTINGS_TOOLBAR_IDS, true],
-    [STACK_TOOLBAR_IDS, true],
+    [[STACKING_TOOLBAR_ID], true],
     [FILTER_TOOLBAR_IDS, true],
     [SIDE_PANEL_TOOLBAR_IDS, true],
     [['autoStraighten', 'convertNegative', 'photoMerge', 'frameImage', ...COPY_TOOLBAR_IDS], false],
@@ -135,7 +141,7 @@ export const CONTEXT_LAYOUTS: Record<ToolbarContext, Record<string, boolean>> = 
         'frameImage',
         'cullImage',
         'physicalCopy',
-        ...STACK_TOOLBAR_IDS,
+        STACKING_TOOLBAR_ID,
         ...FILTER_TOOLBAR_IDS,
       ],
       false,
@@ -165,9 +171,9 @@ const CONTEXTS_FROM_SHARED_LAYOUT: readonly ToolbarContext[] = ['libraryGrid', '
 
 /**
  * Items new to the toolbar whose context defaults apply also where the shared layout is inherited, unless
- * the shared layout already holds a choice for them: the pair keep buttons and Stack by Name.
+ * the shared layout already holds a choice for them: the pair keep buttons.
  */
-const CONTEXT_DEFAULT_IDS: readonly string[] = [...PAIR_KEEP_IDS, 'stackByName'];
+const CONTEXT_DEFAULT_IDS: readonly string[] = PAIR_KEEP_IDS;
 
 export interface ToolbarLayoutSettings {
   bottomToolbarVisibility?: Record<string, boolean>;
@@ -182,10 +188,10 @@ export function isContextToolbarItemShown(
 ): boolean {
   const defaults = CONTEXT_LAYOUTS[context];
   if (!(id in defaults)) return false;
-  const ticked = bottomToolbarProfiles?.[context]?.[id];
+  const ticked = savedTick(bottomToolbarProfiles?.[context], id);
   if (ticked !== undefined) return ticked;
   if (CONTEXTS_FROM_SHARED_LAYOUT.includes(context)) {
-    const shared = bottomToolbarVisibility?.[id];
+    const shared = savedTick(bottomToolbarVisibility, id);
     if (shared !== undefined) return shared;
     if (!CONTEXT_DEFAULT_IDS.includes(id)) return true;
   }

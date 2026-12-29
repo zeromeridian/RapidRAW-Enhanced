@@ -16,6 +16,11 @@ details are in `RELEASE_NOTES.MD`.
   sidecar files. Drag a folder onto another folder to move its complete tree;
   hold Command on macOS or Ctrl on Windows/Linux to copy a folder tree instead.
   Transfers prevent same-parent, self/descendant, and name-collision drops.
+- **Several folders together** (`2.52.0`): Cmd/Ctrl-click adds or removes a
+  folder in the tree, Shift-click selects a range; the Library lists the
+  photos of all of them as one view (with subfolders in Recursive view
+  mode, each photo once), kept in Back/Forward and across restarts.
+  Importing, pasting and Delete Rejected need one open folder.
 - A photo opened from Finder or Explorer fills the filmstrip with its own
   folder (never its subfolders) without adding it to the Library; editor
   round trips still show only their photo.
@@ -48,8 +53,8 @@ details are in `RELEASE_NOTES.MD`.
   then switches with a short fade, so stepping never shows a blank stage or an
   unedited preview (GPU renderer).
 - Customizable bottom toolbar shared by Library and Develop, with Productivity,
-  Copy, Stacking (Stack by Name included), Flags, and direct color-label
-  controls; the image count can be hidden too. When the window is
+  Copy, Stacking (one button with a menu, like Photo Merge), Flags, and
+  direct color-label controls; the image count can be hidden too. When the window is
   too narrow, the groups that do not fit move into a » menu on the bar.
   **Toolbar per View and Tool** (Settings → Interface, off by default):
   Library (Grid and List), Cull, Develop, Crop, Masks/AI and Compare each
@@ -96,7 +101,8 @@ details are in `RELEASE_NOTES.MD`.
 - **Graphite theme** (Plan item 106, in progress): sections and panels
   separated by close grey levels after Lightroom Classic (panel 44,
   section boxes 70, labels 190); the default for new installs (with
-  Compact density), selectable beside Dark, Light and Grey.
+  Compact density), selectable beside Dark, Light and Grey. Dark separates
+  its panels, boxes and controls about halfway to Graphite (`2.52.0`).
   In every theme, panel sections are edge-to-edge boxes split by a
   dark-over-light divider pair; in Compact, tool headings are padded
   grey bands, one size below the panel titles and one above the slider
@@ -315,12 +321,13 @@ details are in `RELEASE_NOTES.MD`.
   Shift+B, the photo right-click menu or Library → Albums, New Album
   (Cmd/Ctrl+N or the Albums header "+") that can include the selected
   photos and become the target, and a toast with the number added.
-- Go to Folder (LrC's Go to Folder in Library; photo right-click inside
-  an album or smart album, Library → Albums, rebindable key without a
-  default): opens the photo's folder in the current view mode, unfolds
-  the folder tree to it and selects the photo (a virtual copy: its
-  original's folder); Back returns to the album; in Develop the photo
-  stays open and the filmstrip lists the folder.
+- Show in Library Folder (LrC's Go to Folder in Library; photo right-click
+  wherever the photo's folder is not the open one, Library → Albums,
+  rebindable key without a default): opens the photo's folder in the
+  current view mode, unfolds the folder tree to it and selects the photo
+  (a virtual copy: its original's folder), expanding a stack that hides
+  it; Back returns to the view; in Develop the photo stays open and the
+  filmstrip lists the folder.
 - Export Album (album right-click or Library → Albums while it is open):
   opens the album and the Library export panel with all its photos, the
   selection untouched (from Develop it returns to the Library first);
@@ -459,8 +466,8 @@ details are in `RELEASE_NOTES.MD`.
   name, capture time and size as a Library photo, as in Lightroom
   Classic; remembered and kept in Import Presets); the
   source's photos in a preview grid by
-  capture day with per-photo and per-day ticks (Shift-click ticks or
-  unticks a range, `2.10.0`), Check All / Uncheck All, imported in
+  capture day (each day collapsible) with per-photo and per-day ticks
+  (Shift-click ticks or unticks a range, `2.10.0`), Check All / Uncheck All, imported in
   capture order; Previous Import at the top of the Albums list with the
   photos of the last import, which the Library opens by itself as an
   import starts and fills as photos arrive (`2.10.0`; kept across
@@ -520,7 +527,10 @@ details are in `RELEASE_NOTES.MD`.
   (`2.42.0`): optional keywords on the photos not kept and on those
   kept (names in Settings → Tagging; XMP), an album folder with an album
   per group, or a dry run; the finder records what it set (Reject the
-  Others too) and clears only that, now or before the next search.
+  Others too) and clears only that, now or before the next search. Each
+  photo has a Keep / Cull button (`2.52.0`) that starts from the
+  suggestion and allows several keepers; Cull rejects, Keep clears it,
+  and the keywords follow when marking uses them.
 - Main Settings access from both Library and Develop. The Settings window
   has ten pages listed down the left (Interface, Library, Editor, Tagging,
   Processing, AI, Export, Storage, Shortcuts, About), one line per setting
@@ -593,6 +603,9 @@ details are in `RELEASE_NOTES.MD`.
   background; temporarily unavailable roots retain their last usable tree.
   Sidecar/XMP reconciliation uses bounded background workers, and optional AI
   indexing yields to visible thumbnails and cannot refresh an unrelated folder.
+  AI tagging, the keyword scan and the thumbnail prefetch wait, between
+  photos, for everything the user starts: delete, move, copy, rename,
+  import, Develop, AI masks and exports (`2.52.0`).
   Files, `.tirdata`, and XMP remain authoritative; the bundled SQLite catalog
   requires no server.
 - The library catalog location is visible and customizable in Settings → Library;
@@ -1237,7 +1250,8 @@ details are in `RELEASE_NOTES.MD`.
   Brush parts with the same look. The Masks and AI panels each have their
   own brush, whose Size, Feather, Flow and Density are remembered across
   photos and relaunches; a new Brush component starts at the last Opacity
-  set on one.
+  set on one. Every brush shows its size as a light and dark outline,
+  Clone and Heal also before a source is picked.
 - Mask containers can be drag-reordered and composited with Normal, darkening,
   lightening, contrast, and component blend modes. Mask order and blend mode
   persist with the complete editable state in XMP.

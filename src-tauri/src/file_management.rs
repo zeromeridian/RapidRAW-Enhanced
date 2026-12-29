@@ -718,8 +718,8 @@ mod output_naming_tests {
         photo_sidecars, read_xmp_from_folder_blocking, read_xmp_metadata_fields,
         record_merge_sources, sanitize_filename_suffix, set_app_xmp_value, set_xmp_metadata_field,
         sync_metadata_from_xmp, sync_metadata_to_xmp, thumbnail_adjustments_unedited,
-        thumbnail_settings_changed, update_exif_fields_for_path, write_xmp_metadata_fields,
-        xmp_metadata_field,
+        thumbnail_settings_changed, update_exif_fields_for_path, walk_folders,
+        write_xmp_metadata_fields, xmp_metadata_field,
     };
     use crate::app_settings::AppSettings;
     use crate::image_processing::ImageMetadata;
@@ -917,6 +917,34 @@ mod output_naming_tests {
             3,
             "overlapping folders must be deduplicated"
         );
+    }
+
+    #[test]
+    fn several_folders_list_each_photo_once_and_name_a_missing_one() {
+        let root = tempfile::tempdir().unwrap();
+        let path_of = |name: &str| root.path().join(name).to_string_lossy().into_owned();
+        for folder in ["day1", "day1/raw", "day1/.hidden", "day2"] {
+            fs::create_dir(root.path().join(folder)).unwrap();
+        }
+        for photo in [
+            "day1/a.jpg",
+            "day1/raw/b.jpg",
+            "day1/.hidden/x.jpg",
+            "day2/c.jpg",
+        ] {
+            fs::write(root.path().join(photo), []).unwrap();
+        }
+        let folders = ["day1", "day1/raw", "gone", "day2"].map(path_of);
+        let listed = |recursive| {
+            let walked = walk_folders(&folders, recursive, || true).unwrap();
+            assert_eq!(walked.unavailable, [path_of("gone")]);
+            let mut names: Vec<_> = walked.tasks.into_iter().map(|t| t.file_name).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(listed(false), ["a.jpg", "b.jpg", "c.jpg"]);
+        assert_eq!(listed(true), ["a.jpg", "b.jpg", "c.jpg"]);
+        assert!(walk_folders(&folders, true, || false).is_err());
     }
 
     #[test]
@@ -3075,11 +3103,8 @@ fn list_image_entries(
     file_results
 }
 
-/// Resolves the listed images, groups them, and saves the catalog snapshot, unless a
-/// newer listing superseded this one (then nothing is saved).
-fn finish_listing(
-    path: &str,
-    recursive: bool,
+/// Resolves the listed images and groups them, unless a newer listing superseded this one.
+fn resolve_listing(
     tasks: Vec<ListingTask>,
     generation: usize,
     settings: &AppSettings,
@@ -3114,26 +3139,35 @@ fn finish_listing(
     }
 
     assign_group_ids(&mut result_list, settings);
+    Ok(result_list)
+}
+
+/// Resolves the images listed in one folder and saves its catalog snapshot, unless a newer
+/// listing superseded this one (then nothing is saved).
+fn finish_listing(
+    path: &str,
+    recursive: bool,
+    tasks: Vec<ListingTask>,
+    generation: usize,
+    settings: &AppSettings,
+    app_handle: &AppHandle,
+) -> Result<Vec<ImageFile>, String> {
+    let listed = resolve_listing(tasks, generation, settings, app_handle)?;
     if let Err(error) = crate::library_catalog::save_folder_snapshot(
         app_handle,
         path,
         recursive,
-        enable_xmp_sync,
-        &result_list,
+        settings.enable_xmp_sync.unwrap_or(false),
+        &listed,
     ) {
         eprintln!("Failed to update library catalog for {path}: {error}");
     }
-    Ok(result_list)
+    Ok(listed)
 }
 
-fn list_images_in_dir_sync(path: String, app_handle: AppHandle) -> Result<Vec<ImageFile>, String> {
-    let generation = begin_library_scan(&app_handle);
-    clear_pending_metadata(&app_handle);
-    let settings = load_settings(app_handle.clone()).unwrap_or_default();
-
-    update_rotational_disk_flag(&path, &app_handle);
-
-    let entries = fs::read_dir(&path).map_err(|e| e.to_string())?;
+/// The images directly in a folder.
+fn read_folder(path: &str) -> Result<Vec<ListingTask>, String> {
+    let entries = fs::read_dir(path).map_err(|e| e.to_string())?;
     let mut images = Vec::new();
     let mut sidecars_by_filename: HashMap<String, Vec<Option<String>>> = HashMap::new();
 
@@ -3160,7 +3194,7 @@ fn list_images_in_dir_sync(path: String, app_handle: AppHandle) -> Result<Vec<Im
         }
     }
 
-    let tasks: Vec<_> = images
+    Ok(images
         .into_iter()
         .map(|(file_name, path_buf)| ListingTask {
             sidecars: sidecars_by_filename
@@ -3170,7 +3204,17 @@ fn list_images_in_dir_sync(path: String, app_handle: AppHandle) -> Result<Vec<Im
             file_name,
             path_buf,
         })
-        .collect();
+        .collect())
+}
+
+fn list_images_in_dir_sync(path: String, app_handle: AppHandle) -> Result<Vec<ImageFile>, String> {
+    let generation = begin_library_scan(&app_handle);
+    clear_pending_metadata(&app_handle);
+    let settings = load_settings(app_handle.clone()).unwrap_or_default();
+
+    update_rotational_disk_flag(&path, &app_handle);
+
+    let tasks = read_folder(&path)?;
     let listed = finish_listing(&path, false, tasks, generation, &settings, &app_handle);
     if listed.is_ok() {
         recount_opened_folder(&path, &app_handle);
@@ -3191,18 +3235,17 @@ pub async fn list_images_in_dir(
         .map_err(|error| format!("Image scan task failed: {error}"))?
 }
 
-fn list_images_recursive_sync(
-    path: String,
-    app_handle: AppHandle,
-) -> Result<Vec<ImageFile>, String> {
-    let generation = begin_library_scan(&app_handle);
-    clear_pending_metadata(&app_handle);
-    let settings = load_settings(app_handle.clone()).unwrap_or_default();
+/// The images in a folder and every folder below it.
+struct FolderWalk {
+    tasks: Vec<ListingTask>,
+    folder_counts: Vec<(String, usize)>,
+    /// The folders below it that could not be read.
+    unreadable: Vec<String>,
+}
 
-    update_rotational_disk_flag(&path, &app_handle);
-
-    let state = app_handle.state::<crate::AppState>();
-    let root_path = Path::new(&path);
+/// Walks a folder and every folder below it the Library shows, while `is_current`.
+fn walk_folder(path: &str, is_current: impl Fn() -> bool) -> Result<FolderWalk, String> {
+    let root_path = Path::new(path);
     let mut images = Vec::new();
 
     let mut sidecars_by_path: HashMap<PathBuf, Vec<Option<String>>> = HashMap::new();
@@ -3213,7 +3256,7 @@ fn list_images_recursive_sync(
         entry.depth() == 0 || !entry.file_type().is_dir() || !is_skipped_dir(entry.path())
     });
     for entry in walk {
-        if !is_library_scan_current(&state, generation) {
+        if !is_current() {
             return Err(LIBRARY_SCAN_SUPERSEDED.to_string());
         }
         let entry = match entry {
@@ -3255,7 +3298,7 @@ fn list_images_recursive_sync(
     }
 
     let folder_counts = folder_counts_from_listing(root_path, folders, &images);
-    let tasks: Vec<_> = images
+    let tasks = images
         .into_iter()
         .map(|path_buf| ListingTask {
             sidecars: sidecars_by_path
@@ -3270,15 +3313,39 @@ fn list_images_recursive_sync(
             path_buf,
         })
         .collect();
-    let listed = finish_listing(&path, true, tasks, generation, &settings, &app_handle);
+    Ok(FolderWalk {
+        tasks,
+        folder_counts,
+        unreadable,
+    })
+}
+
+/// Names the folders below `path` that a listing could not read to the user.
+fn report_unreadable_folders(app_handle: &AppHandle, path: &str, folders: &[String]) {
+    if !folders.is_empty() {
+        let _ = app_handle.emit(
+            "listing-unreadable-folders",
+            serde_json::json!({ "path": path, "folders": folders }),
+        );
+    }
+}
+
+fn list_images_recursive_sync(
+    path: String,
+    app_handle: AppHandle,
+) -> Result<Vec<ImageFile>, String> {
+    let generation = begin_library_scan(&app_handle);
+    clear_pending_metadata(&app_handle);
+    let settings = load_settings(app_handle.clone()).unwrap_or_default();
+
+    update_rotational_disk_flag(&path, &app_handle);
+
+    let state = app_handle.state::<crate::AppState>();
+    let walk = walk_folder(&path, || is_library_scan_current(&state, generation))?;
+    let listed = finish_listing(&path, true, walk.tasks, generation, &settings, &app_handle);
     if listed.is_ok() {
-        if !unreadable.is_empty() {
-            let _ = app_handle.emit(
-                "listing-unreadable-folders",
-                serde_json::json!({ "path": path, "folders": unreadable }),
-            );
-        }
-        remember_recursive_listing_counts(&path, folder_counts, &app_handle);
+        report_unreadable_folders(&app_handle, &path, &walk.unreadable);
+        remember_recursive_listing_counts(&path, walk.folder_counts, &app_handle);
         crate::keyword_index::refresh_opened_folder(&app_handle, &path, true);
     }
     listed
@@ -3292,6 +3359,108 @@ pub async fn list_images_recursive(
     tauri::async_runtime::spawn_blocking(move || list_images_recursive_sync(path, app_handle))
         .await
         .map_err(|error| format!("Recursive image scan task failed: {error}"))?
+}
+
+/// The photos of several folders listed together (Plan item 175).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoldersListing {
+    images: Vec<ImageFile>,
+    /// The folders that could not be read, a deleted one say.
+    unavailable: Vec<String>,
+}
+
+/// The images of several folders, each image once when one folder holds another.
+struct FoldersWalk {
+    tasks: Vec<ListingTask>,
+    unavailable: Vec<String>,
+    unreadable: Vec<String>,
+}
+
+/// Reads several folders, with the folders below them when `recursive`, while `is_current`. A folder
+/// that cannot be read leaves the others listed.
+fn walk_folders(
+    paths: &[String],
+    recursive: bool,
+    is_current: impl Fn() -> bool,
+) -> Result<FoldersWalk, String> {
+    let mut walked = FoldersWalk {
+        tasks: Vec::new(),
+        unavailable: Vec::new(),
+        unreadable: Vec::new(),
+    };
+    for path in paths {
+        let tasks = if recursive {
+            walk_folder(path, &is_current).map(|walk| {
+                walked.unreadable.extend(walk.unreadable);
+                walk.tasks
+            })
+        } else {
+            read_folder(path)
+        };
+        if !is_current() {
+            return Err(LIBRARY_SCAN_SUPERSEDED.to_string());
+        }
+        match tasks {
+            Ok(tasks) => walked.tasks.extend(tasks),
+            Err(error) => {
+                log::warn!("Could not list {path}: {error}");
+                walked.unavailable.push(path.clone());
+            }
+        }
+    }
+    let mut listed = HashSet::new();
+    walked
+        .tasks
+        .retain(|task| listed.insert(task.path_buf.clone()));
+    let mut named = HashSet::new();
+    walked
+        .unreadable
+        .retain(|folder| named.insert(folder.clone()));
+    Ok(walked)
+}
+
+fn list_images_in_folders_sync(
+    paths: Vec<String>,
+    recursive: bool,
+    app_handle: AppHandle,
+) -> Result<FoldersListing, String> {
+    let generation = begin_library_scan(&app_handle);
+    clear_pending_metadata(&app_handle);
+    let settings = load_settings(app_handle.clone()).unwrap_or_default();
+
+    if let Some(first) = paths.first() {
+        update_rotational_disk_flag(first, &app_handle);
+    }
+
+    let state = app_handle.state::<crate::AppState>();
+    let walked = walk_folders(&paths, recursive, || {
+        is_library_scan_current(&state, generation)
+    })?;
+    let images = resolve_listing(walked.tasks, generation, &settings, &app_handle)?;
+    report_unreadable_folders(&app_handle, &paths.join("\n"), &walked.unreadable);
+    for path in paths
+        .iter()
+        .filter(|path| !walked.unavailable.contains(path))
+    {
+        crate::keyword_index::refresh_opened_folder(&app_handle, path, recursive);
+    }
+    Ok(FoldersListing {
+        images,
+        unavailable: walked.unavailable,
+    })
+}
+
+#[tauri::command]
+pub async fn list_images_in_folders(
+    paths: Vec<String>,
+    recursive: bool,
+    app_handle: AppHandle,
+) -> Result<FoldersListing, String> {
+    crate::blocking_command::run_blocking(move || {
+        list_images_in_folders_sync(paths, recursive, app_handle)
+    })
+    .await
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -5251,10 +5420,6 @@ enum ThumbnailJob {
     Refresh,
 }
 
-/// How often a worker looks again at folder work it may not take yet (interactive work
-/// running, or the other workers already on it).
-const FOLDER_JOB_RECHECK: std::time::Duration = std::time::Duration::from_millis(50);
-
 /// Blocks until this worker has a job: on-screen requests first, then the folder fill (while
 /// fewer than `folder_cap` workers render it and no interactive work runs), then, on worker 0
 /// only, explicit refreshes.
@@ -5296,10 +5461,11 @@ fn take_thumbnail_job(
         {
             return (path, ThumbnailJob::Refresh);
         }
+        // Folder work waits for interactive work, or for the other workers already on it.
         queue = if folder_waiting {
             manager
                 .cvar
-                .wait_timeout(queue, FOLDER_JOB_RECHECK)
+                .wait_timeout(queue, crate::app_state::BACKGROUND_RECHECK)
                 .unwrap()
                 .0
         } else {
@@ -6033,7 +6199,7 @@ fn copy_folders_blocking(
 }
 
 #[tauri::command]
-pub fn move_folders(
+pub async fn move_folders(
     source_paths: Vec<String>,
     destination_folder: String,
     app_handle: AppHandle,
@@ -6041,6 +6207,18 @@ pub fn move_folders(
     let moved: Vec<PathBuf> = source_paths.iter().map(PathBuf::from).collect();
     let landed = landed_folders(&moved, Path::new(&destination_folder));
     let _recount = recount_folders_afterwards(&app_handle, [moved, landed].concat(), true);
+    let order_handle = app_handle.clone();
+    crate::blocking_command::run_in_file_order(&order_handle, move || {
+        move_folders_blocking(source_paths, destination_folder, &app_handle)
+    })
+    .await
+}
+
+fn move_folders_blocking(
+    source_paths: Vec<String>,
+    destination_folder: String,
+    app_handle: &AppHandle,
+) -> Result<(), String> {
     let sources = normalize_folder_sources(source_paths)?;
     let destination = fs::canonicalize(destination_folder).map_err(|error| error.to_string())?;
     validate_folder_destination(&sources, &destination)?;
@@ -6053,7 +6231,7 @@ pub fn move_folders(
         copy_folder_tree(&source, &target)?;
         fs::remove_dir_all(&source).map_err(|error| error.to_string())?;
         sync_album_path_changes(
-            &app_handle,
+            app_handle,
             None,
             None,
             Some((&source.to_string_lossy(), &target.to_string_lossy())),
@@ -6065,20 +6243,24 @@ pub fn move_folders(
 /// Moves the folder to the Trash, or deletes it for good when `permanently`; false when the
 /// Trash did not take it, for the user to decide.
 #[tauri::command]
-pub fn delete_folder(
+pub async fn delete_folder(
     path: String,
     permanently: bool,
     app_handle: AppHandle,
 ) -> Result<bool, String> {
     let _recount = recount_folders_afterwards(&app_handle, vec![PathBuf::from(&path)], true);
-    remove_files(&[PathBuf::from(&path)], permanently);
-    let kept = sort_out_deletions(
-        &app_handle,
-        vec![path],
-        |path| Path::new(path).exists(),
-        permanently,
-    )?;
-    Ok(kept.is_empty())
+    let order_handle = app_handle.clone();
+    crate::blocking_command::run_in_file_order(&order_handle, move || {
+        remove_files(&[PathBuf::from(&path)], permanently);
+        let kept = sort_out_deletions(
+            &app_handle,
+            vec![path],
+            |path| Path::new(path).exists(),
+            permanently,
+        )?;
+        Ok(kept.is_empty())
+    })
+    .await
 }
 
 /// Copies the photo file with its edit and none of its history (owner 2026-12-12); the copy's
@@ -6327,7 +6509,7 @@ fn ensure_transfer_destination_free(
 }
 
 #[tauri::command]
-pub fn move_files(
+pub async fn move_files(
     source_paths: Vec<String>,
     destination_folder: String,
     app_handle: AppHandle,
@@ -6335,7 +6517,19 @@ pub fn move_files(
     let mut touched = parent_folders(&source_paths);
     touched.push(PathBuf::from(&destination_folder));
     let _recount = recount_folders_afterwards(&app_handle, touched, false);
-    let dest_path = Path::new(&destination_folder);
+    let order_handle = app_handle.clone();
+    crate::blocking_command::run_in_file_order(&order_handle, move || {
+        move_files_blocking(&source_paths, &destination_folder, &app_handle)
+    })
+    .await
+}
+
+fn move_files_blocking(
+    source_paths: &[String],
+    destination_folder: &str,
+    app_handle: &AppHandle,
+) -> Result<(), String> {
+    let dest_path = Path::new(destination_folder);
     if !dest_path.is_dir() {
         return Err(format!(
             "Destination is not a folder: {}",
@@ -6361,7 +6555,7 @@ pub fn move_files(
     let renames = crate::sidecar_store::with_stem_locks(&names, || {
         move_images_with_sidecars(&unique_source_images, dest_path)
     })?;
-    sync_album_path_changes(&app_handle, Some(&renames), None, None);
+    sync_album_path_changes(app_handle, Some(&renames), None, None);
     Ok(())
 }
 
@@ -8648,14 +8842,21 @@ pub async fn delete_files_with_associated(
     let _recount = recount_folders_afterwards(&app_handle, parent_folders(&paths), false);
     let order_handle = app_handle.clone();
     crate::blocking_command::run_in_file_order(&order_handle, move || {
-        let stems_by_folder = names_by_folder(
-            paths.iter().map(|path| parse_virtual_path(path).0),
-            |photo| photo.file_stem()?.to_str().map(str::to_string),
-        );
-        let files_to_trash = files_in_folders_matching(&stems_by_folder, |name, stems| {
-            deletion_stem_for(name).is_some_and(|stem| stems.contains(stem))
+        let photos: Vec<PathBuf> = paths
+            .iter()
+            .map(|path| parse_virtual_path(path).0)
+            .collect();
+        // No sidecar of these names is written while they go.
+        let names: Vec<&Path> = photos.iter().map(PathBuf::as_path).collect();
+        crate::sidecar_store::with_stem_locks(&names, || {
+            let stems_by_folder = names_by_folder(photos.iter().cloned(), |photo| {
+                photo.file_stem()?.to_str().map(str::to_string)
+            });
+            let files_to_trash = files_in_folders_matching(&stems_by_folder, |name, stems| {
+                deletion_stem_for(name).is_some_and(|stem| stems.contains(stem))
+            });
+            remove_files(&files_to_trash, permanently);
         });
-        remove_files(&files_to_trash, permanently);
         let still_on_disk = |path: &str| parse_virtual_path(path).0.exists();
         sort_out_deletions(&app_handle, paths, still_on_disk, permanently)
     })

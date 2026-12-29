@@ -1,5 +1,5 @@
 //! The duplicate finder's marks (Plan item 151, owner decision 10): the keywords and the album
-//! folder a search adds when asked, and the rejects Reject the Others sets. Each is recorded, so
+//! folder a search adds when asked, and the rejects Cull and Reject the Others set. Each is recorded, so
 //! clearing the finder's marks undoes only what the finder did: a keyword only where it added
 //! it, a reject only where it set it and the photo is still rejected, and its album folders.
 //! The record is kept beside `albums.json` until cleared and follows renames, moves and
@@ -180,9 +180,7 @@ pub(super) fn mark(
     ] {
         if let Some(tag) = keyword_tag(name) {
             let (tag, gained) = add_tag_where_missing(paths, &tag, app_handle)?;
-            if !gained.is_empty() {
-                marks.keywords.push(KeywordMark { tag, paths: gained });
-            }
+            marks.keywords.extend(keyword_marks(&tag, gained));
         }
     }
     if let Some(folder) = request
@@ -239,21 +237,97 @@ pub fn get_duplicate_marks(app_handle: AppHandle) -> Result<Marks, String> {
     read_marks(&path)
 }
 
-/// Records the photos Reject the Others rejected, or forgets them again on Undo.
-#[tauri::command]
-pub fn record_duplicate_rejects(
-    paths: Vec<String>,
-    rejected: bool,
-    app_handle: AppHandle,
+/// Records the photos the Duplicates view `rejected` (Cull, Reject the Others) and forgets the
+/// ones it gave back (Keep, Undo).
+pub(super) fn record_rejects(
+    app_handle: &AppHandle,
+    rejected: &[String],
+    unrejected: &[String],
 ) -> Result<(), String> {
-    update_marks(&app_handle, |marks| {
-        if rejected {
-            extend_unique(&mut marks.rejected, paths);
-        } else {
-            let forgotten: HashSet<&String> = paths.iter().collect();
-            marks.rejected.retain(|path| !forgotten.contains(path));
-        }
+    if rejected.is_empty() && unrejected.is_empty() {
+        return Ok(());
+    }
+    update_marks(app_handle, |marks| {
+        marks.rejected.retain(|path| !unrejected.contains(path));
+        extend_unique(&mut marks.rejected, rejected.to_vec());
     })
+}
+
+/// The finder's keywords a choice moved, for the frontend to show.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct KeywordChanges {
+    added: Vec<KeywordMark>,
+    removed: Vec<KeywordMark>,
+}
+
+/// Lets the keywords of `request` follow the photos to `keep` and to `cull`: each photo gets the
+/// one it lacks and loses the other where the finder gave it; a keyword of the user's own stays.
+pub(super) fn move_keywords(
+    app_handle: &AppHandle,
+    keep: &[String],
+    cull: &[String],
+    request: &MarkRequest,
+) -> Result<KeywordChanges, String> {
+    let mut changes = KeywordChanges::default();
+    for (name, gaining, losing) in [
+        (&request.duplicate_keyword, cull, keep),
+        (&request.keeper_keyword, keep, cull),
+    ] {
+        let Some(tag) = keyword_tag(name) else {
+            continue;
+        };
+        let (tag, paths) = add_tag_where_missing(gaining, &tag, app_handle)?;
+        let given = {
+            let path = marks_path(app_handle)?;
+            let _guard = lock_albums();
+            given_among(&read_marks(&path)?, &tag, losing)
+        };
+        let removed = remove_tag_where_present(&given, &tag, app_handle)?;
+        update_marks(app_handle, |marks| {
+            forget_keyword(marks, &tag, &given);
+            marks.merge(Marks {
+                keywords: keyword_marks(&tag, paths.clone()),
+                ..Marks::default()
+            });
+        })?;
+        changes.added.extend(keyword_marks(&tag, paths));
+        changes.removed.extend(keyword_marks(&tag, removed));
+    }
+    Ok(changes)
+}
+
+/// `paths` holding `tag` as a mark; none without paths.
+fn keyword_marks(tag: &str, paths: Vec<String>) -> Vec<KeywordMark> {
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    vec![KeywordMark {
+        tag: tag.to_owned(),
+        paths,
+    }]
+}
+
+/// The photos of `paths` the finder gave `tag`.
+fn given_among(marks: &Marks, tag: &str, paths: &[String]) -> Vec<String> {
+    let given: HashSet<&String> = marks
+        .keywords
+        .iter()
+        .filter(|mark| mark.tag == tag)
+        .flat_map(|mark| &mark.paths)
+        .collect();
+    paths
+        .iter()
+        .filter(|path| given.contains(path))
+        .cloned()
+        .collect()
+}
+
+/// Drops `paths` from the photos the finder gave `tag`.
+fn forget_keyword(marks: &mut Marks, tag: &str, paths: &[String]) {
+    for mark in marks.keywords.iter_mut().filter(|mark| mark.tag == tag) {
+        mark.paths.retain(|path| !paths.contains(path));
+    }
+    marks.keywords.retain(|mark| !mark.paths.is_empty());
 }
 
 /// Clears the finder's marks: its keywords where the photos still hold them, its rejects where
@@ -287,11 +361,8 @@ pub async fn clear_duplicate_marks(app_handle: AppHandle) -> Result<Marks, Strin
         update_marks(&app_handle, |own| {
             own.rejected.retain(|path| !marks.rejected.contains(path));
             for mark in &marks.keywords {
-                if let Some(kept) = own.keywords.iter_mut().find(|own| own.tag == mark.tag) {
-                    kept.paths.retain(|path| !mark.paths.contains(path));
-                }
+                forget_keyword(own, &mark.tag, &mark.paths);
             }
-            own.keywords.retain(|mark| !mark.paths.is_empty());
             own.album_folders.retain(|id| !folders.contains(id));
         })?;
         Ok(cleared)
@@ -310,7 +381,29 @@ mod tests {
             paths: paths.iter().map(|path| path.to_string()).collect(),
             keeper: Some(keeper.to_owned()),
             keeper_rule: None,
+            kept: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_keyword_leaves_only_the_photos_the_finder_gave_it() {
+        let own = |path: &str| path.to_owned();
+        let mut marks = Marks {
+            keywords: vec![KeywordMark {
+                tag: "user:Duplicate".to_owned(),
+                paths: vec![own("/a.jpg"), own("/b.jpg")],
+            }],
+            ..Marks::default()
+        };
+        // The user gave /c.jpg the keyword, so it is not the finder's to take.
+        let given = given_among(&marks, "user:Duplicate", &[own("/b.jpg"), own("/c.jpg")]);
+        assert_eq!(given, ["/b.jpg"]);
+        assert!(given_among(&marks, "user:Keeper", &given).is_empty());
+
+        forget_keyword(&mut marks, "user:Duplicate", &given);
+        assert_eq!(marks.keywords[0].paths, ["/a.jpg"]);
+        forget_keyword(&mut marks, "user:Duplicate", &[own("/a.jpg")]);
+        assert!(marks.is_empty());
     }
 
     #[test]

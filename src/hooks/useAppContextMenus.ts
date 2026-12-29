@@ -7,7 +7,6 @@ import {
   CheckCheck,
   CircleStop,
   ClipboardPaste,
-  Clock,
   CloudSun,
   Combine,
   Copy,
@@ -34,7 +33,6 @@ import {
   Tag,
   Thermometer,
   Trash2,
-  Type,
   Undo,
   Upload,
   X,
@@ -94,17 +92,9 @@ import { Status } from '../components/ui/ExportImportProperties';
 import { useColorLabels } from './useColorLabels';
 import TaggingSubMenu from '../context/TaggingSubMenu';
 import { useEditorActions } from './useEditorActions';
-import {
-  canRefinePhotos,
-  getActionPaths,
-  moveImagesToStackTop,
-  saveImageStacks,
-  stackImages,
-  useLibraryActions,
-} from './useLibraryActions';
-import { aiBaseTools, PhotoCommand, photoMergeTools, usePhotoCommands } from './usePhotoCommands';
-import { canMoveImagesToTopOfStacks, findToggleTargetStack, toggleImageStacks } from '../utils/imageStacks';
-import { isCollectionView, isPathWithin } from '../utils/libraryViews';
+import { canRefinePhotos, getActionPaths, useLibraryActions } from './useLibraryActions';
+import { aiBaseTools, PhotoCommand, photoMergeTools, stackingOptions, usePhotoCommands } from './usePhotoCommands';
+import { isCollectionView, isPathWithin, openFoldersOf } from '../utils/libraryViews';
 import type { PhotoMenuOptionSource } from '../utils/menuBar';
 import { getRejectedPathsForLoadedFolder, isImageFlagTag } from '../utils/imageFlags';
 import { USER_TAG_PREFIX } from '../utils/keywords';
@@ -708,18 +698,6 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       const collageLabel = t('contextMenus.thumbnail.collage', { count: selectionCount });
       const conversionLabel = t('contextMenus.thumbnail.convertNegative', { count: selectionCount });
       const denoiseLabel = t('contextMenus.thumbnail.denoise', { count: selectionCount });
-      const imageStacks = appSettings?.imageStacks || [];
-      const toggleTargetStack = findToggleTargetStack(imageStacks, finalSelection, path);
-
-      const handleStackSelected = () => {
-        if (finalSelection.length < 2) return;
-        stackImages(finalSelection, path);
-      };
-
-      const handleToggleStack = () => saveImageStacks((stacks) => toggleImageStacks(stacks, finalSelection, path));
-
-      const handleMoveToTopOfStack = () => moveImagesToStackTop(finalSelection, path);
-
       // Mark as Up-to-Date: offered for the selected photos of a published album's Modified section.
       const modified = getModifiedPublishedPaths(finalSelection);
 
@@ -816,37 +794,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
         {
           label: t('contextMenus.thumbnail.stacking'),
           icon: Layers,
-          submenu: [
-            {
-              label: t('contextMenus.thumbnail.stackSelected', { count: selectionCount }),
-              icon: Layers,
-              disabled: selectionCount < 2,
-              onClick: handleStackSelected,
-            },
-            {
-              label: toggleTargetStack?.collapsed
-                ? t('contextMenus.thumbnail.expandStack')
-                : t('contextMenus.thumbnail.collapseStack'),
-              icon: Layers,
-              disabled: !toggleTargetStack,
-              onClick: handleToggleStack,
-            },
-            {
-              label: t('contextMenus.thumbnail.moveToTopOfStack'),
-              icon: Star,
-              disabled: !canMoveImagesToTopOfStacks(imageStacks, finalSelection),
-              onClick: handleMoveToTopOfStack,
-            },
-            photoCommandOption('unstack', finalSelection, { label: t('contextMenus.thumbnail.unstack'), icon: Layers }),
-            photoCommandOption('autoStack', finalSelection, {
-              label: t('contextMenus.thumbnail.autoStackByCaptureTime'),
-              icon: Clock,
-            }),
-            photoCommandOption('stackByName', finalSelection, {
-              label: t('contextMenus.thumbnail.stackByName'),
-              icon: Type,
-            }),
-          ],
+          submenu: stackingOptions(t, finalSelection, path),
         },
         { type: OPTION_SEPARATOR },
         {
@@ -936,7 +884,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
             ]
           : []),
         { type: OPTION_SEPARATOR },
-        // Only inside an album or smart album; it goes to the clicked photo's folder.
+        // Only where the clicked photo's folder is not the open one; it goes there.
         ...(photoCommands.goToFolder.canRun([path])
           ? [
               photoCommandOption('goToFolder', [path], {
@@ -1017,7 +965,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
         return;
       }
 
-      const { rootPaths, currentFolderPath, folderTrees, selectedFolderPaths, setLibrary } = useLibraryStore.getState();
+      const { rootPaths, folderTrees, selectedFolderPaths, setLibrary } = useLibraryStore.getState();
       const { copiedFilePaths, setProcess } = useProcessStore.getState();
       const { appSettings, handleSettingsChange } = useSettingsStore.getState();
       const { setUI } = useUIStore.getState();
@@ -1050,10 +998,9 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
                   const newRoots = rootPaths.filter((r: string) => r !== targetPath);
                   const newFolderTrees = folderTrees.filter((t: any) => t.path !== targetPath);
 
-                  const isCurrentInTarget =
-                    currentFolderPath === targetPath ||
-                    currentFolderPath?.startsWith(targetPath + '/') ||
-                    currentFolderPath?.startsWith(targetPath + '\\');
+                  const isCurrentInTarget = openFoldersOf(useLibraryStore.getState()).some((folder) =>
+                    isPathWithin(folder, targetPath),
+                  );
 
                   const updates: any = {
                     rootPaths: newRoots,
@@ -1062,6 +1009,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
 
                   if (isCurrentInTarget) {
                     updates.currentFolderPath = null;
+                    updates.activeFolderPaths = [];
                     updates.imageList = [];
                     updates.libraryActivePath = null;
                     updates.multiSelectedPaths = [];
@@ -1163,7 +1111,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
               onClick: async () => {
                 try {
                   await invoke(Invokes.CopyFiles, { sourcePaths: copiedFilePaths, destinationFolder: targetPath });
-                  if (targetPath === currentFolderPath) props.handleLibraryRefresh();
+                  if (openFoldersOf(useLibraryStore.getState()).includes(targetPath)) props.handleLibraryRefresh();
                 } catch (err) {
                   toast.error(t('contextMenus.toasts.failedCopy', { err }));
                 }
@@ -1222,15 +1170,15 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
               isDestructive: true,
               onClick: async () => {
                 const afterDelete = () => {
-                  const isCurrentInTarget =
-                    currentFolderPath === targetPath ||
-                    currentFolderPath?.startsWith(targetPath + '/') ||
-                    currentFolderPath?.startsWith(targetPath + '\\');
+                  const openFolders = openFoldersOf(useLibraryStore.getState());
+                  const isInTarget = (folder: string) => isPathWithin(folder, targetPath);
 
-                  if (isCurrentInTarget) {
+                  if (openFolders.length > 0 && openFolders.every(isInTarget)) {
                     props.handleBackToLibrary();
                     setLibrary({
                       currentFolderPath: null,
+                      activeFolderPaths: [],
+                      selectedFolderPaths: [],
                       imageList: [],
                       libraryActivePath: null,
                       multiSelectedPaths: [],
@@ -1242,11 +1190,15 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
                       handleSettingsChange({ ...appSettings, lastFolderState: null } as any);
                     }
                   } else if (
-                    currentFolderPath &&
-                    isPathWithin(targetPath, currentFolderPath) &&
-                    useSettingsStore.getState().appSettings?.libraryViewMode === LibraryViewMode.Recursive
+                    openFolders.some(isInTarget) ||
+                    (openFolders.some((folder) => isPathWithin(targetPath, folder)) &&
+                      useSettingsStore.getState().appSettings?.libraryViewMode === LibraryViewMode.Recursive)
                   ) {
-                    // The recursive view of a parent folder still lists the deleted images.
+                    // A view of several folders, or the recursive view of a parent folder, still lists the deleted
+                    // images.
+                    setLibrary((state) => ({
+                      selectedFolderPaths: state.selectedFolderPaths.filter((folder) => !isInTarget(folder)),
+                    }));
                     props.refreshImageList();
                   }
 

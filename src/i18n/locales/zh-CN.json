@@ -1257,8 +1257,6 @@
     "header": {
       "search": {
         "addFilterOrSearch": "添加过滤或搜索...",
-        "indexingImages": "索引图像中...",
-        "indexingProgress": "索引中...（{{current}}/{{total}}）",
         "matchAll": "匹配所有标签",
         "matchAny": "匹配任意标签",
         "searchOrQuery": "搜索或添加查询",

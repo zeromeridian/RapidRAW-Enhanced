@@ -1257,8 +1257,6 @@
     "header": {
       "search": {
         "addFilterOrSearch": "필터 추가 또는 검색...",
-        "indexingImages": "이미지 색인 중...",
-        "indexingProgress": "색인 중... ({{current}}/{{total}})",
         "matchAll": "모든 태그 일치",
         "matchAny": "임의의 태그 일치",
         "searchOrQuery": "검색 또는 쿼리 추가",

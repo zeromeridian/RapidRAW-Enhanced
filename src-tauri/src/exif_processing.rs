@@ -1869,13 +1869,14 @@ fn load_primary_metadata(image_path: &Path) -> ImageMetadata {
 }
 
 /// Caches `exif` in the image's `.tirdata`; with `only_if_missing`, only when it holds none yet.
+/// An image deleted or moved since its EXIF was read gets no new `.tirdata`.
 fn cache_exif(
     image_path: &Path,
     exif: HashMap<String, String>,
     only_if_missing: bool,
 ) -> Result<(), String> {
     crate::sidecar_store::update(&image_path.to_string_lossy(), None, |metadata| {
-        let cache = !only_if_missing || metadata.exif.is_none();
+        let cache = image_path.exists() && (!only_if_missing || metadata.exif.is_none());
         if cache {
             metadata.exif = Some(exif);
         }

@@ -1313,8 +1313,6 @@
     "header": {
       "search": {
         "addFilterOrSearch": "Dodaj filtr lub wyszukaj...",
-        "indexingImages": "Indeksowanie obrazów...",
-        "indexingProgress": "Indeksowanie... ({{current}}/{{total}})",
         "matchAll": "Dopasuj WSZYSTKIE tagi",
         "matchAny": "Dopasuj DOWOLNE tagi",
         "searchOrQuery": "Wyszukaj lub dodaj zapytanie",

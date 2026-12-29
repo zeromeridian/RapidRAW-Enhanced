@@ -558,7 +558,7 @@
       "duplicateImage": "Duplicate Image",
       "exportImage_one": "Export Image",
       "exportImage_other": "Export {{count}} Images",
-      "goToFolder": "Go to Folder",
+      "goToFolder": "Show in Library Folder",
       "noAlbums": "No Albums Available",
       "pasteAdjustments_one": "Paste Adjustments",
       "pasteAdjustments_other": "Paste Adjustments to {{count}} Images",
@@ -1805,6 +1805,7 @@
       "alwaysLeftOut": "Virtual copies never count, and the RAW and JPEG/HEIF of one shot are never duplicates of each other.",
       "cancel": "Cancel",
       "cancelled": "Duplicate search cancelled. The last result is kept.",
+      "decideFailed": "The choice could not be saved completely: {{error}}",
       "description": "Finds photos with the same image data, metadata aside, and the same shot saved more than once. Nothing is deleted: each group shows the photo it suggests keeping.",
       "failed": "Duplicate search failed: {{error}}",
       "find": "Find",
@@ -1922,9 +1923,17 @@
         "sameShot": "Same shot"
       },
       "rejectOthers": "Reject the Others",
-      "rejectOthersTooltip": "Reject every photo of this group except the one to keep. Nothing is deleted.",
+      "rejectOthersTooltip": "Reject every photo of this group except the ones to keep. Nothing is deleted.",
       "rejected_one": "{{count}} duplicate rejected",
       "rejected_other": "{{count}} duplicates rejected",
+      "role": {
+        "cull": "Cull",
+        "cullSuggested": "Suggested: Cull. Click to reject this photo.",
+        "cullTooltip": "Cull: reject this photo. Nothing is deleted.",
+        "keep": "Keep",
+        "keepSuggested": "Suggested: Keep. Click to confirm.",
+        "keepTooltip": "Keep: Reject the Others leaves this photo alone."
+      },
       "scope": {
         "library": "Library",
         "selection": "Selection",
@@ -2022,6 +2031,7 @@
         "navForward": "Go Forward",
         "newAlbum": "New album or group"
       },
+      "unavailable": "Could not be read and is not shown: {{folders}}",
       "unreadable_one": "1 subfolder could not be read and is not shown: {{folders}}",
       "unreadable_other": "{{count}} subfolders could not be read and are not shown: {{folders}}"
     },
@@ -2050,8 +2060,6 @@
       "leaveCollectionView": "Back to the folder",
       "search": {
         "addFilterOrSearch": "Add filter or search...",
-        "indexingImages": "Indexing Images...",
-        "indexingProgress": "Indexing... ({{current}}/{{total}})",
         "matchAll": "Match ALL tags",
         "matchAny": "Match ANY tags",
         "removeKeyword": "Stop showing this keyword's photos",
@@ -3938,7 +3946,7 @@
         "toggle_target_album": "Add to or remove from the target album",
         "show_in_finder": "Show in file manager",
         "unstack": "Unstack photos",
-        "go_to_folder": "Go to the folder of a photo in an album",
+        "go_to_folder": "Show a photo in its library folder",
         "create_virtual_copy": "Create virtual copy",
         "delete_rejected": "Delete rejected photos",
         "keep_raw_only": "Keep RAW only (reject the JPEG/HEIF of each pair)",
@@ -4315,7 +4323,6 @@
         "rateStars_other": "Rate {{count}} stars",
         "resetZoom": "Reset Zoom to Fit Window",
         "selectToRate": "Select an image to rate",
-        "stackSelected": "Stack Selected Photos",
         "toggleStack": "Expand/Collapse Stack"
       },
       "useLayoutEverywhere": "Use This Layout Everywhere",

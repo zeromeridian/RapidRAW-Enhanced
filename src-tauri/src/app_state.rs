@@ -383,19 +383,25 @@ pub struct AppState {
     pub decoded_image_cache: Mutex<DecodedImageCache>,
     pub image_preloader: crate::image_preload::ImagePreloader,
     pub thumbnail_manager: Arc<ThumbnailManager>,
-    /// Develop renders, photo loads and exports running; see `InteractiveWork`.
+    /// Work the user started and waits for; see `InteractiveWork`.
     pub interactive_work: Arc<InteractiveWork>,
     pub metadata_manager: Arc<MetadataManager>,
     pub disks_cache: Mutex<Option<Disks>>,
     pub disks_cache_refreshing: AtomicBool,
 }
 
-/// How long background thumbnail work keeps waiting after interactive work ended: longer than
-/// the gap between two frames of a slider drag, so a drag is not interleaved with it.
+/// How long background work keeps waiting after interactive work ended: longer than the gap
+/// between two frames of a slider drag, so a drag is not interleaved with it.
 const INTERACTIVE_QUIET: Duration = Duration::from_millis(300);
 
-/// Develop renders, photo loads and exports in progress. A folder's background thumbnails
-/// (Plan item 159) wait while any runs and for `INTERACTIVE_QUIET` after.
+/// How often waiting background work looks again whether it may go on.
+pub const BACKGROUND_RECHECK: Duration = Duration::from_millis(50);
+
+/// Everything the user started that is in progress: Develop renders, photo loads, AI masks,
+/// exports, imports and the file commands (`blocking_command::run_in_file_order`: delete, move,
+/// copy, rename, sidecar changes). Background work, namely a folder's thumbnails (Plan item 159),
+/// AI tagging and the library index scan (item 175, owner 2026-12-29), waits between two photos
+/// while any runs and for `INTERACTIVE_QUIET` after.
 pub struct InteractiveWork {
     active: AtomicUsize,
     /// When the last one ended, in milliseconds since `started`.
@@ -423,6 +429,13 @@ impl InteractiveWork {
     /// Whether background work may run now.
     pub fn is_quiet(&self) -> bool {
         self.is_quiet_for(INTERACTIVE_QUIET)
+    }
+
+    /// Blocks a background thread until background work may run.
+    pub fn wait_until_quiet(&self) {
+        while !self.is_quiet() {
+            std::thread::sleep(BACKGROUND_RECHECK);
+        }
     }
 
     fn is_quiet_for(&self, quiet: Duration) -> bool {
@@ -611,5 +624,20 @@ mod interactive_work_tests {
         assert!(work.is_quiet_for(Duration::ZERO));
         // Right after it ends, a quiet period still holds background work back.
         assert!(!work.is_quiet_for(Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn a_waiting_background_thread_goes_on_once_the_work_ends() {
+        let work = Arc::new(InteractiveWork::default());
+        let guard = work.begin();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let background = Arc::clone(&work);
+        std::thread::spawn(move || {
+            background.wait_until_quiet();
+            done_tx.send(()).unwrap();
+        });
+        assert!(done_rx.recv_timeout(Duration::from_millis(400)).is_err());
+        drop(guard);
+        assert!(done_rx.recv_timeout(Duration::from_secs(5)).is_ok());
     }
 }

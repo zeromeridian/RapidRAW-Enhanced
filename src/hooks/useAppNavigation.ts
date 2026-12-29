@@ -3,6 +3,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { dirname, homeDir } from '@tauri-apps/api/path';
 import { toast } from 'react-toastify';
+import i18n from 'i18next';
 import { NavHistoryItem, useLibraryStore } from '../store/useLibraryStore';
 import { canvasToolState, useEditorStore } from '../store/useEditorStore';
 import { useUIStore } from '../store/useUIStore';
@@ -24,9 +25,11 @@ import { ratingsOf } from '../utils/libraryFilters';
 import {
   ALBUM_VIEW_PREFIX,
   DUPLICATES_VIEW,
+  FOLDERS_VIEW_PREFIX,
   KEYWORD_VIEW_PREFIX,
   PREVIOUS_IMPORT_VIEW,
   SMART_ALBUM_VIEW_PREFIX,
+  foldersViewLabel,
   isPathWithin,
 } from '../utils/libraryViews';
 import { findSmartAlbum, getSmartAlbumPaths, refreshSmartAlbums } from '../utils/smartAlbums';
@@ -75,14 +78,23 @@ const takeFolderListing = (cache: FolderListingCache, key: string) => {
   return images;
 };
 
-/** Which album, smart album or keywords a view lists; a folder view lists none. */
+/** Which album, smart album, keywords or several folders a view lists; the view of one folder lists none. */
 interface ViewCollection {
   activeAlbumId: string | null;
   activeSmartAlbumId: string | null;
   activeKeywords: string[];
+  activeFolderPaths: string[];
 }
 
-const NO_COLLECTION: ViewCollection = { activeAlbumId: null, activeSmartAlbumId: null, activeKeywords: [] };
+const NO_COLLECTION: ViewCollection = {
+  activeAlbumId: null,
+  activeSmartAlbumId: null,
+  activeKeywords: [],
+  activeFolderPaths: [],
+};
+
+/** Lists the photos at `paths`, wherever they are. */
+const listPhotos = (paths: string[]) => invoke<ImageFile[]>(Invokes.GetAlbumImages, { paths });
 
 /** The images with ratings changed since listing (kept in `imageRatings`) written back. */
 const withRatings = (images: ImageFile[], ratings: Record<string, number>) =>
@@ -126,6 +138,12 @@ const mergeImportedXmpStacks = (images: ImageFile[]) => {
     settingsState.setAppSettings({ ...settingsState.appSettings, imageStacks });
   }
 };
+
+/** Expands the collapsed stack that hides the photo at `path`, if any. */
+const expandStackHiding = (path: string) =>
+  saveImageStacks((stacks) =>
+    findImageStack(stacks, path)?.collapsed ? toggleImageStacks(stacks, [path], path) : stacks,
+  );
 
 /** Paths read per call and photos updated per store write while EXIF is read in the background. */
 const EXIF_READ_BATCH = 200;
@@ -701,11 +719,11 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     [refs, rememberCommittedListing, resetEditorView],
   );
 
-  // Lists images from anywhere in the library, for album, smart album and keyword views.
+  // Lists images from anywhere in the library, for album, smart album, keyword and several-folders views.
   const loadImageCollection = useCallback(
     async (
       viewPath: string,
-      getImagePaths: () => Promise<string[]>,
+      listImages: () => Promise<ImageFile[]>,
       collection: ViewCollection,
       preserveEditor: boolean,
       keepSearch = false,
@@ -727,10 +745,11 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       });
 
       try {
-        const imagePaths = await getImagePaths();
-        const files: ImageFile[] = await invoke(Invokes.GetAlbumImages, { paths: imagePaths });
+        let files = await listImages();
         if (folderLoadGenerationRef.current !== folderLoadGeneration) return;
         mergeImportedXmpStacks(files);
+        const { currentFolderPath, imageList, imageRatings } = useLibraryStore.getState();
+        if (currentFolderPath === viewPath) files = mergeKnownImageState(files, withRatings(imageList, imageRatings));
 
         committedListingRef.current = null;
         setLibrary({
@@ -771,7 +790,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       }
       await loadImageCollection(
         `${ALBUM_VIEW_PREFIX}${albumName}`,
-        async () => imagePaths,
+        () => listPhotos(imagePaths),
         { ...NO_COLLECTION, activeAlbumId: albumId },
         preserveEditor,
       );
@@ -788,7 +807,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       if (!skipHistory) pushNavHistory({ type: 'smartAlbum', path: smartAlbumId });
       await loadImageCollection(
         `${SMART_ALBUM_VIEW_PREFIX}${smartAlbum.name}`,
-        async () => getSmartAlbumPaths(smartAlbum) ?? [],
+        () => listPhotos(getSmartAlbumPaths(smartAlbum) ?? []),
         { ...NO_COLLECTION, activeSmartAlbumId: smartAlbumId },
         preserveEditor,
       );
@@ -807,9 +826,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     const folderLoadGeneration = folderLoadGenerationRef.current;
     // Only the newest refresh applies: an earlier, slower read must not replace a later one.
     const refresh = ++collectionRefreshRef.current;
-    const files = await invoke<ImageFile[]>(Invokes.GetAlbumImages, {
-      paths: rereadShown ? paths : paths.filter((path) => !shownPaths.has(path)),
-    });
+    const files = await listPhotos(rereadShown ? paths : paths.filter((path) => !shownPaths.has(path)));
     if (folderLoadGenerationRef.current !== folderLoadGeneration || collectionRefreshRef.current !== refresh) return;
     mergeImportedXmpStacks(files);
     const kept = new Set(paths);
@@ -856,7 +873,12 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       if (!skipHistory) {
         useLibraryStore.getState().pushNavHistory({ type: 'previousImport', path: PREVIOUS_IMPORT_VIEW });
       }
-      await loadImageCollection(PREVIOUS_IMPORT_VIEW, refreshPreviousImport, NO_COLLECTION, preserveEditor);
+      await loadImageCollection(
+        PREVIOUS_IMPORT_VIEW,
+        async () => listPhotos(await refreshPreviousImport()),
+        NO_COLLECTION,
+        preserveEditor,
+      );
     },
     [loadImageCollection],
   );
@@ -867,9 +889,52 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       if (!skipHistory) {
         useLibraryStore.getState().pushNavHistory({ type: 'duplicates', path: DUPLICATES_VIEW });
       }
-      await loadImageCollection(DUPLICATES_VIEW, refreshDuplicateResult, NO_COLLECTION, preserveEditor);
+      await loadImageCollection(
+        DUPLICATES_VIEW,
+        async () => listPhotos(await refreshDuplicateResult()),
+        NO_COLLECTION,
+        preserveEditor,
+      );
     },
     [loadImageCollection],
+  );
+
+  /**
+   * Shows the photos of the folders selected in the tree together (Plan item 175), with their subfolders in Recursive
+   * view mode; one folder opens as usual. A folder that can no longer be read leaves the view.
+   */
+  const handleSelectFolders = useCallback(
+    async (paths: string[], preserveEditor = false, skipHistory = false) => {
+      if (paths.length === 1) {
+        await handleSelectSubfolder(paths[0], false, undefined, !preserveEditor, preserveEditor, skipHistory);
+        return;
+      }
+      if (!skipHistory) {
+        useLibraryStore.getState().pushNavHistory({ type: 'folders', path: paths.join('\n'), folders: paths });
+      }
+      const recursive = useSettingsStore.getState().appSettings?.libraryViewMode === LibraryViewMode.Recursive;
+      const collection = { ...NO_COLLECTION, activeFolderPaths: paths };
+      await loadImageCollection(
+        foldersViewLabel(paths),
+        async () => {
+          const { images, unavailable } = await invoke<{ images: ImageFile[]; unavailable: string[] }>(
+            Invokes.ListImagesInFolders,
+            { paths, recursive },
+          );
+          if (unavailable.length > 0) {
+            collection.activeFolderPaths = paths.filter((path) => !unavailable.includes(path));
+            // A refresh follows folders deleted or moved in the app, which needs no message.
+            if (!preserveEditor) {
+              toast.warning(i18n.t('library.folders.unavailable', { folders: unavailable.join(', ') }));
+            }
+          }
+          return images;
+        },
+        collection,
+        preserveEditor,
+      );
+    },
+    [handleSelectSubfolder, loadImageCollection],
   );
 
   /**
@@ -903,9 +968,9 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
           const [first = [], ...rest] = await Promise.all(
             tags.map((tag) => invoke<string[]>(Invokes.GetKeywordImagePaths, { tag })),
           );
-          if (!matchAll) return [...new Set([first, ...rest].flat())];
+          if (!matchAll) return listPhotos([...new Set([first, ...rest].flat())]);
           const restSets = rest.map((paths) => new Set(paths));
-          return first.filter((path) => restSets.every((paths) => paths.has(path)));
+          return listPhotos(first.filter((path) => restSets.every((paths) => paths.has(path))));
         },
         { ...NO_COLLECTION, activeKeywords: tags },
         preserveEditor,
@@ -931,8 +996,12 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
 
       moveNavHistory(targetIndex);
       restoredScrollTopRef.current = target.scrollTop ?? 0;
+      // The tree marks the view being opened, not the folders last clicked.
+      useLibraryStore.getState().setLibrary({ selectedFolderPaths: [] });
       if (target.type === 'folder') {
         handleSelectSubfolder(target.path, false, undefined, true, false, true);
+      } else if (target.type === 'folders') {
+        handleSelectFolders(target.folders!, false, true);
       } else if (target.type === 'keyword') {
         handleSelectKeyword(target.keywords!, false, true);
       } else if (target.type === 'smartAlbum') {
@@ -947,6 +1016,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     },
     [
       handleSelectSubfolder,
+      handleSelectFolders,
       handleSelectAlbum,
       handleSelectSmartAlbum,
       handleSelectKeyword,
@@ -955,9 +1025,10 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     ],
   );
 
-  /** Leaves an album or keyword view for the folder shown before it, or the first library folder. */
+  /** Leaves an album, keyword or several-folders view for the folder shown before it, or the first library folder. */
   const handleLeaveCollectionView = useCallback(() => {
-    const { navHistory, navIndex, rootPaths } = useLibraryStore.getState();
+    const { navHistory, navIndex, rootPaths, setLibrary } = useLibraryStore.getState();
+    setLibrary({ selectedFolderPaths: [] });
     const previousFolder =
       navHistory
         .slice(0, Math.max(navIndex, 0))
@@ -983,14 +1054,16 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
   );
 
   /**
-   * Go to Folder (Plan item 136, Lightroom Classic's Go to Folder in Library): leaves the album for the photo's
-   * folder, listed in the current view mode, and selects the photo there (a virtual copy is in its original's
-   * folder). In Develop the photo stays open and the filmstrip lists the folder. Back returns to the album.
+   * Show in Library Folder (Plan item 136, Lightroom Classic's Go to Folder in Library): leaves the open view for the
+   * photo's folder, listed in the current view mode, and selects the photo there (a virtual copy is in its
+   * original's folder), with the stack that hides it expanded. In Develop the photo stays open and the filmstrip
+   * lists the folder. Back returns to the view.
    */
   const handleGoToFolder = useCallback(
     async (path: string) => {
       const folderPath = await dirname(path.split('?vc=')[0]);
       if (!folderPath) return;
+      expandStackHiding(path);
       const isEditing = !!useEditorStore.getState().selectedImage;
       await handleSelectSubfolder(folderPath, false, undefined, true, isEditing);
       const { currentFolderPath, imageList, setLibrary } = useLibraryStore.getState();
@@ -1007,9 +1080,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
    */
   const handleGoToPhoto = useCallback(
     async (path: string) => {
-      saveImageStacks((stacks) =>
-        findImageStack(stacks, path)?.collapsed ? toggleImageStacks(stacks, [path], path) : stacks,
-      );
+      expandStackHiding(path);
       const isEditing = !!useEditorStore.getState().selectedImage;
       const { imageList, setLibrary } = useLibraryStore.getState();
       if (!imageList.some((image) => image.path === path)) await handleGoToFolder(path);
@@ -1208,6 +1279,10 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
         await handleSelectPreviousImport();
       } else if (pathToSelect === DUPLICATES_VIEW) {
         await handleSelectDuplicates();
+      } else if (pathToSelect && pathToSelect.startsWith(FOLDERS_VIEW_PREFIX)) {
+        const folders: string[] = folderState?.activeFolderPaths ?? [];
+        if (folders.length > 0) await handleSelectFolders(folders);
+        else await handleSelectSubfolder(rootFolders[0], false, undefined, false);
       } else if (pathToSelect && pathToSelect.startsWith(KEYWORD_VIEW_PREFIX)) {
         // Settings saved before several keywords hold one `activeKeyword`.
         const keywords: string[] = folderState?.activeKeywords?.length
@@ -1240,6 +1315,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     handleBackToLibrary,
     handleImageSelect,
     handleSelectSubfolder,
+    handleSelectFolders,
     handleSelectAlbum,
     handleSelectSmartAlbum,
     refreshSmartAlbumView,

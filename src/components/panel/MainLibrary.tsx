@@ -27,7 +27,6 @@ import {
   AppSettings,
   ImageFile,
   LibraryViewMode,
-  Progress,
   ThumbnailSize,
   ThumbnailAspectRatio,
   IMAGE_FILE_TYPE_LABELS,
@@ -73,9 +72,7 @@ interface MainLibraryProps {
   imageList: Array<ImageFile>;
   imageRatings: Record<string, number>;
   importState: ImportState;
-  indexingProgress: Progress;
   isLoading: boolean;
-  isIndexing: boolean;
   isAndroid: boolean;
   isTreeLoading: boolean;
   libraryViewMode: LibraryViewMode;
@@ -668,7 +665,7 @@ export default function MainLibrary(props: MainLibraryProps) {
           </div>
 
           <div className={clsx(HEADER_GROUP_CLASS, 'gap-1')}>
-            <SearchInput indexingProgress={props.indexingProgress} isIndexing={props.isIndexing} />
+            <SearchInput />
             <Button
               className={clsx(
                 'h-12 compact:h-9 w-12 shadow-none p-0 flex items-center justify-center',
@@ -724,10 +721,7 @@ export default function MainLibrary(props: MainLibraryProps) {
         ) : (
           <LibraryGrid {...props} libraryDisplayMode={libraryDisplayMode} />
         )
-      ) : props.isLoading ||
-        props.isIndexing ||
-        props.aiModelDownloadStatus ||
-        props.importState.status === Status.Importing ? (
+      ) : props.isLoading || props.aiModelDownloadStatus || props.importState.status === Status.Importing ? (
         <div className="flex-1 flex flex-col items-center justify-center" onContextMenu={props.onEmptyAreaContextMenu}>
           <Loader2 className="h-12 w-12 text-secondary animate-spin mb-4" />
           {/* The counts are in the library activity toast (Plan item 166). */}

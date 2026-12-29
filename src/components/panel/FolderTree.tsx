@@ -44,7 +44,12 @@ import { AlbumItem, Invokes, FolderTreeSort, SortDirection } from '../ui/AppProp
 import PublishDestinationIcon from '../ui/PublishDestinationIcon';
 import { toast } from 'react-toastify';
 import { addPhotosToAlbum, forgetMissingAlbums, refreshPreviousImport, toastAddedToAlbum } from '../../utils/albums';
-import { DUPLICATES_VIEW, PREVIOUS_IMPORT_VIEW } from '../../utils/libraryViews';
+import {
+  DUPLICATES_VIEW,
+  PREVIOUS_IMPORT_VIEW,
+  folderSelectionAfterClick,
+  openFoldersOf,
+} from '../../utils/libraryViews';
 import { refreshDuplicateResult } from '../../utils/duplicates';
 import { AlbumTreeItem, countSmartAlbums, mergeSmartAlbums } from '../../utils/smartAlbums';
 import {
@@ -71,7 +76,7 @@ interface FolderTreeProps {
   isVisible: boolean;
   onContextMenu(event: any, path: string | null, isPinned?: boolean): void;
   onAlbumContextMenu(event: any, item: AlbumTreeItem | null): void;
-  onFolderSelect(folder: string): void;
+  onFoldersSelect(folders: string[]): void;
   onSelectAlbum(albumId: string, albumName: string, images: string[]): void;
   onSelectSmartAlbum(smartAlbumId: string): void;
   onSelectPreviousImport(): void;
@@ -92,10 +97,10 @@ interface TreeNodeProps {
   isExpanded: boolean;
   node: FolderTree;
   onContextMenu(event: any, path: string, isPinned?: boolean): void;
-  onFolderSelect(folder: string): void;
+  onFolderClick(folder: string, event: React.MouseEvent): void;
   onToggle(path: string): void;
-  selectedPath: string | null;
-  selectedFolderPaths: string[];
+  /** The folders marked in the tree: the selected ones, else those the open view lists. */
+  markedFolderPaths: string[];
   pinnedFolders: string[];
   showImageCounts: boolean;
   isInstantTransition: boolean;
@@ -122,6 +127,13 @@ const ALBUM_ICONS: Record<string, React.ElementType> = {
   car: Car,
   briefcase: Briefcase,
 };
+
+/** The folders of the rows shown in a section of the tree, top to bottom. */
+const shownFolderPaths = (trees: FolderTree[], expandedFolders: Set<string>): string[] =>
+  trees.flatMap((tree) => [
+    tree.path,
+    ...(expandedFolders.has(tree.path) ? shownFolderPaths(tree.children ?? [], expandedFolders) : []),
+  ]);
 
 const filterTree = (node: FolderTree | null, query: string): FolderTree | null => {
   if (!node) {
@@ -615,10 +627,9 @@ function TreeNode({
   isExpanded,
   node,
   onContextMenu,
-  onFolderSelect,
+  onFolderClick,
   onToggle,
-  selectedPath,
-  selectedFolderPaths,
+  markedFolderPaths,
   pinnedFolders,
   showImageCounts,
   isInstantTransition,
@@ -627,8 +638,7 @@ function TreeNode({
   onDropFolders,
 }: TreeNodeProps) {
   const hasChildren = node.hasSubdirs || (node.children && node.children.length > 0);
-  const isSelected =
-    selectedFolderPaths.includes(node.path) || (selectedFolderPaths.length === 0 && node.path === selectedPath);
+  const isSelected = markedFolderPaths.includes(node.path);
   const isPinned = pinnedFolders.includes(node.path);
   const [isDropTarget, setIsDropTarget] = useState(false);
 
@@ -637,20 +647,6 @@ function TreeNode({
     if (hasChildren) {
       onToggle(node.path);
     }
-  };
-
-  const handleNameClick = (event: React.MouseEvent) => {
-    const toggleSelection = event.ctrlKey || event.metaKey;
-    const { selectedFolderPaths: currentSelection, setLibrary } = useLibraryStore.getState();
-    if (toggleSelection) {
-      const nextSelection = currentSelection.includes(node.path)
-        ? currentSelection.filter((path) => path !== node.path)
-        : [...currentSelection, node.path];
-      setLibrary({ selectedFolderPaths: nextSelection, multiSelectedPaths: [] });
-      return;
-    }
-    setLibrary({ selectedFolderPaths: [node.path], multiSelectedPaths: [] });
-    onFolderSelect(node.path);
   };
 
   const handleNameDoubleClick = () => {
@@ -722,7 +718,7 @@ function TreeNode({
           }
         }}
         data-nav-id={node.path}
-        onClick={handleNameClick}
+        onClick={(event) => onFolderClick(node.path, event)}
         onContextMenu={(e: any) => onContextMenu(e, node.path, isPinned)}
       >
         <div
@@ -805,10 +801,9 @@ function TreeNode({
                       isExpanded={expandedFolders.has(childNode.path)}
                       node={childNode}
                       onContextMenu={onContextMenu}
-                      onFolderSelect={onFolderSelect}
+                      onFolderClick={onFolderClick}
                       onToggle={onToggle}
-                      selectedPath={selectedPath}
-                      selectedFolderPaths={selectedFolderPaths}
+                      markedFolderPaths={markedFolderPaths}
                       pinnedFolders={pinnedFolders}
                       showImageCounts={showImageCounts}
                       isInstantTransition={isInstantTransition}
@@ -832,7 +827,7 @@ export default function FolderTree({
   isVisible,
   onContextMenu,
   onAlbumContextMenu,
-  onFolderSelect,
+  onFoldersSelect,
   onSelectAlbum,
   onSelectSmartAlbum,
   onSelectPreviousImport,
@@ -867,6 +862,7 @@ export default function FolderTree({
     previousImportPaths,
     duplicateGroups,
     expandedAlbumGroups,
+    activeFolderPaths,
     selectedFolderPaths,
     navHistory,
     navIndex,
@@ -886,6 +882,7 @@ export default function FolderTree({
       previousImportPaths: state.previousImportPaths,
       duplicateGroups: state.duplicateGroups,
       expandedAlbumGroups: state.expandedAlbumGroups,
+      activeFolderPaths: state.activeFolderPaths,
       selectedFolderPaths: state.selectedFolderPaths,
       navHistory: state.navHistory,
       navIndex: state.navIndex,
@@ -1017,6 +1014,29 @@ export default function FolderTree({
   const effectiveExpandedFolders = useMemo(() => {
     return new Set([...expandedFolders, ...searchAutoExpandedFolders]);
   }, [expandedFolders, searchAutoExpandedFolders]);
+
+  const markedFolderPaths = useMemo(
+    () =>
+      selectedFolderPaths.length > 0
+        ? selectedFolderPaths
+        : openFoldersOf({ currentFolderPath: selectedPath, activeFolderPaths }),
+    [activeFolderPaths, selectedFolderPaths, selectedPath],
+  );
+
+  // Shift and Cmd/Ctrl build on the marked folders and show them all together (Plan item 175).
+  const handleFolderClick = (path: string, event: React.MouseEvent) => {
+    const shownFolders = [filteredPinnedTrees, filteredTrees].map((trees) =>
+      shownFolderPaths(trees, effectiveExpandedFolders),
+    );
+    const folders = folderSelectionAfterClick(
+      markedFolderPaths,
+      path,
+      { isRange: event.shiftKey, isToggle: event.metaKey || event.ctrlKey },
+      shownFolders,
+    );
+    useLibraryStore.getState().setLibrary({ selectedFolderPaths: folders, multiSelectedPaths: [] });
+    onFoldersSelect(folders);
+  };
 
   const shownAlbumTree = useMemo(() => mergeSmartAlbums(albumTree, smartAlbums), [albumTree, smartAlbums]);
   const smartAlbumCounts = useMemo(
@@ -1252,10 +1272,9 @@ export default function FolderTree({
                                   isExpanded={effectiveExpandedFolders.has(pinnedTree.path)}
                                   node={pinnedTree}
                                   onContextMenu={onContextMenu}
-                                  onFolderSelect={onFolderSelect}
+                                  onFolderClick={handleFolderClick}
                                   onToggle={onToggleFolder}
-                                  selectedPath={selectedPath}
-                                  selectedFolderPaths={selectedFolderPaths}
+                                  markedFolderPaths={markedFolderPaths}
                                   pinnedFolders={pinnedFolders}
                                   showImageCounts={areImageCountsShown}
                                   isInstantTransition={isInstantTransition}
@@ -1406,10 +1425,9 @@ export default function FolderTree({
                                   isExpanded={effectiveExpandedFolders.has(tree.path)}
                                   node={tree}
                                   onContextMenu={onContextMenu}
-                                  onFolderSelect={onFolderSelect}
+                                  onFolderClick={handleFolderClick}
                                   onToggle={onToggleFolder}
-                                  selectedPath={selectedPath}
-                                  selectedFolderPaths={selectedFolderPaths}
+                                  markedFolderPaths={markedFolderPaths}
                                   pinnedFolders={pinnedFolders}
                                   showImageCounts={areImageCountsShown}
                                   isInstantTransition={isInstantTransition}

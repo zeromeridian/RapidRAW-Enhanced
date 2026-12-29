@@ -41,7 +41,7 @@ use crate::library_catalog::{
 };
 use crate::tagging::{COLOR_TAG_PREFIX, FLAG_TAG_PREFIX, KEYWORD_PATH_SEPARATOR, USER_TAG_PREFIX};
 use likely::{Facts, LikelyRequest, likely_groups};
-use marks::{MarkRequest, Marks};
+use marks::{KeywordChanges, MarkRequest, Marks};
 
 const RESULT_FILE: &str = "duplicates.json";
 /// The version the result file is written with.
@@ -97,6 +97,9 @@ pub struct DuplicateGroup {
     keeper: Option<String>,
     /// The rule that chose the keeper over the next photo; none when no rule told them apart.
     keeper_rule: Option<KeeperRule>,
+    /// The photos the user chose to keep (Plan item 175); a culled one is only its reject flag.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    kept: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -411,6 +414,7 @@ fn with_keeper(
         paths: std::iter::once(keeper.clone()).chain(others).collect(),
         keeper: Some(keeper),
         keeper_rule,
+        kept: Vec::new(),
     }
 }
 
@@ -729,8 +733,23 @@ fn write_result(path: &Path, groups: Vec<DuplicateGroup>) -> Result<(), String> 
     write_file_atomically(path, json.as_bytes())
 }
 
-/// Lets `follow` move and drop each group's photos and its keeper, then drops the groups left
-/// with one photo; true when anything changed.
+/// Makes `kept` the user's kept photos in every group holding a photo of `decided`.
+fn set_kept(groups: &mut [DuplicateGroup], decided: &HashSet<&str>, kept: &HashSet<&str>) {
+    let holds = |paths: &HashSet<&str>, path: &String| paths.contains(path.as_str());
+    for group in groups {
+        if group.paths.iter().any(|path| holds(decided, path)) {
+            group.kept = group
+                .paths
+                .iter()
+                .filter(|path| holds(kept, path))
+                .cloned()
+                .collect();
+        }
+    }
+}
+
+/// Lets `follow` move and drop each group's photos, its keeper and its kept ones, then drops the
+/// groups left with one photo; true when anything changed.
 fn follow_groups(
     groups: &mut Vec<DuplicateGroup>,
     mut follow: impl FnMut(&mut Vec<String>) -> bool,
@@ -738,6 +757,7 @@ fn follow_groups(
     let mut changed = false;
     for group in groups.iter_mut() {
         changed |= follow(&mut group.paths);
+        changed |= follow(&mut group.kept);
         let mut keeper: Vec<String> = group.keeper.take().into_iter().collect();
         changed |= follow(&mut keeper);
         group.keeper = keeper.pop();
@@ -829,6 +849,58 @@ pub fn get_duplicate_result(app_handle: AppHandle) -> Result<Option<Vec<Duplicat
     let path = result_path(&app_handle)?;
     let _guard = lock_albums();
     read_result(&path)
+}
+
+/// The user's Keep and Cull choices in the Duplicates view (Plan item 175), as every photo of
+/// the groups they touch stands afterwards; the frontend sets the reject flags.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateDecisions {
+    /// The photos shown as Keep and as Cull, chosen or only suggested.
+    keep: Vec<String>,
+    cull: Vec<String>,
+    /// The photos of `keep` the user chose.
+    kept: Vec<String>,
+    /// The photos these choices rejected, and those they gave back.
+    rejected: Vec<String>,
+    unrejected: Vec<String>,
+    /// The keywords switched on in Find Duplicates.
+    keywords: Option<MarkRequest>,
+}
+
+/// Saves `decisions`: the kept photos with the result, the rejects with the finder's marks, and
+/// the finder's keywords on the photos as they now stand. Returns the keywords that changed.
+#[tauri::command]
+pub async fn decide_duplicates(
+    decisions: DuplicateDecisions,
+    app_handle: AppHandle,
+) -> Result<KeywordChanges, String> {
+    let order_handle = app_handle.clone();
+    crate::blocking_command::run_in_file_order(&order_handle, move || {
+        let decided: HashSet<&str> = decisions
+            .keep
+            .iter()
+            .chain(&decisions.cull)
+            .map(String::as_str)
+            .collect();
+        let kept: HashSet<&str> = decisions.kept.iter().map(String::as_str).collect();
+        {
+            let path = result_path(&app_handle)?;
+            let _guard = lock_albums();
+            if let Some(mut groups) = read_result(&path)? {
+                set_kept(&mut groups, &decided, &kept);
+                write_result(&path, groups)?;
+            }
+        }
+        marks::record_rejects(&app_handle, &decisions.rejected, &decisions.unrejected)?;
+        match &decisions.keywords {
+            Some(request) => {
+                marks::move_keywords(&app_handle, &decisions.keep, &decisions.cull, request)
+            }
+            None => Ok(KeywordChanges::default()),
+        }
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -1078,6 +1150,7 @@ mod tests {
             paths: vec!["/a/1.jpg".to_owned(), "/b/1.jpg".to_owned()],
             keeper: Some("/a/1.jpg".to_owned()),
             keeper_rule: Some(KeeperRule::Edited),
+            kept: vec!["/b/1.jpg".to_owned()],
         };
         let likely = DuplicateGroup {
             reason: DuplicateReason::Likely,
@@ -1142,6 +1215,7 @@ mod tests {
             paths: paths.iter().map(|path| path.to_string()).collect(),
             keeper: Some(paths[0].to_owned()),
             keeper_rule: None,
+            kept: vec![paths[1].to_owned()],
         };
         let mut groups = vec![
             group(&["/a/1.jpg", "/b/1.jpg"]),
@@ -1158,7 +1232,12 @@ mod tests {
             *paths != before
         });
         assert!(changed);
-        assert_eq!(groups, [group(&["/moved/2.jpg", "/c/2.jpg"])]);
+        // The kept /b/2.jpg is gone, so it is no longer among the kept ones.
+        let left = DuplicateGroup {
+            kept: Vec::new(),
+            ..group(&["/moved/2.jpg", "/c/2.jpg"])
+        };
+        assert_eq!(groups, [left]);
 
         let mut deleted_keeper = vec![group(&["/a/3.jpg", "/c/3.jpg", "/d/3.jpg"])];
         follow_groups(&mut deleted_keeper, |paths| {
@@ -1168,5 +1247,27 @@ mod tests {
         });
         assert_eq!(deleted_keeper[0].keeper, None);
         assert_eq!(deleted_keeper[0].paths, ["/c/3.jpg", "/d/3.jpg"]);
+        assert_eq!(deleted_keeper[0].kept, ["/c/3.jpg"]);
+    }
+
+    #[test]
+    fn choices_replace_the_kept_photos_of_their_own_groups_only() {
+        let group = |paths: &[&str], kept: &[&str]| DuplicateGroup {
+            reason: DuplicateReason::SameData,
+            confidence: None,
+            paths: paths.iter().map(|path| path.to_string()).collect(),
+            keeper: Some(paths[0].to_owned()),
+            keeper_rule: None,
+            kept: kept.iter().map(|path| path.to_string()).collect(),
+        };
+        let mut groups = vec![
+            group(&["/a/1.jpg", "/b/1.jpg"], &["/a/1.jpg"]),
+            group(&["/a/2.jpg", "/b/2.jpg"], &["/b/2.jpg"]),
+        ];
+        let decided = HashSet::from(["/a/1.jpg", "/b/1.jpg"]);
+        let kept = HashSet::from(["/b/1.jpg"]);
+        set_kept(&mut groups, &decided, &kept);
+        assert_eq!(groups[0].kept, ["/b/1.jpg"]);
+        assert_eq!(groups[1].kept, ["/b/2.jpg"]);
     }
 }

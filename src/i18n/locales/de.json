@@ -1259,8 +1259,6 @@
     "header": {
       "search": {
         "addFilterOrSearch": "Filter oder Suche hinzufügen...",
-        "indexingImages": "Bilder werden indiziert...",
-        "indexingProgress": "Wird indiziert... ({{current}}/{{total}})",
         "matchAll": "ALLE Tags übereinstimmend",
         "matchAny": "EINE der Tags übereinstimmend",
         "searchOrQuery": "Suchen oder Abfrage hinzufügen",

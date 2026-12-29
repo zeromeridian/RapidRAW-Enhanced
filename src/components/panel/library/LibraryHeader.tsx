@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
-import { Search, Loader2, X, SlidersHorizontal, ChevronUp, ChevronDown, HelpCircle, Tag } from 'lucide-react';
+import { Search, X, SlidersHorizontal, ChevronUp, ChevronDown, HelpCircle, Tag } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { useLibraryStore } from '../../../store/useLibraryStore';
@@ -135,7 +135,7 @@ const SegmentedSwitch = ({ options, value, onChange }: SegmentedSwitchProps) => 
  * open while it holds text, tags or keywords and closes again when left empty. In a keyword view
  * its keywords lead as chips: removing one shows the rest, removing the last returns to the folder.
  */
-export function SearchInput({ indexingProgress, isIndexing }: any) {
+export function SearchInput() {
   const { t } = useTranslation();
   const { searchCriteria, setSearchCriteria, activeKeywords } = useLibraryStore(
     useShallow((state) => ({
@@ -166,7 +166,7 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
     openSearch();
   }, [searchFocusRequest, openSearch]);
 
-  // An empty field closes when the user turns elsewhere (also while indexing, when it cannot take focus).
+  // An empty field closes when the user turns elsewhere.
   useEffect(() => {
     if (!isOpen || hasSearch) return;
     const handleMouseDown = (event: MouseEvent) => {
@@ -224,16 +224,9 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
   };
 
   const placeholderText =
-    isIndexing && indexingProgress.total > 0
-      ? t('library.header.search.indexingProgress', {
-          current: indexingProgress.current,
-          total: indexingProgress.total,
-        })
-      : isIndexing
-        ? t('library.header.search.indexingImages')
-        : tags.length > 0 || activeKeywords.length > 0
-          ? t('library.header.search.addFilterOrSearch')
-          : t('library.header.search.searchOrQuery');
+    tags.length > 0 || activeKeywords.length > 0
+      ? t('library.header.search.addFilterOrSearch')
+      : t('library.header.search.searchOrQuery');
 
   if (!isOpen) {
     return (
@@ -320,7 +313,6 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
           })}
           <input
             className="grow w-full h-full bg-transparent text-text-primary placeholder-text-secondary border-none focus:outline-hidden min-w-[150px]"
-            disabled={isIndexing}
             onBlur={() => !hasSearch && setIsExpanded(false)}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
@@ -350,7 +342,7 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
         >
           <HelpCircle size={16} />
         </div>
-        {hasSearch && !isIndexing && (
+        {hasSearch && (
           <button
             onMouseDown={(e) => e.preventDefault()}
             onClick={clearSearch}
@@ -359,11 +351,6 @@ export function SearchInput({ indexingProgress, isIndexing }: any) {
           >
             <X className="h-5 w-5" />
           </button>
-        )}
-        {isIndexing && (
-          <div className="flex items-center pr-1 pointer-events-none shrink-0">
-            <Loader2 className="h-5 w-5 text-text-secondary animate-spin" />
-          </div>
         )}
       </div>
     </div>

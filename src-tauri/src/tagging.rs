@@ -632,26 +632,30 @@ pub async fn start_background_indexing(
                     }
                     let path_str = path.to_string_lossy().to_string();
 
-                    // AI tagging is background work. Yield while the Library
-                    // has visible thumbnail work so navigation gets the next
-                    // available CPU/GPU and filesystem capacity.
+                    // AI tagging is background work. Yield to everything the
+                    // user started and while the Library has visible thumbnail
+                    // work, so both get the next available CPU/GPU and
+                    // filesystem capacity.
                     loop {
-                        let has_foreground_thumbnails = {
+                        let is_foreground_idle = {
                             let app_state = app_handle_inner.state::<AppState>();
-                            !app_state.thumbnail_manager.queue.lock().unwrap().is_empty()
+                            app_state.interactive_work.is_quiet()
+                                && app_state.thumbnail_manager.queue.lock().unwrap().is_empty()
                         };
-                        if !has_foreground_thumbnails {
+                        if is_foreground_idle {
                             break;
                         }
-                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        tokio::time::sleep(crate::app_state::BACKGROUND_RECHECK).await;
                     }
 
                     let metadata = crate::sidecar_store::read(&path_str);
 
-                    let should_generate_tags = match &metadata.tags {
-                        None => true,
-                        Some(tags) => !tags.iter().any(|tag| is_ai_tag(tag)),
-                    };
+                    // The photo may have been deleted or moved while this waited.
+                    let should_generate_tags = path.exists()
+                        && match &metadata.tags {
+                            None => true,
+                            Some(tags) => !tags.iter().any(|tag| is_ai_tag(tag)),
+                        };
 
                     if should_generate_tags {
                         let analysis_image = clip_analysis_image(
@@ -669,9 +673,13 @@ pub async fn start_background_indexing(
                                     ai_tag_count,
                                 ) {
                                     // Merged into the tags as they are now: the photo may have
-                                    // changed while the model ran.
-                                    let written =
+                                    // changed while the model ran, or be gone (then no new
+                                    // `.tirdata` is written for it).
+                                    let updated =
                                         crate::sidecar_store::update(&path_str, None, |metadata| {
+                                            if !path.exists() {
+                                                return Ok(false);
+                                            }
                                             let mut tags: HashSet<String> = metadata
                                                 .tags
                                                 .take()
@@ -684,7 +692,7 @@ pub async fn start_background_indexing(
                                             metadata.tags = Some(tags);
                                             Ok(true)
                                         });
-                                    if written.is_ok() {
+                                    if updated.is_ok_and(|updated| updated.written) {
                                         changed_count_inner.fetch_add(1, Ordering::Relaxed);
                                     }
                                 }

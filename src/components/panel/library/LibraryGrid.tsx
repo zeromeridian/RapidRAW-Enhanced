@@ -372,6 +372,7 @@ export default function LibraryGrid(props: any) {
               images: group.images.slice(i, i + columnCount),
               startIndex: i,
               firstNumber: numbered + i + 1,
+              section: group.section,
             });
           }
         }

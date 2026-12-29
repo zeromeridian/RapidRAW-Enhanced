@@ -236,7 +236,7 @@ export enum Invokes {
   FindSuspectedDuplicates = 'find_suspected_duplicates',
   FindDuplicates = 'find_duplicates',
   GetDuplicateMarks = 'get_duplicate_marks',
-  RecordDuplicateRejects = 'record_duplicate_rejects',
+  DecideDuplicates = 'decide_duplicates',
   ClearDuplicateMarks = 'clear_duplicate_marks',
   GetDuplicateResult = 'get_duplicate_result',
   PreviewRename = 'preview_rename',
@@ -283,6 +283,7 @@ export enum Invokes {
   SaveSmartAlbums = 'save_smart_albums',
   GetLibraryIndexPhotos = 'get_library_index_photos',
   AddToAlbum = 'add_to_album',
+  ListImagesInFolders = 'list_images_in_folders',
   GetAlbumImages = 'get_album_images',
   GetPreviousImport = 'get_previous_import',
 }

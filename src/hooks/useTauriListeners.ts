@@ -17,7 +17,7 @@ import { autoStackCreatedImages } from '../utils/autoStacking';
 import { BackgroundAiProgress, finishBackgroundAiProgress, showBackgroundAiProgress } from '../utils/backgroundAiToast';
 import { mergeXmpImageStacks } from '../utils/imageStacks';
 import { globalImageCache } from '../utils/ImageLRUCache';
-import { isCollectionView, isPathWithin } from '../utils/libraryViews';
+import { isCollectionView, isPathWithin, isPhotoDirectlyIn, openFoldersOf } from '../utils/libraryViews';
 import { applyKeywordOperationToSets, applyKeywordOperationToTag, getKeywordSets } from '../utils/keywords';
 import i18n from 'i18next';
 
@@ -59,15 +59,11 @@ interface EditorRoundTripFailed {
   message: string;
 }
 
-/** Whether `path` belongs in the open folder view, flat or recursive. */
+/** Whether `path` belongs in the open view of one or several folders, flat or recursive. */
 const isShownInLibrary = (path: string) => {
-  const folder = useLibraryStore.getState().currentFolderPath;
-  if (!folder || isCollectionView(folder)) return false;
-  const parent = path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')));
-  if (parent === folder) return true;
-  return (
-    useSettingsStore.getState().appSettings?.libraryViewMode === LibraryViewMode.Recursive &&
-    (path.startsWith(`${folder}/`) || path.startsWith(`${folder}\\`))
+  const isRecursive = useSettingsStore.getState().appSettings?.libraryViewMode === LibraryViewMode.Recursive;
+  return openFoldersOf(useLibraryStore.getState()).some((folder) =>
+    isRecursive ? isPathWithin(path, folder) : isPhotoDirectlyIn(path, folder),
   );
 };
 
@@ -538,9 +534,11 @@ export function useTauriListeners({
             if (appSettings) handleSettingsChange({ ...appSettings, rootFolders: newRootPaths });
           }
           refs.current.refreshAllFolderTrees();
-          const currentPath = useLibraryStore.getState().currentFolderPath;
+          const { activeFolderPaths, currentFolderPath: currentPath } = useLibraryStore.getState();
           if (currentPath && !isCollectionView(currentPath)) {
             refs.current.handleSelectSubfolder(currentPath, false);
+          } else if (activeFolderPaths.length > 0) {
+            refs.current.refreshImageList();
           }
           // Read again with the keywords and metadata the import gave its photos at the end.
           void refreshPreviousImport().then(() => refs.current.refreshPreviousImportView(true));
