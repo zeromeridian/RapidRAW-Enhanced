@@ -1010,14 +1010,14 @@ mod output_naming_tests {
             "tool": "brush", "brushSize": 0.1, "feather": 0.5, "flow": 40, "density": 80,
             "points": [{ "x": 0.2, "y": 0.4 }, { "x": 0.3, "y": 0.45 }],
         }]);
-        // So are a mask's smart strokes and their Tolerance (Plan item 176).
+        // So are a mask's smart strokes, their Tolerance and how strokes build up (Plan item 176).
         let masks = serde_json::json!([{ "id": "mask-1", "subMasks": [{
             "id": "brush-1", "type": "brush", "parameters": {
                 "tolerance": 45, "rotation": 1.5, "flipHorizontal": true,
                 "flipVertical": false, "orientationSteps": 1,
                 "lines": [{
                     "tool": "brush", "brushSize": 80, "feather": 0.5, "smart": true,
-                    "points": [{ "x": 20, "y": 40 }],
+                    "buildUp": true, "points": [{ "x": 20, "y": 40 }],
                 }],
             },
         }] }]);

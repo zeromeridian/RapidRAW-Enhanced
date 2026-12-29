@@ -1244,8 +1244,10 @@ details are in `RELEASE_NOTES.MD`.
   smoothed strokes, a brush size of up to 1000, and Lightroom-style `[` / `]`
   size shortcuts (Rotate 90° uses Command/Ctrl+`[` / `]`). Every brush (the
   mask Brush, the AI panel's Brush, Clone and Heal) has Lightroom Classic's
-  Flow (what each stroke adds, so strokes build up) and Density (the most
-  they build up to; how much the eraser removes), both 100 by default.
+  Flow (what each pass adds, so passes build up, also within one stroke)
+  and Density (the most they build up to; how much the eraser removes),
+  both 100 by default. Strokes painted before `2.53.3` build up only
+  between strokes.
   The former Flow mask is a Brush with low Flow: old Flow parts open as
   Brush parts with the same look. The Masks and AI panels each have their
   own brush, whose Size, Feather, Flow and Density are remembered across

@@ -72,8 +72,19 @@ const parseRgb = (rgbStr: string): [number, number, number, number] => {
 
 const NEUTRAL_GREY_RGB: [number, number, number, number] = [128 / 255, 128 / 255, 128 / 255, 1.0];
 const NEUTRAL_GREY_CSS = '#808080';
-/** Linear size of the mask overlay while a drag shapes the mask (a quarter of the pixels). */
+/** Linear size of the mask overlay while a drag or a brush stroke shapes the mask (a quarter of the pixels). */
 const MASK_OVERLAY_DRAG_SCALE = 0.5;
+
+/**
+ * The overlay's size while the mask changes under the pointer: small enough to keep up with it. The
+ * canvas stretches it to the photo, and release renders it at full size again.
+ */
+const liveOverlaySize = <T extends { width: number; height: number; scale: number }>(renderSize: T): T => ({
+  ...renderSize,
+  width: renderSize.width * MASK_OVERLAY_DRAG_SCALE,
+  height: renderSize.height * MASK_OVERLAY_DRAG_SCALE,
+  scale: renderSize.scale * MASK_OVERLAY_DRAG_SCALE,
+});
 
 /** The display's split, in window pixels (`DisplayTransform::split_origin`); none shows only the edit. */
 interface DisplaySplit {
@@ -1413,7 +1424,7 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
           opacity: 100,
         };
       }
-      requestMaskOverlay(normalizedDef, imageRenderSize, adjustments);
+      requestMaskOverlay(normalizedDef, liveOverlaySize(imageRenderSize), adjustments);
     },
     [imageRenderSize, adjustments, requestMaskOverlay],
   );
@@ -1722,16 +1733,7 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
       }
     }
 
-    // While a drag shapes the mask, a smaller overlay keeps up with it; the canvas stretches it
-    // to the photo, and release renders it at full size again.
-    const overlaySize = isMaskShapeDragging
-      ? {
-          ...imageRenderSize,
-          width: imageRenderSize.width * MASK_OVERLAY_DRAG_SCALE,
-          height: imageRenderSize.height * MASK_OVERLAY_DRAG_SCALE,
-          scale: imageRenderSize.scale * MASK_OVERLAY_DRAG_SCALE,
-        }
-      : imageRenderSize;
+    const overlaySize = isMaskShapeDragging ? liveOverlaySize(imageRenderSize) : imageRenderSize;
     // A mask or component hovered in the panel list shows its own area instead.
     const hoveredMaskDef = hoveredMaskItemId
       ? hoveredMaskItemDef(

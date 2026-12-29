@@ -131,6 +131,8 @@ export interface EditorState {
   isMaskShapeDragging: boolean;
   /** A mask shape is dragged on the photo, which hides the overlay, so none is generated. */
   isMaskCanvasDragging: boolean;
+  /** A mask's brush paints a stroke, shown live through `previewOverride`. */
+  isMaskBrushPainting: boolean;
   speedEditTarget: RefObject<SpeedEditTarget | null> | null;
   isSpeedEditActive: boolean;
   zoom: number;
@@ -245,6 +247,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   sliderPreview: null,
   isMaskShapeDragging: false,
   isMaskCanvasDragging: false,
+  isMaskBrushPainting: false,
   speedEditTarget: null,
   isSpeedEditActive: false,
   interactivePatch: null,

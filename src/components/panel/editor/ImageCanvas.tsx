@@ -65,6 +65,8 @@ interface DrawnLine {
   /** The brush's Flow and Density when the stroke was painted (Plan item 167). */
   flow?: number;
   density?: number;
+  /** Builds up where it comes back over itself; strokes painted before `2.53.3` do not. */
+  buildUp?: boolean;
   points: Array<Coord>;
   /** Paints only what looks like the photo under the brush (Plan item 176). */
   smart?: boolean;
@@ -841,9 +843,11 @@ const MaskOverlay = memo(
           onTouchStart={handleMaskTouchStart}
         >
           <Group visible={showBrushStrokes !== false}>
-            {lines.map((line: DrawnLine, i: number) => (
-              <OptimizedBrushLine key={i} line={line} scale={scale} cropX={cropX} cropY={cropY} />
-            ))}
+            {/* Invisible, only there to be clicked, which no tool allows. */}
+            {!isToolActive &&
+              lines.map((line: DrawnLine, i: number) => (
+                <OptimizedBrushLine key={i} line={line} scale={scale} cropX={cropX} cropY={cropY} />
+              ))}
 
             {hasSource &&
               isSelected &&
@@ -1343,7 +1347,18 @@ const ImageCanvas = memo(
     const strokePreviewFrame = useRef<number | null>(null);
     const isStrokeOverrideActive = useRef(false);
 
-    const [cursorPreview, setCursorPreview] = useState<CursorPreview>({ x: 0, y: 0, visible: false });
+    // The brush cursor is moved on the canvas directly, so it keeps up with the pointer however
+    // long the editor takes to render.
+    const cursorPreview = useRef<CursorPreview>({ x: 0, y: 0, visible: false });
+    const brushCursorNode = useRef<Konva.Group | null>(null);
+    const updateCursorPreview = useCallback((change: Partial<CursorPreview>) => {
+      Object.assign(cursorPreview.current, change);
+      brushCursorNode.current?.setAttrs(change);
+    }, []);
+    const attachBrushCursor = useCallback((node: Konva.Group | null) => {
+      brushCursorNode.current = node;
+      node?.setAttrs(cursorPreview.current);
+    }, []);
     const [straightenLine, setStraightenLine] = useState<any>(null);
     const isStraightening = useRef(false);
 
@@ -1803,6 +1818,7 @@ const ImageCanvas = memo(
         feather: (brushSettings?.feather ?? 0) / 100,
         flow: strokeFlow,
         density: strokeDensity,
+        buildUp: true,
         ...(isSmartStroke && { smart: true }),
       }),
       [brushImageSpaceSize, brushSettings?.feather, strokeFlow, strokeDensity, isSmartStroke],
@@ -1922,6 +1938,7 @@ const ImageCanvas = memo(
         isStrokeOverrideActive.current = true;
         setEditor((state) => ({
           isSliderDragging: true,
+          isMaskBrushPainting: true,
           previewOverride: {
             ...state.adjustments,
             masks: state.adjustments.masks.map((c: MaskContainer) => (c.id === maskContainer.id ? maskContainer : c)),
@@ -1949,7 +1966,7 @@ const ImageCanvas = memo(
       setIsBrushStrokeActive(false);
       if (isStrokeOverrideActive.current) {
         isStrokeOverrideActive.current = false;
-        setEditor({ isSliderDragging: false, previewOverride: null });
+        setEditor({ isSliderDragging: false, isMaskBrushPainting: false, previewOverride: null });
       }
     }, [setEditor]);
 
@@ -2463,11 +2480,7 @@ const ImageCanvas = memo(
         }
 
         if (isToolActive) {
-          if (pos) {
-            setCursorPreview({ x: pos.x, y: pos.y, visible: true });
-          } else {
-            setCursorPreview((p: CursorPreview) => ({ ...p, visible: false }));
-          }
+          updateCursorPreview(pos ? { x: pos.x, y: pos.y, visible: true } : { visible: false });
         }
 
         if (!isDrawing.current || !isToolActive) {
@@ -2640,6 +2653,7 @@ const ImageCanvas = memo(
         smartStrokeParameters,
         scheduleStrokePreview,
         getCanvasPointer,
+        updateCursorPreview,
       ],
     );
 
@@ -2807,13 +2821,13 @@ const ImageCanvas = memo(
 
     const handleMouseEnter = useCallback(() => {
       if (isToolActive) {
-        setCursorPreview((p: CursorPreview) => ({ ...p, visible: true }));
+        updateCursorPreview({ visible: true });
       }
-    }, [isToolActive]);
+    }, [isToolActive, updateCursorPreview]);
 
     const handleMouseLeave = useCallback(() => {
-      setCursorPreview((p: CursorPreview) => ({ ...p, visible: false }));
-    }, []);
+      updateCursorPreview({ visible: false });
+    }, [updateCursorPreview]);
 
     useEffect(() => {
       if (!isToolActive) return;
@@ -3405,35 +3419,6 @@ const ImageCanvas = memo(
                             listening={false}
                           />
                         )}
-                        {isBrushActive && !isTargetedAdjustmentActive && cursorPreview.visible && (
-                          <Group x={cursorPreview.x} y={cursorPreview.y} listening={false}>
-                            {!isPickingCleanupSource && (
-                              <Circle
-                                {...(brushCursorPreview.colorStops
-                                  ? {
-                                      fillRadialGradientColorStops: brushCursorPreview.colorStops,
-                                      fillRadialGradientEndPoint: { x: 0, y: 0 },
-                                      fillRadialGradientEndRadius: brushCursorPreview.radius,
-                                      fillRadialGradientStartPoint: { x: 0, y: 0 },
-                                      fillRadialGradientStartRadius: 0,
-                                    }
-                                  : { fill: brushCursorPreview.fill })}
-                                perfectDrawEnabled={false}
-                                radius={brushCursorPreview.radius}
-                              />
-                            )}
-                            {/* The brush's size: a white line on a dark one, so it shows on every photo. */}
-                            {BRUSH_OUTLINE_STROKES.map(({ stroke, width }) => (
-                              <Circle
-                                key={stroke}
-                                perfectDrawEnabled={false}
-                                radius={brushCursorPreview.radius}
-                                stroke={stroke}
-                                strokeWidth={width / effectiveZoomScale}
-                              />
-                            ))}
-                          </Group>
-                        )}
                         {showRelightLights &&
                           (adjustments.relightLights || []).map((light: RelightLight) => (
                             <RelightLightShape
@@ -3468,6 +3453,42 @@ const ImageCanvas = memo(
                       </Group>
                     </Group>
                   </Layer>
+                  {isBrushActive && !isTargetedAdjustmentActive && (
+                    // Its own layer, so moving the cursor redraws nothing else.
+                    <Layer listening={false}>
+                      <Group scaleX={maxSafeScale} scaleY={maxSafeScale}>
+                        <Group x={groupOffsetX} y={groupOffsetY}>
+                          <Group ref={attachBrushCursor}>
+                            {!isPickingCleanupSource && (
+                              <Circle
+                                {...(brushCursorPreview.colorStops
+                                  ? {
+                                      fillRadialGradientColorStops: brushCursorPreview.colorStops,
+                                      fillRadialGradientEndPoint: { x: 0, y: 0 },
+                                      fillRadialGradientEndRadius: brushCursorPreview.radius,
+                                      fillRadialGradientStartPoint: { x: 0, y: 0 },
+                                      fillRadialGradientStartRadius: 0,
+                                    }
+                                  : { fill: brushCursorPreview.fill })}
+                                perfectDrawEnabled={false}
+                                radius={brushCursorPreview.radius}
+                              />
+                            )}
+                            {/* The brush's size: a white line on a dark one, so it shows on every photo. */}
+                            {BRUSH_OUTLINE_STROKES.map(({ stroke, width }) => (
+                              <Circle
+                                key={stroke}
+                                perfectDrawEnabled={false}
+                                radius={brushCursorPreview.radius}
+                                stroke={stroke}
+                                strokeWidth={width / effectiveZoomScale}
+                              />
+                            ))}
+                          </Group>
+                        </Group>
+                      </Group>
+                    </Layer>
+                  )}
                 </Stage>
               </ErrorBoundary>
             </div>

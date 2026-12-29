@@ -5,6 +5,28 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.53.3-dev-smart-brush — 2026-12-29
+
+### Masks
+
+- Going back over an area without letting go of the brush now builds the
+  mask up, as separate strokes do, up to Density. A large soft brush no
+  longer leaves pale bands between its passes.
+- One pass through an area still covers as much as Flow says. At a high
+  Flow a soft brush covers more around its middle than before.
+- This applies to every brush in Masks and AI, with the eraser, and to
+  Smart Brush. Strokes painted before keep their look. Older versions of
+  ThisIsRAW show new strokes a little thinner.
+
+## 2.53.2-dev-smart-brush — 2026-12-29
+
+### Masks
+
+- Painting a mask follows the pointer more closely, and so does the brush
+  circle. While you paint, the photo and the red overlay are drawn a
+  little softer, as when you drag a mask's shape; they are sharp again
+  when you let go.
+
 ## 2.53.1-dev-smart-brush — 2026-12-29
 
 ### Masks

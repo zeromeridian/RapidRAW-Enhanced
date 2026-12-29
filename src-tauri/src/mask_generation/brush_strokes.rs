@@ -58,15 +58,135 @@ impl Segment {
     }
 }
 
+/// Distance between a building stroke's samples, as a part of the radius, and at least in pixels.
+const SAMPLE_SPACING: f32 = 0.125;
+const MIN_SAMPLE_SPACING: f32 = 0.5;
+/// Entries of `BuildUp::strength`.
+const STRENGTH_STEPS: usize = 2048;
+/// The most one place of the brush covers, so that its logarithm stays finite; full in 8 bits.
+const MAX_COVER: f32 = 1.0 - 1.0 / 512.0;
+
+/// A short piece of a stroke's path, as its middle and its length in radii.
+struct Sample {
+    at: Segment,
+    length: f32,
+}
+
+/// How a stroke builds up where its path comes back (`BrushLine::build_up`), as an airbrush does:
+/// every piece of the path leaves a part of what it finds uncovered, more the longer the piece and
+/// the nearer it is. One straight pass covers `flow` under its middle, a second one as much of
+/// the rest. It depends on the path alone, not on the points it was recorded with or the render's
+/// size.
+struct BuildUp {
+    flow: f32,
+    samples: Vec<Sample>,
+    /// The cover per radius of path, as `-ln(uncovered)`, by the squared distance in radii.
+    strength: Vec<f32>,
+}
+
+impl BuildUp {
+    fn new(points: &[(f32, f32)], radius: f32, feather: f32, flow: f32) -> Self {
+        let absorbed = |distance: f32| {
+            let fade = ((distance - (1.0 - feather)) / feather.max(1e-4)).clamp(0.0, 1.0);
+            -(1.0 - (flow * (1.0 - smoothstep(fade))).min(MAX_COVER)).ln()
+        };
+        // What a straight pass through the middle gathers, to be `flow`.
+        let steps = STRENGTH_STEPS as f32;
+        let gathered = (0..STRENGTH_STEPS)
+            .map(|i| absorbed((i as f32 + 0.5) / steps))
+            .sum::<f32>()
+            * 2.0
+            / steps;
+        let to_flow = absorbed(0.0) / gathered;
+        Self {
+            flow,
+            samples: path_samples(points, radius),
+            strength: (0..STRENGTH_STEPS)
+                .map(|i| absorbed(((i as f32 + 0.5) / steps).sqrt()) * to_flow)
+                .collect(),
+        }
+    }
+
+    /// Raises `drawn`, the stroke in `tile` without Flow, to what it builds up to with it.
+    fn build(
+        &self,
+        tile: Tile,
+        samples: &[(&Sample, [std::ops::Range<u32>; 2])],
+        radius: f32,
+        drawn: &mut GrayImage,
+    ) {
+        let width = tile.width as usize;
+        let to_steps = STRENGTH_STEPS as f32 / (radius * radius);
+        let mut absorbed = vec![0.0_f32; width * tile.height as usize];
+        for (sample, [columns, rows]) in samples {
+            let x = sample.at.start.0 - tile.x as f32;
+            let y = sample.at.start.1 - tile.y as f32;
+            for j in rows.clone() {
+                let off_y = j as f32 - y;
+                let row = &mut absorbed[j as usize * width..][..width];
+                for i in columns.clone() {
+                    let off_x = i as f32 - x;
+                    let step = ((off_x * off_x + off_y * off_y) * to_steps) as usize;
+                    if let Some(strength) = self.strength.get(step) {
+                        row[i as usize] += strength * sample.length;
+                    }
+                }
+            }
+        }
+        for (value, absorbed) in drawn.iter_mut().zip(absorbed) {
+            let once = f32::from(*value) / 255.0 * self.flow;
+            *value = (once.max(1.0 - (-absorbed).exp()) * 255.0).round() as u8;
+        }
+    }
+}
+
+/// The line through `points` (render pixels) in pieces of about `SAMPLE_SPACING` radii. A stroke
+/// that grows keeps all but its last piece.
+fn path_samples(points: &[(f32, f32)], radius: f32) -> Vec<Sample> {
+    let spacing = f64::from((radius * SAMPLE_SPACING).max(MIN_SAMPLE_SPACING));
+    let sample = |start: (f32, f32), length: f64| Sample {
+        at: Segment {
+            start,
+            delta: (0.0, 0.0),
+        },
+        length: (length / f64::from(radius)) as f32,
+    };
+    let mut samples = Vec::new();
+    let mut travelled = 0.0_f64;
+    let mut middle = spacing / 2.0;
+    for pair in points.windows(2) {
+        let (dx, dy) = (pair[1].0 - pair[0].0, pair[1].1 - pair[0].1);
+        let length = f64::from(dx).hypot(f64::from(dy));
+        while middle < travelled + length {
+            let along = ((middle - travelled) / length) as f32;
+            samples.push(sample(
+                (pair[0].0 + dx * along, pair[0].1 + dy * along),
+                spacing,
+            ));
+            middle += spacing;
+        }
+        travelled += length;
+    }
+    // The last piece ends where the path does.
+    let rest = travelled - (middle - spacing / 2.0);
+    match samples.last_mut() {
+        Some(last) => last.length += (rest / f64::from(radius)) as f32,
+        None => samples.extend(points.last().map(|&end| sample(end, travelled))),
+    }
+    samples
+}
+
 /// What `line` covers in a render of `size`, as its tiles that are not empty. `radius` is the
-/// brush's in the render, which `scale` and `crop_offset` place on the photo. `smart` limits a
-/// smart stroke to what looks like the photo under it.
+/// brush's in the render, which `scale` and `crop_offset` place on the photo. `build_up` is the
+/// Flow of a stroke that builds up, which its tiles then contain. `smart` limits a smart stroke to
+/// what looks like the photo under it.
 pub(super) fn stroke_tiles(
     line: &BrushLine,
     size: (u32, u32),
     radius: f32,
     scale: f32,
     crop_offset: (f32, f32),
+    build_up: Option<f32>,
     smart: Option<&SmartStroke>,
 ) -> Vec<(Tile, Arc<GrayImage>)> {
     if line.points.is_empty() || radius <= 0.0 {
@@ -102,6 +222,9 @@ pub(super) fn stroke_tiles(
         .flat_map(|y| (0..size.0).step_by(TILE_SIZE as usize).map(move |x| (x, y)))
         .collect();
     let feather = line.feather.clamp(0.0, 1.0);
+    let build_up = build_up
+        .filter(|flow| *flow > 0.0)
+        .map(|flow| BuildUp::new(&points, radius, feather, flow));
     origins
         .into_par_iter()
         .filter_map(|(x, y)| {
@@ -125,6 +248,18 @@ pub(super) fn stroke_tiles(
             if near.is_empty() {
                 return None;
             }
+            let build_up = build_up.as_ref().map(|build_up| {
+                build_up.flow.to_bits().hash(&mut hasher);
+                let mut near = Vec::new();
+                for sample in &build_up.samples {
+                    if let Some(reach) = sample.at.reach(tile, radius) {
+                        sample.at.hash(&mut hasher);
+                        sample.length.to_bits().hash(&mut hasher);
+                        near.push((sample, reach));
+                    }
+                }
+                (build_up, near)
+            });
             let area = match smart {
                 Some(stroke) => {
                     let area = stroke.area(tile)?;
@@ -139,6 +274,9 @@ pub(super) fn stroke_tiles(
                 return Some((tile, drawn));
             }
             let mut drawn = draw_tile(tile, &near, radius, feather);
+            if let Some((build_up, samples)) = &build_up {
+                build_up.build(tile, samples, radius, &mut drawn);
+            }
             if let Some((stroke, area)) = area {
                 stroke.keep_similar(&area, tile, &mut drawn);
             }
@@ -313,6 +451,119 @@ mod tests {
                 "{count} points"
             );
         }
+    }
+
+    /// A stroke of `points` with a brush of 100 that builds up or not, in a render at `scale`.
+    fn soft(
+        points: &[(f64, f64)],
+        (feather, flow): (f32, f32),
+        build_up: bool,
+        scale: f32,
+    ) -> GrayImage {
+        let mut line = line(points, "brush");
+        line["brushSize"] = json!(100.0);
+        line["feather"] = json!(feather);
+        line["flow"] = json!(flow);
+        line["buildUp"] = json!(build_up);
+        generate_brush_bitmap(
+            &json!({ "lines": [line] }),
+            (600.0 * scale) as u32,
+            (400.0 * scale) as u32,
+            scale,
+            (0.0, 0.0),
+            BRUSH_DEFAULT_FLOW,
+            None,
+        )
+    }
+
+    /// Left and right in one stroke, each pass `gap` below the last.
+    fn sweep(passes: usize, gap: f64) -> Vec<(f64, f64)> {
+        (0..passes)
+            .flat_map(|pass| {
+                let y = 120.0 + pass as f64 * gap;
+                let ends = if pass % 2 == 0 {
+                    [80.0, 520.0]
+                } else {
+                    [520.0, 80.0]
+                };
+                ends.map(|x| (x, y))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn one_pass_covers_flow_under_its_middle_and_each_further_pass_as_much_of_the_rest() {
+        for feather in [0.0, 0.5, 1.0] {
+            for flow in [10.0, 40.0, 90.0, 100.0] {
+                for passes in [1, 2, 3] {
+                    let drawn = soft(&sweep(passes, 0.0), (feather, flow), true, 1.0);
+                    let expected =
+                        255.0 * (1.0 - (1.0 - f64::from(flow) / 100.0).powi(passes as i32));
+                    let value = f64::from(drawn.get_pixel(300, 120)[0]);
+                    assert!(
+                        (value - expected).abs() <= 3.0,
+                        "feather {feather}, flow {flow}, {passes} passes: {value} for {expected}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_soft_sweep_leaves_no_pale_bands() {
+        // Passes one radius apart; between them the brush covers half.
+        let points = sweep(4, 50.0);
+        let before = soft(&points, (1.0, 100.0), false, 1.0);
+        let now = soft(&points, (1.0, 100.0), true, 1.0);
+        for y in [145, 195, 245] {
+            assert!((120..=135).contains(&before.get_pixel(300, y)[0]));
+            let value = now.get_pixel(300, y)[0];
+            assert!(value > 230, "{value} at {y}");
+        }
+        assert!(now.iter().zip(before.iter()).all(|(now, old)| now >= old));
+        // The brush's outline stays where it was.
+        assert!(
+            now.iter()
+                .zip(before.iter())
+                .all(|(now, old)| *now == 0 || *old > 0 || *now < 8)
+        );
+    }
+
+    #[test]
+    fn building_up_depends_on_the_path_alone() {
+        let coarse = sweep(3, 30.0);
+        let fine: Vec<(f64, f64)> = coarse
+            .windows(2)
+            .flat_map(|pair| {
+                (0..90).map(|i| {
+                    let t = f64::from(i) / 90.0;
+                    (
+                        pair[0].0 + (pair[1].0 - pair[0].0) * t,
+                        pair[0].1 + (pair[1].1 - pair[0].1) * t,
+                    )
+                })
+            })
+            .chain(coarse.last().copied())
+            .collect();
+        for settings in [(1.0, 100.0), (0.5, 30.0)] {
+            let drawn = soft(&coarse, settings, true, 1.0);
+            assert!(largest_difference(&drawn, &soft(&fine, settings, true, 1.0)) <= 3);
+            // An export at twice the preview's size covers the same.
+            let double = soft(&coarse, settings, true, 2.0);
+            let largest = drawn
+                .enumerate_pixels()
+                .map(|(x, y, value)| value[0].abs_diff(double.get_pixel(x * 2, y * 2)[0]))
+                .max();
+            assert!(largest <= Some(3), "{largest:?}");
+        }
+        // A click covers what it did.
+        let click = [(300.0, 200.0)];
+        assert!(
+            largest_difference(
+                &soft(&click, (0.5, 30.0), true, 1.0),
+                &soft(&click, (0.5, 30.0), false, 1.0)
+            ) <= 1
+        );
     }
 
     #[test]

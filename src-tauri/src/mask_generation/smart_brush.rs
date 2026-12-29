@@ -347,6 +347,7 @@ impl<'a> SmartBrush<'a> {
             brush: self,
             radius,
             feather: line.feather.clamp(0.0, 1.0),
+            build_up: line.build_up,
             centers,
         }
     }
@@ -391,6 +392,8 @@ pub(super) struct SmartStroke<'a> {
     brush: &'a SmartBrush<'a>,
     radius: f32,
     feather: f32,
+    /// `BrushLine::build_up`.
+    build_up: bool,
     centers: Vec<(f32, f32)>,
 }
 
@@ -437,13 +440,16 @@ impl SmartStroke<'_> {
         let (width, height) = brush.size;
         hash_placement(hasher, width, height, brush.scale, brush.crop_offset);
         self.radius.to_bits().hash(hasher);
+        self.build_up.hash(hasher);
         for (x, y) in &area.centers {
             x.to_bits().hash(hasher);
             y.to_bits().hash(hasher);
         }
     }
 
-    /// Lowers `layer`, the plain stroke in `tile`, to what looks like the photo under the brush.
+    /// Lowers `layer`, the plain stroke in `tile`, to what looks like the photo under the brush. A
+    /// stroke that builds up has more in `layer` than the brush covers at once, so there the
+    /// selection says which part of the brush's cover looks alike, and that part of `layer` stays.
     pub(super) fn keep_similar(&self, area: &SmartArea, tile: Tile, layer: &mut GrayImage) {
         let brush = self.brush;
         let analysis = brush.analysis.as_ref();
@@ -477,6 +483,7 @@ impl SmartStroke<'_> {
                 let start = (top + j) * analysis.width + left;
                 let features = &analysis.features[start..start + region_w];
                 let mut covered = vec![0.0_f32; region_w];
+                let mut brushed = vec![0.0_f32; region_w];
                 for dab in &dabs {
                     let dy = j as f32 - dab.y;
                     if dy.abs() > radius {
@@ -491,6 +498,7 @@ impl SmartStroke<'_> {
                             - smoothstep(
                                 ((distance - inner_radius) / feather_range).clamp(0.0, 1.0),
                             );
+                        brushed[i] = brushed[i].max(falloff);
                         if falloff <= covered[i] {
                             continue;
                         }
@@ -503,8 +511,13 @@ impl SmartStroke<'_> {
                         covered[i] = covered[i].max(falloff * likeness);
                     }
                 }
-                for (value, covered) in row.iter_mut().zip(covered) {
-                    *value = (covered * 255.0).round() as u8;
+                for ((value, covered), brushed) in row.iter_mut().zip(covered).zip(brushed) {
+                    let selected = if self.build_up && brushed > 0.0 {
+                        covered / brushed
+                    } else {
+                        covered
+                    };
+                    *value = (selected * 255.0).round() as u8;
                 }
             });
 
@@ -552,7 +565,12 @@ impl SmartStroke<'_> {
             let [r, g, b, offset] = coefficients_at(ax - left as f32, ay - top as f32);
             let color = brush.mean_color(&to_source, (x, y), taps);
             let refined = r * color[0] + g * color[1] + b * color[2] + offset;
-            value[0] = value[0].min((refined.clamp(0.0, 1.0) * 255.0).round() as u8);
+            let refined = refined.clamp(0.0, 1.0);
+            value[0] = if self.build_up {
+                (f32::from(value[0]) * refined).round() as u8
+            } else {
+                value[0].min((refined * 255.0).round() as u8)
+            };
         }
     }
 }
@@ -646,6 +664,33 @@ mod tests {
                 .all(|(s, p)| s[0] <= p[0]),
             "never more than the plain stroke"
         );
+    }
+
+    #[test]
+    fn a_smart_stroke_that_builds_up_still_stops_at_the_edge() {
+        // Up and down on the blue side with a soft brush at a low Flow, in one stroke.
+        let photo = MaskPhoto::full(Arc::new(two_colours()));
+        let draw = |smart: bool, passes: usize| {
+            let points: Vec<Value> = (0..=passes)
+                .map(|p| json!({ "x": 100.0, "y": if p % 2 == 0 { 20.0 } else { 140.0 } }))
+                .collect();
+            let params = json!({ "lines": [{ "tool": "brush", "brushSize": 80.0, "feather": 1.0,
+                "flow": 40.0, "smart": smart, "buildUp": true, "points": points }] });
+            draw_at(&params, Some(&photo), 1.0)
+        };
+        let (plain, smart, once) = (draw(false, 6), draw(true, 6), draw(true, 1));
+        for x in [85, 100, 112] {
+            assert!(
+                smart.get_pixel(x, 80)[0] > once.get_pixel(x, 80)[0] + 40,
+                "{x}"
+            );
+            assert!(
+                smart.get_pixel(x, 80)[0].abs_diff(plain.get_pixel(x, 80)[0]) < 15,
+                "{x}"
+            );
+        }
+        assert!(plain.get_pixel(125, 80)[0] > 60);
+        assert!(smart.get_pixel(125, 80)[0] < 10, "crosses the edge");
     }
 
     #[test]
@@ -830,7 +875,7 @@ mod tests {
                     })
                     .collect();
                 let params = json!({ "lines": [{ "tool": "brush", "brushSize": brush_size,
-                    "feather": 0.5, "smart": smart, "points": points }] });
+                    "feather": 0.5, "smart": smart, "buildUp": true, "points": points }] });
                 let start = std::time::Instant::now();
                 generate_brush_bitmap(
                     &params,

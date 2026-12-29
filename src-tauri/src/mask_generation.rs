@@ -481,6 +481,10 @@ struct BrushLine {
     /// Paints only what looks like the photo under the brush (`smart_brush`, Plan item 176).
     #[serde(default)]
     smart: bool,
+    /// Builds up where the stroke comes back over itself, as separate strokes do. Strokes painted
+    /// before `2.53.3` do not, and keep their look.
+    #[serde(default)]
+    build_up: bool,
 }
 
 fn default_brush_feather() -> f32 {
@@ -882,8 +886,15 @@ fn generate_brush_bitmap(
             radius,
             scale,
             crop_offset,
+            line.build_up.then_some(flow),
             smart.as_ref(),
         );
+        // The tiles of a stroke that builds up have its Flow in them.
+        let flow = if line.build_up && flow > 0.0 {
+            1.0
+        } else {
+            flow
+        };
         paint_tiles(mask, &tiles, |current, coverage| {
             let (current, coverage) = (current as f32 / 255.0, coverage as f32 / 255.0);
             let blended = brush_stroke_value(current, coverage, flow, density, is_eraser);
