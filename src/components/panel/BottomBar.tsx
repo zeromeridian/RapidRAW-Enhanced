@@ -489,17 +489,7 @@ export default function BottomBar({
 
   const openPanorama = () => openMergeModal('panorama', productivityPaths);
 
-  const openHdr = () =>
-    setUI({
-      hdrModalState: {
-        error: null,
-        finalImageBase64: null,
-        isOpen: true,
-        isProcessing: false,
-        progressMessage: null,
-        stitchingSourcePaths: productivityPaths,
-      },
-    });
+  const openHdr = () => openMergeModal('hdr', productivityPaths);
 
   const refreshAfterDuplicate = async () => {
     const { activeAlbumId } = useLibraryStore.getState();

@@ -2,12 +2,15 @@
 //! merge kind. Ported a kind per step; `fork_compat` maps what it takes from upstream modules
 //! the fork does not have.
 
+pub mod align;
 pub mod blending;
 pub mod dng;
 pub mod features;
+pub mod flow;
 pub mod fork_compat;
 #[cfg(test)]
 mod fork_tests;
+pub mod hdr;
 pub mod homography;
 pub mod matching;
 pub mod output;
@@ -17,6 +20,8 @@ pub mod source;
 
 use crate::app_settings::{AppSettings, load_settings};
 use crate::app_state::AppState;
+use crate::gpu_processing::get_or_init_gpu_context;
+use crate::image_processing::GpuContext;
 use crate::memory_budget::MemoryBudget;
 use output::{MergeOutput, MergePreview, save_output};
 use serde::Deserialize;
@@ -41,6 +46,7 @@ pub trait MergeSession: Send {
 #[serde(rename_all = "camelCase")]
 pub enum MergeKind {
     Panorama,
+    Hdr,
 }
 
 pub const CANCELLED: &str = "The merge was cancelled.";
@@ -50,6 +56,9 @@ pub struct MergeContext<'a> {
     pub memory_budget: &'a Arc<MemoryBudget>,
     pub progress: &'a (dyn Fn(String) + Sync),
     pub cancelled: &'a (dyn Fn() -> bool + Sync),
+    /// The app's GPU, for HDR's optical flow; `None` when it failed to start (fork: upstream
+    /// fetches a global context).
+    pub gpu: Option<&'a GpuContext>,
 }
 
 impl MergeContext<'_> {
@@ -77,14 +86,25 @@ fn preview_dimension(preview_size: usize) -> usize {
     preview_size.clamp(PREVIEW_SIZE_RANGE.0, PREVIEW_SIZE_RANGE.1)
 }
 
+/// `preview_dimension` sizes the previews of kinds that make theirs while building (HDR); the
+/// panorama renders each at the size `preview` asks.
 fn build_session(
     kind: MergeKind,
     paths: &[String],
     context: &MergeContext,
+    preview_dimension: usize,
 ) -> Result<Box<dyn MergeSession>, String> {
     Ok(match kind {
         MergeKind::Panorama => Box::new(panorama::build_session(paths, context)?),
+        MergeKind::Hdr => Box::new(hdr::build_session(paths, context, preview_dimension)?),
     })
+}
+
+/// The app's GPU context, started if it has not been; `None` (logged) when it fails.
+fn gpu_context(state: &tauri::State<AppState>, app_handle: &AppHandle) -> Option<GpuContext> {
+    get_or_init_gpu_context(state, app_handle)
+        .map_err(|e| log::warn!("merge: no GPU: {}", e))
+        .ok()
 }
 
 #[tauri::command]
@@ -104,6 +124,7 @@ pub async fn start_merge(
     let slot = state.merge_session.clone();
     let current_generation = state.merge_generation.clone();
     let memory_budget = state.memory_budget.clone();
+    let gpu = gpu_context(&state, &app_handle);
     let paths = source_paths(&paths);
 
     tokio::task::spawn_blocking(move || {
@@ -117,11 +138,13 @@ pub async fn start_merge(
             memory_budget: &memory_budget,
             progress: &progress,
             cancelled: &cancelled,
+            gpu: gpu.as_ref(),
         };
         let start = std::time::Instant::now();
-        let mut session = build_session(kind, &paths, &context)?;
+        let dimension = preview_dimension(preview_size);
+        let mut session = build_session(kind, &paths, &context, dimension)?;
         context.report("Creating preview...");
-        let preview = session.preview(&settings, preview_dimension(preview_size))?;
+        let preview = session.preview(&settings, dimension)?;
         log::info!(
             "{:?} merge of {} images took {:.2?}",
             kind,
@@ -170,6 +193,7 @@ pub async fn save_merge(
     let mut session = slot.lock().unwrap().take().ok_or_else(|| {
         "No merged image found in memory to save. It might have already been saved.".to_string()
     })?;
+    let gpu = gpu_context(&state, &app_handle);
 
     tokio::task::spawn_blocking(move || {
         let app_settings = load_settings(app_handle.clone()).unwrap_or_default();
@@ -182,6 +206,7 @@ pub async fn save_merge(
             memory_budget: &memory_budget,
             progress: &progress,
             cancelled: &cancelled,
+            gpu: gpu.as_ref(),
         };
         let start = std::time::Instant::now();
         match session.render(&settings, &context) {

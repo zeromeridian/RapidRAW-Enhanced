@@ -349,7 +349,6 @@ pub struct AppState {
     pub duplicate_task_token: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     /// Bumped by every Import source listing; older listings stop (`photo_import::scan_import_source`).
     pub import_scan_generation: AtomicUsize,
-    pub hdr_result: Arc<Mutex<Option<DynamicImage>>>,
     /// The open Photo Merge dialog's session (`merge::start_merge`), replaced by the next.
     pub merge_session: Arc<Mutex<Option<Box<dyn crate::merge::MergeSession>>>>,
     /// Bumped by every merge start and discard; a running merge whose number is stale stops.

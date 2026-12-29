@@ -1574,19 +1574,14 @@
     "hdr": {
       "cancel": "Abbrechen",
       "close": "Schließen",
-      "description": "Kombinieren Sie Ihre Belichtungsreihen zu einem einzigen High Dynamic Range Bild.",
       "descriptionWithCount": "Kombinieren Sie {{count}} Belichtungen zu einem einzigen High Dynamic Range Bild.",
       "descriptionWithCount_one": "Kombinieren Sie {{count}} Belichtung zu einem einzigen High Dynamic Range Bild.",
       "descriptionWithCount_other": "Kombinieren Sie {{count}} Belichtungen zu einem einzigen High Dynamic Range Bild.",
       "failed": "HDR-Zusammenfügung fehlgeschlagen",
       "initializing": "Wird initialisiert...",
       "merging": "HDR wird zusammengefügt",
-      "openInEditor": "Im Editor öffnen",
-      "retry": "Wiederholen",
       "save": "Speichern",
-      "savedSuccess": "HDR erfolgreich gespeichert!",
       "speedNotice": "Dies kann je nach Anzahl und Größe Ihrer Belichtungen einige Minuten dauern.",
-      "start": "Start",
       "title": "Zu HDR zusammenfügen"
     },
     "importSettings": {
@@ -1709,12 +1704,10 @@
       "descCount": "Kombinieren Sie {{count}} überlappende Bilder zu einem nahtlosen Panorama.",
       "descCount_one": "Kombinieren Sie {{count}} überlappendes Bild zu einem nahtlosen Panorama.",
       "descCount_other": "Kombinieren Sie {{count}} überlappende Bilder zu einem nahtlosen Panorama.",
-      "descGeneric": "Kombinieren Sie Ihre überlappenden Bilder zu einem nahtlosen Panorama.",
       "failed": "Panorama fehlgeschlagen",
       "initializing": "Wird initialisiert...",
       "save": "Speichern",
       "speedNotice": "Dies kann je nach Anzahl und Größe der Bilder einige Minuten dauern.",
-      "start": "Start",
       "stitchingProgress": "Panorama wird zusammengefügt",
       "title": "Panorama zusammenfügen"
     },

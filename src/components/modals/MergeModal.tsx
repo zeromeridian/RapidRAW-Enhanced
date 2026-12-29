@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   Cylinder,
   Globe,
+  Images,
   Loader2,
   Save,
   Square,
@@ -18,7 +19,7 @@ import Slider from '../ui/Slider';
 import Switch from '../ui/Switch';
 import Text from '../ui/Text';
 import { TextColors, TextVariants } from '../../types/typography';
-import { MergeSettings, PanoramaProjectionMode } from '../../utils/photoMerge';
+import { MergeKind, MergeSettings, PanoramaProjectionMode, PanoramaSettings } from '../../utils/photoMerge';
 import { MergeModalState } from '../../store/useUIStore';
 
 const SETTINGS_COMMIT_DELAY_MS = 250;
@@ -29,6 +30,37 @@ const PROJECTION_OPTIONS = [
   { id: 'cylindrical', label: 'modals.panorama.projectionCylindrical', icon: Cylinder },
   { id: 'perspective', label: 'modals.panorama.projectionPerspective', icon: Square },
 ] as const;
+
+/**
+ * Each kind's texts, from its own translated section (the fork keeps `modals.panorama` and
+ * `modals.hdr`, where upstream moved the shared buttons to `modals.merge`).
+ */
+const KIND_TEXT = {
+  hdr: {
+    cancel: 'modals.hdr.cancel',
+    close: 'modals.hdr.close',
+    description: 'modals.hdr.descriptionWithCount',
+    failed: 'modals.hdr.failed',
+    icon: Images,
+    initializing: 'modals.hdr.initializing',
+    progress: 'modals.hdr.merging',
+    save: 'modals.hdr.save',
+    speedNotice: 'modals.hdr.speedNotice',
+    title: 'modals.hdr.title',
+  },
+  panorama: {
+    cancel: 'modals.panorama.cancel',
+    close: 'modals.panorama.close',
+    description: 'modals.panorama.descCount',
+    failed: 'modals.panorama.failed',
+    icon: SquaresUnite,
+    initializing: 'modals.panorama.initializing',
+    progress: 'modals.panorama.stitchingProgress',
+    save: 'modals.panorama.save',
+    speedNotice: 'modals.panorama.speedNotice',
+    title: 'modals.panorama.title',
+  },
+} as const satisfies Record<MergeKind, unknown>;
 
 interface MergeModalProps {
   loadingImageUrl: string | null;
@@ -46,7 +78,7 @@ interface MergeModalProps {
  * Photo Merge's dialog (Plan item 108): upstream's `MergeModal` laid out like Lightroom Classic's
  * Merge Preview (owner 2026-12-28): a near full-window dialog, the preview filling the left at the
  * screen's resolution, the options in a column on the right, the merge starting as it opens and
- * the dialog closing once it is saved. Panorama for now.
+ * the dialog closing once it is saved. Panorama and HDR.
  */
 export default function MergeModal({
   loadingImageUrl,
@@ -64,12 +96,14 @@ export default function MergeModal({
     isOpen,
     isProcessing,
     isUpdatingPreview,
+    kind,
     preview,
     progressMessage,
     settings,
     sourcePaths,
   } = state;
-  const count = sourcePaths.length;
+  const text = KIND_TEXT[kind];
+  const ProgressIcon = text.icon;
   const [isMounted, setIsMounted] = useState(false);
   const [show, setShow] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -129,8 +163,8 @@ export default function MergeModal({
     }
   }, [onSettingsChange]);
 
-  const updateSettings = (patch: Partial<MergeSettings>) => {
-    const next = { ...draftSettings, ...patch };
+  const updateSettings = (patch: Partial<PanoramaSettings>) => {
+    const next = { ...draftSettings, ...patch } as MergeSettings;
     setDraftSettings(next);
     pendingSettings.current = next;
     if (commitTimer.current !== null) {
@@ -174,8 +208,8 @@ export default function MergeModal({
   const projectionLabel = (value: PanoramaProjectionMode) =>
     t(PROJECTION_OPTIONS.find((option) => option.id === value)?.label ?? 'modals.panorama.projectionAuto');
 
-  if (!isUpdatingPreview) {
-    const requested = settings.projection;
+  if (kind === 'panorama' && !isUpdatingPreview) {
+    const requested = (settings as PanoramaSettings).projection;
     let note = null;
     if (preview?.projection && requested === 'auto') {
       note = t('modals.panorama.autoProjectionUsed', { projection: projectionLabel(preview.projection) });
@@ -199,12 +233,12 @@ export default function MergeModal({
         transition={{ delay: 0.1, duration: 0.4 }}
         className="relative flex flex-col items-center px-12"
       >
-        <SquaresUnite className="w-10 h-10 text-accent mb-4" />
+        <ProgressIcon className="w-10 h-10 text-accent mb-4" />
         <Text variant={TextVariants.title} className="mb-2 text-center">
-          {t('modals.panorama.stitchingProgress')}
+          {t(text.progress)}
         </Text>
         <Text className="text-center font-mono h-6 flex justify-center items-center">
-          {progressMessage || t('modals.panorama.initializing')}
+          {progressMessage || t(text.initializing)}
         </Text>
         <div className="mt-8 w-64 h-1 bg-surface rounded-full overflow-hidden relative shadow-xs">
           <motion.div
@@ -221,7 +255,7 @@ export default function MergeModal({
           />
         </div>
         <Text variant={TextVariants.small} className="mt-6 text-center max-w-xs opacity-60">
-          {t('modals.panorama.speedNotice')}
+          {t(text.speedNotice)}
         </Text>
       </motion.div>
     </div>
@@ -233,7 +267,7 @@ export default function MergeModal({
         <div className="absolute inset-0 flex flex-col items-center justify-center px-8">
           <XCircle className="w-12 h-12 text-red-500 mb-6" />
           <Text variant={TextVariants.title} className="mb-2 text-center">
-            {t('modals.panorama.failed')}
+            {t(text.failed)}
           </Text>
           <Text className="text-center p-4 rounded-lg bg-bg-primary max-w-md mt-2 leading-relaxed">
             {String(error)}
@@ -246,7 +280,7 @@ export default function MergeModal({
       <>
         <img
           src={preview.base64}
-          alt={t('modals.panorama.title')}
+          alt={t(text.title)}
           className="absolute inset-0 w-full h-full object-contain"
           draggable={false}
         />
@@ -292,47 +326,53 @@ export default function MergeModal({
     );
   };
 
+  const renderPanoramaOptions = (panorama: PanoramaSettings) => (
+    <>
+      <div>
+        <Text variant={TextVariants.heading} className="mb-2">
+          {t('modals.panorama.projection')}
+        </Text>
+        <div className="flex flex-col gap-1" role="radiogroup">
+          {PROJECTION_OPTIONS.map(({ id, label, icon: Icon }) => (
+            <button
+              aria-checked={panorama.projection === id}
+              className={clsx(
+                'flex items-center gap-2 px-3 py-1.5 rounded-md text-sm text-left transition-colors',
+                panorama.projection === id
+                  ? 'bg-accent text-button-text shadow-sm'
+                  : 'bg-bg-primary text-text-secondary hover:bg-card-active hover:text-text-primary',
+              )}
+              key={id}
+              onClick={() => updateSettings({ projection: id })}
+              role="radio"
+            >
+              <Icon size={14} />
+              {t(label)}
+            </button>
+          ))}
+        </div>
+        <Text variant={TextVariants.small} className="mt-2 min-h-8">
+          {projectionNote.current}
+        </Text>
+      </div>
+      <Slider
+        label={t('modals.panorama.boundaryWarp')}
+        min={0}
+        max={100}
+        step={1}
+        defaultValue={0}
+        value={panorama.boundaryWarp}
+        onChange={(e) => updateSettings({ boundaryWarp: Number(e.target.value) })}
+        fillOrigin="min"
+      />
+    </>
+  );
+
   const renderOptions = () => {
     const isLocked = !preview || isProcessing || isSaving || !!error;
     return (
       <div className={clsx('flex flex-col gap-6', isLocked && 'opacity-50 pointer-events-none')}>
-        <div>
-          <Text variant={TextVariants.heading} className="mb-2">
-            {t('modals.panorama.projection')}
-          </Text>
-          <div className="flex flex-col gap-1" role="radiogroup">
-            {PROJECTION_OPTIONS.map(({ id, label, icon: Icon }) => (
-              <button
-                aria-checked={draftSettings.projection === id}
-                className={clsx(
-                  'flex items-center gap-2 px-3 py-1.5 rounded-md text-sm text-left transition-colors',
-                  draftSettings.projection === id
-                    ? 'bg-accent text-button-text shadow-sm'
-                    : 'bg-bg-primary text-text-secondary hover:bg-card-active hover:text-text-primary',
-                )}
-                key={id}
-                onClick={() => updateSettings({ projection: id })}
-                role="radio"
-              >
-                <Icon size={14} />
-                {t(label)}
-              </button>
-            ))}
-          </div>
-          <Text variant={TextVariants.small} className="mt-2 min-h-8">
-            {projectionNote.current}
-          </Text>
-        </div>
-        <Slider
-          label={t('modals.panorama.boundaryWarp')}
-          min={0}
-          max={100}
-          step={1}
-          defaultValue={0}
-          value={draftSettings.boundaryWarp}
-          onChange={(e) => updateSettings({ boundaryWarp: Number(e.target.value) })}
-          fillOrigin="min"
-        />
+        {kind === 'panorama' && renderPanoramaOptions(draftSettings as PanoramaSettings)}
         <div className="space-y-3">
           <Switch
             label={t('modals.merge.autoCrop')}
@@ -340,12 +380,14 @@ export default function MergeModal({
             onChange={(autoCrop) => updateSettings({ autoCrop })}
             tooltip={t('modals.merge.autoCropHint')}
           />
-          <Switch
-            label={t('modals.panorama.exposureCompensation')}
-            checked={draftSettings.exposureCompensation}
-            onChange={(exposureCompensation) => updateSettings({ exposureCompensation })}
-            tooltip={t('modals.panorama.exposureCompensationHint')}
-          />
+          {kind === 'panorama' && (
+            <Switch
+              label={t('modals.panorama.exposureCompensation')}
+              checked={(draftSettings as PanoramaSettings).exposureCompensation}
+              onChange={(exposureCompensation) => updateSettings({ exposureCompensation })}
+              tooltip={t('modals.panorama.exposureCompensationHint')}
+            />
+          )}
           <Switch
             label={t('modals.merge.createStack')}
             checked={createStack}
@@ -363,12 +405,12 @@ export default function MergeModal({
         onClick={handleClose}
         className="px-4 py-2 rounded-md text-text-secondary hover:bg-card-active transition-colors text-sm"
       >
-        {preview || error ? t('modals.panorama.close') : t('modals.panorama.cancel')}
+        {preview || error ? t(text.close) : t(text.cancel)}
       </button>
       {!error && (
         <Button onClick={handleSave} disabled={!preview || isSaving || isProcessing || isUpdatingPreview}>
           {isSaving ? <Loader2 className="animate-spin mr-2" size={16} /> : <Save className="mr-2" size={16} />}
-          {isSaving ? t('modals.merge.saving') : t('modals.panorama.save')}
+          {isSaving ? t('modals.merge.saving') : t(text.save)}
         </Button>
       )}
     </div>
@@ -403,9 +445,9 @@ export default function MergeModal({
           {renderStatus()}
         </div>
         <div className="w-72 shrink-0 flex flex-col">
-          <Text variant={TextVariants.title}>{t('modals.panorama.title')}</Text>
+          <Text variant={TextVariants.title}>{t(text.title)}</Text>
           <Text variant={TextVariants.small} className="mt-1 mb-6 text-text-secondary">
-            {count ? t('modals.panorama.descCount', { count }) : t('modals.panorama.descGeneric')}
+            {t(text.description, { count: sourcePaths.length })}
           </Text>
           <div className="flex-1 min-h-0 overflow-y-auto">{renderOptions()}</div>
           <div className="pt-4 mt-4 border-t border-surface/50">{renderButtons()}</div>

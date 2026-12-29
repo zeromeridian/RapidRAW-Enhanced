@@ -29,7 +29,6 @@ dependencies = [
  "hex",
  "hmac",
  "image",
- "image-hdr",
  "image_hasher",
  "imageproc",
  "imgref",
@@ -3215,19 +3214,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "image-hdr"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f401958e284ad5c7a124aa8cbd83e8072e91f7c04ca48c77e1f55d9b660206d"
-dependencies = [
- "image",
- "kamadak-exif",
- "ndarray",
- "rayon",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "image-webp"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4455,7 +4441,6 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "rawpointer",
- "rayon",
 ]
 
 [[package]]

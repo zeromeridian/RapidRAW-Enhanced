@@ -49,8 +49,6 @@ mod gpu_compute;
 mod gpu_processing;
 mod guided_filter;
 mod guided_perspective;
-mod hdr_alignment;
-mod hdr_deghosting;
 mod heif;
 mod hot_pixels;
 mod identifier_migration;
@@ -83,6 +81,7 @@ mod multi_exposure;
 mod naming;
 mod negative_conversion;
 mod noise_reduction;
+mod optical_flow;
 mod photo_import;
 mod preset_converter;
 mod preset_file;
@@ -125,9 +124,7 @@ use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose};
 use image::codecs::jpeg::JpegEncoder;
-use image::{DynamicImage, GenericImageView, ImageBuffer, ImageFormat, Luma, RgbImage, Rgba};
-use image_hdr::hdr_merge_images;
-use image_hdr::input::HDRInput;
+use image::{DynamicImage, GenericImageView, ImageBuffer, Luma, RgbImage, Rgba};
 use imageproc::drawing::draw_line_segment_mut;
 use imageproc::edges::canny;
 use imageproc::hough::{LineDetectionOptions, detect_lines};
@@ -148,14 +145,12 @@ use crate::cache_utils::{
 use crate::file_management::{parse_virtual_path, read_file_mapped};
 use crate::formats::is_raw_file;
 use crate::gpu_processing::DisplayLayer;
-use crate::hdr_deghosting::{align_hdr_frames, assert_uniform_dimensions, load_hdr_frames};
 use crate::image_loader::{BaseSize, load_and_composite, prepare_base_image};
 use crate::image_processing::{
     Crop, GeometryParams, GpuContext, NoiseReductionFailure, RenderRequest, apply_coarse_rotation,
-    apply_flip, apply_geometry_warp, apply_linear_to_srgb, build_full_source_image,
-    downscale_f32_image, get_adjustments_for_file, get_or_init_gpu_context,
-    process_and_get_dynamic_image, resolve_tonemapper_override,
-    resolve_tonemapper_override_from_handle, warp_image_geometry,
+    apply_flip, apply_geometry_warp, build_full_source_image, downscale_f32_image,
+    get_adjustments_for_file, get_or_init_gpu_context, process_and_get_dynamic_image,
+    resolve_tonemapper_override, resolve_tonemapper_override_from_handle, warp_image_geometry,
 };
 use crate::mask_generation::{
     MaskDefinition, MaskPhotoSource, generate_mask_bitmap, get_cached_or_generate_mask,
@@ -2045,106 +2040,6 @@ async fn save_temp_file(bytes: Vec<u8>) -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn merge_hdr(
-    paths: Vec<String>,
-    app_handle: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-) -> Result<(), String> {
-    if paths.len() < 2 {
-        return Err("Please select at least two images to merge.".to_string());
-    }
-
-    // Virtual copies share the file of their original.
-    let source_paths: Vec<String> = paths
-        .iter()
-        .map(|p| parse_virtual_path(p).0.to_string_lossy().into_owned())
-        .collect();
-
-    let hdr_result_handle = state.hdr_result.clone();
-    let settings = load_settings(app_handle.clone()).unwrap_or_default();
-
-    let mut frames = load_hdr_frames(&source_paths, &app_handle, &settings)?;
-    assert_uniform_dimensions(&frames)?;
-    align_hdr_frames(&mut frames, &app_handle);
-
-    let images: Vec<HDRInput> = frames
-        .iter()
-        .map(|(path, img, exposure, gains)| {
-            HDRInput::with_image(img, *exposure, *gains)
-                .map_err(|e| format!("Failed to prepare HDR input for {}: {}", path, e))
-        })
-        .collect::<Result<Vec<HDRInput>, String>>()?;
-
-    log::info!("Starting HDR merge of {} images", images.len());
-    let mut hdr_merged = hdr_merge_images(&mut images.into()).map_err(|e| e.to_string())?;
-    hdr_merged =
-        image_hdr::stretch::apply_histogram_stretch(&hdr_merged).map_err(|e| e.to_string())?;
-    hdr_merged = apply_linear_to_srgb(hdr_merged);
-    log::info!("HDR merge completed");
-
-    let mut buf = Cursor::new(Vec::new());
-    if let Err(e) = hdr_merged.to_rgb8().write_to(&mut buf, ImageFormat::Png) {
-        return Err(format!("Failed to encode hdr preview: {}", e));
-    }
-
-    let base64_str = general_purpose::STANDARD.encode(buf.get_ref());
-    let final_base64 = format!("data:image/png;base64,{}", base64_str);
-
-    let _ = app_handle.emit("hdr-progress", "Creating preview...");
-
-    *hdr_result_handle.lock().unwrap() = Some(hdr_merged);
-
-    let _ = app_handle.emit(
-        "hdr-complete",
-        serde_json::json!({
-            "base64": final_base64,
-        }),
-    );
-    Ok(())
-}
-
-#[tauri::command]
-async fn save_hdr(
-    first_path_str: String,
-    state: tauri::State<'_, AppState>,
-) -> Result<String, String> {
-    let hdr_image = state.hdr_result.lock().unwrap().take().ok_or_else(|| {
-        "No hdr image found in memory to save. It might have already been saved.".to_string()
-    })?;
-
-    let (first_path, _) = parse_virtual_path(&first_path_str);
-    let parent_dir = first_path
-        .parent()
-        .ok_or_else(|| "Could not determine parent directory of the first image.".to_string())?;
-    let stem = first_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("hdr");
-
-    let (extension, image_to_save): (&str, DynamicImage) = if hdr_image.color().has_alpha() {
-        ("png", DynamicImage::ImageRgba8(hdr_image.to_rgba8()))
-    } else if hdr_image.as_rgb32f().is_some() {
-        ("tiff", hdr_image)
-    } else {
-        ("png", DynamicImage::ImageRgb8(hdr_image.to_rgb8()))
-    };
-
-    let output_path =
-        crate::file_management::unique_output_path(parent_dir, &format!("{}_Hdr", stem), extension);
-
-    let (real_path, _) = crate::file_management::parse_virtual_path(&first_path_str);
-    crate::exif_processing::save_converted_image(
-        &image_to_save,
-        &output_path,
-        &real_path.to_string_lossy(),
-    )
-    .map_err(|e| format!("Failed to save hdr image: {}", e))?;
-    let _ = crate::exif_processing::write_exif_sidecar(&real_path.to_string_lossy(), &output_path);
-
-    Ok(output_path.to_string_lossy().to_string())
-}
-
-#[tauri::command]
 async fn save_collage(base64_data: String, first_path_str: String) -> Result<String, String> {
     let data_url_prefix = "data:image/png;base64,";
     if !base64_data.starts_with(data_url_prefix) {
@@ -3016,7 +2911,6 @@ pub fn run() {
             import_task_token: Arc::new(Mutex::new(None)),
             duplicate_task_token: Arc::new(Mutex::new(None)),
             import_scan_generation: AtomicUsize::new(0),
-            hdr_result: Arc::new(Mutex::new(None)),
             merge_session: Arc::new(Mutex::new(None)),
             merge_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             memory_budget: crate::memory_budget::MemoryBudget::from_total_ram(0.6),
@@ -3064,8 +2958,6 @@ pub fn run() {
             get_log_file_path,
             frontend_log,
             save_collage,
-            merge_hdr,
-            save_hdr,
             lut_processing::load_and_parse_lut,
             lut_processing::list_luts,
             lut_processing::import_luts,

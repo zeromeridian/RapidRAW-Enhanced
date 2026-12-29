@@ -1,5 +1,6 @@
 use crate::merge::fork_compat::{luminance, srgb_transfer};
 use rayon::prelude::*;
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Interpolation {
@@ -503,6 +504,102 @@ impl Rect {
     pub fn contains(&self, x: usize, y: usize) -> bool {
         x >= self.x && y >= self.y && x < self.right() && y < self.bottom()
     }
+
+    pub fn full(width: usize, height: usize) -> Rect {
+        Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        }
+    }
+
+    pub fn scaled_inward(&self, from: (usize, usize), to: (usize, usize)) -> Rect {
+        if *self == Rect::full(from.0, from.1) {
+            return Rect::full(to.0, to.1);
+        }
+        let sx = to.0 as f64 / from.0 as f64;
+        let sy = to.1 as f64 / from.1 as f64;
+        let x0 = ((self.x as f64 + 0.5) * sx).ceil() as usize;
+        let y0 = ((self.y as f64 + 0.5) * sy).ceil() as usize;
+        let x1 = ((self.right() as f64 - 0.5) * sx).floor() as usize;
+        let y1 = ((self.bottom() as f64 - 0.5) * sy).floor() as usize;
+        let x0 = x0.min(to.0 - 1);
+        let y0 = y0.min(to.1 - 1);
+        Rect {
+            x: x0,
+            y: y0,
+            width: x1.min(to.0).saturating_sub(x0).max(1),
+            height: y1.min(to.1).saturating_sub(y0).max(1),
+        }
+    }
+}
+
+fn area_taps(source: usize, target: usize) -> Vec<(usize, Vec<f32>)> {
+    let ratio = source as f64 / target as f64;
+    (0..target)
+        .map(|i| {
+            let start = i as f64 * ratio;
+            let end = (i + 1) as f64 * ratio;
+            let first = start.floor() as usize;
+            let last = (end.ceil() as usize).min(source);
+            let weights: Vec<f32> = (first..last)
+                .map(|s| ((end.min(s as f64 + 1.0) - start.max(s as f64)) / ratio) as f32)
+                .collect();
+            (first, weights)
+        })
+        .collect()
+}
+
+pub fn resize_area(src: &Raster, width: usize, height: usize) -> Raster {
+    if src.width == width && src.height == height {
+        return src.clone();
+    }
+    assert!(
+        width <= src.width && height <= src.height,
+        "area resampling only reduces"
+    );
+    let ch = src.channels;
+    let columns = area_taps(src.width, width);
+    let rows = area_taps(src.height, height);
+    let mut horizontal = vec![0.0f32; width * src.height * ch];
+    horizontal
+        .par_chunks_mut(width * ch)
+        .zip(src.data.par_chunks(src.width * ch))
+        .for_each(|(out_row, in_row)| {
+            for (x, (first, weights)) in columns.iter().enumerate() {
+                for (k, w) in weights.iter().enumerate() {
+                    let s = (first + k) * ch;
+                    for c in 0..ch {
+                        out_row[x * ch + c] += w * in_row[s + c];
+                    }
+                }
+            }
+        });
+    let mut out = vec![0.0f32; width * height * ch];
+    out.par_chunks_mut(width * ch)
+        .zip(rows.par_iter())
+        .for_each(|(out_row, (first, weights))| {
+            for (k, w) in weights.iter().enumerate() {
+                let in_row = &horizontal[(first + k) * width * ch..(first + k + 1) * width * ch];
+                for (o, i) in out_row.iter_mut().zip(in_row) {
+                    *o += w * i;
+                }
+            }
+        });
+    Raster::from_data(width, height, ch, out)
+}
+
+pub fn fit_size(width: usize, height: usize, max_dimension: usize) -> (usize, usize) {
+    let long = width.max(height);
+    if long <= max_dimension {
+        return (width, height);
+    }
+    let scale = max_dimension as f64 / long as f64;
+    (
+        ((width as f64 * scale).round() as usize).max(1),
+        ((height as f64 * scale).round() as usize).max(1),
+    )
 }
 
 pub fn map_pixels(src: &Raster, channels: usize, f: impl Fn(&[f32], &mut [f32]) + Sync) -> Raster {
@@ -512,6 +609,39 @@ pub fn map_pixels(src: &Raster, channels: usize, f: impl Fn(&[f32], &mut [f32]) 
         .zip(src.data.par_chunks(src.channels))
         .for_each(|(o, i)| f(i, o));
     out
+}
+
+pub fn max_filter(src: &Raster, radius: usize) -> Raster {
+    assert_eq!(src.channels, 1, "max filter expects a single channel");
+    if radius == 0 {
+        return src.clone();
+    }
+    let (w, h) = (src.width, src.height);
+    let mut horizontal = vec![0.0f32; w * h];
+    horizontal
+        .par_chunks_mut(w)
+        .zip(src.data.par_chunks(w))
+        .for_each(|(out, row)| {
+            for (x, value) in out.iter_mut().enumerate() {
+                let lo = x.saturating_sub(radius);
+                let hi = (x + radius + 1).min(w);
+                *value = row[lo..hi]
+                    .iter()
+                    .copied()
+                    .fold(f32::NEG_INFINITY, f32::max);
+            }
+        });
+    let mut out = vec![0.0f32; w * h];
+    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        let lo = y.saturating_sub(radius);
+        let hi = (y + radius + 1).min(h);
+        for (x, value) in row.iter_mut().enumerate() {
+            *value = (lo..hi)
+                .map(|yy| horizontal[yy * w + x])
+                .fold(f32::NEG_INFINITY, f32::max);
+        }
+    });
+    Raster::from_data(w, h, 1, out)
 }
 
 pub fn largest_rectangle(
@@ -549,6 +679,73 @@ pub fn largest_rectangle(
     best
 }
 
+pub fn crop_rects(
+    valid: &[&[f32]],
+    preview: (usize, usize),
+    full: (usize, usize),
+    auto_crop: bool,
+) -> (Rect, Rect) {
+    let rect = if auto_crop {
+        coverage_rect(valid, preview.0, preview.1)
+    } else {
+        Rect::full(preview.0, preview.1)
+    };
+    (rect, rect.scaled_inward(preview, full))
+}
+
+fn coverage_rect(valid: &[&[f32]], width: usize, height: usize) -> Rect {
+    let mask: Vec<bool> = (0..width * height)
+        .into_par_iter()
+        .map(|i| valid.iter().all(|v| v[i] >= 1.0))
+        .collect();
+    largest_rectangle(&mask, width, height)
+        .map(|(x, y, w, h)| Rect {
+            x,
+            y,
+            width: w,
+            height: h,
+        })
+        .unwrap_or_else(|| Rect::full(width, height))
+}
+
+impl From<Raster> for Cow<'_, Raster> {
+    fn from(raster: Raster) -> Self {
+        Cow::Owned(raster)
+    }
+}
+
+impl<'a> From<&'a Raster> for Cow<'a, Raster> {
+    fn from(raster: &'a Raster) -> Self {
+        Cow::Borrowed(raster)
+    }
+}
+
+pub fn crop<'a>(image: impl Into<Cow<'a, Raster>>, rect: &Rect) -> Cow<'a, Raster> {
+    let image = image.into();
+    if *rect == Rect::full(image.width, image.height) {
+        return image;
+    }
+    let ch = image.channels;
+    let mut out = Raster::new(rect.width, rect.height, ch);
+    out.data
+        .par_chunks_mut(rect.width * ch)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let start = image.index(rect.x, rect.y + y);
+            row.copy_from_slice(&image.data[start..start + rect.width * ch]);
+        });
+    Cow::Owned(out)
+}
+
+pub fn srgb_encoded(image: &Raster) -> Raster {
+    let transfer = srgb_transfer();
+    map_pixels(image, image.channels, |p, o| {
+        for (o, v) in o.iter_mut().zip(p) {
+            *o = transfer.encode(v.max(0.0));
+        }
+    })
+}
+
 pub fn srgb_decoded(mut image: Raster) -> Raster {
     let transfer = srgb_transfer();
     image
@@ -556,6 +753,66 @@ pub fn srgb_decoded(mut image: Raster) -> Raster {
         .par_iter_mut()
         .for_each(|v| *v = transfer.decode(v.max(0.0)));
     image
+}
+
+#[derive(Clone, Copy)]
+pub struct Tiling {
+    pub size: usize,
+    pub margin: usize,
+    pub ramp: usize,
+}
+
+impl Tiling {
+    pub fn spans(&self, length: usize) -> Vec<(usize, usize)> {
+        if length <= self.size {
+            return vec![(0, length)];
+        }
+        let overlap = 2 * self.margin + self.ramp;
+        let count = (length - overlap).div_ceil(self.size - overlap);
+        let step = (length - self.size) as f64 / (count - 1) as f64;
+        (0..count)
+            .map(|i| ((i as f64 * step).round() as usize, self.size))
+            .collect()
+    }
+
+    pub fn weight(&self, position: usize, (start, size): (usize, usize), length: usize) -> f32 {
+        let mut distance = f32::INFINITY;
+        if start > 0 {
+            distance = distance.min((position - start) as f32 + 0.5);
+        }
+        if start + size < length {
+            distance = distance.min((start + size - position) as f32 - 0.5);
+        }
+        ((distance - self.margin as f32) / self.ramp as f32).clamp(0.0, 1.0)
+    }
+}
+
+pub fn tone_gray(gray: &Raster, gain: f32) -> Raster {
+    let transfer = srgb_transfer();
+    map_pixels(gray, 1, |p, o| {
+        let x = p[0].max(0.0) * gain;
+        o[0] = transfer.encode(x / (1.0 + x));
+    })
+}
+
+pub fn median(mut values: Vec<f32>) -> f32 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    let middle = values.len() / 2;
+    *values
+        .select_nth_unstable_by(middle, |a, b| a.total_cmp(b))
+        .1
+}
+
+pub fn percentile(mut values: Vec<f32>, fraction: f64) -> f32 {
+    if values.is_empty() {
+        return 1.0;
+    }
+    let index = ((values.len() - 1) as f64 * fraction) as usize;
+    *values
+        .select_nth_unstable_by(index, |a, b| a.total_cmp(b))
+        .1
 }
 
 pub fn encoded_luminance(image: &Raster) -> Raster {

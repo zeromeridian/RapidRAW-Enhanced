@@ -12,7 +12,6 @@ import LabelSetsModal from './LabelSetsModal';
 import MapLabelsModal from './MapLabelsModal';
 import FindDuplicatesModal from './FindDuplicatesModal';
 import MergeModal from './MergeModal';
-import HdrModal from './HdrModal';
 import NegativeConversionModal from './NegativeConversionModal';
 import DenoiseModal from './DenoiseModal';
 import CreateAlbumModal from './CreateAlbumModal';
@@ -41,8 +40,6 @@ export interface AppModalsProps {
   handleMergeSettingsChange: (settings: MergeSettings) => void;
   handleSaveMerge: () => Promise<void>;
   handleStartMerge: (previewSize: number) => void;
-  handleSaveHdr: () => Promise<string>;
-  handleStartHdr: (paths: string[]) => void;
   refreshImageList: () => Promise<void>;
   handleApplyDenoise: (intensity: number, method: 'ai' | 'bm3d') => Promise<void>;
   handleBatchDenoise: (intensity: number, method: 'ai' | 'bm3d', paths: string[]) => Promise<string[]>;
@@ -90,7 +87,6 @@ export default function AppModals(props: AppModalsProps) {
     smartAlbumEditor,
     confirmModalState,
     mergeModalState,
-    hdrModalState,
     negativeModalState,
     denoiseModalState,
     cullingModalState,
@@ -121,7 +117,6 @@ export default function AppModals(props: AppModalsProps) {
       smartAlbumEditor: state.smartAlbumEditor,
       confirmModalState: state.confirmModalState,
       mergeModalState: state.mergeModalState,
-      hdrModalState: state.hdrModalState,
       negativeModalState: state.negativeModalState,
       denoiseModalState: state.denoiseModalState,
       cullingModalState: state.cullingModalState,
@@ -230,36 +225,6 @@ export default function AppModals(props: AppModalsProps) {
         onSettingsChange={props.handleMergeSettingsChange}
         onStart={props.handleStartMerge}
         state={mergeModalState}
-      />
-      <HdrModal
-        error={hdrModalState.error}
-        finalImageBase64={hdrModalState.finalImageBase64}
-        imageCount={hdrModalState.stitchingSourcePaths.length}
-        isOpen={hdrModalState.isOpen}
-        isProcessing={hdrModalState.isProcessing}
-        loadingImageUrl={
-          hdrModalState.stitchingSourcePaths.length > 0
-            ? thumbnails[
-                hdrModalState.stitchingSourcePaths[Math.floor(hdrModalState.stitchingSourcePaths.length / 2)]
-              ] || null
-            : null
-        }
-        onClose={() =>
-          setUI({
-            hdrModalState: {
-              isOpen: false,
-              isProcessing: false,
-              progressMessage: '',
-              finalImageBase64: null,
-              error: null,
-              stitchingSourcePaths: [],
-            },
-          })
-        }
-        onOpenFile={(path: string) => props.handleImageSelect(path)}
-        onSave={props.handleSaveHdr}
-        onMerge={() => props.handleStartHdr(hdrModalState.stitchingSourcePaths)}
-        progressMessage={hdrModalState.progressMessage}
       />
       <NegativeConversionModal
         isOpen={negativeModalState.isOpen}

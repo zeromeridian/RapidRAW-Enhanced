@@ -123,3 +123,24 @@ pub fn file_name(path: &str) -> String {
         .to_string_lossy()
         .into_owned()
 }
+
+pub fn ensure_same_size<'a>(
+    images: impl IntoIterator<Item = (&'a str, usize, usize)>,
+) -> Result<(), String> {
+    let mut images = images.into_iter();
+    let Some((first, width, height)) = images.next() else {
+        return Ok(());
+    };
+    match images.find(|&(_, w, h)| w != width || h != height) {
+        Some((other, w, h)) => Err(format!(
+            "All images must have the same size and orientation. '{}' is {}x{}, but '{}' is {}x{}.",
+            file_name(first),
+            width,
+            height,
+            file_name(other),
+            w,
+            h
+        )),
+        None => Ok(()),
+    }
+}

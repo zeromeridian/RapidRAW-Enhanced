@@ -1572,19 +1572,14 @@
     "hdr": {
       "cancel": "取消",
       "close": "关闭",
-      "description": "将您的包围曝光合并为一张高动态范围图像。",
       "descriptionWithCount": "将 {{count}} 张包围曝光合并为一张高动态范围图像。",
       "descriptionWithCount_one": "将 {{count}} 张包围曝光合并为一张高动态范围图像。",
       "descriptionWithCount_other": "将 {{count}} 张包围曝光合并为一张高动态范围图像。",
       "failed": "HDR 合并失败",
       "initializing": "初始化中...",
       "merging": "合并 HDR 中",
-      "openInEditor": "在编辑器中打开",
-      "retry": "重试",
       "save": "保存",
-      "savedSuccess": "HDR 保存成功！",
       "speedNotice": "这可能需要几分钟，具体取决于曝光图像的数量和大小。",
-      "start": "开始",
       "title": "合并为 HDR"
     },
     "importSettings": {
@@ -1707,12 +1702,10 @@
       "descCount": "将 {{count}} 张重叠图像合并为一张无缝全景图。",
       "descCount_one": "将 {{count}} 张重叠图像合并为一张无缝全景图。",
       "descCount_other": "将 {{count}} 张重叠图像合并为一张无缝全景图。",
-      "descGeneric": "将您的重叠图像合并为一张无缝全景图。",
       "failed": "全景图拼接失败",
       "initializing": "初始化中...",
       "save": "保存",
       "speedNotice": "这可能需要几分钟，具体取决于图像的数量和大小。",
-      "start": "开始",
       "stitchingProgress": "拼接全景图中",
       "title": "拼接全景图"
     },

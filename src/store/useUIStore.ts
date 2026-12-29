@@ -155,15 +155,6 @@ const CLOSED_MERGE_MODAL_STATE: MergeModalState = {
   sourcePaths: [],
 };
 
-export interface HdrModalState {
-  error: string | null;
-  finalImageBase64: string | null;
-  isOpen: boolean;
-  isProcessing: boolean;
-  progressMessage: string | null;
-  stitchingSourcePaths: Array<string>;
-}
-
 export interface DenoiseModalState {
   isOpen: boolean;
   isProcessing: boolean;
@@ -283,7 +274,6 @@ interface UIState {
   // Complex Modal States
   confirmModalState: ConfirmModalState;
   mergeModalState: MergeModalState;
-  hdrModalState: HdrModalState;
   negativeModalState: NegativeConversionModalState;
   denoiseModalState: DenoiseModalState;
   cullingModalState: CullingModalState;
@@ -417,14 +407,6 @@ export const useUIStore = create<UIState>((set, get) => ({
 
   confirmModalState: { isOpen: false },
   mergeModalState: CLOSED_MERGE_MODAL_STATE,
-  hdrModalState: {
-    error: null,
-    finalImageBase64: null,
-    isOpen: false,
-    isProcessing: false,
-    progressMessage: '',
-    stitchingSourcePaths: [],
-  },
   negativeModalState: { isOpen: false, targetPaths: [] },
   denoiseModalState: {
     isOpen: false,

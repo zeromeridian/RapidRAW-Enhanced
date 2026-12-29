@@ -70,19 +70,6 @@ export function useAndroidBackHandler() {
         closeMergeModal();
         return;
       }
-      if (ui.hdrModalState.isOpen) {
-        ui.setUI({
-          hdrModalState: {
-            isOpen: false,
-            isProcessing: false,
-            progressMessage: '',
-            finalImageBase64: null,
-            error: null,
-            stitchingSourcePaths: [],
-          },
-        });
-        return;
-      }
       if (ui.negativeModalState.isOpen) {
         ui.setUI((state: any) => ({ negativeModalState: { ...state.negativeModalState, isOpen: false } }));
         return;

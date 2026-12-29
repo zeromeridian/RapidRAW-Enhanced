@@ -1642,7 +1642,6 @@
     "hdr": {
       "cancel": "Anuluj",
       "close": "Zamknij",
-      "description": "Połącz swoje zdjęcia w bracketingu w jeden obraz HDR.",
       "descriptionWithCount": "Połącz {{count}} ujęć z bracketingu w jeden obraz High Dynamic Range.",
       "descriptionWithCount_few": "Połącz {{count}} ujęcia z bracketingu w jeden obraz High Dynamic Range.",
       "descriptionWithCount_many": "Połącz {{count}} ujęć z bracketingu w jeden obraz High Dynamic Range.",
@@ -1651,12 +1650,8 @@
       "failed": "Scalanie do HDR nie powiodło się",
       "initializing": "Inicjowanie...",
       "merging": "Scalanie HDR",
-      "openInEditor": "Otwórz w edytorze",
-      "retry": "Spróbuj ponownie",
       "save": "Zapisz",
-      "savedSuccess": "HDR zapisano pomyślnie!",
       "speedNotice": "To może potrwać kilka minut w zależności od liczby i rozmiaru Twoich ujęć.",
-      "start": "Start",
       "title": "Scal do HDR"
     },
     "importSettings": {
@@ -1783,12 +1778,10 @@
       "descCount_many": "Połącz {{count}} nakładających się obrazów w płynną panoramę.",
       "descCount_one": "Połącz {{count}} nakładający się obraz w płynną panoramę.",
       "descCount_other": "Połącz {{count}} nakładających się obrazów w płynną panoramę.",
-      "descGeneric": "Połącz swoje nakładające się obrazy w płynną panoramę.",
       "failed": "Składanie panoramy nie powiodło się",
       "initializing": "Inicjowanie...",
       "save": "Zapisz",
       "speedNotice": "Może to potrwać kilka minut w zależności od liczby i rozmiaru obrazów.",
-      "start": "Rozpocznij",
       "stitchingProgress": "Składanie panoramy",
       "title": "Złóż panoramę"
     },

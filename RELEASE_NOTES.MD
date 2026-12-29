@@ -5,6 +5,27 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.48.0-dev-photo-merge — 2026-12-28
+
+### Photo Merge
+
+- New HDR merge. Merge to HDR now opens the same dialog as panoramas:
+  it starts merging at once, shows a large preview, and offers Auto
+  Crop and Create Stack.
+- HDR merges of RAW photos are saved as a DNG that edits like any RAW,
+  with the full range of the bracket, so highlights and shadows can be
+  recovered as from a single RAW. Brackets of JPEG or TIFF photos are
+  blended into a 16-bit TIFF. The file is named after the first photo
+  with "-HDR" and placed beside it.
+- The exposure difference between frames is measured from the photos,
+  so brackets with inaccurate EXIF still merge evenly.
+- Handheld brackets are aligned, and people or things that moved
+  between frames are taken from the middle exposure, without ghosts.
+  With a GPU, small movements such as leaves are lined up instead of
+  dropped.
+- The HDR merge records which photos it was made from, in its sidecar
+  and its XMP.
+
 ## 2.47.2-dev-photo-merge — 2026-12-28
 
 ### Photo Merge

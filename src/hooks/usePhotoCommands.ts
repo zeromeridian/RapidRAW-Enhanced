@@ -320,17 +320,7 @@ export function usePhotoCommands({
       },
       hdr: {
         canRun: (paths) => hasCount(paths, HDR_PHOTOS),
-        run: (stitchingSourcePaths) =>
-          setUI({
-            hdrModalState: {
-              error: null,
-              finalImageBase64: null,
-              isOpen: true,
-              isProcessing: false,
-              progressMessage: null,
-              stitchingSourcePaths,
-            },
-          }),
+        run: (sourcePaths) => openMergeModal('hdr', sourcePaths),
       },
       importLightroomEdits: {
         canRun: hasPhotos,

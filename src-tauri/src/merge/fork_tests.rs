@@ -48,7 +48,7 @@ fn merged_dng_marks_uncovered_pixels_transparent() {
 
 /// A scene with corners and edges everywhere for feature matching: random gray boxes on a
 /// gentle gradient, the same on every run.
-fn textured_scene(width: u32, height: u32) -> image::RgbImage {
+pub(super) fn textured_scene(width: u32, height: u32) -> image::RgbImage {
     let mut seed = 0x2545_f491_u32;
     let mut next = move || {
         seed ^= seed << 13;
@@ -104,6 +104,7 @@ fn two_shifted_frames_stitch_into_the_scene() {
         memory_budget: &budget,
         progress: &|_| {},
         cancelled: &|| false,
+        gpu: None,
     };
     let mut session = crate::merge::panorama::build_session(&paths, &context).unwrap();
     let stitch = serde_json::json!({

@@ -3125,19 +3125,14 @@
     "hdr": {
       "cancel": "Cancel",
       "close": "Close",
-      "description": "Combine your bracketed exposures into a single High Dynamic Range image.",
       "descriptionWithCount": "Combine {{count}} bracketed exposures into a single High Dynamic Range image.",
       "descriptionWithCount_one": "Combine {{count}} bracketed exposure into a single High Dynamic Range image.",
       "descriptionWithCount_other": "Combine {{count}} bracketed exposures into a single High Dynamic Range image.",
       "failed": "HDR Merge Failed",
       "initializing": "Initializing...",
       "merging": "Merging HDR",
-      "openInEditor": "Open in Editor",
-      "retry": "Retry",
       "save": "Save",
-      "savedSuccess": "HDR Saved Successfully!",
       "speedNotice": "This may take a few minutes depending on the number and size of your exposures.",
-      "start": "Start",
       "title": "Merge to HDR"
     },
     "importSettings": {
@@ -3306,7 +3301,6 @@
       "descCount": "Combine {{count}} overlapping images into a seamless panorama.",
       "descCount_one": "Combine {{count}} overlapping image into a seamless panorama.",
       "descCount_other": "Combine {{count}} overlapping images into a seamless panorama.",
-      "descGeneric": "Combine your overlapping images into a seamless panorama.",
       "exposureCompensation": "Exposure Compensation",
       "exposureCompensationHint": "Evens out exposure, white balance and vignetting between the images.",
       "failed": "Panorama Failed",
@@ -3319,7 +3313,6 @@
       "projectionSpherical": "Spherical",
       "save": "Save",
       "speedNotice": "This may take a few minutes depending on the number and size of images.",
-      "start": "Start",
       "stitchingProgress": "Stitching Panorama",
       "title": "Stitch Panorama"
     },

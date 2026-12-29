@@ -93,42 +93,6 @@ export function useProductivityActions(refreshImageList: () => Promise<void>) {
     }
   }, [refreshImageList, updateMerge]);
 
-  const handleStartHdr = useCallback(
-    (paths: string[]) => {
-      setUI((state) => ({
-        hdrModalState: {
-          ...state.hdrModalState,
-          isProcessing: true,
-          error: null,
-          finalImageBase64: null,
-          progressMessage: 'Starting HDR process...',
-        },
-      }));
-      invoke(Invokes.MergeHdr, { paths }).catch((err) => {
-        setUI((state) => ({ hdrModalState: { ...state.hdrModalState, isProcessing: false, error: String(err) } }));
-      });
-    },
-    [setUI],
-  );
-
-  const handleSaveHdr = useCallback(async (): Promise<string> => {
-    const { hdrModalState } = useUIStore.getState();
-    if (hdrModalState.stitchingSourcePaths.length === 0) {
-      const err = 'Source paths for HDR not found.';
-      setUI((state) => ({ hdrModalState: { ...state.hdrModalState, error: err } }));
-      throw new Error(err);
-    }
-    try {
-      const savedPath: string = await invoke(Invokes.SaveHdr, { firstPathStr: hdrModalState.stitchingSourcePaths[0] });
-      await refreshImageList();
-      return savedPath;
-    } catch (err) {
-      console.error('Failed to save HDR image:', err);
-      setUI((state) => ({ hdrModalState: { ...state.hdrModalState, error: String(err) } }));
-      throw err;
-    }
-  }, [refreshImageList, setUI]);
-
   const handleApplyDenoise = useCallback(
     async (intensity: number, method: 'ai' | 'bm3d') => {
       const { denoiseModalState } = useUIStore.getState();
@@ -201,8 +165,6 @@ export function useProductivityActions(refreshImageList: () => Promise<void>) {
     handleMergeCreateStackChange,
     handleSaveMerge,
     handleStartMerge,
-    handleStartHdr,
-    handleSaveHdr,
     handleApplyDenoise,
     handleBatchDenoise,
     handleSaveDenoisedImage,

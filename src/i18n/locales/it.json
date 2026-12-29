@@ -1608,7 +1608,6 @@
     "hdr": {
       "cancel": "Annulla",
       "close": "Chiudi",
-      "description": "Unisci le tue esposizioni in bracketing in una singola immagine ad Alta Gamma Dinamica (HDR).",
       "descriptionWithCount": "Unisci {{count}} esposizioni in bracketing in una singola immagine ad Alta Gamma Dinamica (HDR).",
       "descriptionWithCount_many": "Unisci {{count}} esposizioni in bracketing in una singola immagine ad Alta Gamma Dinamica (HDR).",
       "descriptionWithCount_one": "Unisci {{count}} esposizione in bracketing in una singola immagine ad Alta Gamma Dinamica (HDR).",
@@ -1616,12 +1615,8 @@
       "failed": "Unione HDR Fallita",
       "initializing": "Inizializzazione...",
       "merging": "Unione HDR in corso",
-      "openInEditor": "Apri nell'Editor",
-      "retry": "Riprova",
       "save": "Salva",
-      "savedSuccess": "HDR Salvato con Successo!",
       "speedNotice": "L'operazione potrebbe richiedere alcuni minuti a seconda del numero e delle dimensioni delle tue esposizioni.",
-      "start": "Avvia",
       "title": "Unisci in HDR"
     },
     "importSettings": {
@@ -1746,12 +1741,10 @@
       "descCount_many": "Unisci {{count}} immagini sovrapposte in un panorama perfetto.",
       "descCount_one": "Unisci {{count}} immagine sovrapposta in un panorama perfetto.",
       "descCount_other": "Unisci {{count}} immagini sovrapposte in un panorama perfetto.",
-      "descGeneric": "Unisci le tue immagini sovrapposte in un panorama perfetto.",
       "failed": "Panorama Fallito",
       "initializing": "Inizializzazione...",
       "save": "Salva",
       "speedNotice": "L'operazione potrebbe richiedere alcuni minuti a seconda del numero e delle dimensioni delle immagini.",
-      "start": "Avvia",
       "stitchingProgress": "Unione Panorama in corso",
       "title": "Unisci Panorama"
     },

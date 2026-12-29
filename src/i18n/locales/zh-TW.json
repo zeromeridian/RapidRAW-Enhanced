@@ -1572,19 +1572,14 @@
     "hdr": {
       "cancel": "取消",
       "close": "關閉",
-      "description": "將您的包圍曝光合併為一張高動態範圍影像。",
       "descriptionWithCount": "將 {{count}} 張包圍曝光合併為一張高動態範圍影像。",
       "descriptionWithCount_one": "將 {{count}} 張包圍曝光合併為一張高動態範圍影像。",
       "descriptionWithCount_other": "將 {{count}} 張包圍曝光合併為一張高動態範圍影像。",
       "failed": "HDR 合併失敗",
       "initializing": "初始化中...",
       "merging": "合併 HDR 中",
-      "openInEditor": "在編輯器中開啟",
-      "retry": "重試",
       "save": "儲存",
-      "savedSuccess": "HDR 儲存成功！",
       "speedNotice": "這可能需要幾分鐘，具體取決於曝光影像的數量和大小。",
-      "start": "開始",
       "title": "合併為 HDR"
     },
     "importSettings": {
@@ -1707,12 +1702,10 @@
       "descCount": "將 {{count}} 張重疊影像合併為一張無縫全景圖。",
       "descCount_one": "將 {{count}} 張重疊影像合併為一張無縫全景圖。",
       "descCount_other": "將 {{count}} 張重疊影像合併為一張無縫全景圖。",
-      "descGeneric": "將您的重疊影像合併為一張無縫全景圖。",
       "failed": "全景圖拼接失敗",
       "initializing": "初始化中...",
       "save": "儲存",
       "speedNotice": "這可能需要幾分鐘，具體取決於影像的數量和大小。",
-      "start": "開始",
       "stitchingProgress": "拼接全景圖中",
       "title": "拼接全景圖"
     },

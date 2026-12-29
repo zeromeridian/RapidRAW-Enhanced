@@ -1420,6 +1420,14 @@ details are in `RELEASE_NOTES.MD`.
   Crop off, the DNG marks the empty corners transparent, so they show
   white as in Lightroom. The merged file records its source photos
   (relative names, in its sidecar and XMP).
+- Photo Merge › HDR (same engine and dialog; replaces the old HDR merge):
+  Auto Crop and Create Stack, merging as the dialog opens. Exposures come
+  from EXIF and are corrected by measuring the frames (up to 2× off);
+  frames are aligned, and moving subjects are taken from the middle
+  exposure (ghost masks, refined by GPU optical flow when a GPU is
+  available). RAW brackets merge to a linear DNG with the full range
+  that opens with the RAW defaults (`-HDR.dng`); JPEG/TIFF brackets are
+  blended by exposure fusion into a 16-bit TIFF.
 - HEIF photos (`.heic`, `.heif`, and cameras' `.hif`) open, edit and get
   thumbnails like other non-RAW images, read-only, decoded by the operating
   system (macOS ImageIO, Linux libheif, Windows' HEIF/HEVC extensions; a

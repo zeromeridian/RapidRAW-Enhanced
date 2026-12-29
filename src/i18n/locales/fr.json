@@ -1608,7 +1608,6 @@
     "hdr": {
       "cancel": "Annuler",
       "close": "Fermer",
-      "description": "Combinez vos expositions bracketées en une seule image High Dynamic Range.",
       "descriptionWithCount": "Combinez {{count}} expositions bracketées en une seule image High Dynamic Range.",
       "descriptionWithCount_many": "Combinez {{count}} expositions bracketées en une seule image High Dynamic Range.",
       "descriptionWithCount_one": "Combinez {{count}} exposition bracketée en une seule image High Dynamic Range.",
@@ -1616,12 +1615,8 @@
       "failed": "Échec de la fusion HDR",
       "initializing": "Initialisation...",
       "merging": "Fusion HDR",
-      "openInEditor": "Ouvrir dans l'éditeur",
-      "retry": "Réessayer",
       "save": "Enregistrer",
-      "savedSuccess": "HDR enregistré avec succès !",
       "speedNotice": "Cela peut prendre quelques minutes selon le nombre et la taille de vos expositions.",
-      "start": "Démarrer",
       "title": "Fusionner en HDR"
     },
     "importSettings": {
@@ -1746,12 +1741,10 @@
       "descCount_many": "Combinez {{count}} images superposées en un panorama parfait.",
       "descCount_one": "Combinez {{count}} image superposée en un panorama parfait.",
       "descCount_other": "Combinez {{count}} images superposées en un panorama parfait.",
-      "descGeneric": "Combinez vos images superposées en un panorama parfait.",
       "failed": "Échec du panorama",
       "initializing": "Initialisation...",
       "save": "Enregistrer",
       "speedNotice": "Cela peut prendre quelques minutes selon le nombre et la taille des images.",
-      "start": "Démarrer",
       "stitchingProgress": "Assemblage du panorama",
       "title": "Assembler un panorama"
     },

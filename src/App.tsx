@@ -589,8 +589,6 @@ function App() {
     handleMergeSettingsChange,
     handleSaveMerge,
     handleStartMerge,
-    handleStartHdr,
-    handleSaveHdr,
     handleApplyDenoise,
     handleBatchDenoise,
     handleSaveDenoisedImage,
@@ -1133,8 +1131,6 @@ function App() {
           handleMergeSettingsChange={handleMergeSettingsChange}
           handleSaveMerge={handleSaveMerge}
           handleStartMerge={handleStartMerge}
-          handleSaveHdr={handleSaveHdr}
-          handleStartHdr={handleStartHdr}
           refreshImageList={handleLibraryRefresh}
           handleApplyDenoise={handleApplyDenoise}
           handleBatchDenoise={handleBatchDenoise}

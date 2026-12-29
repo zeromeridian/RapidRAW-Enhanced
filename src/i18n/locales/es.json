@@ -1608,7 +1608,6 @@
     "hdr": {
       "cancel": "Cancelar",
       "close": "Cerrar",
-      "description": "Combina tus exposiciones en horquilla en una sola imagen de Alto Rango Dinámico (HDR).",
       "descriptionWithCount": "Combina {{count}} exposiciones en horquilla en una sola imagen de Alto Rango Dinámico.",
       "descriptionWithCount_many": "Combina {{count}} exposiciones en horquilla en una sola imagen de Alto Rango Dinámico.",
       "descriptionWithCount_one": "Combina {{count}} exposición en horquilla en una sola imagen de Alto Rango Dinámico.",
@@ -1616,12 +1615,8 @@
       "failed": "Combinación HDR fallida",
       "initializing": "Inicializando...",
       "merging": "Combinando HDR",
-      "openInEditor": "Abrir en el editor",
-      "retry": "Reintentar",
       "save": "Guardar",
-      "savedSuccess": "¡HDR guardado con éxito!",
       "speedNotice": "Esto puede tardar unos minutos dependiendo del número y tamaño de tus exposiciones.",
-      "start": "Iniciar",
       "title": "Combinar en HDR"
     },
     "importSettings": {
@@ -1746,12 +1741,10 @@
       "descCount_many": "Combina {{count}} imágenes superpuestas en un panorama continuo.",
       "descCount_one": "Combina {{count}} imagen superpuesta en un panorama continuo.",
       "descCount_other": "Combina {{count}} imágenes superpuestas en un panorama continuo.",
-      "descGeneric": "Combina tus imágenes superpuestas en un panorama continuo.",
       "failed": "Panorama fallido",
       "initializing": "Inicializando...",
       "save": "Guardar",
       "speedNotice": "Esto puede tardar unos minutos dependiendo del número y tamaño de las imágenes.",
-      "start": "Iniciar",
       "stitchingProgress": "Uniendo panorama",
       "title": "Unir panorama"
     },

@@ -78,7 +78,7 @@ impl Grid {
 }
 
 /// A WGSL file of stages, compiled together with `compute_common.wgsl` on first use.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Group {
     Common,
     Transform,
@@ -86,16 +86,18 @@ pub enum Group {
     Fog,
     LensBlur,
     Denoise,
+    Flow,
 }
 
 impl Group {
-    const ALL: [Group; 6] = [
+    const ALL: [Group; 7] = [
         Group::Common,
         Group::Transform,
         Group::Relight,
         Group::Fog,
         Group::LensBlur,
         Group::Denoise,
+        Group::Flow,
     ];
 
     /// Whether the driver zeroes workgroup memory before each workgroup. The denoise stages
@@ -169,6 +171,12 @@ impl Group {
                     "dn_da3d_pick",
                     "dn_refine",
                 ],
+            ),
+            // Upstream's shader unchanged; the stages of the flow between two images
+            // (`optical_flow`), not its video ones.
+            Group::Flow => (
+                include_str!("shaders/optical_flow.wgsl"),
+                &["fl_luma", "fl_down", "fl_grad", "fl_patch", "fl_densify"],
             ),
         }
     }
@@ -297,8 +305,9 @@ impl ComputePipelines {
     }
 
     /// Compiles every group now, so the first edit does not wait for it.
+    /// Compiles every group but `Flow`, which only Photo Merge's HDR uses (as upstream).
     pub fn warm(&self, device: &wgpu::Device) {
-        for group in Group::ALL {
+        for group in Group::ALL.into_iter().filter(|group| *group != Group::Flow) {
             self.compiled(device, group);
         }
     }
@@ -793,9 +802,38 @@ impl<'a> ComputeEncoder<'a> {
         );
     }
 
-    /// An effect map uploaded as `format` (`R32`, or `F32X4` with four values per texel), kept
-    /// between renders by `name` and `map_key` (`effect_maps::effect_map_key`), so moving a
-    /// slider does not upload it again.
+    /// `values` uploaded as `format` (`R32`, or `F32X4` with four values per texel).
+    pub fn map(
+        &self,
+        name: &'static str,
+        size: (u32, u32),
+        format: wgpu::TextureFormat,
+        values: &[f32],
+    ) -> Slot {
+        let texture = self.device.create_texture_with_data(
+            self.queue,
+            &wgpu::TextureDescriptor {
+                label: Some(name),
+                size: wgpu::Extent3d {
+                    width: size.0,
+                    height: size.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::MipMajor,
+            bytemuck::cast_slice(values),
+        );
+        Slot::new(texture, size, format, None)
+    }
+
+    /// An effect map uploaded as `format` (`map`), kept between renders by `name` and `map_key`
+    /// (`effect_maps::effect_map_key`), so moving a slider does not upload it again.
     pub fn cached_map(
         &self,
         name: &'static str,
@@ -820,26 +858,7 @@ impl<'a> ComputeEncoder<'a> {
             maps.push(entry);
             return slot;
         }
-        let texture = self.device.create_texture_with_data(
-            self.queue,
-            &wgpu::TextureDescriptor {
-                label: Some(name),
-                size: wgpu::Extent3d {
-                    width: size.0,
-                    height: size.1,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::MipMajor,
-            bytemuck::cast_slice(&values()),
-        );
-        let slot = Slot::new(texture, size, format, None);
+        let slot = self.map(name, size, format, &values());
         let mut bytes: u64 = maps.iter().map(|(_, map)| map.bytes()).sum();
         while !maps.is_empty()
             && (maps.len() >= MAP_CACHE_ENTRIES || bytes + slot.bytes() > MAP_CACHE_BYTES)

@@ -1608,7 +1608,6 @@
     "hdr": {
       "cancel": "Cancelar",
       "close": "Fechar",
-      "description": "Combine suas exposições agrupadas em uma única imagem de Alta Faixa Dinâmica (HDR).",
       "descriptionWithCount": "Combine {{count}} exposições agrupadas em uma única imagem de Alta Faixa Dinâmica.",
       "descriptionWithCount_many": "Combine {{count}} exposições agrupadas em uma única imagem de Alta Faixa Dinâmica.",
       "descriptionWithCount_one": "Combine {{count}} exposição agrupada em uma única imagem de Alta Faixa Dinâmica.",
@@ -1616,12 +1615,8 @@
       "failed": "A Mesclagem HDR Falhou",
       "initializing": "Inicializando...",
       "merging": "Mesclando HDR",
-      "openInEditor": "Abrir no Editor",
-      "retry": "Tentar Novamente",
       "save": "Salvar",
-      "savedSuccess": "HDR Salvo com Sucesso!",
       "speedNotice": "Isso pode levar alguns minutos, dependendo do número e tamanho das suas exposições.",
-      "start": "Iniciar",
       "title": "Mesclar para HDR"
     },
     "importSettings": {
@@ -1746,12 +1741,10 @@
       "descCount_many": "Combine {{count}} imagens sobrepostas em um panorama contínuo.",
       "descCount_one": "Combine {{count}} imagem sobreposta em um panorama contínuo.",
       "descCount_other": "Combine {{count}} imagens sobrepostas em um panorama contínuo.",
-      "descGeneric": "Combine suas imagens sobrepostas em um panorama contínuo.",
       "failed": "O Panorama Falhou",
       "initializing": "Inicializando...",
       "save": "Salvar",
       "speedNotice": "Isso pode levar alguns minutos dependendo do número e tamanho das imagens.",
-      "start": "Iniciar",
       "stitchingProgress": "Montando Panorama",
       "title": "Montar Panorama"
     },
