@@ -160,6 +160,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       ...option,
       disabled: !photoCommands[command].canRun(paths),
       onClick: () => photoCommands[command].run(paths),
+      onShiftClick: photoCommands[command].runWithShift && (() => photoCommands[command].runWithShift?.(paths)),
     }),
     [photoCommands],
   );

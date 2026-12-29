@@ -267,6 +267,7 @@ export enum Invokes {
   StartMerge = 'start_merge',
   UpdateMergePreview = 'update_merge_preview',
   DiscardMerge = 'discard_merge',
+  IsShiftHeld = 'is_shift_held',
   TestAIConnectorConnection = 'test_ai_connector_connection',
   UpdateWgpuTransform = 'update_wgpu_transform',
   RenderOriginalPreview = 'render_original_preview',
@@ -799,6 +800,8 @@ export interface Option {
   label?: string;
   onClick?(): void;
   onRightClick?(): void;
+  /** What a click with Shift held does instead of `onClick`. */
+  onShiftClick?(): void;
   /** The bound key, shown at the right edge (menu bar entries). */
   shortcut?: string;
   submenu?: any;

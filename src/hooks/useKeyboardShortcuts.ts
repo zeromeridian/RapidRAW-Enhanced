@@ -87,6 +87,8 @@ export interface MenuCommandHandler {
   /** Shown as a check mark (an on/off entry). */
   isChecked?(): boolean;
   run(): void;
+  /** What the entry or its key does with Shift held, where that differs. */
+  runWithShift?(): void;
 }
 let menuCommandSource: (() => Partial<Record<MenuCommand, MenuCommandHandler>>) | null = null;
 /** Lets keys bound to a menu bar command (`KeybindDefinition.command`) run it; set by `useMenuBar`. */
@@ -1169,6 +1171,15 @@ export const useKeyboardShortcuts = ({
           lastKeyAction = { action, time: performance.now() };
           handler.execute(event, state);
           return;
+        }
+      } else if (event.shiftKey && !event.repeat) {
+        // A merge's key with Shift added merges without the dialog, unless that combo is bound.
+        const plainAction = comboMaps[module].get(normalized.filter((key) => key !== 'shift').join('+'));
+        const definition = KEYBIND_DEFINITIONS.find(({ action }) => action === plainAction);
+        const command = definition?.command && getMenuCommand(definition.command);
+        if (command?.runWithShift && command.canRun()) {
+          event.preventDefault();
+          command.runWithShift();
         }
       }
     };

@@ -1423,9 +1423,11 @@ details are in `RELEASE_NOTES.MD`.
 - Photo Merge › HDR (same engine and dialog; replaces the old HDR merge):
   Auto Crop and Create Stack, merging as the dialog opens. Exposures come
   from EXIF and are corrected by measuring the frames (up to 2× off);
-  frames are aligned, and moving subjects are taken from the middle
-  exposure (ghost masks, refined by GPU optical flow when a GPU is
-  available). RAW brackets merge to a linear DNG with the full range
+  frames are aligned. For RAW brackets, **Deghost Amount** (None, Low,
+  Medium, High; starts at None, then the last saved choice) takes moving
+  subjects from the middle exposure (ghost masks, refined by GPU optical
+  flow when a GPU is available), and **Show Deghost Overlay** marks those
+  areas in red. The saved file is the same whatever the window. RAW brackets merge to a linear DNG with the full range
   that opens with the RAW defaults (`-HDR.dng`); JPEG/TIFF brackets are
   blended by exposure fusion into a 16-bit TIFF.
 - Photo Merge › Focus Stack (same engine and dialog; 2–100 photos): Method
@@ -1449,7 +1451,10 @@ details are in `RELEASE_NOTES.MD`.
   `-LongExposure` (DNG or TIFF as above).
 - All five merges sit in one Photo Merge entry of the menu
   bar and both right-click menus, behind one bottom-toolbar button, and
-  have bindable keys without a default. The Metadata panel's **Merged from** lists a
+  have bindable keys without a default. **Shift** on a
+  merge's menu entry or key merges without the dialog: the kind's last
+  saved options, a progress note with Cancel, the selection unchanged; one
+  merge runs at a time. The Metadata panel's **Merged from** lists a
   merged photo's sources; a click goes to the photo, missing files are grey.
 - HEIF photos (`.heic`, `.heif`, and cameras' `.hif`) open, edit and get
   thumbnails like other non-RAW images, read-only, decoded by the operating

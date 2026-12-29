@@ -5,21 +5,27 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.51.0-dev-photo-merge — 2026-12-29
+
+### Photo Merge
+
+- Merge to HDR has a Deghost Amount for RAW brackets: None, Low, Medium
+  or High, as in Lightroom Classic. It removes the ghosts of people or
+  things that moved between the photos.
+- Changed: Deghost Amount starts at None, where HDR merges removed ghosts
+  every time before. Medium does what earlier versions did. The last
+  choice you saved with is remembered.
+- Show Deghost Overlay marks in red where ghosts were removed.
+- Hold Shift while choosing a merge in a menu, or while pressing its
+  shortcut, to merge without the dialog. It uses the options of your last
+  saved merge of that kind and shows its progress in a note with a Cancel
+  button, so you can keep working.
+- A saved HDR no longer depends on the size of the window it was merged
+  in.
+
 ## 2.50.1-dev-photo-merge — 2026-12-29
 
-#moved are taken from one frame, without ghosts.
-- New Long Exposure. Blends 2 to 100 photos of a burst into one long
-  exposure: water, clouds and traffic blur while everything that stands
-  still stays sharp, also when shot handheld.
-- Smooth Motion, a switch in Long Exposure, fills the time between
-  frames so moving things leave continuous trails instead of steps.
-- Merges of RAW photos are saved as a DNG that edits like any RAW, and
-  merges of JPEG or TIFF photos as a 16-bit TIFF. The files are named
-  after the first photo with "-Burst" or "-LongExposure" and placed
-  beside it.
-- Both are in the Photo Merge entry of the menu bar and the right-click
-  menus and behind the Photo Merge button of the bottom toolbar, and can
-  be given a shortcut in Settings.## Photo Merge
+### Photo Merge
 
 - Long Exposure leaves out photos it can't align with the others, so they
   no longer blur what stands still. The dialog says how many were left
@@ -37,7 +43,19 @@ description.
 
 - New Burst Denoise. Merges 2 to 100 photos shot in a burst into one
   photo with less noise. Handheld frames are aligned, and people or
-  things that 
+  things that moved are taken from one frame, without ghosts.
+- New Long Exposure. Blends 2 to 100 photos of a burst into one long
+  exposure: water, clouds and traffic blur while everything that stands
+  still stays sharp, also when shot handheld.
+- Smooth Motion, a switch in Long Exposure, fills the time between
+  frames so moving things leave continuous trails instead of steps.
+- Merges of RAW photos are saved as a DNG that edits like any RAW, and
+  merges of JPEG or TIFF photos as a 16-bit TIFF. The files are named
+  after the first photo with "-Burst" or "-LongExposure" and placed
+  beside it.
+- Both are in the Photo Merge entry of the menu bar and the right-click
+  menus and behind the Photo Merge button of the bottom toolbar, and can
+  be given a shortcut in Settings.
 
 ## 2.49.0-dev-photo-merge — 2026-12-29
 

@@ -75,6 +75,7 @@ mod mask_generation;
 mod memory_budget;
 mod merge;
 mod models_location;
+mod modifier_keys;
 mod monochrome_mix;
 mod motion_blur;
 mod multi_exposure;
@@ -3056,6 +3057,7 @@ pub fn run() {
             merge::update_merge_preview,
             merge::save_merge,
             merge::discard_merge,
+            modifier_keys::is_shift_held,
             export_processing::export_images,
             export_processing::copy_originals,
             export_processing::find_export_conflicts,

@@ -3166,6 +3166,12 @@
     "hdr": {
       "cancel": "Cancel",
       "close": "Close",
+      "deghostAmount": "Deghost Amount",
+      "deghostHigh": "High",
+      "deghostHint": "Removes ghosts of people or things that moved between the photos. Choose the lowest amount that looks clean.",
+      "deghostLow": "Low",
+      "deghostMedium": "Medium",
+      "deghostNone": "None",
       "descriptionWithCount": "Combine {{count}} bracketed exposures into a single High Dynamic Range image.",
       "descriptionWithCount_one": "Combine {{count}} bracketed exposure into a single High Dynamic Range image.",
       "descriptionWithCount_other": "Combine {{count}} bracketed exposures into a single High Dynamic Range image.",
@@ -3173,6 +3179,8 @@
       "initializing": "Initializing...",
       "merging": "Merging HDR",
       "save": "Save",
+      "showDeghostOverlay": "Show Deghost Overlay",
+      "showDeghostOverlayHint": "Marks in red where ghosts were removed.",
       "speedNotice": "This may take a few minutes depending on the number and size of your exposures.",
       "title": "Merge to HDR"
     },
@@ -3312,14 +3320,17 @@
       "title": "Long Exposure"
     },
     "merge": {
+      "alreadyRunning": "Another merge is still running. Wait until it is done, or cancel it.",
       "autoCrop": "Auto Crop",
       "autoCropHint": "Crops the edges that aren't covered by every image.",
+      "cancelling": "Cancelling…",
       "createStack": "Create Stack",
       "createStackHint": "Stacks the merged photo on top of the photos it was made from.",
       "excludedImages": "{{count}} images couldn't be matched and were left out",
       "excludedImages_one": "{{count}} image couldn't be matched and was left out",
       "excludedImages_other": "{{count}} images couldn't be matched and were left out",
       "outputInfo": "{{images}} images · {{width}} × {{height}} px",
+      "saved": "Merged photo saved as {{name}}.",
       "saving": "Saving…",
       "unalignedImages_one": "{{count}} image couldn't be aligned",
       "unalignedImages_other": "{{count}} images couldn't be aligned"

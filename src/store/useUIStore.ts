@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { invoke } from '@tauri-apps/api/core';
+import i18n from 'i18next';
+import { toast } from 'react-toastify';
 import {
   CollapsibleSectionsState,
   DevelopSection,
@@ -274,6 +276,8 @@ interface UIState {
   // Complex Modal States
   confirmModalState: ConfirmModalState;
   mergeModalState: MergeModalState;
+  /** A merge started with Shift runs (`mergeWithoutDialog`); Rust keeps one merge at a time. */
+  isMergingWithoutDialog: boolean;
   negativeModalState: NegativeConversionModalState;
   denoiseModalState: DenoiseModalState;
   cullingModalState: CullingModalState;
@@ -407,6 +411,7 @@ export const useUIStore = create<UIState>((set, get) => ({
 
   confirmModalState: { isOpen: false },
   mergeModalState: CLOSED_MERGE_MODAL_STATE,
+  isMergingWithoutDialog: false,
   negativeModalState: { isOpen: false, targetPaths: [] },
   denoiseModalState: {
     isOpen: false,
@@ -509,8 +514,16 @@ export const useUIStore = create<UIState>((set, get) => ({
     }),
 }));
 
+/** Whether a merge without the dialog still runs, which a new merge would cancel; says so if it does. */
+export const isMergeRunning = () => {
+  const { isMergingWithoutDialog } = useUIStore.getState();
+  if (isMergingWithoutDialog) toast.info(i18n.t('modals.merge.alreadyRunning'));
+  return isMergingWithoutDialog;
+};
+
 /** Opens the Photo Merge dialog for these photos with the kind's last saved options. */
 export const openMergeModal = (kind: MergeKind, sourcePaths: Array<string>) => {
+  if (isMergeRunning()) return;
   const appSettings = useSettingsStore.getState().appSettings;
   useUIStore.getState().setUI({
     mergeModalState: {

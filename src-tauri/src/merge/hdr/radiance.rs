@@ -8,9 +8,20 @@ const NOISE_FLOOR: f32 = 0.003;
 const DARKEST_FALLBACK_WEIGHT: f32 = 1e-6;
 const REFERENCE_FALLBACK_WEIGHT: f32 = 1e-9;
 const COMPARISON_BLUR: f32 = 1.2;
-const GHOST_THRESHOLD: f32 = 0.25;
-const GHOST_SPREAD: usize = 4;
 const MIN_RATIO_SAMPLES: usize = 200;
+
+/// How readily a difference between frames counts as movement (fork: upstream fixes both at
+/// `Deghost::Medium`'s values).
+#[derive(Clone, Copy)]
+pub struct GhostSensitivity {
+    /// The smallest difference in brightness that counts (natural logarithm of the ratio).
+    pub threshold: f32,
+    /// How far around it the frame is left out too, in pixels of the measured image.
+    pub spread: usize,
+    /// How softly that area ends (the blur's sigma, same pixels). Not above `spread`, so the
+    /// middle of a small moved thing is left out fully.
+    pub feather: f32,
+}
 
 #[derive(Clone, Copy)]
 pub struct FrameRole {
@@ -137,12 +148,12 @@ pub struct PreviewFrame<'a> {
     pub role: FrameRole,
 }
 
-fn clean_mask(raw: Vec<f32>, width: usize, height: usize) -> Raster {
+fn clean_mask(raw: Vec<f32>, width: usize, height: usize, sensitivity: GhostSensitivity) -> Raster {
     let inverted = Raster::from_data(width, height, 1, raw.iter().map(|v| 1.0 - v).collect());
     let mut opened = max_filter(&inverted, 1);
     opened.data.iter_mut().for_each(|v| *v = 1.0 - *v);
-    let dilated = max_filter(&opened, GHOST_SPREAD);
-    let mut feathered = gaussian_blur(&dilated, GHOST_SPREAD as f32);
+    let dilated = max_filter(&opened, sensitivity.spread);
+    let mut feathered = gaussian_blur(&dilated, sensitivity.feather);
     feathered
         .data
         .iter_mut()
@@ -150,10 +161,10 @@ fn clean_mask(raw: Vec<f32>, width: usize, height: usize) -> Raster {
     feathered
 }
 
-pub struct Refined {
-    pub selection: Raster,
-    pub image: Raster,
-    pub valid: Vec<f32>,
+struct Refined {
+    selection: Raster,
+    image: Raster,
+    valid: Vec<f32>,
 }
 
 pub fn mix_selected(
@@ -194,6 +205,7 @@ pub fn mix_selected(
 
 struct Comparison<'a> {
     clip: f32,
+    threshold: f32,
     accumulator: &'a Accumulator,
     estimate: &'a Raster,
     role: FrameRole,
@@ -218,7 +230,7 @@ impl Comparison<'_> {
                         ((measured + delta) / (self.estimate.data[i * 3 + c] + delta))
                             .ln()
                             .abs()
-                            > GHOST_THRESHOLD
+                            > self.threshold
                     });
                 if ghost { 1.0 } else { 0.0 }
             })
@@ -226,14 +238,30 @@ impl Comparison<'_> {
     }
 }
 
-pub fn ghost_masks(
+/// What deghosting does to each frame: where it is left out (`masks`) and where its locally
+/// lined-up version is used (`selections`), as weights 0–1 at the measured size.
+pub struct Ghosts {
+    pub masks: Vec<Option<Raster>>,
+    pub selections: Vec<Option<Raster>>,
+}
+
+impl Ghosts {
+    pub fn none(count: usize) -> Self {
+        Ghosts {
+            masks: vec![None; count],
+            selections: vec![None; count],
+        }
+    }
+}
+
+pub fn find_ghosts(
     clip: f32,
+    sensitivity: GhostSensitivity,
     frames: &[PreviewFrame],
     reference: usize,
     refine: &mut dyn FnMut(usize) -> Option<(Raster, Vec<f32>)>,
-) -> (Vec<Option<Raster>>, Vec<Option<Refined>>) {
-    let mut masks: Vec<Option<Raster>> = (0..frames.len()).map(|_| None).collect();
-    let mut refined: Vec<Option<Refined>> = (0..frames.len()).map(|_| None).collect();
+) -> Ghosts {
+    let mut ghosts = Ghosts::none(frames.len());
     let (width, height) = (frames[0].image.width, frames[0].image.height);
     let mut order: Vec<usize> = (0..frames.len()).filter(|&k| k != reference).collect();
     order.sort_by(|&a, &b| {
@@ -254,6 +282,7 @@ pub fn ghost_masks(
         let estimate = gaussian_blur(&accumulator.estimate(), COMPARISON_BLUR);
         let comparison = Comparison {
             clip,
+            threshold: sensitivity.threshold,
             accumulator: &accumulator,
             estimate: &estimate,
             role: frame.role,
@@ -271,7 +300,7 @@ pub fn ghost_masks(
                 .map(|(&h, &l)| if h > 0.0 && l == 0.0 { 1.0 } else { 0.0 })
                 .collect();
             if fixed.iter().any(|&f| f > 0.0) {
-                let selection = clean_mask(fixed, width, height);
+                let selection = clean_mask(fixed, width, height, sensitivity);
                 let mut image = frame.image.clone();
                 let mut valid = frame.valid.to_vec();
                 mix_selected(&mut image, &mut valid, &local, &local_valid, &selection);
@@ -283,15 +312,15 @@ pub fn ghost_masks(
                 });
             }
         }
-        let mask = clean_mask(raw, width, height);
+        let mask = clean_mask(raw, width, height, sensitivity);
         let (image, valid) = choice.as_ref().map_or((frame.image, frame.valid), |c| {
             (&c.image, c.valid.as_slice())
         });
         accumulator.add(clip, frame.role, image, valid, Some(&mask));
-        masks[k] = Some(mask);
-        refined[k] = choice;
+        ghosts.masks[k] = Some(mask);
+        ghosts.selections[k] = choice.map(|c| c.selection);
     }
-    (masks, refined)
+    ghosts
 }
 
 pub fn exposure_ratio(

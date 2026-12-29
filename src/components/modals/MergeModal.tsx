@@ -1,20 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Cylinder,
-  Focus,
-  GalleryHorizontalEnd,
-  Globe,
-  Images,
-  Loader2,
-  Save,
-  Square,
-  SquaresUnite,
-  TriangleAlert,
-  WandSparkles,
-  Waves,
-  XCircle,
-} from 'lucide-react';
+import { Cylinder, Globe, Loader2, Save, Square, TriangleAlert, WandSparkles, XCircle } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import clsx from 'clsx';
 import Button from '../ui/Button';
@@ -24,11 +10,13 @@ import Switch from '../ui/Switch';
 import Text from '../ui/Text';
 import { TextColors, TextVariants } from '../../types/typography';
 import {
+  DeghostAmount,
   FocusStackMethod,
   FocusStackSettings,
+  HdrSettings,
   LongExposureSettings,
-  MergeKind,
   MergeSettings,
+  MERGE_KIND_TEXT,
   PanoramaProjectionMode,
   PanoramaSettings,
 } from '../../utils/photoMerge';
@@ -36,7 +24,8 @@ import { MergeModalState } from '../../store/useUIStore';
 
 const SETTINGS_COMMIT_DELAY_MS = 250;
 
-type PreviewView = 'result' | 'depthMap';
+/** The preview's second picture (`MergePreview.overlayBase64`) is a focus stack's depth map or an HDR's deghosted areas. */
+type PreviewView = 'result' | 'overlay';
 
 const PROJECTION_OPTIONS = [
   { id: 'auto', label: 'modals.panorama.projectionAuto', icon: WandSparkles },
@@ -50,72 +39,13 @@ const FOCUS_METHODS = {
   smooth: { label: 'modals.focusStack.methodSmooth', hint: 'modals.focusStack.methodSmoothHint' },
 } as const satisfies Record<FocusStackMethod, unknown>;
 
-/**
- * Each kind's texts, from its own translated section (upstream moved the shared buttons to
- * `modals.merge`).
- */
-const KIND_TEXT = {
-  burstDenoise: {
-    cancel: 'modals.burstDenoise.cancel',
-    close: 'modals.burstDenoise.close',
-    description: 'modals.burstDenoise.description',
-    failed: 'modals.burstDenoise.failed',
-    icon: GalleryHorizontalEnd,
-    initializing: 'modals.burstDenoise.initializing',
-    progress: 'modals.burstDenoise.merging',
-    save: 'modals.burstDenoise.save',
-    speedNotice: 'modals.burstDenoise.speedNotice',
-    title: 'modals.burstDenoise.title',
-  },
-  focusStack: {
-    cancel: 'modals.focusStack.cancel',
-    close: 'modals.focusStack.close',
-    description: 'modals.focusStack.description',
-    failed: 'modals.focusStack.failed',
-    icon: Focus,
-    initializing: 'modals.focusStack.initializing',
-    progress: 'modals.focusStack.stacking',
-    save: 'modals.focusStack.save',
-    speedNotice: 'modals.focusStack.speedNotice',
-    title: 'modals.focusStack.title',
-  },
-  hdr: {
-    cancel: 'modals.hdr.cancel',
-    close: 'modals.hdr.close',
-    description: 'modals.hdr.descriptionWithCount',
-    failed: 'modals.hdr.failed',
-    icon: Images,
-    initializing: 'modals.hdr.initializing',
-    progress: 'modals.hdr.merging',
-    save: 'modals.hdr.save',
-    speedNotice: 'modals.hdr.speedNotice',
-    title: 'modals.hdr.title',
-  },
-  longExposure: {
-    cancel: 'modals.longExposure.cancel',
-    close: 'modals.longExposure.close',
-    description: 'modals.longExposure.description',
-    failed: 'modals.longExposure.failed',
-    icon: Waves,
-    initializing: 'modals.longExposure.initializing',
-    progress: 'modals.longExposure.blending',
-    save: 'modals.longExposure.save',
-    speedNotice: 'modals.longExposure.speedNotice',
-    title: 'modals.longExposure.title',
-  },
-  panorama: {
-    cancel: 'modals.panorama.cancel',
-    close: 'modals.panorama.close',
-    description: 'modals.panorama.descCount',
-    failed: 'modals.panorama.failed',
-    icon: SquaresUnite,
-    initializing: 'modals.panorama.initializing',
-    progress: 'modals.panorama.stitchingProgress',
-    save: 'modals.panorama.save',
-    speedNotice: 'modals.panorama.speedNotice',
-    title: 'modals.panorama.title',
-  },
-} as const satisfies Record<MergeKind, unknown>;
+/** Lightroom Classic's four Deghost Amounts. */
+const DEGHOST_OPTIONS = [
+  { value: 'none', label: 'modals.hdr.deghostNone' },
+  { value: 'low', label: 'modals.hdr.deghostLow' },
+  { value: 'medium', label: 'modals.hdr.deghostMedium' },
+  { value: 'high', label: 'modals.hdr.deghostHigh' },
+] as const satisfies ReadonlyArray<{ value: DeghostAmount; label: string }>;
 
 interface MergeModalProps {
   loadingImageUrl: string | null;
@@ -157,7 +87,7 @@ export default function MergeModal({
     settings,
     sourcePaths,
   } = state;
-  const text = KIND_TEXT[kind];
+  const text = MERGE_KIND_TEXT[kind];
   const ProgressIcon = text.icon;
   const [isMounted, setIsMounted] = useState(false);
   const [show, setShow] = useState(false);
@@ -220,7 +150,9 @@ export default function MergeModal({
     }
   }, [onSettingsChange]);
 
-  const updateSettings = (patch: Partial<PanoramaSettings & FocusStackSettings & LongExposureSettings>) => {
+  const updateSettings = (
+    patch: Partial<PanoramaSettings & FocusStackSettings & HdrSettings & LongExposureSettings>,
+  ) => {
     const next = { ...draftSettings, ...patch } as MergeSettings;
     setDraftSettings(next);
     pendingSettings.current = next;
@@ -336,17 +268,17 @@ export default function MergeModal({
     return (
       <>
         <img
-          src={(previewView === 'depthMap' && preview.overlayBase64) || preview.base64}
+          src={(previewView === 'overlay' && preview.overlayBase64) || preview.base64}
           alt={t(text.title)}
           className="absolute inset-0 w-full h-full object-contain"
           draggable={false}
         />
-        {preview.overlayBase64 && (
+        {kind === 'focusStack' && preview.overlayBase64 && (
           <SegmentedSwitch<PreviewView>
             className="absolute bottom-3 left-1/2 -translate-x-1/2 w-56 p-1 rounded-lg bg-surface/90 shadow-lg"
             options={[
               { value: 'result', label: t('modals.focusStack.result') },
-              { value: 'depthMap', label: t('modals.focusStack.depthMap') },
+              { value: 'overlay', label: t('modals.focusStack.depthMap') },
             ]}
             value={previewView}
             onChange={setPreviewView}
@@ -453,12 +385,38 @@ export default function MergeModal({
     </div>
   );
 
+  const renderDeghostOptions = ({ deghost }: HdrSettings) => (
+    <div>
+      <Text variant={TextVariants.heading} className="mb-2">
+        {t('modals.hdr.deghostAmount')}
+      </Text>
+      <SegmentedSwitch<DeghostAmount>
+        className="p-1 rounded-md bg-bg-primary"
+        options={DEGHOST_OPTIONS.map(({ value, label }) => ({ value, label: t(label) }))}
+        value={deghost}
+        onChange={(next) => updateSettings({ deghost: next })}
+      />
+      <Text variant={TextVariants.small} className="mt-2">
+        {t('modals.hdr.deghostHint')}
+      </Text>
+      <Switch
+        className="mt-3"
+        label={t('modals.hdr.showDeghostOverlay')}
+        checked={previewView === 'overlay'}
+        disabled={deghost === 'none'}
+        onChange={(isShown) => setPreviewView(isShown ? 'overlay' : 'result')}
+        tooltip={t('modals.hdr.showDeghostOverlayHint')}
+      />
+    </div>
+  );
+
   const renderOptions = () => {
     const isLocked = !preview || isProcessing || isSaving || !!error;
     return (
       <div className={clsx('flex flex-col gap-6', isLocked && 'opacity-50 pointer-events-none')}>
         {kind === 'panorama' && renderPanoramaOptions(draftSettings as PanoramaSettings)}
         {kind === 'focusStack' && renderFocusStackOptions(draftSettings as FocusStackSettings)}
+        {kind === 'hdr' && preview?.canDeghost && renderDeghostOptions(draftSettings as HdrSettings)}
         <div className="space-y-3">
           {'autoCrop' in draftSettings && (
             <Switch

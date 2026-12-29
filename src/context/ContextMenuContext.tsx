@@ -219,9 +219,10 @@ function MenuItem({ option, path, hideContextMenu }: MenuItemProps) {
           ${option.disabled ? 'text-text-secondary bg-transparent cursor-not-allowed' : ''}
         `}
         disabled={option.disabled}
-        onClick={() => {
+        onClick={(event) => {
           if (!option.disabled && !option.submenu && option.onClick) {
-            option.onClick();
+            if (event.shiftKey && option.onShiftClick) option.onShiftClick();
+            else option.onClick();
             hideContextMenu();
           }
           if (!option.disabled && option.submenu && hasInteractiveSubmenu) {

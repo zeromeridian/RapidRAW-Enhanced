@@ -1,5 +1,5 @@
 //! The preview's size and the auto crop of merges that prepare every frame's preview while they
-//! build (focus stack, burst; fork). The preview follows the dialog and the computer's memory, so
+//! build (HDR, focus stack, burst; fork). The preview follows the dialog and the computer's memory, so
 //! whatever ends up in the saved file is measured at a fixed size instead (owner 2026-12-29);
 //! upstream fixes both at 1600 px.
 

@@ -51,14 +51,14 @@ import {
 import Text from '../ui/Text';
 import { getZoomPixelSize, useEditorStore } from '../../store/useEditorStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
-import { openMergeModal, useUIStore } from '../../store/useUIStore';
+import { useUIStore } from '../../store/useUIStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { storedColorLabel } from '../../utils/colorLabels';
 import { useColorLabels } from '../../hooks/useColorLabels';
 import CustomLabelChip from '../ui/CustomLabelChip';
 import { applyBatchEditToPaths } from '../../hooks/useEditorActions';
 import { runShortcutAction } from '../../hooks/useKeyboardShortcuts';
-import { photoMergeTools } from '../../hooks/usePhotoCommands';
+import { mergeCommand, photoMergeTools } from '../../hooks/usePhotoCommands';
 import { useContextMenu } from '../../context/ContextMenuContext';
 import { canMergePhotos } from '../../utils/photoMerge';
 import { canMoveImagesToTopOfStacks, findToggleTargetStack, unstackImagePaths } from '../../utils/imageStacks';
@@ -495,12 +495,16 @@ export default function BottomBar({
     showContextMenu(
       rect.left,
       rect.bottom,
-      mergeTools.map(({ kind, icon, label }) => ({
-        icon,
-        label,
-        disabled: !canMergePhotos(kind, productivityCount),
-        onClick: () => openMergeModal(kind, productivityPaths),
-      })),
+      mergeTools.map(({ kind, icon, label }) => {
+        const command = mergeCommand(kind, async () => onLibraryRefresh?.());
+        return {
+          icon,
+          label,
+          disabled: !command.canRun(productivityPaths),
+          onClick: () => command.run(productivityPaths),
+          onShiftClick: () => command.runWithShift(productivityPaths),
+        };
+      }),
     );
   };
 

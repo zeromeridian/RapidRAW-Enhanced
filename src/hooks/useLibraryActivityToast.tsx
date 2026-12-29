@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import i18n from 'i18next';
 import { toast } from 'react-toastify';
 import { useShallow } from 'zustand/react/shallow';
 import { Invokes, Progress } from '../components/ui/AppProperties';
+import CancelableProgress from '../components/ui/CancelableProgress';
 import { Status } from '../components/ui/ExportImportProperties';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useProcessStore } from '../store/useProcessStore';
@@ -23,32 +24,19 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 const isRunning = ({ current = 0, total }: Progress) => total > 0 && current < total;
 
-const cancelImport = (event: MouseEvent) => {
-  // The toast stays to show the cancelling.
-  event.stopPropagation();
+const cancelImport = () => {
   useProcessStore.getState().setImportState({ status: Status.Cancelling });
   invoke(Invokes.CancelImport).catch((error) => console.error('Failed to cancel the import:', error));
 };
 
 const importContent = (progress: Progress, path: string | undefined, isCancelling: boolean) => (
-  <div className="flex items-center justify-between gap-3 min-w-0">
-    <div className="flex flex-col min-w-0">
-      <span className="tabular-nums">
-        {isCancelling ? i18n.t('library.import.cancelling') : i18n.t('library.import.count', { ...progress })}
-      </span>
-      <span className="truncate text-xs text-text-secondary">
-        {path ? fileName(path) : i18n.t('library.import.starting')}
-      </span>
-    </div>
-    <button
-      className="shrink-0 rounded-md border border-border-color px-3 py-1 text-text-primary transition-colors hover:bg-surface disabled:opacity-50"
-      disabled={isCancelling}
-      onClick={cancelImport}
-      type="button"
-    >
-      {i18n.t('library.import.cancel')}
-    </button>
-  </div>
+  <CancelableProgress
+    cancelLabel={i18n.t('library.import.cancel')}
+    detail={path ? fileName(path) : i18n.t('library.import.starting')}
+    isCancelling={isCancelling}
+    onCancel={cancelImport}
+    title={isCancelling ? i18n.t('library.import.cancelling') : i18n.t('library.import.count', { ...progress })}
+  />
 );
 
 /**

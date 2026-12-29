@@ -9,16 +9,21 @@ use crate::image_processing::GpuContext;
 use crate::merge::align::{AlignmentFeatures, estimate_transform, max_displacement, scaled, warp};
 use crate::merge::flow::{FlowEstimator, FlowField, align, warp_along};
 use crate::merge::fork_compat::luminance;
+use crate::merge::fork_preview::{CommonArea, MEASURE_MAX_DIMENSION};
 use crate::merge::output::{MergeOutput, MergePreview, Rendition, encode_jpeg_base64};
 use crate::merge::raster::{
-    Interpolation, Raster, Rect, crop, crop_rects, fit_size, map_pixels, median, percentile,
-    resize_area, tone_gray,
+    Interpolation, Raster, Rect, crop, fit_size, map_pixels, median, percentile, resize_area,
+    tone_gray,
 };
 use crate::merge::source::{SourceLoader, ensure_same_size, file_name};
 use crate::merge::{MergeContext, MergeSession, parse_settings};
 use exposure_fusion::ExposureFusion;
+use image::RgbImage;
 use nalgebra::Matrix3;
-use radiance::{Accumulator, FrameRole, PreviewFrame, exposure_ratio, ghost_masks, mix_selected};
+use radiance::{
+    Accumulator, FrameRole, GhostSensitivity, Ghosts, PreviewFrame, exposure_ratio, find_ghosts,
+    mix_selected,
+};
 use rayon::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
@@ -31,15 +36,50 @@ const MAX_RATIO_CORRECTION: f64 = 2.0;
 const MIDTONE: f32 = 0.36;
 const FLOW_HEADROOM: f32 = 0.9;
 
+/// The overlay's red covers the picture this much where deghosting acts fully.
+const OVERLAY_OPACITY: f32 = 0.6;
+
+/// Lightroom's Deghost Amount (fork, owner 2026-12-29): how much movement between the frames is
+/// removed. Upstream always works at Medium's values.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Deghost {
+    #[default]
+    None,
+    Low,
+    Medium,
+    High,
+}
+
+impl Deghost {
+    fn sensitivity(self) -> Option<GhostSensitivity> {
+        let (threshold, spread, feather) = match self {
+            Deghost::None => return None,
+            Deghost::Low => (0.4, 2, 2.0),
+            Deghost::Medium => (0.25, 4, 4.0),
+            Deghost::High => (0.15, 8, 4.0),
+        };
+        Some(GhostSensitivity {
+            threshold,
+            spread,
+            feather,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct HdrSettings {
     pub auto_crop: bool,
+    pub deghost: Deghost,
 }
 
 impl Default for HdrSettings {
     fn default() -> Self {
-        HdrSettings { auto_crop: true }
+        HdrSettings {
+            auto_crop: true,
+            deghost: Deghost::default(),
+        }
     }
 }
 
@@ -47,23 +87,35 @@ struct Frame {
     path: String,
     exposure: f64,
     transform: Matrix3<f64>,
-    flow: Option<FlowField>,
-    preview: Raster,
+    /// Aligned to the reference, at `MEASURE_MAX_DIMENSION`: what the saved file depends on is
+    /// measured here, and which of its pixels the frame covers.
+    measured: Raster,
     valid: Vec<f32>,
+    /// As shot, at the preview's size.
+    preview: Raster,
 }
 
 enum Merge {
-    Radiance {
-        clip: f32,
-        masks: Vec<Option<Raster>>,
-        selections: Vec<Option<Raster>>,
-    },
+    Radiance(Box<Radiance>),
     Fusion,
 }
 
+/// A frame as shot, for lining up moved parts.
 struct Source {
-    preview: Raster,
+    measured: Raster,
     detection: Raster,
+}
+
+/// How RAW frames merge: into scene light, without what moved when deghosting is on.
+struct Radiance {
+    clip: f32,
+    sources: Vec<Source>,
+    estimator: Option<FlowEstimator>,
+    /// The local movement of each frame once a Deghost Amount needed it; the inner `None` when it
+    /// could not be measured.
+    flows: Vec<Option<Option<FlowField>>>,
+    deghost: Deghost,
+    ghosts: Ghosts,
 }
 
 pub struct HdrSession {
@@ -73,15 +125,18 @@ pub struct HdrSession {
     rendition: Rendition,
     width: usize,
     height: usize,
+    common_area: CommonArea,
     unaligned: usize,
     name_source: String,
-    merged_preview: Raster,
+    /// The preview merged with the current Deghost Amount, once shown.
+    merged_preview: Option<Raster>,
 }
 
 struct Loaded {
     path: String,
     exif_exposure: Option<f64>,
     preview: Raster,
+    measured: Raster,
     detection: Raster,
     width: usize,
     height: usize,
@@ -117,12 +172,15 @@ fn load_frames(
         let (width, height) = (image.width, image.height);
         let (dw, dh) = fit_size(width, height, DETECTION_MAX_DIMENSION);
         let detection = map_pixels(&resize_area(&image, dw, dh), 1, |p, o| o[0] = luminance(p));
+        let (mw, mh) = fit_size(width, height, MEASURE_MAX_DIMENSION);
+        let measured = resize_area(&image, mw, mh);
         let (pw, ph) = fit_size(width, height, preview_dimension);
         let preview = resize_area(&image, pw, ph);
         Ok(Loaded {
             path: path.to_string(),
             exif_exposure,
             preview,
+            measured,
             detection,
             width,
             height,
@@ -224,24 +282,25 @@ fn align_frames(
         }
     }
 
-    let preview_scale = width as f64 / loaded[0].preview.width as f64;
+    let measured_scale = width as f64 / loaded[0].measured.width as f64;
     let (frames, sources) = loaded
         .into_par_iter()
         .zip(transforms.into_par_iter())
         .zip(exposures.into_par_iter())
         .map(|((l, transform), exposure)| {
-            let local = scaled(&transform, preview_scale);
-            let (preview, valid) = align(l.preview.clone(), &local, None, Interpolation::Bilinear);
+            let local = scaled(&transform, measured_scale);
+            let (measured, valid) =
+                align(l.measured.clone(), &local, None, Interpolation::Bilinear);
             let frame = Frame {
                 path: l.path,
                 exposure,
                 transform,
-                flow: None,
-                preview,
+                measured,
                 valid,
+                preview: l.preview,
             };
             let source = Source {
-                preview: l.preview,
+                measured: l.measured,
                 detection: l.detection,
             };
             (frame, source)
@@ -257,8 +316,8 @@ fn refine_exposures(clip: f32, frames: &mut [Frame], reference: usize) {
             let nominal = frames[k + 1].exposure / frames[k].exposure;
             match exposure_ratio(
                 clip,
-                (&frames[k].preview, &frames[k].valid),
-                (&frames[k + 1].preview, &frames[k + 1].valid),
+                (&frames[k].measured, &frames[k].valid),
+                (&frames[k + 1].measured, &frames[k + 1].valid),
             ) {
                 Some(r) if (r / nominal).ln().abs() < MAX_RATIO_CORRECTION.ln() => r,
                 _ => nominal,
@@ -277,95 +336,122 @@ fn refine_exposures(clip: f32, frames: &mut [Frame], reference: usize) {
     }
 }
 
-fn merge_radiance(
-    frames: &mut [Frame],
-    sources: &[Source],
-    reference: usize,
-    width: usize,
-    gpu: Option<&GpuContext>,
-) -> (Merge, Raster) {
-    let clip = frames
-        .iter()
-        .map(|f| {
-            let green: Vec<f32> = f
-                .preview
-                .data
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .map(|p| p[1])
-                .collect();
-            percentile(green, CLIP_PERCENTILE)
-        })
-        .fold(0.0f32, f32::max)
-        .max(1e-3);
-    refine_exposures(clip, frames, reference);
-    let estimator = FlowEstimator::new(gpu);
-    let mut flows: Vec<Option<FlowField>> = frames.iter().map(|_| None).collect();
-    let (masks, refined) = {
-        let previews: Vec<PreviewFrame> = (0..frames.len())
+impl Radiance {
+    /// Measures the bracket's clipping point and, into `frames`, its exposures; nothing is
+    /// deghosted yet.
+    fn measure(
+        frames: &mut [Frame],
+        sources: Vec<Source>,
+        reference: usize,
+        gpu: Option<&GpuContext>,
+    ) -> Self {
+        let clip = frames
+            .iter()
+            .map(|f| {
+                let green: Vec<f32> = f
+                    .measured
+                    .data
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|p| p[1])
+                    .collect();
+                percentile(green, CLIP_PERCENTILE)
+            })
+            .fold(0.0f32, f32::max)
+            .max(1e-3);
+        refine_exposures(clip, frames, reference);
+        Radiance {
+            clip,
+            sources,
+            estimator: FlowEstimator::new(gpu),
+            flows: frames.iter().map(|_| None).collect(),
+            deghost: Deghost::None,
+            ghosts: Ghosts::none(frames.len()),
+        }
+    }
+
+    /// Finds what `deghost` removes from `frames` of full-size `width`.
+    fn set_deghost(&mut self, deghost: Deghost, frames: &[Frame], reference: usize, width: usize) {
+        self.deghost = deghost;
+        let Some(sensitivity) = deghost.sensitivity() else {
+            self.ghosts = Ghosts::none(frames.len());
+            return;
+        };
+        let compared: Vec<PreviewFrame> = (0..frames.len())
             .map(|i| PreviewFrame {
-                image: &frames[i].preview,
+                image: &frames[i].measured,
                 valid: &frames[i].valid,
                 role: frame_role(frames, reference, i),
             })
             .collect();
+        let (sources, estimator, flows) = (&self.sources, &self.estimator, &mut self.flows);
         let mut refine = |index: usize| {
-            let flow = local_flow(
-                estimator.as_ref()?,
-                frames,
-                sources,
-                reference,
-                index,
-                width,
-            )?;
-            let preview = &sources[index].preview;
-            let local = scaled(
-                &frames[index].transform,
-                width as f64 / preview.width as f64,
-            );
-            let aligned = warp_along(preview, &local, &flow, Interpolation::Bilinear);
-            flows[index] = Some(flow);
-            Some(aligned)
+            let flow = flows[index]
+                .get_or_insert_with(|| {
+                    let estimator = estimator.as_ref()?;
+                    local_flow(estimator, frames, sources, reference, index, width)
+                })
+                .as_ref()?;
+            let measured = &sources[index].measured;
+            let factor = width as f64 / measured.width as f64;
+            let local = scaled(&frames[index].transform, factor);
+            Some(warp_along(measured, &local, flow, Interpolation::Bilinear))
         };
-        ghost_masks(clip, &previews, reference, &mut refine)
-    };
-    let mut selections: Vec<Option<Raster>> = Vec::with_capacity(frames.len());
-    for ((frame, flow), refined) in frames.iter_mut().zip(flows).zip(refined) {
-        selections.push(refined.map(|refined| {
-            frame.flow = flow;
-            frame.preview = refined.image;
-            frame.valid = refined.valid;
-            refined.selection
-        }));
+        self.ghosts = find_ghosts(self.clip, sensitivity, &compared, reference, &mut refine);
     }
-    let (pw, ph) = (frames[0].preview.width, frames[0].preview.height);
-    let mut accumulator = Accumulator::new(pw, ph);
-    for (i, mask) in masks.iter().enumerate() {
-        let frame = &frames[i];
-        let role = frame_role(frames, reference, i);
-        accumulator.add(clip, role, &frame.preview, &frame.valid, mask.as_ref());
+
+    /// Where frame `index` takes its locally lined-up version, and the movement it follows.
+    fn local_alignment(&self, index: usize) -> Option<(&FlowField, &Raster)> {
+        let flow = self.flows[index].as_ref()?.as_ref()?;
+        Some((flow, self.ghosts.selections[index].as_ref()?))
     }
-    (
-        Merge::Radiance {
-            clip,
-            masks,
-            selections,
-        },
-        accumulator.finish(),
-    )
+
+    /// `picture` (the part `rect` of a `width` × `height` preview) with red where a frame was left
+    /// out or lined up locally.
+    fn overlay(
+        &self,
+        picture: &RgbImage,
+        rect: &Rect,
+        (width, height): (usize, usize),
+    ) -> RgbImage {
+        let maps: Vec<&Raster> = (self.ghosts.masks.iter())
+            .chain(&self.ghosts.selections)
+            .flatten()
+            .collect();
+        let mut overlay = picture.clone();
+        overlay
+            .par_enumerate_pixels_mut()
+            .for_each(|(x, y, pixel)| {
+                let mut sample = [0.0f32; 1];
+                let strongest = maps.iter().fold(0.0f32, |strongest, map| {
+                    map.bilinear(
+                        (rect.x as f32 + x as f32 + 0.5) * map.width as f32 / width as f32 - 0.5,
+                        (rect.y as f32 + y as f32 + 0.5) * map.height as f32 / height as f32 - 0.5,
+                        &mut sample,
+                    );
+                    strongest.max(sample[0])
+                });
+                let opacity = OVERLAY_OPACITY * strongest.clamp(0.0, 1.0);
+                for (channel, red) in pixel.0.iter_mut().zip([255.0f32, 0.0, 0.0]) {
+                    let value = f32::from(*channel);
+                    *channel = (value + opacity * (red - value)).round() as u8;
+                }
+            });
+        overlay
+    }
 }
 
-fn fuse_previews(frames: &[Frame]) -> Raster {
-    let (pw, ph) = (frames[0].preview.width, frames[0].preview.height);
+fn fuse(frames: &[(Raster, Vec<f32>)]) -> Raster {
+    let (width, height) = (frames[0].0.width, frames[0].0.height);
     let weights: Vec<Vec<f32>> = frames
         .iter()
-        .map(|f| exposure_fusion::weights(&f.preview, &f.valid))
+        .map(|(image, valid)| exposure_fusion::weights(image, valid))
         .collect();
-    let total = sum_maps(&weights, pw * ph);
-    let mut fusion = ExposureFusion::new(pw, ph);
-    for (frame, w) in frames.iter().zip(&weights) {
-        fusion.add(&frame.preview, w, &total);
+    let total = sum_maps(&weights, width * height);
+    let mut fusion = ExposureFusion::new(width, height);
+    for ((image, _), w) in frames.iter().zip(&weights) {
+        fusion.add(image, w, &total);
     }
     fusion.finish()
 }
@@ -408,10 +494,14 @@ pub fn build_session(
     let (mut frames, sources, reference, unaligned) = align_frames(loaded, exposures);
 
     context.report("Merging exposures...");
-    let (merge, merged_preview) = if scene {
-        merge_radiance(&mut frames, &sources, reference, width, context.gpu)
+    let coverage: Vec<&[f32]> = frames.iter().map(|f| f.valid.as_slice()).collect();
+    let measured_size = (frames[0].measured.width, frames[0].measured.height);
+    let common_area = CommonArea::new(&coverage, measured_size, (width, height));
+    let merge = if scene {
+        let radiance = Radiance::measure(&mut frames, sources, reference, context.gpu);
+        Merge::Radiance(Box::new(radiance))
     } else {
-        (Merge::Fusion, fuse_previews(&frames))
+        Merge::Fusion
     };
     // Fork: previewed with the look the DNG opens with (decision 6); upstream switches to AgX.
     let rendition = Rendition::for_sources(scene, &frames[reference].path, context.settings);
@@ -423,21 +513,67 @@ pub fn build_session(
         rendition,
         width,
         height,
+        common_area,
         unaligned,
         name_source: paths[0].clone(),
-        merged_preview,
+        merged_preview: None,
     })
 }
 
 impl HdrSession {
-    fn crop_rects(&self, settings: &HdrSettings) -> (Rect, Rect) {
-        let valid: Vec<&[f32]> = self.frames.iter().map(|f| f.valid.as_slice()).collect();
-        crop_rects(
-            &valid,
-            (self.merged_preview.width, self.merged_preview.height),
-            (self.width, self.height),
-            settings.auto_crop,
-        )
+    /// Deghosts by `deghost`, unless the session already does.
+    fn set_deghost(&mut self, deghost: Deghost) {
+        if let Merge::Radiance(radiance) = &mut self.merge
+            && radiance.deghost != deghost
+        {
+            radiance.set_deghost(deghost, &self.frames, self.reference, self.width);
+            self.merged_preview = None;
+        }
+    }
+
+    /// `image`, frame `index` at any size, lined up with the reference.
+    fn align_frame(
+        &self,
+        index: usize,
+        image: Raster,
+        interpolation: Interpolation,
+    ) -> (Raster, Vec<f32>) {
+        let factor = self.width as f64 / image.width as f64;
+        let transform = scaled(&self.frames[index].transform, factor);
+        let local_alignment = match &self.merge {
+            Merge::Radiance(radiance) => radiance.local_alignment(index),
+            Merge::Fusion => None,
+        };
+        let Some((flow, selection)) = local_alignment else {
+            return align(image, &transform, None, interpolation);
+        };
+        let (local, local_valid) = warp_along(&image, &transform, flow, interpolation);
+        let (mut aligned, mut valid) = align(image, &transform, None, interpolation);
+        mix_selected(&mut aligned, &mut valid, &local, &local_valid, selection);
+        (aligned, valid)
+    }
+
+    fn merge_preview(&self) -> Raster {
+        let aligned = |index: usize| {
+            let preview = self.frames[index].preview.clone();
+            self.align_frame(index, preview, Interpolation::Bilinear)
+        };
+        match &self.merge {
+            Merge::Radiance(radiance) => {
+                let size = &self.frames[0].preview;
+                let mut accumulator = Accumulator::new(size.width, size.height);
+                for (index, mask) in radiance.ghosts.masks.iter().enumerate() {
+                    let role = frame_role(&self.frames, self.reference, index);
+                    let (image, valid) = aligned(index);
+                    accumulator.add(radiance.clip, role, &image, &valid, mask.as_ref());
+                }
+                accumulator.finish()
+            }
+            Merge::Fusion => {
+                let frames: Vec<_> = (0..self.frames.len()).map(aligned).collect();
+                fuse(&frames)
+            }
+        }
     }
 
     fn load_aligned(
@@ -445,29 +581,13 @@ impl HdrSession {
         loader: &SourceLoader,
         index: usize,
     ) -> Result<(Raster, Vec<f32>), String> {
-        let frame = &self.frames[index];
-        let image = loader.decode(&frame.path)?.image;
-        let selection = match &self.merge {
-            Merge::Radiance { selections, .. } => selections[index].as_ref(),
-            Merge::Fusion => None,
-        };
-        Ok(match (&frame.flow, selection) {
-            (Some(flow), Some(selection)) => {
-                let (local, local_valid) =
-                    warp_along(&image, &frame.transform, flow, Interpolation::Bicubic);
-                let (mut aligned, mut valid) =
-                    align(image, &frame.transform, None, Interpolation::Bicubic);
-                mix_selected(&mut aligned, &mut valid, &local, &local_valid, selection);
-                (aligned, valid)
-            }
-            _ => align(image, &frame.transform, None, Interpolation::Bicubic),
-        })
+        let image = loader.decode(&self.frames[index].path)?.image;
+        Ok(self.align_frame(index, image, Interpolation::Bicubic))
     }
 
     fn render_radiance(
         &self,
-        clip: f32,
-        masks: &[Option<Raster>],
+        radiance: &Radiance,
         loader: &SourceLoader,
         context: &MergeContext,
     ) -> Result<Raster, String> {
@@ -477,11 +597,11 @@ impl HdrSession {
             context.report(format!("Merging '{}'", file_name(path)));
             let (aligned, valid) = self.load_aligned(loader, index)?;
             accumulator.lock().unwrap().add(
-                clip,
+                radiance.clip,
                 frame_role(&self.frames, self.reference, index),
                 &aligned,
                 &valid,
-                masks[index].as_ref(),
+                radiance.ghosts.masks[index].as_ref(),
             );
             Ok(())
         })?;
@@ -527,10 +647,25 @@ impl MergeSession for HdrSession {
     /// The merged preview is made at the session's size (`build_session`).
     fn preview(&mut self, settings: &Value, _max_dimension: usize) -> Result<MergePreview, String> {
         let settings: HdrSettings = parse_settings(settings)?;
-        let (rect, full) = self.crop_rects(&settings);
-        let display = self.rendition.to_srgb8(&crop(&self.merged_preview, &rect));
+        self.set_deghost(settings.deghost);
+        let merged = match self.merged_preview.take() {
+            Some(merged) => merged,
+            None => self.merge_preview(),
+        };
+        let merged = self.merged_preview.insert(merged);
+        let size = (merged.width, merged.height);
+        let (rect, full) = self.common_area.crop_rects(settings.auto_crop, size);
+        let display = self.rendition.to_srgb8(&crop(&*merged, &rect));
+        let overlay = match &self.merge {
+            Merge::Radiance(radiance) if radiance.deghost != Deghost::None => {
+                Some(radiance.overlay(&display, &rect, size))
+            }
+            _ => None,
+        };
         Ok(MergePreview {
             base64: encode_jpeg_base64(&display)?,
+            overlay_base64: overlay.as_ref().map(encode_jpeg_base64).transpose()?,
+            can_deghost: matches!(self.merge, Merge::Radiance(_)),
             width: full.width,
             height: full.height,
             image_count: self.frames.len(),
@@ -541,13 +676,15 @@ impl MergeSession for HdrSession {
 
     fn render(&mut self, settings: &Value, context: &MergeContext) -> Result<MergeOutput, String> {
         let settings: HdrSettings = parse_settings(settings)?;
+        self.set_deghost(settings.deghost);
         let merged = match &self.merge {
-            Merge::Radiance { clip, masks, .. } => {
-                self.render_radiance(*clip, masks, &context.loader(true), context)?
+            Merge::Radiance(radiance) => {
+                self.render_radiance(radiance, &context.loader(true), context)?
             }
             Merge::Fusion => self.render_fusion(&context.loader(false), context)?,
         };
-        let (_, rect) = self.crop_rects(&settings);
+        let size = (self.width, self.height);
+        let (_, rect) = self.common_area.crop_rects(settings.auto_crop, size);
         Ok(MergeOutput {
             image: crop(merged, &rect).into_owned(),
             rendition: self.rendition,

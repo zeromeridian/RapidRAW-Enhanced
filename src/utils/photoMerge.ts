@@ -1,3 +1,4 @@
+import { Focus, GalleryHorizontalEnd, Images, SquaresUnite, Waves } from 'lucide-react';
 import type { AppSettings } from '../components/ui/AppProperties';
 import { useSettingsStore } from '../store/useSettingsStore';
 
@@ -12,6 +13,73 @@ export type PanoramaProjectionMode = 'auto' | PanoramaProjection;
 export type FocusStackMethod = 'detail' | 'smooth';
 
 export type MergeKind = 'hdr' | 'panorama' | 'focusStack' | 'burstDenoise' | 'longExposure';
+
+/**
+ * Each kind's texts, from its own translated section (upstream moved the shared buttons to
+ * `modals.merge`).
+ */
+export const MERGE_KIND_TEXT = {
+  burstDenoise: {
+    cancel: 'modals.burstDenoise.cancel',
+    close: 'modals.burstDenoise.close',
+    description: 'modals.burstDenoise.description',
+    failed: 'modals.burstDenoise.failed',
+    icon: GalleryHorizontalEnd,
+    initializing: 'modals.burstDenoise.initializing',
+    progress: 'modals.burstDenoise.merging',
+    save: 'modals.burstDenoise.save',
+    speedNotice: 'modals.burstDenoise.speedNotice',
+    title: 'modals.burstDenoise.title',
+  },
+  focusStack: {
+    cancel: 'modals.focusStack.cancel',
+    close: 'modals.focusStack.close',
+    description: 'modals.focusStack.description',
+    failed: 'modals.focusStack.failed',
+    icon: Focus,
+    initializing: 'modals.focusStack.initializing',
+    progress: 'modals.focusStack.stacking',
+    save: 'modals.focusStack.save',
+    speedNotice: 'modals.focusStack.speedNotice',
+    title: 'modals.focusStack.title',
+  },
+  hdr: {
+    cancel: 'modals.hdr.cancel',
+    close: 'modals.hdr.close',
+    description: 'modals.hdr.descriptionWithCount',
+    failed: 'modals.hdr.failed',
+    icon: Images,
+    initializing: 'modals.hdr.initializing',
+    progress: 'modals.hdr.merging',
+    save: 'modals.hdr.save',
+    speedNotice: 'modals.hdr.speedNotice',
+    title: 'modals.hdr.title',
+  },
+  longExposure: {
+    cancel: 'modals.longExposure.cancel',
+    close: 'modals.longExposure.close',
+    description: 'modals.longExposure.description',
+    failed: 'modals.longExposure.failed',
+    icon: Waves,
+    initializing: 'modals.longExposure.initializing',
+    progress: 'modals.longExposure.blending',
+    save: 'modals.longExposure.save',
+    speedNotice: 'modals.longExposure.speedNotice',
+    title: 'modals.longExposure.title',
+  },
+  panorama: {
+    cancel: 'modals.panorama.cancel',
+    close: 'modals.panorama.close',
+    description: 'modals.panorama.descCount',
+    failed: 'modals.panorama.failed',
+    icon: SquaresUnite,
+    initializing: 'modals.panorama.initializing',
+    progress: 'modals.panorama.stitchingProgress',
+    save: 'modals.panorama.save',
+    speedNotice: 'modals.panorama.speedNotice',
+    title: 'modals.panorama.title',
+  },
+} as const satisfies Record<MergeKind, unknown>;
 
 /** How many photos each kind merges (inclusive). */
 const MERGE_PHOTO_LIMITS: Record<MergeKind, { min: number; max: number }> = {
@@ -33,9 +101,13 @@ export interface PanoramaSettings {
   projection: PanoramaProjectionMode;
 }
 
+/** Rust `merge::hdr::Deghost`. */
+export type DeghostAmount = 'none' | 'low' | 'medium' | 'high';
+
 /** Rust `merge::hdr::HdrSettings`. */
 export interface HdrSettings {
   autoCrop: boolean;
+  deghost: DeghostAmount;
 }
 
 /** Rust `merge::focus::FocusSettings`. */
@@ -71,6 +143,7 @@ export const DEFAULT_MERGE_SETTINGS: MergeSettingsByKind = {
   },
   hdr: {
     autoCrop: true,
+    deghost: 'none',
   },
   longExposure: {
     autoCrop: true,
@@ -87,10 +160,15 @@ export const DEFAULT_MERGE_SETTINGS: MergeSettingsByKind = {
 /** Rust `merge::output::MergePreview`. */
 export interface MergePreview {
   base64: string;
+  /** Whether the merge offers Deghost Amount: HDR merges of RAW photos do. */
+  canDeghost: boolean;
   excludedCount: number;
   height: number;
   imageCount: number;
-  /** A second picture of the merge, shown instead of the result on request: a focus stack's depth map. */
+  /**
+   * A second picture of the merge, shown instead of the result on request: a focus stack's depth
+   * map, or an HDR merge with the deghosted areas in red.
+   */
   overlayBase64: string | null;
   projection: PanoramaProjection | null;
   unalignedCount: number;
@@ -104,6 +182,7 @@ export interface MergeSource {
 }
 
 const PROJECTION_MODES: ReadonlyArray<PanoramaProjectionMode> = ['auto', 'perspective', 'cylindrical', 'spherical'];
+const DEGHOST_AMOUNTS: ReadonlyArray<DeghostAmount> = ['none', 'low', 'medium', 'high'];
 const FOCUS_STACK_METHODS: ReadonlyArray<FocusStackMethod> = ['detail', 'smooth'];
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -131,6 +210,7 @@ export const readLastMergeSettings = (value: unknown): MergeSettingsByKind => {
     },
     hdr: {
       autoCrop: readBoolean(hdr.autoCrop, defaults.hdr.autoCrop),
+      deghost: readChoice(hdr.deghost, DEGHOST_AMOUNTS, defaults.hdr.deghost),
     },
     longExposure: {
       autoCrop: readBoolean(longExposure.autoCrop, defaults.longExposure.autoCrop),

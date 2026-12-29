@@ -22,6 +22,7 @@ import { autoStackCreatedImages } from '../utils/autoStacking';
 import { unstackImagePaths } from '../utils/imageStacks';
 import { getEnabledCopySuffix } from '../utils/outputNaming';
 import { createdFromHistoryLabel } from '../utils/editHistory';
+import { mergeWithoutDialog } from '../utils/mergeWithoutDialog';
 import { canMergePhotos, type MergeKind } from '../utils/photoMerge';
 import { showProgressToast } from '../utils/progressToast';
 import { applyBatchEditToPaths, debouncedSave, useEditorActions } from './useEditorActions';
@@ -73,6 +74,8 @@ export type PhotoCommand =
 export interface PathCommand {
   canRun(paths: string[]): boolean;
   run(paths: string[]): void;
+  /** What the entry or its key does with Shift held, where that differs. */
+  runWithShift?(paths: string[]): void;
 }
 
 /** The AI tools a menu switches on or off for whole photos: AI Denoise and Super Resolution. */
@@ -108,10 +111,13 @@ export const photoMergeTools = (t: TFunction) =>
     { kind: 'longExposure', icon: Waves, label: t('contextMenus.editor.longExposure') },
   ] as const satisfies readonly ({ kind: MergeKind } & Record<string, unknown>)[];
 
-const mergeCommand = (kind: MergeKind): PathCommand => ({
-  canRun: (paths) => canMergePhotos(kind, paths.length),
-  run: (sourcePaths) => openMergeModal(kind, sourcePaths),
-});
+/** Merges `paths` through the dialog, or without it with Shift. */
+export const mergeCommand = (kind: MergeKind, refreshImageList: () => Promise<void>) =>
+  ({
+    canRun: (paths) => canMergePhotos(kind, paths.length),
+    run: (sourcePaths) => openMergeModal(kind, sourcePaths),
+    runWithShift: (sourcePaths) => void mergeWithoutDialog(kind, sourcePaths, refreshImageList),
+  }) satisfies PathCommand;
 
 /** A collage frames up to this many photos. */
 const MAX_COLLAGE_PHOTOS = 9;
@@ -321,9 +327,9 @@ export function usePhotoCommands({
             toast.error(t('contextMenus.toasts.failedDuplicate', { err }));
           }),
       },
-      focusStack: mergeCommand('focusStack'),
-      burstDenoise: mergeCommand('burstDenoise'),
-      longExposure: mergeCommand('longExposure'),
+      focusStack: mergeCommand('focusStack', refreshImageList),
+      burstDenoise: mergeCommand('burstDenoise', refreshImageList),
+      longExposure: mergeCommand('longExposure', refreshImageList),
       // Inside an album or smart album (Plan item 136): the active photo among `paths`, so a right-click passes
       // the clicked photo and the menu bar and key the active one.
       goToFolder: {
@@ -336,7 +342,7 @@ export function usePhotoCommands({
           if (path) void handleGoToFolder(path);
         },
       },
-      hdr: mergeCommand('hdr'),
+      hdr: mergeCommand('hdr', refreshImageList),
       importLightroomEdits: {
         canRun: hasPhotos,
         run: (targetPaths) => {
@@ -347,7 +353,7 @@ export function usePhotoCommands({
       // Pair culling (Plan item 157): runs on any selection and says so when it holds no pair.
       keepRawOnly: { canRun: hasPhotos, run: (paths) => void keepPairSide('raw', paths) },
       keepRenderedOnly: { canRun: hasPhotos, run: (paths) => void keepPairSide('rendered', paths) },
-      panorama: mergeCommand('panorama'),
+      panorama: mergeCommand('panorama', refreshImageList),
       removeFromAlbum: {
         canRun: (paths) => hasPhotos(paths) && !!useLibraryStore.getState().activeAlbumId,
         run: (paths) => void removeFromAlbum(paths),

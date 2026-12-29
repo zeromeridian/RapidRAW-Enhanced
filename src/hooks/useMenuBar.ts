@@ -214,7 +214,11 @@ export function useMenuBar({
   const photoMenuCommands = Object.fromEntries(
     Object.entries(photoCommands).map(([id, command]) => [
       id,
-      { canRun: () => command.canRun(getActionPaths()), run: () => command.run(getActionPaths()) },
+      {
+        canRun: () => command.canRun(getActionPaths()),
+        run: () => command.run(getActionPaths()),
+        runWithShift: command.runWithShift && (() => command.runWithShift?.(getActionPaths())),
+      },
     ]),
   ) as Record<PhotoCommand, MenuCommandHandler>;
 
@@ -536,12 +540,19 @@ export function useMenuBar({
           const handler = () => commandsRef.current[entry.command];
           // A command with a key runs through its keybind action, which skips the key press just handled.
           const keybindAction = findCommandKeybind(entry.command);
+          const run = () => {
+            if (keybindAction) runAction(keybindAction);
+            else if (handler().canRun()) handler().run();
+          };
           item = await addToggle(
             t(entry.label as ParseKeys),
             () => handler().canRun(),
-            () => {
-              if (keybindAction) runAction(keybindAction);
-              else if (handler().canRun()) handler().run();
+            async () => {
+              // A native entry reports its click without the keys held, so Rust looks at Shift.
+              const isShiftHeld =
+                !!handler().runWithShift && (await invoke<boolean>(Invokes.IsShiftHeld).catch(() => false));
+              if (!isShiftHeld) run();
+              else if (handler().canRun()) handler().runWithShift?.();
             },
             {
               accelerator: keybindAction && getMenuAccelerator(keybindAction, keybinds, osPlatform),
@@ -659,6 +670,7 @@ export function useMenuBar({
           disabled: !handler.canRun(),
           shortcut: (keybindAction && formatActionCombo(keybindAction, keybinds, osPlatform)) || undefined,
           onClick: handler.run,
+          onShiftClick: handler.runWithShift,
         };
       }
     }

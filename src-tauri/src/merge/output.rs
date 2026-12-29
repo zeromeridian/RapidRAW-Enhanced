@@ -86,7 +86,10 @@ impl Rendition {
 #[serde(rename_all = "camelCase")]
 pub struct MergePreview {
     pub base64: String,
+    /// A second picture of the merge: a focus stack's depth map, an HDR merge's deghosted areas.
     pub overlay_base64: Option<String>,
+    /// Whether this merge offers Deghost Amount (fork): HDR merges of RAW photos do.
+    pub can_deghost: bool,
     pub width: usize,
     pub height: usize,
     pub image_count: usize,
