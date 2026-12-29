@@ -229,10 +229,24 @@ fn preview_size_does_not_change_the_saved_file() {
     });
 }
 
-/// Smooth Motion (needs a GPU) fills the way between a moving patch's positions, which a plain
-/// blend leaves in steps, and changes nothing that stands still.
+/// The mean of `frames`: what a shutter open all the time records when they follow each other
+/// pixel by pixel.
+fn mean_of(frames: impl ExactSizeIterator<Item = RgbImage>) -> Raster {
+    let share = 1.0 / frames.len() as f32;
+    let mut mean = Raster::new(SIZE.0 as usize, SIZE.1 as usize, 3);
+    for frame in frames {
+        let frame = linear(&frame);
+        let sums = mean.data.iter_mut().zip(&frame.data);
+        sums.for_each(|(sum, v)| *sum += v * share);
+    }
+    mean
+}
+
+/// Smooth Motion (needs a GPU) brings a blend close to what a shutter open all the time would
+/// have recorded, for a scene that moves as a whole and for a patch that crosses a busy
+/// background, and changes nothing that stands still.
 #[test]
-fn smooth_motion_fills_the_gaps_and_keeps_the_rest() {
+fn smooth_motion_comes_close_to_an_open_shutter() {
     let Some(gpu) = crate::gpu_processing::headless_gpu_context() else {
         eprintln!("No GPU adapter; skipping the smooth motion check.");
         return;
@@ -240,40 +254,68 @@ fn smooth_motion_fills_the_gaps_and_keeps_the_rest() {
     let scene = textured_scene(SIZE.0, SIZE.1);
     let patch = crop_imm(&textured_scene(400, 400), 150, 150, 72, 72).to_image();
     let step = 24u32;
-    let frames: Vec<RgbImage> = (0..6)
-        .map(|i| {
-            let mut frame = scene.clone();
-            image::imageops::replace(&mut frame, &patch, i64::from(150 + step * i), 180);
-            frame
-        })
-        .collect();
-    let folder = tempfile::tempdir().unwrap();
-    let paths = save_frames(folder.path(), &frames);
+    let patch_at = |x: u32| {
+        let mut frame = scene.clone();
+        image::imageops::replace(&mut frame, &patch, i64::from(x), 180);
+        frame
+    };
+    let wide = textured_scene(SIZE.0 + 200, SIZE.1);
+    let pan_at = |x: u32| crop_imm(&wide, x, 0, SIZE.0, SIZE.1).to_image();
 
-    with_gpu_context(Some(&gpu), |context| {
-        let mut session = build_session(Mode::LongExposure, &paths, context, 1024).unwrap();
-        for frame in &mut session.frames {
-            frame.transform = Matrix3::identity();
-        }
-        let mut render = |smooth: bool| {
-            let settings = serde_json::json!({ "autoCrop": false, "smoothMotion": smooth });
-            session.render(&settings, context).unwrap().image
-        };
-        let (plain, smooth) = (render(false), render(true));
-        // How strongly neighbouring pixels differ along the way the patch took.
-        let steps = |image: &Raster| -> f32 {
-            (190..240)
-                .flat_map(|y| (200..300).map(move |x| (x, y)))
-                .map(|(x, y)| (image.pixel(x, y)[1] - image.pixel(x + 1, y)[1]).abs())
-                .sum()
-        };
-        let (rough, even) = (steps(&plain), steps(&smooth));
-        println!("steps along the way: plain {rough:.1}, smooth {even:.1}");
-        assert!(even < rough * 0.6, "{even} vs {rough}");
-        let still = (330..430)
-            .flat_map(|y| (40..600).map(move |x| (x, y)))
-            .map(|(x, y)| (smooth.pixel(x, y)[1] - plain.pixel(x, y)[1]).abs())
-            .fold(0.0f32, f32::max);
-        assert!(still < 0.02, "standing still, off by {still}");
-    });
+    // The mean difference to the open shutter in the patch's way.
+    let off = |image: &Raster, truth: &Raster| -> f32 {
+        let area = (184..248).flat_map(|y| (222..270).map(move |x| (x, y)));
+        let differences = area.map(|(x, y)| (image.pixel(x, y)[1] - truth.pixel(x, y)[1]).abs());
+        differences.sum::<f32>() / (64 * 48) as f32
+    };
+    // How strongly neighbouring pixels differ along the movement.
+    let steps = |image: &Raster| -> f32 {
+        (190..240)
+            .flat_map(|y| (200..300).map(move |x| (x, y)))
+            .map(|(x, y)| (image.pixel(x, y)[1] - image.pixel(x + 1, y)[1]).abs())
+            .sum()
+    };
+    let folder = tempfile::tempdir().unwrap();
+    // The burst blended without and with Smooth Motion, the camera held still.
+    let blends = |frames: &[RgbImage]| -> [Raster; 2] {
+        let paths = save_frames(folder.path(), frames);
+        let mut images = Vec::new();
+        with_gpu_context(Some(&gpu), |context| {
+            let mut session = build_session(Mode::LongExposure, &paths, context, 1024).unwrap();
+            assert_eq!(session.frames.len(), frames.len());
+            for frame in &mut session.frames {
+                frame.transform = Matrix3::identity();
+            }
+            images = [false, true]
+                .map(|smooth| {
+                    let settings = serde_json::json!({ "autoCrop": false, "smoothMotion": smooth });
+                    session.render(&settings, context).unwrap().image
+                })
+                .into();
+        });
+        images.try_into().ok().unwrap()
+    };
+    let each_step = |start: u32| (0..6).map(move |i| start + step * i);
+
+    let pan: Vec<RgbImage> = each_step(20).map(pan_at).collect();
+    let truth = mean_of((8..152).map(pan_at));
+    let [plain, smooth] = blends(&pan);
+    let [ideal, rough, even] = [&truth, &plain, &smooth].map(&steps);
+    println!("pan steps: open shutter {ideal:.1}, plain {rough:.1}, smooth {even:.1}");
+    // Measured 7.0, 68.5 and 7.8.
+    assert!(even < ideal * 1.3, "{even} vs {ideal}");
+
+    let patches: Vec<RgbImage> = each_step(150).map(patch_at).collect();
+    let truth = mean_of((138..282).map(patch_at));
+    let [plain, smooth] = blends(&patches);
+    let [rough, even] = [&plain, &smooth].map(|image| off(image, &truth));
+    println!("patch off by: plain {rough:.4}, smooth {even:.4}");
+    // Measured 0.0442 and 0.0192: what the patch hides and reveals stays a little rough.
+    assert!(even < rough * 0.55, "{even} vs {rough}");
+    let still = (330..430)
+        .flat_map(|y| (40..600).map(move |x| (x, y)))
+        .map(|(x, y)| (smooth.pixel(x, y)[1] - plain.pixel(x, y)[1]).abs())
+        .fold(0.0f32, f32::max);
+    println!("standing still, off by {still:.4}");
+    assert!(still < 0.02, "standing still, off by {still}");
 }
