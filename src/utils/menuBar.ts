@@ -332,8 +332,9 @@ export const MENU_BAR: MenuDefinition[] = [
       command('duplicateFile', 'menuBar.items.duplicateFile'),
       SEPARATOR,
       submenu('menuBar.items.photoMerge', [
-        command('panorama', 'menuBar.items.panorama'),
         command('hdr', 'menuBar.items.hdr'),
+        command('panorama', 'menuBar.items.panorama'),
+        command('focusStack', 'menuBar.items.focusStack'),
       ]),
       command('collage', 'menuBar.items.collage'),
       command('cullSimilar', 'menuBar.items.cullSimilar'),

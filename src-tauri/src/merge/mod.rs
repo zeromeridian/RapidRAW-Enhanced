@@ -7,6 +7,7 @@ pub mod blending;
 pub mod dng;
 pub mod features;
 pub mod flow;
+pub mod focus;
 pub mod fork_compat;
 #[cfg(test)]
 mod fork_tests;
@@ -47,6 +48,7 @@ pub trait MergeSession: Send {
 pub enum MergeKind {
     Panorama,
     Hdr,
+    FocusStack,
 }
 
 pub const CANCELLED: &str = "The merge was cancelled.";
@@ -86,8 +88,8 @@ fn preview_dimension(preview_size: usize) -> usize {
     preview_size.clamp(PREVIEW_SIZE_RANGE.0, PREVIEW_SIZE_RANGE.1)
 }
 
-/// `preview_dimension` sizes the previews of kinds that make theirs while building (HDR); the
-/// panorama renders each at the size `preview` asks.
+/// `preview_dimension` sizes the previews of kinds that make theirs while building (HDR, focus
+/// stack); the panorama renders each at the size `preview` asks.
 fn build_session(
     kind: MergeKind,
     paths: &[String],
@@ -97,6 +99,7 @@ fn build_session(
     Ok(match kind {
         MergeKind::Panorama => Box::new(panorama::build_session(paths, context)?),
         MergeKind::Hdr => Box::new(hdr::build_session(paths, context, preview_dimension)?),
+        MergeKind::FocusStack => Box::new(focus::build_session(paths, context, preview_dimension)?),
     })
 }
 

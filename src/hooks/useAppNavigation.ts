@@ -13,9 +13,9 @@ import { INITIAL_ADJUSTMENTS, normalizeLoadedAdjustments } from '../utils/adjust
 import { globalImageCache } from '../utils/ImageLRUCache';
 import { debouncedSave, debouncedSetHistory } from './useEditorActions';
 import { notifyDecodeNotice } from './useImageLoader';
-import { clearLibrarySelection } from './useLibraryActions';
+import { clearLibrarySelection, saveImageStacks } from './useLibraryActions';
 import { computeSortedLibrary } from './useSortedLibrary';
-import { mergeXmpImageStacks } from '../utils/imageStacks';
+import { findImageStack, mergeXmpImageStacks, toggleImageStacks } from '../utils/imageStacks';
 import { createProvisionalFolderTrees, mergeRefreshedFolderTrees } from '../utils/folderTreeCache';
 import { displayTag } from '../utils/keywords';
 import { findAlbum, refreshPreviousImport } from '../utils/albums';
@@ -1001,6 +1001,24 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     [handleSelectSubfolder],
   );
 
+  /**
+   * Shows the photo at `path` (the Metadata panel's Merged from): selected in the open view, or in its folder when
+   * the view does not hold it, with the stack that hides it expanded. In Develop the photo opens.
+   */
+  const handleGoToPhoto = useCallback(
+    async (path: string) => {
+      saveImageStacks((stacks) =>
+        findImageStack(stacks, path)?.collapsed ? toggleImageStacks(stacks, [path], path) : stacks,
+      );
+      const isEditing = !!useEditorStore.getState().selectedImage;
+      const { imageList, setLibrary } = useLibraryStore.getState();
+      if (!imageList.some((image) => image.path === path)) await handleGoToFolder(path);
+      else if (!isEditing) setLibrary({ multiSelectedPaths: [path], libraryActivePath: path });
+      if (isEditing) await handleImageSelect(path);
+    },
+    [handleGoToFolder, handleImageSelect],
+  );
+
   const handleOpenFolder = async () => {
     const { osPlatform, appSettings, handleSettingsChange } = useSettingsStore.getState();
     const { rootPaths, setLibrary } = useLibraryStore.getState();
@@ -1233,6 +1251,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
     handleOpenFolder,
     handleOpenContainingFolder,
     handleGoToFolder,
+    handleGoToPhoto,
     handleNavBack,
     handleNavForward,
     handleContinueSession,

@@ -216,6 +216,7 @@ export enum Invokes {
   ChangeSnapshots = 'change_snapshots',
   LoadSnapshotState = 'load_snapshot_state',
   LoadMetadata = 'load_metadata',
+  LoadMergeSources = 'load_merge_sources',
   LoadPresets = 'load_presets',
   LoadSettings = 'load_settings',
   MoveFiles = 'move_files',

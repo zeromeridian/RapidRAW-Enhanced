@@ -3142,6 +3142,7 @@ pub fn run() {
             file_management::save_metadata_and_update_thumbnail,
             file_management::apply_adjustments_to_paths,
             file_management::load_metadata,
+            file_management::load_merge_sources,
             file_management::load_history_state,
             file_management::clear_history,
             file_management::change_snapshots,

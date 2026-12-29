@@ -225,6 +225,13 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     command: 'hdr',
   },
   {
+    action: 'focus_stack',
+    description: 'settings.keybinds.actions.focus_stack',
+    defaultCombo: [],
+    section: 'library',
+    command: 'focusStack',
+  },
+  {
     action: 'denoise',
     description: 'settings.keybinds.actions.denoise',
     defaultCombo: [],

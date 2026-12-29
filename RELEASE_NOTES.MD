@@ -5,6 +5,29 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.49.0-dev-photo-merge — 2026-12-29
+
+### Photo Merge
+
+- New Focus Stack. Merges 2 to 100 photos of the same subject, focused
+  at different distances, into one photo that is sharp throughout.
+  Handheld frames are aligned, and brightness differences between them
+  are evened out.
+- Method chooses between Detail, which keeps the finest structures, and
+  Smooth, which gives softer transitions and less noise. Auto Crop and
+  Create Stack work as in the other merges.
+- The preview can switch between the result and a depth map, which shows
+  which photo each area was taken from.
+- Focus stacks of RAW photos are saved as a DNG that edits like any RAW,
+  and stacks of JPEG or TIFF photos as a 16-bit TIFF. The file is named
+  after the first photo with "-FocusStack" and placed beside it.
+- The right-click menus have a Photo Merge entry that holds HDR,
+  Panorama and Focus Stack.
+- One Photo Merge button in the bottom toolbar replaces the HDR and
+  Panorama buttons. It shows if either of them was shown before.
+- The Metadata panel lists the photos a merged photo was made from.
+  Click a name to go to that photo; names of missing files are grey.
+
 ## 2.48.0-dev-photo-merge — 2026-12-28
 
 ### Photo Merge

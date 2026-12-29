@@ -7,7 +7,7 @@ use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::hash::{Hash, Hasher};
 use std::io::{Cursor, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -708,17 +708,18 @@ mod output_naming_tests {
 
     use super::{
         DC_CREATOR, DC_RIGHTS, DC_SUBJECT, LOCAL_ONLY_ADJUSTMENT_KEYS, LR_HIERARCHICAL_SUBJECT,
-        MONOCHROME_MIX_KEY, XMP_METADATA_FIELDS, XmpFolderRead, apply_preset_adjustments_to_path,
-        apply_xmp_label, collect_preset_batch_folder_paths, compute_thumbnail_cache_hash,
-        delete_files_from_disk_blocking, deletion_stem_for, ensure_transfer_destination_free,
-        extract_app_xmp_value, extract_xmp_array, extract_xmp_label, extract_xmp_stack,
-        find_all_associated_files, generate_filename_from_template,
-        import_rapidraw_sidecars_blocking, is_sidecar_of, names_by_folder, parse_sidecar_filename,
-        parse_virtual_path, photo_sidecars, read_xmp_from_folder_blocking,
-        read_xmp_metadata_fields, record_merge_sources, sanitize_filename_suffix,
-        set_app_xmp_value, set_xmp_metadata_field, sync_metadata_from_xmp, sync_metadata_to_xmp,
-        thumbnail_adjustments_unedited, thumbnail_settings_changed, update_exif_fields_for_path,
-        write_xmp_metadata_fields, xmp_metadata_field,
+        MONOCHROME_MIX_KEY, MergeSource, XMP_METADATA_FIELDS, XmpFolderRead,
+        apply_preset_adjustments_to_path, apply_xmp_label, collect_preset_batch_folder_paths,
+        compute_thumbnail_cache_hash, delete_files_from_disk_blocking, deletion_stem_for,
+        ensure_transfer_destination_free, extract_app_xmp_value, extract_xmp_array,
+        extract_xmp_label, extract_xmp_stack, find_all_associated_files,
+        generate_filename_from_template, import_rapidraw_sidecars_blocking, is_sidecar_of,
+        merge_sources_of, names_by_folder, parse_sidecar_filename, parse_virtual_path,
+        photo_sidecars, read_xmp_from_folder_blocking, read_xmp_metadata_fields,
+        record_merge_sources, sanitize_filename_suffix, set_app_xmp_value, set_xmp_metadata_field,
+        sync_metadata_from_xmp, sync_metadata_to_xmp, thumbnail_adjustments_unedited,
+        thumbnail_settings_changed, update_exif_fields_for_path, write_xmp_metadata_fields,
+        xmp_metadata_field,
     };
     use crate::app_settings::AppSettings;
     use crate::image_processing::ImageMetadata;
@@ -1676,23 +1677,25 @@ mod output_naming_tests {
 
         record_merge_sources(&merged, &sources, Some(true)).unwrap();
 
-        let expected = vec![
-            "IMG_1.CR3".to_string(),
-            Path::new("day 2")
-                .join("IMG_2.CR3")
-                .to_string_lossy()
-                .into_owned(),
-            Path::new("..")
-                .join("other")
-                .join("IMG_3.CR3")
-                .to_string_lossy()
-                .into_owned(),
-        ];
+        let expected = ["IMG_1.CR3", "day 2/IMG_2.CR3", "../other/IMG_3.CR3"];
         let stored = crate::sidecar_store::read(&merged.to_string_lossy());
         assert_eq!(stored.merge_sources, expected);
         let mut imported = ImageMetadata::default();
         assert!(sync_metadata_from_xmp(&merged, &mut imported, false));
         assert_eq!(imported.merge_sources, expected);
+
+        // The Metadata panel gets them back as the library lists them, and which are gone.
+        fs::create_dir_all(folder.path().join("other")).unwrap();
+        fs::write(&sources[2], []).unwrap();
+        let found: Vec<_> = sources
+            .iter()
+            .map(|path| MergeSource {
+                path: path.clone(),
+                is_missing: *path != sources[2],
+            })
+            .collect();
+        assert_eq!(merge_sources_of(&merged), found);
+        assert!(merge_sources_of(Path::new(&sources[2])).is_empty());
     }
 
     #[test]
@@ -8983,8 +8986,8 @@ pub(crate) fn remember_original_file_name(
     })
 }
 
-/// `path` relative to the folder `base`, climbing with `..` where needed; `path` as it is when
-/// they share no root (another drive).
+/// `path` relative to the folder `base`, climbing with `..` where needed and written with `/` on
+/// every platform; `path` as it is when they share no root (another drive).
 fn relative_to(path: &Path, base: &Path) -> String {
     let path_parts: Vec<_> = path.components().collect();
     let base_parts: Vec<_> = base.components().collect();
@@ -8996,12 +8999,24 @@ fn relative_to(path: &Path, base: &Path) -> String {
     if shared == 0 {
         return path.to_string_lossy().into_owned();
     }
-    let mut relative = PathBuf::new();
-    for _ in shared..base_parts.len() {
-        relative.push("..");
+    let climbs = std::iter::repeat_n("..".into(), base_parts.len() - shared);
+    let names = path_parts[shared..]
+        .iter()
+        .map(|part| part.as_os_str().to_string_lossy());
+    climbs.chain(names).collect::<Vec<_>>().join("/")
+}
+
+/// `path` with its `..` steps taken, by name only, so it reads as the library lists the file.
+fn without_parent_steps(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        if part == Component::ParentDir {
+            plain.pop();
+        } else {
+            plain.push(part);
+        }
     }
-    relative.extend(&path_parts[shared..]);
-    relative.to_string_lossy().into_owned()
+    plain
 }
 
 /// Records the photos a Photo Merge made `merged` from (Plan item 108, decision 5), relative to
@@ -9021,6 +9036,39 @@ pub(crate) fn record_merge_sources(
         Ok(true)
     })
     .map(|_| ())
+}
+
+/// A photo a Photo Merge was made from, where it is now looked for.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeSource {
+    path: String,
+    is_missing: bool,
+}
+
+/// The photos Photo Merge made `path` from (`record_merge_sources`), for the Metadata panel; none
+/// for any other photo. A virtual copy shows those of its original.
+#[tauri::command]
+pub async fn load_merge_sources(path: String) -> Result<Vec<MergeSource>, String> {
+    crate::blocking_command::run_blocking(move || {
+        Ok(merge_sources_of(&parse_virtual_path(&path).0))
+    })
+    .await
+}
+
+fn merge_sources_of(merged: &Path) -> Vec<MergeSource> {
+    let folder = merged.parent().unwrap_or(Path::new(""));
+    crate::sidecar_store::read(&merged.to_string_lossy())
+        .merge_sources
+        .iter()
+        .map(|source| {
+            let path = without_parent_steps(&folder.join(source));
+            MergeSource {
+                is_missing: !path.is_file(),
+                path: path.to_string_lossy().into_owned(),
+            }
+        })
+        .collect()
 }
 
 /// Records `name` as the preserved file name in the XMP at `xmp_path`, unless it already has

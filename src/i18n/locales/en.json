@@ -460,6 +460,7 @@
       "denoise": "Denoise Image",
       "editImage": "Edit Image",
       "exportImage": "Export Image",
+      "focusStack": "Focus Stack",
       "frameImage": "Frame Image",
       "mergeHdr": "Merge to HDR",
       "noLabel": "No Label",
@@ -1215,6 +1216,10 @@
         "latitude": "Latitude",
         "longitude": "Longitude",
         "title": "GPS Location"
+      },
+      "mergeSources": {
+        "missing": "File not found: {{path}}",
+        "title": "Merged from"
       },
       "iptc": {
         "groups": {
@@ -2845,6 +2850,7 @@
       "find": "Find",
       "findDuplicates": "Find Duplicates…",
       "flag": "Flag",
+      "focusStack": "Focus Stack…",
       "fullScreen": "Full Screen",
       "fullScreenPreview": "Full Screen Preview",
       "grid": "Grid",
@@ -3122,6 +3128,25 @@
       "titleBatch": "Denoise Images",
       "titleSingle": "Denoise Image"
     },
+    "focusStack": {
+      "cancel": "Cancel",
+      "close": "Close",
+      "depthMap": "Depth Map",
+      "description_one": "Combine {{count}} image with varying focus distances into a single sharp image.",
+      "description_other": "Combine {{count}} images with varying focus distances into a single sharp image.",
+      "failed": "Focus Stack Failed",
+      "initializing": "Initializing...",
+      "method": "Method",
+      "methodDetail": "Detail",
+      "methodDetailHint": "Keeps the finest structures like hairs and bristles.",
+      "methodSmooth": "Smooth",
+      "methodSmoothHint": "Softer transitions and less noise.",
+      "result": "Result",
+      "save": "Save",
+      "speedNotice": "This may take a few minutes depending on the number and size of images.",
+      "stacking": "Stacking Focus",
+      "title": "Focus Stack"
+    },
     "hdr": {
       "cancel": "Cancel",
       "close": "Close",
@@ -3261,7 +3286,7 @@
       "autoCropHint": "Crops the edges that aren't covered by every image.",
       "createStack": "Create Stack",
       "createStackHint": "Stacks the merged photo on top of the photos it was made from.",
-      "excludedImages":"{{count}} images couldn't be matched and were left out",
+      "excludedImages": "{{count}} images couldn't be matched and were left out",
       "excludedImages_one": "{{count}} image couldn't be matched and was left out",
       "excludedImages_other": "{{count}} images couldn't be matched and were left out",
       "outputInfo": "{{images}} images · {{width}} × {{height}} px",
@@ -3879,6 +3904,7 @@
         "keep_rendered_only": "Keep JPEG/HEIF only (reject the RAW of each pair)",
         "panorama": "Panorama merge",
         "hdr": "HDR merge",
+        "focus_stack": "Focus stack",
         "denoise": "Denoise",
         "show_library_cull": "Show Library Cull view",
         "show_library_list": "Show Library List view",

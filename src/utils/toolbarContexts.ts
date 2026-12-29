@@ -14,8 +14,7 @@ export const PRODUCTIVITY_TOOLBAR_IDS = [
   'autoAdjust',
   'autoStraighten',
   'convertNegative',
-  'stitchPanorama',
-  'mergeHdr',
+  'photoMerge',
   'frameImage',
   'cullImage',
 ] as const;
@@ -110,7 +109,7 @@ export const CONTEXT_LAYOUTS: Record<ToolbarContext, Record<string, boolean>> = 
     [STACK_TOOLBAR_IDS, true],
     [FILTER_TOOLBAR_IDS, true],
     [SIDE_PANEL_TOOLBAR_IDS, true],
-    [['autoStraighten', 'convertNegative', 'stitchPanorama', 'mergeHdr', 'frameImage', ...COPY_TOOLBAR_IDS], false],
+    [['autoStraighten', 'convertNegative', 'photoMerge', 'frameImage', ...COPY_TOOLBAR_IDS], false],
   ),
   libraryCull: layout(
     [['rating', 'deleteRejected', 'imageCount'], true],
@@ -132,8 +131,7 @@ export const CONTEXT_LAYOUTS: Record<ToolbarContext, Record<string, boolean>> = 
         'deleteRejected',
         'autoStraighten',
         'convertNegative',
-        'stitchPanorama',
-        'mergeHdr',
+        'photoMerge',
         'frameImage',
         'cullImage',
         'physicalCopy',

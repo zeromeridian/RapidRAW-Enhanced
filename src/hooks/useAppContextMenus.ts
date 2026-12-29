@@ -9,6 +9,7 @@ import {
   ClipboardPaste,
   Clock,
   CloudSun,
+  Combine,
   Copy,
   CopyPlus,
   Edit,
@@ -29,7 +30,6 @@ import {
   RefreshCw,
   RotateCcw,
   Star,
-  SquaresUnite,
   Palette,
   Tag,
   Thermometer,
@@ -102,7 +102,7 @@ import {
   stackImages,
   useLibraryActions,
 } from './useLibraryActions';
-import { aiBaseTools, PhotoCommand, usePhotoCommands } from './usePhotoCommands';
+import { aiBaseTools, PhotoCommand, photoMergeTools, usePhotoCommands } from './usePhotoCommands';
 import { canMoveImagesToTopOfStacks, findToggleTargetStack, toggleImageStacks } from '../utils/imageStacks';
 import { isCollectionView, isPathWithin } from '../utils/libraryViews';
 import type { PhotoMenuOptionSource } from '../utils/menuBar';
@@ -162,6 +162,15 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       onClick: () => photoCommands[command].run(paths),
     }),
     [photoCommands],
+  );
+  /** Photo Merge: every way to merge `paths` into one photo, in one submenu. */
+  const buildPhotoMergeOption = useCallback(
+    (paths: string[]): Option => ({
+      label: t('menuBar.items.photoMerge'),
+      icon: Combine,
+      submenu: photoMergeTools(t).map(({ kind, icon, label }) => photoCommandOption(kind, paths, { icon, label })),
+    }),
+    [photoCommandOption, t],
   );
   const { handleRate, handleRefinePhotos, handleSetColorLabel, handleTagsChanged } = useLibraryActions();
   const colorLabels = useColorLabels();
@@ -522,15 +531,11 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
               label: t('contextMenus.editor.convertNegative'),
               icon: Film,
             }),
-            photoCommandOption('panorama', paths, {
-              icon: SquaresUnite,
-              label: t('contextMenus.editor.stitchPanorama'),
-            }),
-            photoCommandOption('hdr', paths, { icon: Images, label: t('contextMenus.editor.mergeHdr') }),
             photoCommandOption('collage', paths, { icon: LayoutTemplate, label: t('contextMenus.editor.frameImage') }),
             photoCommandOption('cullSimilar', paths, { label: t('contextMenus.editor.cullImage'), icon: Users }),
           ],
         },
+        buildPhotoMergeOption(paths),
         { type: OPTION_SEPARATOR },
         {
           label: t('contextMenus.editor.rating'),
@@ -585,6 +590,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       handlePasteAdjustments,
       handleResetEdit,
       photoCommandOption,
+      buildPhotoMergeOption,
       handleRate,
       handleSetColorLabel,
       handleTagsChanged,
@@ -699,10 +705,8 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       const renameLabel = t('contextMenus.thumbnail.renameImage', { count: selectionCount });
       const cullLabel = t('contextMenus.thumbnail.cullImage', { count: selectionCount });
       const collageLabel = t('contextMenus.thumbnail.collage', { count: selectionCount });
-      const stitchLabel = t('contextMenus.editor.stitchPanorama');
       const conversionLabel = t('contextMenus.thumbnail.convertNegative', { count: selectionCount });
       const denoiseLabel = t('contextMenus.thumbnail.denoise', { count: selectionCount });
-      const mergeLabel = t('contextMenus.editor.mergeHdr');
       const imageStacks = appSettings?.imageStacks || [];
       const toggleTargetStack = findToggleTargetStack(imageStacks, finalSelection, path);
 
@@ -803,12 +807,11 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
               ],
             })),
             photoCommandOption('convertNegative', finalSelection, { label: conversionLabel, icon: Film }),
-            photoCommandOption('panorama', finalSelection, { icon: SquaresUnite, label: stitchLabel }),
-            photoCommandOption('hdr', finalSelection, { icon: Images, label: mergeLabel }),
             photoCommandOption('collage', finalSelection, { icon: LayoutTemplate, label: collageLabel }),
             photoCommandOption('cullSimilar', finalSelection, { label: cullLabel, icon: Users }),
           ],
         },
+        buildPhotoMergeOption(finalSelection),
         {
           label: t('contextMenus.thumbnail.stacking'),
           icon: Layers,
@@ -984,6 +987,7 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       handleCopyAdjustments,
       handlePasteAdjustments,
       photoCommandOption,
+      buildPhotoMergeOption,
       photoCommands,
       handleRate,
       handleSetColorLabel,

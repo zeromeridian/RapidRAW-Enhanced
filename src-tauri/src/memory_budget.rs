@@ -31,9 +31,7 @@ impl MemoryBudget {
     }
 
     pub fn from_total_ram(fraction: f64) -> Arc<Self> {
-        let mut sys = sysinfo::System::new();
-        sys.refresh_memory();
-        Self::new((sys.total_memory() as f64 * fraction) as u64)
+        Self::new((installed_memory() as f64 * fraction) as u64)
     }
 
     /// Waits until `bytes` (at most the whole budget) are free and takes them until the
@@ -72,6 +70,13 @@ impl Drop for MemoryReservation {
             .unwrap_or_else(|e| e.into_inner()) += self.bytes;
         self.budget.released.notify_all();
     }
+}
+
+/// The machine's installed memory in bytes.
+pub fn installed_memory() -> u64 {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_memory();
+    sys.total_memory()
 }
 
 pub fn image_pixel_count(path: &Path, is_raw: bool) -> Option<u64> {

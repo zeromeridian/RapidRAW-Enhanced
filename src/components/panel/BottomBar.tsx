@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type MouseEvent, ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Aperture,
@@ -8,6 +8,7 @@ import {
   ChevronUp,
   ClipboardPaste,
   Clock,
+  Combine,
   Copy,
   CopyPlus,
   FileImage,
@@ -21,7 +22,6 @@ import {
   RotateCcw,
   Settings,
   SlidersHorizontal,
-  SquaresUnite,
   Star,
   Trash2,
   Ungroup,
@@ -58,6 +58,9 @@ import { useColorLabels } from '../../hooks/useColorLabels';
 import CustomLabelChip from '../ui/CustomLabelChip';
 import { applyBatchEditToPaths } from '../../hooks/useEditorActions';
 import { runShortcutAction } from '../../hooks/useKeyboardShortcuts';
+import { photoMergeTools } from '../../hooks/usePhotoCommands';
+import { useContextMenu } from '../../context/ContextMenuContext';
+import { canMergePhotos } from '../../utils/photoMerge';
 import { canMoveImagesToTopOfStacks, findToggleTargetStack, unstackImagePaths } from '../../utils/imageStacks';
 import {
   getStackTargetPath,
@@ -293,6 +296,7 @@ export default function BottomBar({
       setLibrary: state.setLibrary,
     })),
   );
+  const { showContextMenu } = useContextMenu();
   const setUI = useUIStore((state) => state.setUI);
   const isToolbarShown = useUIStore((state) => state.uiVisibility.bottomToolbar);
   const isTitleBarShown = useIsTitleBarShown();
@@ -398,6 +402,7 @@ export default function BottomBar({
   );
   // Items that cannot act now: greyed out, or hidden with "Hide unavailable buttons" (Plan item 158).
   const isNothingSelected = productivityCount === 0;
+  const mergeTools = photoMergeTools(t);
   const unavailableItems: Record<string, boolean> = {
     ...Object.fromEntries([...COLOR_TOOLBAR_IDS, ...FLAG_TOOLBAR_IDS].map((id) => [id, isNothingSelected])),
     rating: isRatingDisabled,
@@ -409,8 +414,7 @@ export default function BottomBar({
     autoAdjust: isNothingSelected,
     autoStraighten: isNothingSelected,
     convertNegative: isNothingSelected,
-    stitchPanorama: productivityCount < 2 || productivityCount > 30,
-    mergeHdr: productivityCount < 2 || productivityCount > 9,
+    photoMerge: !mergeTools.some(({ kind }) => canMergePhotos(kind, productivityCount)),
     frameImage: isNothingSelected || productivityCount > 9,
     cullImage: productivityCount < 2,
     physicalCopy: productivityCount !== 1,
@@ -449,8 +453,7 @@ export default function BottomBar({
     { id: 'autoAdjust', label: t('contextMenus.thumbnail.autoAdjust', { count: 1 }) },
     { id: 'autoStraighten', label: t('contextMenus.thumbnail.autoStraighten', { count: 1 }) },
     { id: 'convertNegative', label: t('contextMenus.thumbnail.convertNegative', { count: 1 }) },
-    { id: 'stitchPanorama', label: t('contextMenus.editor.stitchPanorama') },
-    { id: 'mergeHdr', label: t('contextMenus.editor.mergeHdr') },
+    { id: 'photoMerge', label: t('menuBar.items.photoMerge') },
     { id: 'frameImage', label: t('contextMenus.thumbnail.collage', { count: 1 }) },
     { id: 'cullImage', label: t('contextMenus.thumbnail.cullImage', { count: 2 }) },
     { id: 'physicalCopy', label: t('contextMenus.thumbnail.physicalCopy') },
@@ -487,9 +490,19 @@ export default function BottomBar({
     });
   };
 
-  const openPanorama = () => openMergeModal('panorama', productivityPaths);
-
-  const openHdr = () => openMergeModal('hdr', productivityPaths);
+  const openPhotoMergeMenu = (event: MouseEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    showContextMenu(
+      rect.left,
+      rect.bottom,
+      mergeTools.map(({ kind, icon, label }) => ({
+        icon,
+        label,
+        disabled: !canMergePhotos(kind, productivityCount),
+        onClick: () => openMergeModal(kind, productivityPaths),
+      })),
+    );
+  };
 
   const refreshAfterDuplicate = async () => {
     const { activeAlbumId } = useLibraryStore.getState();
@@ -549,7 +562,7 @@ export default function BottomBar({
   };
 
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
+    const handleClickOutside = (event: globalThis.MouseEvent) => {
       if (customizeRef.current && !customizeRef.current.contains(event.target as Node)) {
         setIsCustomizeOpen(false);
       }
@@ -943,24 +956,15 @@ export default function BottomBar({
               <Film size={TOOLBAR_ICON_SIZE} />
             </button>
           )}
-          {isToolbarItemVisible('stitchPanorama') && (
+          {isToolbarItemVisible('photoMerge') && (
             <button
               className={productivityButtonClass}
-              disabled={unavailableItems.stitchPanorama}
-              onClick={openPanorama}
-              data-tooltip={t('contextMenus.editor.stitchPanorama')}
+              disabled={unavailableItems.photoMerge}
+              onClick={openPhotoMergeMenu}
+              data-tooltip={t('menuBar.items.photoMerge')}
+              aria-haspopup="menu"
             >
-              <SquaresUnite size={TOOLBAR_ICON_SIZE} />
-            </button>
-          )}
-          {isToolbarItemVisible('mergeHdr') && (
-            <button
-              className={productivityButtonClass}
-              disabled={unavailableItems.mergeHdr}
-              onClick={openHdr}
-              data-tooltip={t('contextMenus.editor.mergeHdr')}
-            >
-              <Images size={TOOLBAR_ICON_SIZE} />
+              <Combine size={TOOLBAR_ICON_SIZE} />
             </button>
           )}
           {isToolbarItemVisible('frameImage') && (

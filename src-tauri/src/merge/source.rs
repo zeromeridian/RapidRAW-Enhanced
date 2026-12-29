@@ -49,6 +49,17 @@ impl<'a> SourceLoader<'a> {
         paths: &[String],
         load: impl Fn(usize, &str) -> Result<T, String> + Sync,
     ) -> Result<Vec<T>, String> {
+        self.load_all_reserving(paths, 0, load)
+    }
+
+    /// `load_all` for work that needs more memory than decoding: each photo reserves at least
+    /// `min_bytes` while `load` runs (fork).
+    pub fn load_all_reserving<T: Send>(
+        &self,
+        paths: &[String],
+        min_bytes: u64,
+        load: impl Fn(usize, &str) -> Result<T, String> + Sync,
+    ) -> Result<Vec<T>, String> {
         let load = &load;
         let cancelled = self.cancelled;
         std::thread::scope(|scope| {
@@ -58,7 +69,7 @@ impl<'a> SourceLoader<'a> {
                 .map(|(index, path)| {
                     let estimate =
                         crate::merge::fork_compat::estimate_source_memory(path, is_raw_file(path));
-                    let reservation = self.memory_budget.reserve(estimate, None);
+                    let reservation = self.memory_budget.reserve(estimate.max(min_bytes), None);
                     scope.spawn(move || {
                         let _reservation = reservation;
                         if cancelled() {
@@ -122,6 +133,26 @@ pub fn file_name(path: &str) -> String {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned()
+}
+
+pub fn natural_key(path: &str) -> Vec<(String, u64)> {
+    let name = file_name(path).to_lowercase();
+    let mut key = Vec::new();
+    let mut text = String::new();
+    let mut digits = String::new();
+    for c in name.chars() {
+        if c.is_ascii_digit() {
+            digits.push(c);
+        } else {
+            if !digits.is_empty() {
+                key.push((std::mem::take(&mut text), digits.parse().unwrap_or(0)));
+                digits.clear();
+            }
+            text.push(c);
+        }
+    }
+    key.push((text, digits.parse().unwrap_or(0)));
+    key
 }
 
 pub fn ensure_same_size<'a>(

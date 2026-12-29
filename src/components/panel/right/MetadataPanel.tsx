@@ -26,6 +26,7 @@ import CustomLabelChip from '../../ui/CustomLabelChip';
 import Dropdown from '../../ui/Dropdown';
 import PanelHeader from '../../ui/PanelHeader';
 import KeywordChipLabel from '../../ui/KeywordChipLabel';
+import MergeSourcesSection from './MergeSourcesSection';
 import MetadataPresetBar from './MetadataPresetBar';
 import { TextColors, TextVariants, TextWeights } from '../../../types/typography';
 import { IconAperture, IconShutter, IconIso, IconFocalLength, IconLens, IconCamera } from '../editor/ExifIcons';
@@ -399,9 +400,10 @@ type MetadataImage = Pick<SelectedImage, 'exif' | 'height' | 'path' | 'width'> &
 
 interface MetadataPanelProps {
   onClose?(): void;
+  onGoToPhoto(path: string): Promise<void>;
 }
 
-export default function MetadataPanel({ onClose }: MetadataPanelProps) {
+export default function MetadataPanel({ onClose, onGoToPhoto }: MetadataPanelProps) {
   const { t } = useTranslation();
   const openSections = useOpenSections();
   const [tagInputValue, setTagInputValue] = useState('');
@@ -670,6 +672,8 @@ export default function MetadataPanel({ onClose }: MetadataPanelProps) {
                 </div>
               </div>
             </div>
+
+            <MergeSourcesSection path={selectedImage.path} onGoToPhoto={onGoToPhoto} />
 
             <div>
               <Text variant={TextVariants.heading} className="mb-3 compact:mb-1.5 compact:text-sm">

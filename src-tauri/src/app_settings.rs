@@ -1206,10 +1206,14 @@ pub enum ExternalEditFormat {
 const HIDDEN_BY_DEFAULT_TOOLBAR_ITEMS: &[&str] = &[
     "autoStraighten",
     "convertNegative",
-    "stitchPanorama",
-    "mergeHdr",
+    PHOTO_MERGE_TOOLBAR_ITEM,
     "frameImage",
 ];
+
+/// The toolbar's one Photo Merge button and the Panorama and HDR buttons it replaced (Plan item
+/// 108, step 4).
+const PHOTO_MERGE_TOOLBAR_ITEM: &str = "photoMerge";
+const OLD_MERGE_TOOLBAR_ITEMS: [&str; 2] = ["stitchPanorama", "mergeHdr"];
 
 impl AppSettings {
     /// Whether RAW decoding removes hot and dead pixels (`remove_hot_pixels`, on when unset).
@@ -1569,8 +1573,34 @@ fn migrate_settings(settings: &mut AppSettings) -> bool {
     settings_modified |= migrate_adjustment_layout(&mut settings.adjustment_layout);
     settings_modified |= migrate_ui_state(settings);
     settings_modified |= migrate_import_metadata(settings);
+    settings_modified |= migrate_merge_toolbar_buttons(settings);
 
     settings_modified
+}
+
+/// Carries the ticks of the old Panorama and HDR toolbar buttons over to Photo Merge, in the
+/// shared layout and in each context's: it shows where either of them did. A button without a
+/// tick of its own followed the shared layout, and there it was shown.
+fn migrate_merge_toolbar_buttons(settings: &mut AppSettings) -> bool {
+    let shared = settings.bottom_toolbar_visibility.clone();
+    let was_shown_in_shared = |id: &str| shared.get(id).copied().unwrap_or(true);
+    let mut modified = false;
+    for layout in std::iter::once(&mut settings.bottom_toolbar_visibility)
+        .chain(settings.bottom_toolbar_profiles.values_mut())
+    {
+        let ticks = OLD_MERGE_TOOLBAR_ITEMS.map(|id| (id, layout.remove(id)));
+        if ticks.iter().all(|(_, tick)| tick.is_none()) {
+            continue;
+        }
+        let is_shown = ticks
+            .iter()
+            .any(|(id, tick)| tick.unwrap_or_else(|| was_shown_in_shared(id)));
+        layout
+            .entry(PHOTO_MERGE_TOOLBAR_ITEM.to_string())
+            .or_insert(is_shown);
+        modified = true;
+    }
+    modified
 }
 
 /// Moves the Import dialog's Author and Copyright, in its last choices and in every Import
@@ -1867,6 +1897,46 @@ mod tests {
 
         let saved: AppSettings = serde_json::from_value(json!({})).unwrap();
         assert!(saved.bottom_toolbar_visibility.is_empty());
+    }
+
+    /// The Photo Merge button shows wherever the Panorama or the HDR button did.
+    #[test]
+    fn the_photo_merge_button_takes_over_the_old_merge_buttons() {
+        let migrated = |shared: serde_json::Value, develop: serde_json::Value| {
+            let mut settings: AppSettings = serde_json::from_value(json!({
+                "bottomToolbarVisibility": shared,
+                "bottomToolbarProfiles": { "develop": develop },
+            }))
+            .unwrap();
+            migrate_settings(&mut settings);
+            assert!(!migrate_settings(&mut settings));
+            json!([
+                settings.bottom_toolbar_visibility,
+                settings.bottom_toolbar_profiles["develop"],
+            ])
+        };
+
+        // Without a tick nothing is written: the button stays shown.
+        assert_eq!(migrated(json!({}), json!({})), json!([{}, {}]));
+        assert_eq!(
+            migrated(
+                json!({ "stitchPanorama": false, "mergeHdr": false, "rating": true }),
+                json!({ "mergeHdr": true }),
+            ),
+            json!([{ "photoMerge": false, "rating": true }, { "photoMerge": true }])
+        );
+        // The other button had no tick, so it was shown, or followed the shared layout.
+        assert_eq!(
+            migrated(json!({ "mergeHdr": false }), json!({ "mergeHdr": false })),
+            json!([{ "photoMerge": true }, { "photoMerge": true }])
+        );
+        assert_eq!(
+            migrated(
+                json!({ "stitchPanorama": false, "mergeHdr": true }),
+                json!({ "mergeHdr": false }),
+            ),
+            json!([{ "photoMerge": true }, { "photoMerge": false }])
+        );
     }
 
     /// Settings saved before `lensCorrectionVersion` existed paste it exactly when they paste

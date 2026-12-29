@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Cylinder,
+  Focus,
   Globe,
   Images,
   Loader2,
@@ -15,14 +16,24 @@ import {
 import { AnimatePresence, motion } from 'framer-motion';
 import clsx from 'clsx';
 import Button from '../ui/Button';
+import SegmentedSwitch from '../ui/SegmentedSwitch';
 import Slider from '../ui/Slider';
 import Switch from '../ui/Switch';
 import Text from '../ui/Text';
 import { TextColors, TextVariants } from '../../types/typography';
-import { MergeKind, MergeSettings, PanoramaProjectionMode, PanoramaSettings } from '../../utils/photoMerge';
+import {
+  FocusStackMethod,
+  FocusStackSettings,
+  MergeKind,
+  MergeSettings,
+  PanoramaProjectionMode,
+  PanoramaSettings,
+} from '../../utils/photoMerge';
 import { MergeModalState } from '../../store/useUIStore';
 
 const SETTINGS_COMMIT_DELAY_MS = 250;
+
+type PreviewView = 'result' | 'depthMap';
 
 const PROJECTION_OPTIONS = [
   { id: 'auto', label: 'modals.panorama.projectionAuto', icon: WandSparkles },
@@ -31,11 +42,28 @@ const PROJECTION_OPTIONS = [
   { id: 'perspective', label: 'modals.panorama.projectionPerspective', icon: Square },
 ] as const;
 
+const FOCUS_METHODS = {
+  detail: { label: 'modals.focusStack.methodDetail', hint: 'modals.focusStack.methodDetailHint' },
+  smooth: { label: 'modals.focusStack.methodSmooth', hint: 'modals.focusStack.methodSmoothHint' },
+} as const satisfies Record<FocusStackMethod, unknown>;
+
 /**
- * Each kind's texts, from its own translated section (the fork keeps `modals.panorama` and
- * `modals.hdr`, where upstream moved the shared buttons to `modals.merge`).
+ * Each kind's texts, from its own translated section (upstream moved the shared buttons to
+ * `modals.merge`).
  */
 const KIND_TEXT = {
+  focusStack: {
+    cancel: 'modals.focusStack.cancel',
+    close: 'modals.focusStack.close',
+    description: 'modals.focusStack.description',
+    failed: 'modals.focusStack.failed',
+    icon: Focus,
+    initializing: 'modals.focusStack.initializing',
+    progress: 'modals.focusStack.stacking',
+    save: 'modals.focusStack.save',
+    speedNotice: 'modals.focusStack.speedNotice',
+    title: 'modals.focusStack.title',
+  },
   hdr: {
     cancel: 'modals.hdr.cancel',
     close: 'modals.hdr.close',
@@ -78,7 +106,7 @@ interface MergeModalProps {
  * Photo Merge's dialog (Plan item 108): upstream's `MergeModal` laid out like Lightroom Classic's
  * Merge Preview (owner 2026-12-28): a near full-window dialog, the preview filling the left at the
  * screen's resolution, the options in a column on the right, the merge starting as it opens and
- * the dialog closing once it is saved. Panorama and HDR.
+ * the dialog closing once it is saved. HDR, Panorama and Focus Stack.
  */
 export default function MergeModal({
   loadingImageUrl,
@@ -107,6 +135,7 @@ export default function MergeModal({
   const [isMounted, setIsMounted] = useState(false);
   const [show, setShow] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [previewView, setPreviewView] = useState<PreviewView>('result');
   const [draftSettings, setDraftSettings] = useState<MergeSettings>(settings);
 
   const mouseDownTarget = useRef<EventTarget | null>(null);
@@ -131,6 +160,7 @@ export default function MergeModal({
     const timer = setTimeout(() => {
       setIsMounted(false);
       setIsSaving(false);
+      setPreviewView('result');
     }, 300);
     return () => clearTimeout(timer);
   }, [isOpen]);
@@ -163,7 +193,7 @@ export default function MergeModal({
     }
   }, [onSettingsChange]);
 
-  const updateSettings = (patch: Partial<PanoramaSettings>) => {
+  const updateSettings = (patch: Partial<PanoramaSettings & FocusStackSettings>) => {
     const next = { ...draftSettings, ...patch } as MergeSettings;
     setDraftSettings(next);
     pendingSettings.current = next;
@@ -279,11 +309,22 @@ export default function MergeModal({
     return (
       <>
         <img
-          src={preview.base64}
+          src={(previewView === 'depthMap' && preview.overlayBase64) || preview.base64}
           alt={t(text.title)}
           className="absolute inset-0 w-full h-full object-contain"
           draggable={false}
         />
+        {preview.overlayBase64 && (
+          <SegmentedSwitch<PreviewView>
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 w-56 p-1 rounded-lg bg-surface/90 shadow-lg"
+            options={[
+              { value: 'result', label: t('modals.focusStack.result') },
+              { value: 'depthMap', label: t('modals.focusStack.depthMap') },
+            ]}
+            value={previewView}
+            onChange={setPreviewView}
+          />
+        )}
         <AnimatePresence>
           {isUpdatingPreview && (
             <motion.div
@@ -368,11 +409,29 @@ export default function MergeModal({
     </>
   );
 
+  const renderFocusStackOptions = ({ method }: FocusStackSettings) => (
+    <div>
+      <Text variant={TextVariants.heading} className="mb-2">
+        {t('modals.focusStack.method')}
+      </Text>
+      <SegmentedSwitch
+        className="p-1 rounded-md bg-bg-primary"
+        options={(['detail', 'smooth'] as const).map((value) => ({ value, label: t(FOCUS_METHODS[value].label) }))}
+        value={method}
+        onChange={(next) => updateSettings({ method: next })}
+      />
+      <Text variant={TextVariants.small} className="mt-2 min-h-8">
+        {t(FOCUS_METHODS[method].hint)}
+      </Text>
+    </div>
+  );
+
   const renderOptions = () => {
     const isLocked = !preview || isProcessing || isSaving || !!error;
     return (
       <div className={clsx('flex flex-col gap-6', isLocked && 'opacity-50 pointer-events-none')}>
         {kind === 'panorama' && renderPanoramaOptions(draftSettings as PanoramaSettings)}
+        {kind === 'focusStack' && renderFocusStackOptions(draftSettings as FocusStackSettings)}
         <div className="space-y-3">
           <Switch
             label={t('modals.merge.autoCrop')}

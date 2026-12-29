@@ -400,6 +400,7 @@ function App() {
     handleOpenFolder,
     handleOpenContainingFolder,
     handleGoToFolder,
+    handleGoToPhoto,
     handleNavBack,
     handleNavForward,
     handleContinueSession,
@@ -1018,6 +1019,7 @@ function App() {
                     createResizeHandler={createResizeHandler}
                     createResizeResetHandler={createResizeResetHandler}
                     handleBackToLibrary={handleBackToLibrary}
+                    handleGoToPhoto={handleGoToPhoto}
                     handleEditorContextMenu={handleEditorContextMenu}
                     createSnapshotCopy={createSnapshotCopy}
                     handleThumbnailContextMenu={handleThumbnailContextMenu}
@@ -1097,7 +1099,7 @@ function App() {
             >
               {libraryRightPanel === 'metadata' && (
                 <div className="h-full bg-bg-secondary rounded-lg">
-                  <MetadataPanel onClose={() => toggleLibraryPanel('metadata')} />
+                  <MetadataPanel onClose={() => toggleLibraryPanel('metadata')} onGoToPhoto={handleGoToPhoto} />
                 </div>
               )}
               {libraryRightPanel === 'tagging' && (

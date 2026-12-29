@@ -65,6 +65,7 @@ interface EditorViewProps {
   createResizeHandler: (stateKey: string, startSize: number) => (e: ReactPointerEvent<HTMLDivElement>) => void;
   createResizeResetHandler: (stateKey: string) => () => void;
   handleBackToLibrary: () => void;
+  handleGoToPhoto: (path: string) => Promise<void>;
   handleEditorContextMenu: (...args: any) => void;
   createSnapshotCopy: (snapshot: SnapshotSummary) => void;
   handleThumbnailContextMenu: (...args: any) => void;
@@ -97,6 +98,7 @@ export default function EditorView({
   createResizeHandler,
   createResizeResetHandler,
   handleBackToLibrary,
+  handleGoToPhoto,
   handleEditorContextMenu,
   createSnapshotCopy,
   handleThumbnailContextMenu,
@@ -263,7 +265,7 @@ export default function EditorView({
             {renderedRightPanel === Panel.Adjustments && <Controls />}
             {renderedRightPanel === Panel.BlendPad && <BlendPadPanel />}
             {renderedRightPanel === Panel.ZoneTint && <ZoneTintPanel />}
-            {renderedRightPanel === Panel.Metadata && <MetadataPanel />}
+            {renderedRightPanel === Panel.Metadata && <MetadataPanel onGoToPhoto={handleGoToPhoto} />}
             {renderedRightPanel === Panel.Crop && <CropPanel />}
             {renderedRightPanel === Panel.LensGeometry && <LensGeometryPanel />}
             {renderedRightPanel === Panel.Masks && <MasksPanel />}

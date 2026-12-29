@@ -294,7 +294,7 @@ details are in `RELEASE_NOTES.MD`.
   Copy (Cmd/Ctrl+'), Auto Adjust (Cmd/Ctrl+U), Black & White (V), clipping
   warnings (J), Tagging panel (Cmd/Ctrl+K), Keyboard Shortcuts (Cmd/Ctrl+/),
   filmstrip (F6), left panel (F7); Cull and List view, Delete Rejected,
-  Panorama, HDR and Denoise bindable without a default. D in the Library
+  Panorama, HDR, Focus Stack and Denoise bindable without a default. D in the Library
   opens the photo in Develop. A cleared shortcut stays off; each row in
   Settings → Shortcuts can clear its key or restore its default, and Esc
   cancels recording.
@@ -1428,6 +1428,16 @@ details are in `RELEASE_NOTES.MD`.
   available). RAW brackets merge to a linear DNG with the full range
   that opens with the RAW defaults (`-HDR.dng`); JPEG/TIFF brackets are
   blended by exposure fusion into a 16-bit TIFF.
+- Photo Merge › Focus Stack (same engine and dialog; 2–100 photos): Method
+  (Detail or Smooth), Auto Crop and Create Stack; the preview switches
+  between the result and a depth map. Frames are aligned and evened out in
+  brightness; the saved file is the same whatever the window or computer.
+  RAW stacks save as a linear DNG (`-FocusStack.dng`), JPEG/TIFF stacks as
+  a 16-bit TIFF.
+- HDR, Panorama and Focus Stack sit in one Photo Merge entry of the menu
+  bar and both right-click menus, behind one bottom-toolbar button, and
+  have bindable keys without a default. The Metadata panel's **Merged from** lists a
+  merged photo's sources; a click goes to the photo, missing files are grey.
 - HEIF photos (`.heic`, `.heif`, and cameras' `.hif`) open, edit and get
   thumbnails like other non-RAW images, read-only, decoded by the operating
   system (macOS ImageIO, Linux libheif, Windows' HEIF/HEVC extensions; a

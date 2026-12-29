@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { ParseKeys, TFunction } from 'i18next';
-import { Maximize2, Sparkles } from 'lucide-react';
+import { Focus, Images, Maximize2, Sparkles, SquaresUnite } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { AlbumItem, Invokes } from '../components/ui/AppProperties';
@@ -22,6 +22,7 @@ import { autoStackCreatedImages } from '../utils/autoStacking';
 import { unstackImagePaths } from '../utils/imageStacks';
 import { getEnabledCopySuffix } from '../utils/outputNaming';
 import { createdFromHistoryLabel } from '../utils/editHistory';
+import { canMergePhotos, type MergeKind } from '../utils/photoMerge';
 import { showProgressToast } from '../utils/progressToast';
 import { applyBatchEditToPaths, debouncedSave, useEditorActions } from './useEditorActions';
 import {
@@ -50,6 +51,7 @@ export type PhotoCommand =
   | 'cullSimilar'
   | 'denoise'
   | 'duplicateFile'
+  | 'focusStack'
   | 'goToFolder'
   | 'hdr'
   | 'importLightroomEdits'
@@ -94,13 +96,22 @@ export const aiBaseTools = (t: TFunction) =>
 
 type AiToolCommand = ReturnType<typeof aiBaseTools>[number]['enable' | 'remove'];
 
-/** Merge and frame tools take between this many photos (inclusive). */
-const PANORAMA_PHOTOS = { min: 2, max: 30 };
-const HDR_PHOTOS = { min: 2, max: 9 };
-const COLLAGE_PHOTOS = { min: 1, max: 9 };
+/** The entries of every Photo Merge menu (right-click, bottom toolbar); each is also a photo command. */
+export const photoMergeTools = (t: TFunction) =>
+  [
+    { kind: 'hdr', icon: Images, label: t('contextMenus.editor.mergeHdr') },
+    { kind: 'panorama', icon: SquaresUnite, label: t('contextMenus.editor.stitchPanorama') },
+    { kind: 'focusStack', icon: Focus, label: t('contextMenus.editor.focusStack') },
+  ] as const satisfies readonly ({ kind: MergeKind } & Record<string, unknown>)[];
 
-const hasCount = (paths: string[], { min, max }: { min: number; max: number }) =>
-  paths.length >= min && paths.length <= max;
+const mergeCommand = (kind: MergeKind): PathCommand => ({
+  canRun: (paths) => canMergePhotos(kind, paths.length),
+  run: (sourcePaths) => openMergeModal(kind, sourcePaths),
+});
+
+/** A collage frames up to this many photos. */
+const MAX_COLLAGE_PHOTOS = 9;
+
 const hasPhotos = (paths: string[]) => paths.length > 0;
 const isSinglePhoto = (paths: string[]) => paths.length === 1;
 
@@ -258,7 +269,7 @@ export function usePhotoCommands({
         },
       },
       collage: {
-        canRun: (paths) => hasCount(paths, COLLAGE_PHOTOS),
+        canRun: (paths) => hasPhotos(paths) && paths.length <= MAX_COLLAGE_PHOTOS,
         run: (paths) =>
           setUI({
             collageModalState: {
@@ -306,6 +317,7 @@ export function usePhotoCommands({
             toast.error(t('contextMenus.toasts.failedDuplicate', { err }));
           }),
       },
+      focusStack: mergeCommand('focusStack'),
       // Inside an album or smart album (Plan item 136): the active photo among `paths`, so a right-click passes
       // the clicked photo and the menu bar and key the active one.
       goToFolder: {
@@ -318,10 +330,7 @@ export function usePhotoCommands({
           if (path) void handleGoToFolder(path);
         },
       },
-      hdr: {
-        canRun: (paths) => hasCount(paths, HDR_PHOTOS),
-        run: (sourcePaths) => openMergeModal('hdr', sourcePaths),
-      },
+      hdr: mergeCommand('hdr'),
       importLightroomEdits: {
         canRun: hasPhotos,
         run: (targetPaths) => {
@@ -332,10 +341,7 @@ export function usePhotoCommands({
       // Pair culling (Plan item 157): runs on any selection and says so when it holds no pair.
       keepRawOnly: { canRun: hasPhotos, run: (paths) => void keepPairSide('raw', paths) },
       keepRenderedOnly: { canRun: hasPhotos, run: (paths) => void keepPairSide('rendered', paths) },
-      panorama: {
-        canRun: (paths) => hasCount(paths, PANORAMA_PHOTOS),
-        run: (sourcePaths) => openMergeModal('panorama', sourcePaths),
-      },
+      panorama: mergeCommand('panorama'),
       removeFromAlbum: {
         canRun: (paths) => hasPhotos(paths) && !!useLibraryStore.getState().activeAlbumId,
         run: (paths) => void removeFromAlbum(paths),
