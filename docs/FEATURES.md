@@ -1456,6 +1456,7 @@ details are in `RELEASE_NOTES.MD`.
   saved options, a progress note with Cancel, the selection unchanged; one
   merge runs at a time. The Metadata panel's **Merged from** lists a
   merged photo's sources; a click goes to the photo, missing files are grey.
+  Guide: `PHOTO_MERGE_GUIDE.md`.
 - HEIF photos (`.heic`, `.heif`, and cameras' `.hif`) open, edit and get
   thumbnails like other non-RAW images, read-only, decoded by the operating
   system (macOS ImageIO, Linux libheif, Windows' HEIF/HEVC extensions; a
