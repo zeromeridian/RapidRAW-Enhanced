@@ -83,10 +83,15 @@ import { BrushKind, BrushSettings, OPTION_SEPARATOR, Orientation } from '../../u
 import { createSubMask, masksForApplying, withImageSize, withNewMaskFeather } from '../../../utils/maskUtils';
 import { withMaskWhiteBalance } from '../../../utils/whiteBalance';
 import {
+  DEFAULT_SMART_BRUSH_TOLERANCE,
+  hasSmartStrokes,
   isBrushSubMaskType,
   rememberBrushOpacity,
+  rememberSmartBrushTolerance,
   rememberedBrushOpacity,
   selectBrushTool,
+  setSmartBrush,
+  smartBrushTolerance,
   updateBrushSettings,
 } from '../../../utils/brushSettings';
 import { usePresets } from '../../../hooks/usePresets';
@@ -1980,12 +1985,38 @@ function SettingsPanel({
                 ))}
 
               {subMaskConfig.showBrushTools && brushSettings && (
-                <BrushTools
-                  settings={brushSettings}
-                  onSettingsChange={setBrushSettings}
-                  onDragStateChange={onDragStateChange}
-                  labels={brushToolsLabels(t)}
-                />
+                <>
+                  <Switch
+                    checked={brushSettings.smart}
+                    label={t('editor.masks.brush.smart')}
+                    onChange={setSmartBrush}
+                    tooltip={t('editor.masks.brush.smartTooltip')}
+                  />
+                  {/* Shapes every smart stroke of the component, so it stays while there are any (Plan item 176). */}
+                  {(brushSettings.smart || hasSmartStrokes(activeSubMask.parameters)) && (
+                    <Slider
+                      label={t('editor.masks.params.tolerance')}
+                      min={1}
+                      max={100}
+                      step={1}
+                      defaultValue={DEFAULT_SMART_BRUSH_TOLERANCE}
+                      value={smartBrushTolerance(activeSubMask.parameters)}
+                      onChange={(e) => {
+                        const tolerance = Number(e.target.value);
+                        handleSubMaskParametersChange({ tolerance });
+                        rememberSmartBrushTolerance(tolerance);
+                      }}
+                      fillOrigin="min"
+                      onDragStateChange={onMaskShapeDragStateChange}
+                    />
+                  )}
+                  <BrushTools
+                    settings={brushSettings}
+                    onSettingsChange={setBrushSettings}
+                    onDragStateChange={onDragStateChange}
+                    labels={brushToolsLabels(t)}
+                  />
+                </>
               )}
             </>
           )}

@@ -1252,6 +1252,12 @@ details are in `RELEASE_NOTES.MD`.
   photos and relaunches; a new Brush component starts at the last Opacity
   set on one. Every brush shows its size as a light and dark outline,
   Clone and Heal also before a source is picked.
+- **Smart Brush** (a switch on the mask Brush): strokes painted while it is
+  on cover, or with the eraser clear, only areas that look like the photo
+  under the middle of the brush, by colour, tone and texture, and follow its
+  edges. One Brush mixes smart and normal strokes; its **Tolerance** shapes
+  all its smart strokes, also afterwards. The switch and the last Tolerance
+  are remembered.
 - Mask containers can be drag-reordered and composited with Normal, darkening,
   lightening, contrast, and component blend modes. Mask order and blend mode
   persist with the complete editable state in XMP.

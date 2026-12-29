@@ -1088,7 +1088,9 @@
         "eraser": "Eraser",
         "feather": "Brush Feather",
         "flow": "Flow",
-        "size": "Brush Size"
+        "size": "Brush Size",
+        "smart": "Smart Brush",
+        "smartTooltip": "New strokes paint only areas that look like the photo under the middle of the brush"
       },
       "comingSoon": "Coming Soon",
       "createNewTitle": "Create New Mask",

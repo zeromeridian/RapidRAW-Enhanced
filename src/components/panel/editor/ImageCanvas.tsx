@@ -51,6 +51,7 @@ import {
 import { lightsOutTarget } from '../../../utils/lightsOut';
 import { applyCrop } from '../../../hooks/useEditorActions';
 import { stripSentMaskData } from '../../../utils/maskUtils';
+import { smartBrushTolerance } from '../../../utils/brushSettings';
 
 interface CursorPreview {
   visible: boolean;
@@ -65,6 +66,8 @@ interface DrawnLine {
   flow?: number;
   density?: number;
   points: Array<Coord>;
+  /** Paints only what looks like the photo under the brush (Plan item 176). */
+  smart?: boolean;
   tool: ToolType;
 }
 
@@ -1791,14 +1794,50 @@ const ImageCanvas = memo(
     const strokeFlow = brushSettings?.flow ?? 100;
     const strokeDensity = brushSettings?.density ?? 100;
 
+    const isSmartStroke = isMasking && activeSubMask?.type === Mask.Brush && !!brushSettings?.smart;
+
+    /** The brush's settings as a stroke records them, in framed-image pixels. */
+    const strokeSettings = useMemo(
+      () => ({
+        brushSize: brushImageSpaceSize,
+        feather: (brushSettings?.feather ?? 0) / 100,
+        flow: strokeFlow,
+        density: strokeDensity,
+        ...(isSmartStroke && { smart: true }),
+      }),
+      [brushImageSpaceSize, brushSettings?.feather, strokeFlow, strokeDensity, isSmartStroke],
+    );
+
+    /**
+     * What a smart stroke records on its Brush component: its Tolerance, and how the photo is turned, so the backend
+     * finds the photo under the stroke (`SmartBrushParameters` in `smart_brush.rs`).
+     */
+    const smartStrokeParameters = useMemo(
+      () =>
+        isSmartStroke
+          ? {
+              tolerance: smartBrushTolerance(activeSubMask?.parameters),
+              rotation: adjustments.rotation || 0,
+              flipHorizontal: adjustments.flipHorizontal || false,
+              flipVertical: adjustments.flipVertical || false,
+              orientationSteps: adjustments.orientationSteps || 0,
+            }
+          : null,
+      [
+        isSmartStroke,
+        activeSubMask?.parameters,
+        adjustments.rotation,
+        adjustments.flipHorizontal,
+        adjustments.flipVertical,
+        adjustments.orientationSteps,
+      ],
+    );
+
     const toImageSpaceLine = useCallback(
       (line: DrawnLine): DrawnLine => {
         const { scale } = imageRenderSize;
         return {
-          brushSize: brushImageSpaceSize,
-          feather: brushSettings?.feather ? brushSettings.feather / 100 : 0,
-          flow: strokeFlow,
-          density: strokeDensity,
+          ...strokeSettings,
           points: smoothStrokePoints(line.points).map((p: Coord) => ({
             x: p.x / scale + cropX,
             y: p.y / scale + cropY,
@@ -1806,7 +1845,7 @@ const ImageCanvas = memo(
           tool: line.tool,
         };
       },
-      [imageRenderSize, brushImageSpaceSize, brushSettings?.feather, strokeFlow, strokeDensity, cropX, cropY],
+      [imageRenderSize, strokeSettings, cropX, cropY],
     );
 
     /** Adds a stroke (in framed-image pixels, as `toImageSpaceLine` gives it) to the Remove Brush's, in Relight's space. */
@@ -2312,10 +2351,7 @@ const ImageCanvas = memo(
             }
 
             const imageSpaceLine: DrawnLine = {
-              brushSize: brushImageSpaceSize,
-              feather: brushSettings?.feather ? brushSettings?.feather / 100 : 0,
-              flow: strokeFlow,
-              density: strokeDensity,
+              ...strokeSettings,
               points: interpolatedPoints,
               tool: effectiveTool,
             };
@@ -2329,6 +2365,7 @@ const ImageCanvas = memo(
               updateSubMask(activeId, {
                 parameters: {
                   ...activeSubMask?.parameters,
+                  ...smartStrokeParameters,
                   lines: [...existingLines, imageSpaceLine],
                 },
               });
@@ -2381,8 +2418,8 @@ const ImageCanvas = memo(
         isInitialDrawing,
         isBrushActive,
         isManualCleanupActive,
-        strokeFlow,
-        strokeDensity,
+        strokeSettings,
+        smartStrokeParameters,
         isAiSubjectActive,
         isParametricActive,
         isDepthPickActive,
@@ -2401,7 +2438,6 @@ const ImageCanvas = memo(
         cropX,
         cropY,
         isToolActive,
-        brushImageSpaceSize,
         brushStageSize,
         baseTool,
         getCanvasPointer,
@@ -2564,6 +2600,7 @@ const ImageCanvas = memo(
               ...activeSubMask,
               parameters: {
                 ...activeSubMask.parameters,
+                ...smartStrokeParameters,
                 lines: [...existingLines, toImageSpaceLine(updatedLine)],
               },
             };
@@ -2600,6 +2637,7 @@ const ImageCanvas = memo(
         isMasking,
         localInitialDrawParams,
         toImageSpaceLine,
+        smartStrokeParameters,
         scheduleStrokePreview,
         getCanvasPointer,
       ],
@@ -2717,6 +2755,7 @@ const ImageCanvas = memo(
           updateSubMask(activeId, {
             parameters: {
               ...activeSubMask?.parameters,
+              ...smartStrokeParameters,
               lines: existingLines,
             },
           });
@@ -2762,6 +2801,7 @@ const ImageCanvas = memo(
       effectiveImageDimensions,
       localInitialDrawParams,
       toImageSpaceLine,
+      smartStrokeParameters,
       endStrokePreview,
     ]);
 

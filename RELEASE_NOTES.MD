@@ -5,6 +5,28 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.53.1-dev-smart-brush — 2026-12-29
+
+### Masks
+
+- Painting is smoother with every brush, most of all with Smart Brush:
+  long strokes and masks with many strokes no longer slow it down.
+
+## 2.53.0-dev-smart-brush — 2026-12-29
+
+### Masks
+
+- The mask Brush has a Smart Brush switch. While it is on, a stroke paints
+  only areas that look like the photo under the middle of the brush, by
+  colour, tone and texture, and stops at their edges. With the eraser it
+  removes only such areas.
+- You can mix smart and normal strokes in one Brush.
+- Tolerance sets how much may differ from the area under the brush. It
+  changes all smart strokes of the Brush, also after painting.
+- The switch and the last Tolerance are remembered.
+- Brushes painted before look the same. Older versions of ThisIsRAW show
+  smart strokes as normal ones.
+
 ## 2.52.0-dev-library-batch — 2026-12-29
 
 ### Library

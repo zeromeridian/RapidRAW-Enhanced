@@ -686,6 +686,8 @@ export interface BrushSettings {
   feather: number;
   flow: number;
   size: number;
+  /** Paint only what looks like the photo under the brush; the Masks panel's brush only (Plan item 176). */
+  smart: boolean;
   tool: ToolType;
 }
 
@@ -704,6 +706,7 @@ export const DEFAULT_BRUSH_SETTINGS: BrushSettings = {
   feather: 50,
   flow: 100,
   density: 100,
+  smart: false,
   tool: ToolType.Brush,
 };
 

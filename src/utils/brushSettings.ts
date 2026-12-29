@@ -45,6 +45,7 @@ export const restoreBrushSettings = (uiState: unknown) => {
     }
     restored[kind] = next;
   }
+  restored[BrushKind.Mask].smart = readUiState(uiState, 'maskBrushSmart') === 'on';
   setEditor({ brushSettings: restored });
 };
 
@@ -70,3 +71,21 @@ export const isBrushSubMaskType = (type: string) => type === Mask.Brush;
 export const rememberedBrushOpacity = () => currentUiState('maskBrushOpacity') ?? 100;
 
 export const rememberBrushOpacity = (opacity: number) => rememberUiState({ maskBrushOpacity: opacity });
+
+export const DEFAULT_SMART_BRUSH_TOLERANCE = 30;
+
+/** Turns the Masks panel's smart strokes on or off, and remembers it. */
+export const setSmartBrush = (isOn: boolean) => {
+  updateBrushSettings(BrushKind.Mask, (settings) => ({ ...settings, smart: isOn }));
+  rememberUiState({ maskBrushSmart: isOn ? 'on' : 'off' });
+};
+
+/** A Brush component's Tolerance for its smart strokes; one without any starts at the last one set. */
+export const smartBrushTolerance = (parameters: { tolerance?: number } | undefined) =>
+  parameters?.tolerance ?? currentUiState('maskBrushTolerance') ?? DEFAULT_SMART_BRUSH_TOLERANCE;
+
+export const rememberSmartBrushTolerance = (tolerance: number) => rememberUiState({ maskBrushTolerance: tolerance });
+
+/** Whether a Brush component has smart strokes, which its Tolerance shapes. */
+export const hasSmartStrokes = (parameters: { lines?: Array<{ smart?: boolean }> } | undefined) =>
+  !!parameters?.lines?.some((line) => line.smart);

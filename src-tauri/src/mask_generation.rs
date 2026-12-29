@@ -17,6 +17,12 @@ use tauri::Manager;
 use crate::app_state::AppState;
 use crate::get_cached_full_warped_image;
 
+mod brush_strokes;
+mod smart_brush;
+
+use brush_strokes::{paint_tiles, stroke_cache, stroke_tiles};
+use smart_brush::SmartBrush;
+
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(crate = "serde")]
 #[serde(rename_all = "camelCase")]
@@ -76,13 +82,11 @@ pub struct MaskDefinition {
 
 impl MaskDefinition {
     pub fn requires_warped_image(&self) -> bool {
-        self.sub_masks
-            .iter()
-            .any(|sm| sm.mask_type == "color" || sm.mask_type == "luminance")
+        self.sub_masks.iter().any(reads_warped_image)
     }
 }
 
-/// The photo that Color and Luminance components read, with its geometry applied.
+/// The photo that some components read (`reads_warped_image`), with its geometry applied.
 #[derive(Clone)]
 pub struct MaskPhoto {
     pub image: Arc<DynamicImage>,
@@ -114,7 +118,7 @@ enum MaskPhotoKind<'a> {
     },
 }
 
-/// Which photo a render's Color and Luminance components read: the one open in the editor,
+/// Which photo a render's components read (`reads_warped_image`): the one open in the editor,
 /// or a photo decoded for this render (export, thumbnails, previews of other photos). The
 /// photo is warped once, on first use.
 pub struct MaskPhotoSource<'a> {
@@ -181,8 +185,7 @@ impl<'a> MaskPhotoSource<'a> {
             .flatten()
     }
 
-    /// Names the photo in mask cache keys, so two photos never share a Color or Luminance
-    /// bitmap.
+    /// Names the photo in mask cache keys, so two photos never share a bitmap made from one.
     fn identity(&self, state: &AppState) -> u64 {
         let mut hasher = DefaultHasher::new();
         match self.kind {
@@ -475,6 +478,9 @@ struct BrushLine {
     flow: Option<f32>,
     #[serde(default)]
     density: Option<f32>,
+    /// Paints only what looks like the photo under the brush (`smart_brush`, Plan item 176).
+    #[serde(default)]
+    smart: bool,
 }
 
 fn default_brush_feather() -> f32 {
@@ -731,204 +737,6 @@ fn apply_short_feather(mask: &mut GrayImage, feather: f32, width: u32, height: u
     }
 }
 
-fn stroke_bounds(
-    points: &[Point],
-    width: u32,
-    height: u32,
-    radius: f32,
-    scale: f32,
-    crop_offset: (f32, f32),
-) -> Option<(u32, u32, u32, u32)> {
-    if width == 0 || height == 0 || points.is_empty() {
-        return None;
-    }
-
-    let mut min_x = f32::INFINITY;
-    let mut min_y = f32::INFINITY;
-    let mut max_x = f32::NEG_INFINITY;
-    let mut max_y = f32::NEG_INFINITY;
-    let r_pad = radius.ceil() + 2.0;
-
-    for p in points {
-        let px = p.x as f32 * scale - crop_offset.0;
-        let py = p.y as f32 * scale - crop_offset.1;
-
-        min_x = min_x.min(px - r_pad);
-        min_y = min_y.min(py - r_pad);
-        max_x = max_x.max(px + r_pad);
-        max_y = max_y.max(py + r_pad);
-    }
-
-    if max_x < 0.0 || max_y < 0.0 || min_x > (width - 1) as f32 || min_y > (height - 1) as f32 {
-        return None;
-    }
-
-    let min_x = min_x.floor().max(0.0).min((width - 1) as f32) as u32;
-    let min_y = min_y.floor().max(0.0).min((height - 1) as f32) as u32;
-    let max_x = max_x.ceil().max(0.0).min((width - 1) as f32) as u32;
-    let max_y = max_y.ceil().max(0.0).min((height - 1) as f32) as u32;
-
-    if min_x > max_x || min_y > max_y {
-        None
-    } else {
-        Some((min_x, min_y, max_x, max_y))
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_stroke_layer_parallel(
-    points: &[Point],
-    radius: f32,
-    feather: f32,
-    scale: f32,
-    crop_offset: (f32, f32),
-    layer_offset: (f32, f32),
-    bb_w: u32,
-    bb_h: u32,
-) -> GrayImage {
-    let mut out_pixels = vec![0u8; (bb_w * bb_h) as usize];
-    if points.is_empty() || radius <= 0.0 {
-        return GrayImage::from_raw(bb_w, bb_h, out_pixels).unwrap();
-    }
-
-    struct Segment {
-        x1: f32,
-        y1: f32,
-        dx: f32,
-        dy: f32,
-        len_sq: f32,
-        bounds_left: i32,
-        bounds_right: i32,
-        bounds_top: i32,
-        bounds_bottom: i32,
-    }
-
-    let mut segments = Vec::with_capacity(points.len().saturating_sub(1));
-    for pair in points.windows(2) {
-        let x1 = pair[0].x as f32 * scale - crop_offset.0 - layer_offset.0;
-        let y1 = pair[0].y as f32 * scale - crop_offset.1 - layer_offset.1;
-        let x2 = pair[1].x as f32 * scale - crop_offset.0 - layer_offset.0;
-        let y2 = pair[1].y as f32 * scale - crop_offset.1 - layer_offset.1;
-
-        let left = ((x1.min(x2) - radius).floor() as i32).max(0);
-        let right = ((x1.max(x2) + radius).ceil() as i32).min(bb_w as i32 - 1);
-        let top = ((y1.min(y2) - radius).floor() as i32).max(0);
-        let bottom = ((y1.max(y2) + radius).ceil() as i32).min(bb_h as i32 - 1);
-
-        if left > right || top > bottom {
-            continue;
-        }
-
-        let dx = x2 - x1;
-        let dy = y2 - y1;
-        let len_sq = dx * dx + dy * dy;
-
-        segments.push(Segment {
-            x1,
-            y1,
-            dx,
-            dy,
-            len_sq,
-            bounds_left: left,
-            bounds_right: right,
-            bounds_top: top,
-            bounds_bottom: bottom,
-        });
-    }
-
-    let mut single_point = None;
-    if segments.is_empty() && !points.is_empty() {
-        let x1 = points[0].x as f32 * scale - crop_offset.0 - layer_offset.0;
-        let y1 = points[0].y as f32 * scale - crop_offset.1 - layer_offset.1;
-        let left = ((x1 - radius).floor() as i32).max(0);
-        let right = ((x1 + radius).ceil() as i32).min(bb_w as i32 - 1);
-        let top = ((y1 - radius).floor() as i32).max(0);
-        let bottom = ((y1 + radius).ceil() as i32).min(bb_h as i32 - 1);
-        if left <= right && top <= bottom {
-            single_point = Some((x1, y1, left, right, top, bottom));
-        }
-    }
-
-    let feather_amount = feather.clamp(0.0, 1.0);
-    let inner_radius = radius * (1.0 - feather_amount);
-    let feather_range = (radius - inner_radius).max(0.01);
-    let radius_sq = radius * radius;
-    let inner_radius_sq = inner_radius * inner_radius;
-
-    out_pixels
-        .par_chunks_mut(bb_w as usize)
-        .enumerate()
-        .for_each(|(y, row)| {
-            let py = y as f32;
-            let y_i32 = y as i32;
-
-            let mut active_segments = Vec::new();
-            for seg in &segments {
-                if y_i32 >= seg.bounds_top && y_i32 <= seg.bounds_bottom {
-                    active_segments.push(seg);
-                }
-            }
-
-            let is_point_active = if let Some(pt) = &single_point {
-                y_i32 >= pt.4 && y_i32 <= pt.5
-            } else {
-                false
-            };
-
-            if active_segments.is_empty() && !is_point_active {
-                return;
-            }
-
-            for (x, pixel) in row.iter_mut().enumerate() {
-                let px = x as f32;
-                let x_i32 = x as i32;
-
-                let mut min_dist_sq = radius_sq + 1.0;
-
-                for seg in &active_segments {
-                    if x_i32 >= seg.bounds_left && x_i32 <= seg.bounds_right {
-                        let dist_sq = if seg.len_sq < 0.0001 {
-                            (px - seg.x1) * (px - seg.x1) + (py - seg.y1) * (py - seg.y1)
-                        } else {
-                            let t = (((px - seg.x1) * seg.dx + (py - seg.y1) * seg.dy)
-                                / seg.len_sq)
-                                .clamp(0.0, 1.0);
-                            let proj_x = seg.x1 + t * seg.dx;
-                            let proj_y = seg.y1 + t * seg.dy;
-                            (px - proj_x) * (px - proj_x) + (py - proj_y) * (py - proj_y)
-                        };
-                        if dist_sq < min_dist_sq {
-                            min_dist_sq = dist_sq;
-                        }
-                    }
-                }
-
-                if is_point_active {
-                    let pt = single_point.as_ref().unwrap();
-                    if x_i32 >= pt.2 && x_i32 <= pt.3 {
-                        let dist_sq = (px - pt.0) * (px - pt.0) + (py - pt.1) * (py - pt.1);
-                        if dist_sq < min_dist_sq {
-                            min_dist_sq = dist_sq;
-                        }
-                    }
-                }
-
-                if min_dist_sq <= radius_sq {
-                    let intensity = if min_dist_sq <= inner_radius_sq {
-                        1.0
-                    } else {
-                        let dist = min_dist_sq.sqrt();
-                        let t = ((dist - inner_radius) / feather_range).clamp(0.0, 1.0);
-                        1.0 - smoothstep(t)
-                    };
-                    *pixel = (intensity * 255.0).round() as u8;
-                }
-            }
-        });
-
-    GrayImage::from_raw(bb_w, bb_h, out_pixels).unwrap()
-}
-
 fn generate_radial_bitmap(
     params_value: &Value,
     width: u32,
@@ -1041,7 +849,8 @@ fn brush_stroke_value(
     }
 }
 
-/// Rasterises brush strokes; `default_flow` is the Flow of a stroke that records none.
+/// Rasterises brush strokes; `default_flow` is the Flow of a stroke that records none. Smart
+/// strokes read `photo` and paint nothing without one, as Color and Luminance components do.
 fn generate_brush_bitmap(
     params_value: &Value,
     width: u32,
@@ -1049,67 +858,90 @@ fn generate_brush_bitmap(
     scale: f32,
     crop_offset: (f32, f32),
     default_flow: f32,
+    photo: Option<&MaskPhoto>,
 ) -> GrayImage {
     let params: BrushMaskParameters =
         serde::Deserialize::deserialize(params_value).unwrap_or_default();
-    let mut final_mask = GrayImage::new(width, height);
+    let smart_brush = photo
+        .filter(|_| params.lines.iter().any(|line| line.smart))
+        .map(|photo| SmartBrush::new(params_value, photo, (width, height), scale, crop_offset));
 
-    for line in &params.lines {
-        if line.points.is_empty() {
-            continue;
-        }
-
+    let paint = |mask: &mut GrayImage, line: &BrushLine| {
         let is_eraser = line.tool == "eraser";
         let flow = line.flow.unwrap_or(default_flow).clamp(0.0, 100.0) / 100.0;
         let density = line.density.unwrap_or(100.0).clamp(0.0, 100.0) / 100.0;
         let radius = (line.brush_size * scale / 2.0).max(0.0);
-        let feather = line.feather.clamp(0.0, 1.0);
-
-        let Some((min_x, min_y, max_x, max_y)) =
-            stroke_bounds(&line.points, width, height, radius, scale, crop_offset)
-        else {
-            continue;
+        let smart = match (line.smart, &smart_brush) {
+            (false, _) => None,
+            (true, Some(smart_brush)) => Some(smart_brush.stroke(line)),
+            (true, None) => return,
         };
-
-        let bb_w = max_x - min_x + 1;
-        let bb_h = max_y - min_y + 1;
-        let layer_offset = (min_x as f32, min_y as f32);
-
-        let line_mask = render_stroke_layer_parallel(
-            &line.points,
+        let tiles = stroke_tiles(
+            line,
+            (width, height),
             radius,
-            feather,
             scale,
             crop_offset,
-            layer_offset,
-            bb_w,
-            bb_h,
+            smart.as_ref(),
         );
+        paint_tiles(mask, &tiles, |current, coverage| {
+            let (current, coverage) = (current as f32 / 255.0, coverage as f32 / 255.0);
+            let blended = brush_stroke_value(current, coverage, flow, density, is_eraser);
+            (blended.clamp(0.0, 1.0) * 255.0).round() as u8
+        });
+    };
 
-        for y in 0..bb_h {
-            for x in 0..bb_w {
-                let src_val = line_mask.get_pixel(x, y)[0] as f32 / 255.0;
-                if src_val <= 0.0 {
-                    continue;
-                }
-
-                let abs_x = min_x + x;
-                let abs_y = min_y + y;
-                let dst_pixel = final_mask.get_pixel_mut(abs_x, abs_y);
-                let dst_val = dst_pixel[0] as f32 / 255.0;
-                let blended = brush_stroke_value(dst_val, src_val, flow, density, is_eraser);
-                dst_pixel[0] = (blended.clamp(0.0, 1.0) * 255.0).round() as u8;
+    // While a stroke is painted only the last line changes, so the lines before it are kept drawn.
+    let Some((last, finished)) = params.lines.split_last() else {
+        return GrayImage::new(width, height);
+    };
+    let mut hasher = DefaultHasher::new();
+    hash_placement(&mut hasher, width, height, scale, crop_offset);
+    default_flow.to_bits().hash(&mut hasher);
+    let keys: Vec<u64> = finished
+        .iter()
+        .map(|line| {
+            crate::cache_utils::hash_json(line, &mut hasher);
+            if line.smart {
+                smart_brush
+                    .as_ref()
+                    .map(SmartBrush::identity)
+                    .hash(&mut hasher);
             }
+            hasher.finish()
+        })
+        .collect();
+    let kept = keys
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, key)| Some((index + 1, stroke_cache().get(*key)?)));
+    let (drawn, mut mask) = kept.map_or_else(
+        || (0, GrayImage::new(width, height)),
+        |(drawn, bitmap)| (drawn, bitmap.as_ref().clone()),
+    );
+    if drawn < finished.len() {
+        for line in &finished[drawn..] {
+            paint(&mut mask, line);
         }
+        stroke_cache().insert(keys[finished.len() - 1], Arc::new(mask.clone()));
     }
-
-    final_mask
+    paint(&mut mask, last);
+    mask
 }
 
 /// Brush strokes (`{ "lines": [...] }` as a Brush part holds them, in pixels of `width × height`) as
 /// the coverage they paint, with the Brush's Flow and Density; Relight's Remove Brush (Plan item 169).
 pub(crate) fn brush_coverage(params: &Value, width: u32, height: u32) -> GrayImage {
-    generate_brush_bitmap(params, width, height, 1.0, (0.0, 0.0), BRUSH_DEFAULT_FLOW)
+    generate_brush_bitmap(
+        params,
+        width,
+        height,
+        1.0,
+        (0.0, 0.0),
+        BRUSH_DEFAULT_FLOW,
+        None,
+    )
 }
 
 pub struct TransformParams {
@@ -1136,6 +968,67 @@ pub fn generate_edge_clamped_bitmap(full_map: &GrayImage, tf: &TransformParams) 
     transform_full_mask(full_map, tf, true, false)
 }
 
+/// Maps a point of the render frame `tf` to the photo of `source_w` × `source_h` before its
+/// rotation, flips and quarter turns, both in continuous pixels.
+fn output_to_source(
+    tf: &TransformParams,
+    source_w: u32,
+    source_h: u32,
+) -> impl Fn(f32, f32) -> (f32, f32) + Sync + use<> {
+    let angle_rad = tf.rotation.to_radians();
+    let cos_a = angle_rad.cos();
+    let sin_a = angle_rad.sin();
+
+    let (coarse_rotated_w, coarse_rotated_h) = if tf.orientation_steps % 2 == 1 {
+        (source_h, source_w)
+    } else {
+        (source_w, source_h)
+    };
+
+    let (scale, crop_offset) = (tf.scale, tf.crop_offset);
+    let (flip_horizontal, flip_vertical) = (tf.flip_horizontal, tf.flip_vertical);
+    let orientation_steps = tf.orientation_steps;
+    let scaled_coarse_rotated_w = coarse_rotated_w as f32 * scale;
+    let scaled_coarse_rotated_h = coarse_rotated_h as f32 * scale;
+    let center_x = scaled_coarse_rotated_w / 2.0;
+    let center_y = scaled_coarse_rotated_h / 2.0;
+
+    move |x_out, y_out| {
+        let x_uncrop = x_out + crop_offset.0;
+        let y_uncrop = y_out + crop_offset.1;
+
+        let x_centered = x_uncrop - center_x;
+        let y_centered = y_uncrop - center_y;
+
+        let x_unrotated = x_centered * cos_a + y_centered * sin_a + center_x;
+        let y_unrotated = -x_centered * sin_a + y_centered * cos_a + center_y;
+
+        let x_unflipped = if flip_horizontal {
+            scaled_coarse_rotated_w - x_unrotated
+        } else {
+            x_unrotated
+        };
+        let y_unflipped = if flip_vertical {
+            scaled_coarse_rotated_h - y_unrotated
+        } else {
+            y_unrotated
+        };
+
+        let (x_unrotated_coarse, y_unrotated_coarse) = match orientation_steps {
+            0 => (x_unflipped, y_unflipped),
+            1 => (y_unflipped, scaled_coarse_rotated_w - x_unflipped),
+            2 => (
+                scaled_coarse_rotated_w - x_unflipped,
+                scaled_coarse_rotated_h - y_unflipped,
+            ),
+            3 => (scaled_coarse_rotated_h - y_unflipped, x_unflipped),
+            _ => (x_unflipped, y_unflipped),
+        };
+
+        (x_unrotated_coarse / scale, y_unrotated_coarse / scale)
+    }
+}
+
 /// `full_mask_image` in the render frame. Nearest sampling, or with `smooth` bilinear (used
 /// when Edge would show nearest sampling's steps).
 fn transform_full_mask(
@@ -1146,57 +1039,11 @@ fn transform_full_mask(
 ) -> GrayImage {
     let (full_mask_w, full_mask_h) = full_mask_image.dimensions();
     let mut final_mask = GrayImage::new(tf.width, tf.height);
-
-    let angle_rad = tf.rotation.to_radians();
-    let cos_a = angle_rad.cos();
-    let sin_a = angle_rad.sin();
-
-    let (coarse_rotated_w, coarse_rotated_h) = if tf.orientation_steps % 2 == 1 {
-        (full_mask_h, full_mask_w)
-    } else {
-        (full_mask_w, full_mask_h)
-    };
-
-    let scaled_coarse_rotated_w = coarse_rotated_w as f32 * tf.scale;
-    let scaled_coarse_rotated_h = coarse_rotated_h as f32 * tf.scale;
-    let center_x = scaled_coarse_rotated_w / 2.0;
-    let center_y = scaled_coarse_rotated_h / 2.0;
+    let to_source = output_to_source(tf, full_mask_w, full_mask_h);
 
     for y_out in 0..tf.height {
         for x_out in 0..tf.width {
-            let x_uncrop = x_out as f32 + tf.crop_offset.0;
-            let y_uncrop = y_out as f32 + tf.crop_offset.1;
-
-            let x_centered = x_uncrop - center_x;
-            let y_centered = y_uncrop - center_y;
-
-            let x_unrotated = x_centered * cos_a + y_centered * sin_a + center_x;
-            let y_unrotated = -x_centered * sin_a + y_centered * cos_a + center_y;
-
-            let x_unflipped = if tf.flip_horizontal {
-                scaled_coarse_rotated_w - x_unrotated
-            } else {
-                x_unrotated
-            };
-            let y_unflipped = if tf.flip_vertical {
-                scaled_coarse_rotated_h - y_unrotated
-            } else {
-                y_unrotated
-            };
-
-            let (x_unrotated_coarse, y_unrotated_coarse) = match tf.orientation_steps {
-                0 => (x_unflipped, y_unflipped),
-                1 => (y_unflipped, scaled_coarse_rotated_w - x_unflipped),
-                2 => (
-                    scaled_coarse_rotated_w - x_unflipped,
-                    scaled_coarse_rotated_h - y_unflipped,
-                ),
-                3 => (scaled_coarse_rotated_h - y_unflipped, x_unflipped),
-                _ => (x_unflipped, y_unflipped),
-            };
-
-            let x_src = x_unrotated_coarse / tf.scale;
-            let y_src = y_unrotated_coarse / tf.scale;
+            let (x_src, y_src) = to_source(x_out as f32, y_out as f32);
 
             if clamp_edges
                 || (x_src >= 0.0
@@ -1662,6 +1509,7 @@ fn generate_sub_mask_bitmap(
             scale,
             crop_offset,
             BRUSH_DEFAULT_FLOW,
+            photo,
         )),
         // An edit made before the Brush had Flow (Plan item 167).
         "flow" => Some(generate_brush_bitmap(
@@ -1671,6 +1519,7 @@ fn generate_sub_mask_bitmap(
             scale,
             crop_offset,
             FLOW_MASK_DEFAULT_FLOW,
+            photo,
         )),
         "color" => generate_color_bitmap(
             &sub_mask.parameters,
@@ -2006,7 +1855,7 @@ fn hash_placement(
 }
 
 /// Identifies a mask bitmap rendered at a given size and placement. `geometry` names the
-/// photo and its geometry when a component reads the warped photo (Color, Luminance).
+/// photo and its geometry when a component reads the warped photo (`reads_warped_image`).
 fn mask_cache_key(
     def: &MaskDefinition,
     width: u32,
@@ -2068,13 +1917,21 @@ fn sub_mask_cache_key(
     hasher.finish()
 }
 
+/// Whether a component's bitmap depends on the photo: Color, Luminance, and a Brush with smart
+/// strokes.
 fn reads_warped_image(sub_mask: &SubMask) -> bool {
-    sub_mask.mask_type == "color" || sub_mask.mask_type == "luminance"
+    match sub_mask.mask_type.as_str() {
+        "color" | "luminance" => true,
+        "brush" => sub_mask.parameters["lines"]
+            .as_array()
+            .is_some_and(|lines| lines.iter().any(|line| line["smart"] == true)),
+        _ => false,
+    }
 }
 
 /// `generate_mask_bitmap` through the editor's caches: a cached mask is returned as is, and a
-/// changed mask redraws only its changed components. Color and Luminance components read
-/// `photo`.
+/// changed mask redraws only its changed components. Components that need the photo
+/// (`reads_warped_image`) read `photo`.
 #[allow(clippy::too_many_arguments)]
 pub fn get_cached_or_generate_mask(
     state: &tauri::State<AppState>,
@@ -2220,7 +2077,7 @@ mod tests {
             json!({ "lines": [line, line] })
         };
         let render = |params: &Value, default_flow: f32| {
-            generate_brush_bitmap(params, 64, 40, 1.0, (0.0, 0.0), default_flow).into_raw()
+            generate_brush_bitmap(params, 64, 40, 1.0, (0.0, 0.0), default_flow, None).into_raw()
         };
         // A Flow part's stroke without a recorded Flow keeps that tool's default of 10.
         assert_eq!(

@@ -30,6 +30,8 @@ export const UI_STATE_RANGES = {
   maskBrushDensity: BRUSH_PERCENT_RANGE,
   /** The Opacity a new Brush component of a mask starts at. */
   maskBrushOpacity: BRUSH_PERCENT_RANGE,
+  /** The Tolerance a Brush component's first smart stroke gives it (Plan item 176). */
+  maskBrushTolerance: { min: 1, max: 100 },
   aiBrushSize: BRUSH_SIZE_RANGE,
   aiBrushFeather: BRUSH_FEATHER_RANGE,
   aiBrushFlow: BRUSH_PERCENT_RANGE,
@@ -63,6 +65,8 @@ export const UI_STATE_CHOICES = {
   compareMode: COMPARE_MODES,
   /** Looks → Presets: A–Z (the default) or the user's own drag order (Plan item 135). */
   presetOrder: ['name', 'custom'],
+  /** Whether the Masks panel's brush paints smart strokes (Plan item 176). */
+  maskBrushSmart: ['off', 'on'],
   /** LUT Studio's readouts in words (the default) or numbers (Plan item 140). */
   lutStudioReadouts: ['words', 'numbers'],
   /** The stacking dialogs' last choices; Settings → Library's Stack top rule is used until a dialog is. */
