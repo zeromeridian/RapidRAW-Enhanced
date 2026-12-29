@@ -232,6 +232,20 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
     command: 'focusStack',
   },
   {
+    action: 'burst_denoise',
+    description: 'settings.keybinds.actions.burst_denoise',
+    defaultCombo: [],
+    section: 'library',
+    command: 'burstDenoise',
+  },
+  {
+    action: 'long_exposure',
+    description: 'settings.keybinds.actions.long_exposure',
+    defaultCombo: [],
+    section: 'library',
+    command: 'longExposure',
+  },
+  {
     action: 'denoise',
     description: 'settings.keybinds.actions.denoise',
     defaultCombo: [],

@@ -1,8 +1,9 @@
 //! Optical flow between two images on the GPU (Plan item 108): the part of upstream's
-//! `video/engine/flow.rs` (`19c99d4c`) that Photo Merge's HDR deghosting uses through
-//! `merge/flow.rs`. The fork has no video engine, so upstream's video stages of that file
-//! (links, carries, chains, frame interpolation) stay out until a fork feature needs them;
-//! their shader, `shaders/optical_flow.wgsl`, is upstream's unchanged.
+//! `video/engine/flow.rs` (`19c99d4c`) that Photo Merge uses, through `merge/flow.rs` (HDR
+//! deghosting, Burst Denoise) and `merge/burst/shutter.rs` (Long Exposure's Smooth Motion). The
+//! fork has no video engine, so upstream's video stages of that file (links, carries, chains,
+//! frame interpolation) stay out until a fork feature needs them; their shader,
+//! `shaders/optical_flow.wgsl`, is upstream's unchanged.
 
 use crate::gpu_compute::{Bind, ComputeEncoder, Grid, Group, Out, Slot, Tex};
 use std::sync::Arc;
@@ -18,15 +19,16 @@ const COARSE_ITERATIONS: f32 = 6.0;
 /// `Params` of `optical_flow.wgsl`.
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-struct Params {
-    grid: Grid,
-    values: [[f32; 4]; 2],
-    modes: [u32; 4],
-    steady: [[f32; 4]; 4],
+pub struct Params {
+    pub grid: Grid,
+    pub values: [[f32; 4]; 2],
+    pub modes: [u32; 4],
+    /// A steadied camera's motion, which only upstream's video uses.
+    pub steady: [[f32; 4]; 4],
 }
 
 impl Params {
-    fn new(size: (u32, u32)) -> Self {
+    pub fn new(size: (u32, u32)) -> Self {
         Self {
             grid: Grid::new(size),
             ..Default::default()
@@ -49,7 +51,8 @@ fn run(
     dispatch(enc, entry, params, out, Bind::reading(inputs));
 }
 
-fn fitted((width, height): (u32, u32), longest: f32) -> (u32, u32) {
+/// The size of an image fitted within `longest`, never enlarged.
+pub fn fitted((width, height): (u32, u32), longest: f32) -> (u32, u32) {
     let scale = (longest / width.max(height) as f32).min(1.0);
     let side = |value: u32| ((value as f32 * scale).round() as u32).max(PATCH);
     (side(width), side(height))
@@ -207,6 +210,11 @@ impl FlowCache {
         let built = Arc::new(pyramid(enc, frame.slot));
         self.pyramids.push((frame.key, Arc::clone(&built)));
         built
+    }
+
+    /// The finest brightness gradient of `frame`, at `base_size`.
+    pub fn gradient(&mut self, enc: &mut ComputeEncoder, frame: Frame) -> Slot {
+        self.pyramid(enc, frame).levels[0].1.clone()
     }
 
     pub fn between(&mut self, enc: &mut ComputeEncoder, from: Frame, to: Frame) -> Flow {

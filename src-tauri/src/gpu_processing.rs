@@ -1176,6 +1176,15 @@ const FLARE_MAP_SIZE: u32 = 512;
 const PROFILE_BINDING: u32 = 12;
 
 impl GpuPipelines {
+    /// Motion Blur's pipelines, compiled on first use.
+    pub(crate) fn motion_blur(
+        &self,
+        device: &wgpu::Device,
+    ) -> &crate::motion_blur::MotionBlurPipelines {
+        self.motion_blur
+            .get_or_init(|| crate::motion_blur::MotionBlurPipelines::new(device))
+    }
+
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         const MAX_MASK_BINDINGS: u32 = 1;
 
@@ -1899,10 +1908,7 @@ impl GpuProcessor {
             }
         };
         let device = &self.context.device;
-        let pipelines = self
-            .pipelines
-            .motion_blur
-            .get_or_init(|| crate::motion_blur::MotionBlurPipelines::new(device));
+        let pipelines = self.pipelines.motion_blur(device);
         let depth = motion.depth.as_deref().map(|map| {
             (
                 pipelines.upload_depth(device, &self.context.queue, map),

@@ -7,14 +7,15 @@ use crate::formats::is_raw_file;
 use crate::memory_budget::installed_memory;
 use crate::merge::align::warp_with;
 use crate::merge::fork_compat::luminance;
+use crate::merge::fork_preview::{CommonArea, MEASURE_MAX_DIMENSION, affordable_preview};
 use crate::merge::output::{MergeOutput, MergePreview, Rendition, encode_jpeg_base64};
 use crate::merge::raster::{
-    Interpolation, Raster, Rect, crop, crop_rects, encoded_luminance, fit_size, map_pixels,
-    resize_area, srgb_decoded, srgb_encoded,
+    Interpolation, Raster, Rect, crop, encoded_luminance, fit_size, map_pixels, resize_area,
+    srgb_decoded, srgb_encoded,
 };
 use crate::merge::source::{ensure_same_size, file_name, natural_key};
 use crate::merge::{MergeContext, MergeSession, parse_settings};
-use align::{FramePose, LensWarp, MIN_QUALITY, align_stack};
+use align::{FramePose, LensWarp, MIN_QUALITY, align_stack, fill_failed};
 use fusion::{Depth, Fusion, Method, noise_floor, prepare};
 use image::RgbImage;
 use rayon::prelude::*;
@@ -25,17 +26,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const ALIGN_MAX_DIMENSION: usize = 2000;
 const IDENTITY_DISPLACEMENT: f64 = 0.25;
+/// How far off an estimated frame may lie, of the image's long side: what aligning a frame
+/// directly reaches in a hard case (2 px of 1400).
+const ESTIMATE_TOLERANCE: f64 = 2.0 / 1400.0;
 const DEPTH_BACKGROUND: f32 = 0.08;
-/// The long side at which each frame's gain and the auto crop are measured (upstream's preview
-/// size). Fork: fixed, because the preview's size follows the dialog and the computer's memory,
-/// which must not change the saved file (owner 2026-12-29).
-const MEASURE_MAX_DIMENSION: usize = 1600;
-/// The preview frames of a session together take at most this part of the installed memory...
-const PREVIEW_MEMORY_DIVISOR: u64 = 4;
-/// ...at this size each (float RGB and its validity), but are never reduced below
-/// `MIN_REDUCED_PREVIEW` for it.
-const PREVIEW_BYTES_PER_PIXEL: u64 = 16;
-const MIN_REDUCED_PREVIEW: usize = 1600;
 /// What one frame holds per pixel while it is prepared for the full-size fusion: its image and
 /// the image, band, weight, measure and validity pyramids of `fusion::prepare` (measured 77 at
 /// 24 MP).
@@ -70,12 +64,12 @@ pub struct FocusSession {
     reference: usize,
     width: usize,
     height: usize,
-    /// The size the crop is measured at, and the part of it every frame covers.
-    measure_size: (usize, usize),
-    covered: Rect,
+    common_area: CommonArea,
     rendition: Rendition,
     name_source: String,
+    /// Frames in the stack at an estimated position, and frames left out of it.
     unaligned: usize,
+    excluded: usize,
     preview_cache: Option<(FocusSettings, MergePreview)>,
 }
 
@@ -86,21 +80,6 @@ struct Loaded {
     luma: Raster,
     width: usize,
     height: usize,
-}
-
-/// The preview's long side: `requested` by the dialog, reduced when `count` frames of
-/// `size` would take more than their share of `installed` memory.
-fn preview_dimension(
-    requested: usize,
-    size: (usize, usize),
-    count: usize,
-    installed: u64,
-) -> usize {
-    let frame_bytes = installed / PREVIEW_MEMORY_DIVISOR / count.max(1) as u64;
-    let pixels = (frame_bytes / PREVIEW_BYTES_PER_PIXEL) as f64;
-    let aspect = size.0.max(size.1) as f64 / size.0.min(size.1).max(1) as f64;
-    let affordable = (pixels * aspect).sqrt() as usize;
-    requested.min(affordable.max(MIN_REDUCED_PREVIEW))
 }
 
 /// The gain that brings `frame` to the `reference`'s brightness (luminance rasters).
@@ -146,6 +125,49 @@ fn warp_frame(
     (warped, valid)
 }
 
+fn is_aligned(pose: &FramePose) -> bool {
+    pose.quality >= MIN_QUALITY && pose.warp.is_plausible()
+}
+
+/// The largest distance between where `a` and `b` put a point of a `width` × `height` image.
+fn warp_distance(a: &LensWarp, b: &LensWarp, width: usize, height: usize) -> f64 {
+    (0..25)
+        .map(|i| {
+            let x = (i % 5) as f64 * width as f64 / 4.0;
+            let y = (i / 5) as f64 * height as f64 / 4.0;
+            let ((ax, ay), (bx, by)) = (a.apply(x, y), b.apply(x, y));
+            (ax - bx).hypot(ay - by)
+        })
+        .fold(0.0, f64::max)
+}
+
+/// Whether the position `align_stack` estimates for a frame it cannot align is worth using: the
+/// aligned frames' own positions, each estimated the same way from the others, come out right.
+/// They do when the camera stood on a tripod or rail, and not when it was held by hand.
+fn estimates_are_reliable(poses: &[FramePose], (width, height): (usize, usize)) -> bool {
+    let aligned: Vec<usize> = (0..poses.len())
+        .filter(|&i| is_aligned(&poses[i]))
+        .collect();
+    // `fill_failed` needs four aligned frames besides the one it estimates.
+    if aligned.len() < 5 {
+        return false;
+    }
+    let mut errors: Vec<f64> = aligned
+        .iter()
+        .map(|&i| {
+            let mut without = poses.to_vec();
+            without[i] = FramePose {
+                warp: LensWarp::identity(width, height),
+                quality: 0.0,
+            };
+            fill_failed(&mut without);
+            warp_distance(&without[i].warp, &poses[i].warp, width, height)
+        })
+        .collect();
+    errors.sort_by(f64::total_cmp);
+    errors[errors.len() / 2] <= ESTIMATE_TOLERANCE * width.max(height) as f64
+}
+
 /// `requested_preview`: the dialog's preview size (fork: upstream fixes 1600 px).
 pub fn build_session(
     paths: &[String],
@@ -169,7 +191,7 @@ pub fn build_session(
         let (mw, mh) = fit_size(width, height, MEASURE_MAX_DIMENSION);
         let measure = map_pixels(&resize_area(&image, mw, mh), 1, |p, o| o[0] = luminance(p));
         let dimension =
-            preview_dimension(requested_preview, (width, height), paths.len(), installed);
+            affordable_preview(requested_preview, (width, height), paths.len(), installed);
         let (pw, ph) = fit_size(width, height, dimension);
         let preview = resize_area(&image, pw, ph);
         Ok(Loaded {
@@ -196,12 +218,32 @@ pub fn build_session(
         let finished = done.fetch_add(1, Ordering::SeqCst) + 1;
         context.report(format!("Aligning image {} of {}...", finished, count - 1));
     });
+    let align_size = (lumas[0].width, lumas[0].height);
     drop(lumas);
-    let unaligned = poses
-        .iter()
-        .enumerate()
-        .filter(|(i, p)| *i != reference && p.quality < MIN_QUALITY)
-        .count();
+    // Fork (owner 2026-12-29): a frame that cannot be aligned stays only at a reliable estimate.
+    let failed = poses.iter().filter(|pose| !is_aligned(pose)).count();
+    let keep_estimated = failed > 0 && estimates_are_reliable(&poses, align_size);
+    let (unaligned, excluded) = if keep_estimated {
+        (failed, 0)
+    } else {
+        (0, failed)
+    };
+    let kept = |pose: &FramePose| keep_estimated || is_aligned(pose);
+    let reference = poses[..reference].iter().filter(|pose| kept(pose)).count();
+    let (loaded, poses): (Vec<Loaded>, Vec<FramePose>) = loaded
+        .into_iter()
+        .zip(poses)
+        .filter(|(l, pose)| {
+            let keep = kept(pose);
+            if !keep {
+                log::warn!("merge: '{}' left out, not aligned", file_name(&l.path));
+            }
+            keep
+        })
+        .unzip();
+    if loaded.len() < 2 {
+        return Err("The images could not be aligned with each other.".to_string());
+    }
 
     let reference_measure = loaded[reference].measure.clone();
     let measure_size = (reference_measure.width, reference_measure.height);
@@ -250,7 +292,7 @@ pub fn build_session(
         })
         .unzip();
     let coverage: Vec<&[f32]> = coverage.iter().map(Vec::as_slice).collect();
-    let (covered, _) = crop_rects(&coverage, measure_size, (width, height), true);
+    let common_area = CommonArea::new(&coverage, measure_size, (width, height));
 
     let rendition = Rendition::for_sources(scene, &frames[reference].path, context.settings);
     Ok(FocusSession {
@@ -258,11 +300,11 @@ pub fn build_session(
         reference,
         width,
         height,
-        measure_size,
-        covered,
+        common_area,
         rendition,
         name_source: paths[0].clone(),
         unaligned,
+        excluded,
         preview_cache: None,
     })
 }
@@ -300,23 +342,6 @@ fn depth_image(
     })
 }
 
-impl FocusSession {
-    /// The part to keep, in a preview of `preview_size` and in the full-size image.
-    fn crop_rects(&self, settings: &FocusSettings, preview_size: (usize, usize)) -> (Rect, Rect) {
-        let full_size = (self.width, self.height);
-        if !settings.auto_crop {
-            return (
-                Rect::full(preview_size.0, preview_size.1),
-                Rect::full(full_size.0, full_size.1),
-            );
-        }
-        (
-            self.covered.scaled_inward(self.measure_size, preview_size),
-            self.covered.scaled_inward(self.measure_size, full_size),
-        )
-    }
-}
-
 impl MergeSession for FocusSession {
     /// The frames' previews are made at the session's size (`build_session`).
     fn preview(&mut self, settings: &Value, _max_dimension: usize) -> Result<MergePreview, String> {
@@ -340,7 +365,7 @@ impl MergeSession for FocusSession {
             fusion.accumulate(i, contribution);
         }
         let (fused, labels) = fusion.finish();
-        let (rect, full) = self.crop_rects(&settings, (pw, ph));
+        let (rect, full) = self.common_area.crop_rects(settings.auto_crop, (pw, ph));
         let image = srgb_decoded(crop(fused, &rect).into_owned());
         let depth = labels.expect("preview fusion tracks depth");
         let preview = MergePreview {
@@ -356,6 +381,7 @@ impl MergeSession for FocusSession {
             height: full.height,
             image_count: self.frames.len(),
             unaligned_count: self.unaligned,
+            excluded_count: self.excluded,
             ..Default::default()
         };
         self.preview_cache = Some((settings, preview.clone()));
@@ -422,7 +448,9 @@ impl MergeSession for FocusSession {
             .into_inner()
             .map_err(|_| "Stacking the images failed unexpectedly.".to_string())?
             .finish();
-        let (_, rect) = self.crop_rects(&settings, self.measure_size);
+        let (_, rect) = self
+            .common_area
+            .crop_rects(settings.auto_crop, (width, height));
         Ok(MergeOutput {
             image: srgb_decoded(crop(fused, &rect).into_owned()),
             rendition: self.rendition,

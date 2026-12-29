@@ -61,7 +61,7 @@ impl WarpModel {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LensWarp {
     a: [f64; 4],
-    t: [f64; 2],
+    pub(super) t: [f64; 2],
     k1: f64,
     k2: f64,
     pu: [f64; 7],
@@ -561,7 +561,7 @@ fn collect_samples(
         .collect()
 }
 
-fn fill_failed(poses: &mut [FramePose]) {
+pub(super) fn fill_failed(poses: &mut [FramePose]) {
     let n = poses.len();
     let good: Vec<usize> = (0..n)
         .filter(|&i| poses[i].quality >= MIN_QUALITY && poses[i].warp.is_plausible())

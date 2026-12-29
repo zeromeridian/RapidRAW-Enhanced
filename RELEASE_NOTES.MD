@@ -5,6 +5,40 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.50.1-dev-photo-merge — 2026-12-29
+
+### Photo Merge
+
+- Long Exposure leaves out photos it can't align with the others, so they
+  no longer blur what stands still. The dialog says how many were left
+  out.
+- Focus Stack leaves out photos it can't align when their position can't
+  be estimated reliably from the others, as in most handheld stacks. In
+  steady stacks from a tripod or focus rail they stay in, so no zone of
+  sharpness is lost.
+- If none of the photos can be aligned with each other, both merges say
+  so instead of saving a doubled image.
+
+## 2.50.0-dev-photo-merge — 2026-12-29
+
+### Photo Merge
+
+- New Burst Denoise. Merges 2 to 100 photos shot in a burst into one
+  photo with less noise. Handheld frames are aligned, and people or
+  things that moved are taken from one frame, without ghosts.
+- New Long Exposure. Blends 2 to 100 photos of a burst into one long
+  exposure: water, clouds and traffic blur while everything that stands
+  still stays sharp, also when shot handheld.
+- Smooth Motion, a switch in Long Exposure, fills the time between
+  frames so moving things leave continuous trails instead of steps.
+- Merges of RAW photos are saved as a DNG that edits like any RAW, and
+  merges of JPEG or TIFF photos as a 16-bit TIFF. The files are named
+  after the first photo with "-Burst" or "-LongExposure" and placed
+  beside it.
+- Both are in the Photo Merge entry of the menu bar and the right-click
+  menus and behind the Photo Merge button of the bottom toolbar, and can
+  be given a shortcut in Settings.
+
 ## 2.49.0-dev-photo-merge — 2026-12-29
 
 ### Photo Merge

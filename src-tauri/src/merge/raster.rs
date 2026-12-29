@@ -1,6 +1,7 @@
 use crate::merge::fork_compat::{luminance, srgb_transfer};
 use rayon::prelude::*;
 use std::borrow::Cow;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Interpolation {
@@ -784,6 +785,13 @@ impl Tiling {
             distance = distance.min((start + size - position) as f32 - 0.5);
         }
         ((distance - self.margin as f32) / self.ramp as f32).clamp(0.0, 1.0)
+    }
+
+    pub fn covered(&self, span: (usize, usize), length: usize) -> Range<usize> {
+        let weighted = |x: &usize| self.weight(span.0 + x, span, length) > 0.0;
+        let start = (0..span.1).find(weighted).unwrap_or(span.1);
+        let end = (start..span.1).rfind(weighted).map_or(start, |x| x + 1);
+        start..end
     }
 }
 

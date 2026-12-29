@@ -77,6 +77,64 @@ pub(super) fn textured_scene(width: u32, height: u32) -> image::RgbImage {
     scene
 }
 
+/// Runs `check` with a context for `settings`-default merges without a GPU.
+pub(super) fn with_context(check: impl FnOnce(&super::MergeContext)) {
+    with_gpu_context(None, check);
+}
+
+pub(super) fn with_gpu_context(
+    gpu: Option<&super::GpuContext>,
+    check: impl FnOnce(&super::MergeContext),
+) {
+    let settings = crate::app_settings::AppSettings::default();
+    let budget = crate::memory_budget::MemoryBudget::new(u64::MAX);
+    check(&super::MergeContext {
+        settings: &settings,
+        memory_budget: &budget,
+        progress: &|_| {},
+        cancelled: &|| false,
+        gpu,
+    });
+}
+
+pub(super) fn save_frames(folder: &std::path::Path, frames: &[image::RgbImage]) -> Vec<String> {
+    frames
+        .iter()
+        .enumerate()
+        .map(|(i, frame)| {
+            let path = folder.join(format!("frame{}.png", i + 1));
+            frame.save(&path).unwrap();
+            path.to_string_lossy().into_owned()
+        })
+        .collect()
+}
+
+/// Mean difference (0–1, display values) between the linear `image` and `scene`, away from the
+/// frame's edges.
+pub(super) fn mean_error(image: &super::raster::Raster, scene: &image::RgbImage) -> f64 {
+    let transfer = super::fork_compat::srgb_transfer();
+    let (mut sum, mut count) = (0.0f64, 0u32);
+    for y in 30..scene.height() - 30 {
+        for x in 30..scene.width() - 30 {
+            let merged = transfer.encode(image.pixel(x as usize, y as usize)[1]);
+            sum += f64::from((merged - f32::from(scene.get_pixel(x, y).0[1]) / 255.0).abs());
+            count += 1;
+        }
+    }
+    sum / f64::from(count)
+}
+
+pub(super) fn linear(image: &image::RgbImage) -> super::raster::Raster {
+    let (width, height) = image.dimensions();
+    let data = image.as_raw().iter().map(|&v| f32::from(v) / 255.0);
+    super::raster::srgb_decoded(super::raster::Raster::from_data(
+        width as usize,
+        height as usize,
+        3,
+        data.collect(),
+    ))
+}
+
 /// Two JPEG-like frames of one flat scene, shifted by a third of a frame, stitch into the
 /// scene's size and place the overlap where it belongs (within a pixel).
 #[test]

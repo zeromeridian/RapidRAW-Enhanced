@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   Cylinder,
   Focus,
+  GalleryHorizontalEnd,
   Globe,
   Images,
   Loader2,
@@ -11,6 +12,7 @@ import {
   SquaresUnite,
   TriangleAlert,
   WandSparkles,
+  Waves,
   XCircle,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -24,6 +26,7 @@ import { TextColors, TextVariants } from '../../types/typography';
 import {
   FocusStackMethod,
   FocusStackSettings,
+  LongExposureSettings,
   MergeKind,
   MergeSettings,
   PanoramaProjectionMode,
@@ -52,6 +55,18 @@ const FOCUS_METHODS = {
  * `modals.merge`).
  */
 const KIND_TEXT = {
+  burstDenoise: {
+    cancel: 'modals.burstDenoise.cancel',
+    close: 'modals.burstDenoise.close',
+    description: 'modals.burstDenoise.description',
+    failed: 'modals.burstDenoise.failed',
+    icon: GalleryHorizontalEnd,
+    initializing: 'modals.burstDenoise.initializing',
+    progress: 'modals.burstDenoise.merging',
+    save: 'modals.burstDenoise.save',
+    speedNotice: 'modals.burstDenoise.speedNotice',
+    title: 'modals.burstDenoise.title',
+  },
   focusStack: {
     cancel: 'modals.focusStack.cancel',
     close: 'modals.focusStack.close',
@@ -75,6 +90,18 @@ const KIND_TEXT = {
     save: 'modals.hdr.save',
     speedNotice: 'modals.hdr.speedNotice',
     title: 'modals.hdr.title',
+  },
+  longExposure: {
+    cancel: 'modals.longExposure.cancel',
+    close: 'modals.longExposure.close',
+    description: 'modals.longExposure.description',
+    failed: 'modals.longExposure.failed',
+    icon: Waves,
+    initializing: 'modals.longExposure.initializing',
+    progress: 'modals.longExposure.blending',
+    save: 'modals.longExposure.save',
+    speedNotice: 'modals.longExposure.speedNotice',
+    title: 'modals.longExposure.title',
   },
   panorama: {
     cancel: 'modals.panorama.cancel',
@@ -106,7 +133,7 @@ interface MergeModalProps {
  * Photo Merge's dialog (Plan item 108): upstream's `MergeModal` laid out like Lightroom Classic's
  * Merge Preview (owner 2026-12-28): a near full-window dialog, the preview filling the left at the
  * screen's resolution, the options in a column on the right, the merge starting as it opens and
- * the dialog closing once it is saved. HDR, Panorama and Focus Stack.
+ * the dialog closing once it is saved. Every kind of merge shares it.
  */
 export default function MergeModal({
   loadingImageUrl,
@@ -193,7 +220,7 @@ export default function MergeModal({
     }
   }, [onSettingsChange]);
 
-  const updateSettings = (patch: Partial<PanoramaSettings & FocusStackSettings>) => {
+  const updateSettings = (patch: Partial<PanoramaSettings & FocusStackSettings & LongExposureSettings>) => {
     const next = { ...draftSettings, ...patch } as MergeSettings;
     setDraftSettings(next);
     pendingSettings.current = next;
@@ -433,12 +460,22 @@ export default function MergeModal({
         {kind === 'panorama' && renderPanoramaOptions(draftSettings as PanoramaSettings)}
         {kind === 'focusStack' && renderFocusStackOptions(draftSettings as FocusStackSettings)}
         <div className="space-y-3">
-          <Switch
-            label={t('modals.merge.autoCrop')}
-            checked={draftSettings.autoCrop}
-            onChange={(autoCrop) => updateSettings({ autoCrop })}
-            tooltip={t('modals.merge.autoCropHint')}
-          />
+          {'autoCrop' in draftSettings && (
+            <Switch
+              label={t('modals.merge.autoCrop')}
+              checked={draftSettings.autoCrop}
+              onChange={(autoCrop) => updateSettings({ autoCrop })}
+              tooltip={t('modals.merge.autoCropHint')}
+            />
+          )}
+          {kind === 'longExposure' && (
+            <Switch
+              label={t('modals.longExposure.smoothMotion')}
+              checked={(draftSettings as LongExposureSettings).smoothMotion}
+              onChange={(smoothMotion) => updateSettings({ smoothMotion })}
+              tooltip={t('modals.longExposure.smoothMotionHint')}
+            />
+          )}
           {kind === 'panorama' && (
             <Switch
               label={t('modals.panorama.exposureCompensation')}

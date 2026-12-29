@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { ParseKeys, TFunction } from 'i18next';
-import { Focus, Images, Maximize2, Sparkles, SquaresUnite } from 'lucide-react';
+import { Focus, GalleryHorizontalEnd, Images, Maximize2, Sparkles, SquaresUnite, Waves } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { AlbumItem, Invokes } from '../components/ui/AppProperties';
@@ -45,6 +45,7 @@ export type PhotoCommand =
   | 'autoLensCorrection'
   | 'autoStack'
   | 'autoStraighten'
+  | 'burstDenoise'
   | 'collage'
   | 'convertNegative'
   | 'createVirtualCopy'
@@ -57,6 +58,7 @@ export type PhotoCommand =
   | 'importLightroomEdits'
   | 'keepRawOnly'
   | 'keepRenderedOnly'
+  | 'longExposure'
   | 'panorama'
   | 'removeFromAlbum'
   | 'stackByName'
@@ -102,6 +104,8 @@ export const photoMergeTools = (t: TFunction) =>
     { kind: 'hdr', icon: Images, label: t('contextMenus.editor.mergeHdr') },
     { kind: 'panorama', icon: SquaresUnite, label: t('contextMenus.editor.stitchPanorama') },
     { kind: 'focusStack', icon: Focus, label: t('contextMenus.editor.focusStack') },
+    { kind: 'burstDenoise', icon: GalleryHorizontalEnd, label: t('contextMenus.editor.burstDenoise') },
+    { kind: 'longExposure', icon: Waves, label: t('contextMenus.editor.longExposure') },
   ] as const satisfies readonly ({ kind: MergeKind } & Record<string, unknown>)[];
 
 const mergeCommand = (kind: MergeKind): PathCommand => ({
@@ -318,6 +322,8 @@ export function usePhotoCommands({
           }),
       },
       focusStack: mergeCommand('focusStack'),
+      burstDenoise: mergeCommand('burstDenoise'),
+      longExposure: mergeCommand('longExposure'),
       // Inside an album or smart album (Plan item 136): the active photo among `paths`, so a right-click passes
       // the clicked photo and the menu bar and key the active one.
       goToFolder: {

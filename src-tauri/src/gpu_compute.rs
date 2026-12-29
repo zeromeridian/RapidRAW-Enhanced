@@ -41,6 +41,7 @@ const POOL_KEEP_ENCODES: u64 = 4;
 const MAP_CACHE_ENTRIES: usize = 6;
 const MAP_CACHE_BYTES: u64 = 256 << 20;
 const COMMON_SOURCE: &str = include_str!("shaders/compute_common.wgsl");
+const FLOW_SOURCE: &str = include_str!("shaders/optical_flow.wgsl");
 /// The parameters of the stages in `compute_common.wgsl` itself (`Group::Common`).
 const COMMON_PARAMS: &str =
     "struct Params { grid: Grid }\n@group(0) @binding(7) var<uniform> params: Params;\n";
@@ -87,10 +88,11 @@ pub enum Group {
     LensBlur,
     Denoise,
     Flow,
+    Shutter,
 }
 
 impl Group {
-    const ALL: [Group; 7] = [
+    const ALL: [Group; 8] = [
         Group::Common,
         Group::Transform,
         Group::Relight,
@@ -98,7 +100,10 @@ impl Group {
         Group::LensBlur,
         Group::Denoise,
         Group::Flow,
+        Group::Shutter,
     ];
+    /// The groups only Photo Merge uses, compiled when a merge first needs them.
+    const ON_DEMAND: [Group; 2] = [Group::Flow, Group::Shutter];
 
     /// Whether the driver zeroes workgroup memory before each workgroup. The denoise stages
     /// fill every workgroup array they read first, and zeroing their large arrays costs time
@@ -175,8 +180,23 @@ impl Group {
             // Upstream's shader unchanged; the stages of the flow between two images
             // (`optical_flow`), not its video ones.
             Group::Flow => (
-                include_str!("shaders/optical_flow.wgsl"),
+                FLOW_SOURCE,
                 &["fl_luma", "fl_down", "fl_grad", "fl_patch", "fl_densify"],
+            ),
+            // The same shader's stages that turn flows into a motion blur
+            // (`merge::burst::shutter`), apart so an HDR merge does not compile them.
+            Group::Shutter => (
+                FLOW_SOURCE,
+                &[
+                    "fl_agree",
+                    "fl_field",
+                    "fl_trust",
+                    "fl_pull",
+                    "fl_push",
+                    "fl_front",
+                    "fl_select",
+                    "fl_clean",
+                ],
             ),
         }
     }
@@ -304,10 +324,12 @@ impl ComputePipelines {
         }
     }
 
-    /// Compiles every group now, so the first edit does not wait for it.
-    /// Compiles every group but `Flow`, which only Photo Merge's HDR uses (as upstream).
+    /// Compiles every group but the `ON_DEMAND` ones now, so the first edit does not wait for it.
     pub fn warm(&self, device: &wgpu::Device) {
-        for group in Group::ALL.into_iter().filter(|group| *group != Group::Flow) {
+        for group in Group::ALL
+            .into_iter()
+            .filter(|group| !Group::ON_DEMAND.contains(group))
+        {
             self.compiled(device, group);
         }
     }

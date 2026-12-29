@@ -11,13 +11,15 @@ export type PanoramaProjectionMode = 'auto' | PanoramaProjection;
 
 export type FocusStackMethod = 'detail' | 'smooth';
 
-export type MergeKind = 'hdr' | 'panorama' | 'focusStack';
+export type MergeKind = 'hdr' | 'panorama' | 'focusStack' | 'burstDenoise' | 'longExposure';
 
 /** How many photos each kind merges (inclusive). */
 const MERGE_PHOTO_LIMITS: Record<MergeKind, { min: number; max: number }> = {
   hdr: { min: 2, max: 9 },
   panorama: { min: 2, max: 30 },
   focusStack: { min: 2, max: 100 },
+  burstDenoise: { min: 2, max: 100 },
+  longExposure: { min: 2, max: 100 },
 };
 
 export const canMergePhotos = (kind: MergeKind, count: number) =>
@@ -42,21 +44,37 @@ export interface FocusStackSettings {
   method: FocusStackMethod;
 }
 
+/** Burst Denoise has no options: the merge follows the noise it measures. */
+type BurstDenoiseSettings = Record<string, never>;
+
+/** Rust `merge::burst::BurstSettings`. */
+export interface LongExposureSettings {
+  autoCrop: boolean;
+  smoothMotion: boolean;
+}
+
 export interface MergeSettingsByKind {
+  burstDenoise: BurstDenoiseSettings;
   focusStack: FocusStackSettings;
   hdr: HdrSettings;
+  longExposure: LongExposureSettings;
   panorama: PanoramaSettings;
 }
 
 export type MergeSettings = MergeSettingsByKind[MergeKind];
 
 export const DEFAULT_MERGE_SETTINGS: MergeSettingsByKind = {
+  burstDenoise: {},
   focusStack: {
     autoCrop: true,
     method: 'detail',
   },
   hdr: {
     autoCrop: true,
+  },
+  longExposure: {
+    autoCrop: true,
+    smoothMotion: true,
   },
   panorama: {
     autoCrop: true,
@@ -101,16 +119,22 @@ export const readLastMergeSettings = (value: unknown): MergeSettingsByKind => {
   const saved = asRecord(value);
   const focusStack = asRecord(saved.focusStack);
   const hdr = asRecord(saved.hdr);
+  const longExposure = asRecord(saved.longExposure);
   const panorama = asRecord(saved.panorama);
   const defaults = DEFAULT_MERGE_SETTINGS;
   const boundaryWarp = Number(panorama.boundaryWarp);
   return {
+    burstDenoise: defaults.burstDenoise,
     focusStack: {
       autoCrop: readBoolean(focusStack.autoCrop, defaults.focusStack.autoCrop),
       method: readChoice(focusStack.method, FOCUS_STACK_METHODS, defaults.focusStack.method),
     },
     hdr: {
       autoCrop: readBoolean(hdr.autoCrop, defaults.hdr.autoCrop),
+    },
+    longExposure: {
+      autoCrop: readBoolean(longExposure.autoCrop, defaults.longExposure.autoCrop),
+      smoothMotion: readBoolean(longExposure.smoothMotion, defaults.longExposure.smoothMotion),
     },
     panorama: {
       autoCrop: readBoolean(panorama.autoCrop, defaults.panorama.autoCrop),

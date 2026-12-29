@@ -29,6 +29,7 @@ const SMOOTH_ANGLES: [f32; 3] = [
     2.0 * std::f32::consts::FRAC_PI_3,
 ];
 const FULL_FRAME: u32 = u32::MAX;
+const LAYER_UNIFORM: u32 = 2;
 const ALPHA_CHANNEL: u32 = 3;
 const CHANNELS: u32 = 4;
 const MAX_ZOOM_SCALE: f32 = 0.5;
@@ -909,7 +910,7 @@ impl MotionParams {
             layer: match plan.layer {
                 MotionLayer::Subject => 0,
                 MotionLayer::Panning => 1,
-                _ => 2,
+                _ => LAYER_UNIFORM,
             },
             mask_layer: plan.mask.map_or(FULL_FRAME, |index| index as u32),
             is_raw,
@@ -934,8 +935,11 @@ pub struct MotionBlurPipelines {
     composite: wgpu::ComputePipeline,
     pack: wgpu::ComputePipeline,
     mask_source: wgpu::ComputePipeline,
+    field: wgpu::ComputePipeline,
+    sweep: wgpu::ComputePipeline,
     sampler: wgpu::Sampler,
     dummy_view: wgpu::TextureView,
+    dummy_layers: wgpu::TextureView,
     dummy_storage_view: wgpu::TextureView,
     dummy_buffer: wgpu::Buffer,
     no_spins: wgpu::Buffer,
@@ -1039,6 +1043,8 @@ impl MotionBlurPipelines {
             composite: pipeline("mb_composite"),
             pack: pipeline("mb_pack"),
             mask_source: pipeline("mb_mask_source"),
+            field: pipeline("mb_field"),
+            sweep: pipeline("mb_front"),
             bgl,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("Motion Blur Sampler"),
@@ -1051,6 +1057,18 @@ impl MotionBlurPipelines {
             dummy_view: device
                 .create_texture(&dummy_desc)
                 .create_view(&Default::default()),
+            dummy_layers: device
+                .create_texture(&wgpu::TextureDescriptor {
+                    size: wgpu::Extent3d {
+                        depth_or_array_layers: crate::gpu_compute::MIN_ARRAY_LAYERS,
+                        ..dummy_desc.size
+                    },
+                    ..dummy_desc
+                })
+                .create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2Array),
+                    ..Default::default()
+                }),
             dummy_storage_view: device
                 .create_texture(&wgpu::TextureDescriptor {
                     usage: wgpu::TextureUsages::STORAGE_BINDING,
@@ -1099,6 +1117,120 @@ impl MotionBlurPipelines {
             )
             .create_view(&Default::default())
     }
+
+    /// Records one pass; `masks` and `depth` are bound where `d` names none of its own.
+    fn record(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        d: Dispatch,
+        masks: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+    ) {
+        let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Motion Blur Params"),
+            contents: bytemuck::bytes_of(&d.params),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        fn view(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+            wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(view),
+            }
+        }
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Motion Blur BG"),
+            layout: &self.bgl,
+            entries: &[
+                view(0, d.src),
+                view(1, d.aux.unwrap_or(&self.dummy_view)),
+                view(2, d.mask.unwrap_or(masks)),
+                view(3, d.dst.unwrap_or(&self.dummy_storage_view)),
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: d.packed.unwrap_or(&self.dummy_buffer).as_entire_binding(),
+                },
+                view(7, d.fill.unwrap_or(&self.dummy_view)),
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: d.spins.unwrap_or(&self.no_spins).as_entire_binding(),
+                },
+                view(9, depth),
+                view(10, d.front.unwrap_or(&self.dummy_view)),
+            ],
+        });
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(d.pipeline);
+        pass.set_bind_group(0, &bind_group, &[]);
+        pass.dispatch_workgroups(
+            d.size.0.div_ceil(WORKGROUP),
+            d.size.1.div_ceil(WORKGROUP),
+            1,
+        );
+    }
+}
+
+/// Passes of `mb_field`, each with samples `TAPS` times further apart than the one before.
+const FIELD_PASSES: i32 = 3;
+
+/// Blurs `input` (display-encoded) into `views[2]` along each pixel's own motion, for Long
+/// Exposure's Smooth Motion (`merge::burst::shutter`): `field` holds the motion and which pixels
+/// lie behind others, `front` the motion passing over them. `views[0]` and `views[1]` are
+/// working textures.
+pub fn shutter_blur(
+    pipelines: &MotionBlurPipelines,
+    device: &wgpu::Device,
+    encoder: &mut wgpu::CommandEncoder,
+    input: &wgpu::TextureView,
+    [field, front]: [&wgpu::TextureView; 2],
+    views: [&wgpu::TextureView; 3],
+    size: (u32, u32),
+) {
+    let base = MotionParams {
+        strength: 1.0,
+        scale: 1.0,
+        layer: LAYER_UNIFORM,
+        mask_layer: FULL_FRAME,
+        ..bytemuck::Zeroable::zeroed()
+    };
+    let mut record = |pipeline: &wgpu::ComputePipeline,
+                      params: MotionParams,
+                      src: &wgpu::TextureView,
+                      aux: Option<&wgpu::TextureView>,
+                      dst: &wgpu::TextureView| {
+        pipelines.record(
+            device,
+            encoder,
+            Dispatch {
+                aux,
+                fill: Some(field),
+                front: Some(front),
+                ..Dispatch::new(pipeline, params, src, size).to(dst)
+            },
+            &pipelines.dummy_layers,
+            &pipelines.dummy_view,
+        )
+    };
+    record(&pipelines.source, base, input, None, views[0]);
+    let (mut from, mut to) = (0, 1);
+    for pass in 0..FIELD_PASSES {
+        let params = MotionParams {
+            spacing: TAPS.powi(pass - FIELD_PASSES),
+            ..base
+        };
+        record(&pipelines.field, params, views[from], None, views[to]);
+        std::mem::swap(&mut from, &mut to);
+    }
+    record(&pipelines.sweep, base, views[from], None, views[to]);
+    record(&pipelines.composite, base, input, Some(views[to]), views[2]);
 }
 
 pub struct MotionBlurOutput {
@@ -1289,57 +1421,7 @@ pub fn render(
 
     let depth_view = depth.map_or(&pipelines.dummy_view, |(view, _)| view);
     let dispatch = |encoder: &mut wgpu::CommandEncoder, d: Dispatch| {
-        let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Motion Blur Params"),
-            contents: bytemuck::bytes_of(&d.params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        fn view(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
-            wgpu::BindGroupEntry {
-                binding,
-                resource: wgpu::BindingResource::TextureView(view),
-            }
-        }
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Motion Blur BG"),
-            layout: &pipelines.bgl,
-            entries: &[
-                view(0, d.src),
-                view(1, d.aux.unwrap_or(&pipelines.dummy_view)),
-                view(2, d.mask.unwrap_or(mask_view)),
-                view(3, d.dst.unwrap_or(&pipelines.dummy_storage_view)),
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::Sampler(&pipelines.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: d
-                        .packed
-                        .unwrap_or(&pipelines.dummy_buffer)
-                        .as_entire_binding(),
-                },
-                view(7, d.fill.unwrap_or(&pipelines.dummy_view)),
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: d.spins.unwrap_or(&pipelines.no_spins).as_entire_binding(),
-                },
-                view(9, depth_view),
-                view(10, d.front.unwrap_or(&pipelines.dummy_view)),
-            ],
-        });
-        let mut pass = encoder.begin_compute_pass(&Default::default());
-        pass.set_pipeline(d.pipeline);
-        pass.set_bind_group(0, &bind_group, &[]);
-        pass.dispatch_workgroups(
-            d.size.0.div_ceil(WORKGROUP),
-            d.size.1.div_ceil(WORKGROUP),
-            1,
-        );
+        pipelines.record(device, encoder, d, mask_view, depth_view)
     };
     let pack_into = |encoder: &mut wgpu::CommandEncoder,
                      params: MotionParams,

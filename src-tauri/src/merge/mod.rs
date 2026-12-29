@@ -4,16 +4,19 @@
 
 pub mod align;
 pub mod blending;
+pub mod burst;
 pub mod dng;
 pub mod features;
 pub mod flow;
 pub mod focus;
 pub mod fork_compat;
+pub mod fork_preview;
 #[cfg(test)]
 mod fork_tests;
 pub mod hdr;
 pub mod homography;
 pub mod matching;
+pub mod noise;
 pub mod output;
 pub mod panorama;
 pub mod raster;
@@ -49,6 +52,8 @@ pub enum MergeKind {
     Panorama,
     Hdr,
     FocusStack,
+    BurstDenoise,
+    LongExposure,
 }
 
 pub const CANCELLED: &str = "The merge was cancelled.";
@@ -58,8 +63,8 @@ pub struct MergeContext<'a> {
     pub memory_budget: &'a Arc<MemoryBudget>,
     pub progress: &'a (dyn Fn(String) + Sync),
     pub cancelled: &'a (dyn Fn() -> bool + Sync),
-    /// The app's GPU, for HDR's optical flow; `None` when it failed to start (fork: upstream
-    /// fetches a global context).
+    /// The app's GPU, for optical flow and Smooth Motion; `None` when it failed to start (fork:
+    /// upstream fetches a global context).
     pub gpu: Option<&'a GpuContext>,
 }
 
@@ -88,8 +93,8 @@ fn preview_dimension(preview_size: usize) -> usize {
     preview_size.clamp(PREVIEW_SIZE_RANGE.0, PREVIEW_SIZE_RANGE.1)
 }
 
-/// `preview_dimension` sizes the previews of kinds that make theirs while building (HDR, focus
-/// stack); the panorama renders each at the size `preview` asks.
+/// `preview_dimension` sizes the previews of kinds that make theirs while building (all but the
+/// panorama, which renders each at the size `preview` asks).
 fn build_session(
     kind: MergeKind,
     paths: &[String],
@@ -100,6 +105,18 @@ fn build_session(
         MergeKind::Panorama => Box::new(panorama::build_session(paths, context)?),
         MergeKind::Hdr => Box::new(hdr::build_session(paths, context, preview_dimension)?),
         MergeKind::FocusStack => Box::new(focus::build_session(paths, context, preview_dimension)?),
+        MergeKind::BurstDenoise => Box::new(burst::build_session(
+            burst::Mode::Denoise,
+            paths,
+            context,
+            preview_dimension,
+        )?),
+        MergeKind::LongExposure => Box::new(burst::build_session(
+            burst::Mode::LongExposure,
+            paths,
+            context,
+            preview_dimension,
+        )?),
     })
 }
 

@@ -335,6 +335,8 @@ export const MENU_BAR: MenuDefinition[] = [
         command('hdr', 'menuBar.items.hdr'),
         command('panorama', 'menuBar.items.panorama'),
         command('focusStack', 'menuBar.items.focusStack'),
+        command('burstDenoise', 'menuBar.items.burstDenoise'),
+        command('longExposure', 'menuBar.items.longExposure'),
       ]),
       command('collage', 'menuBar.items.collage'),
       command('cullSimilar', 'menuBar.items.cullSimilar'),

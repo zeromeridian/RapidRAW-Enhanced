@@ -294,7 +294,7 @@ details are in `RELEASE_NOTES.MD`.
   Copy (Cmd/Ctrl+'), Auto Adjust (Cmd/Ctrl+U), Black & White (V), clipping
   warnings (J), Tagging panel (Cmd/Ctrl+K), Keyboard Shortcuts (Cmd/Ctrl+/),
   filmstrip (F6), left panel (F7); Cull and List view, Delete Rejected,
-  Panorama, HDR, Focus Stack and Denoise bindable without a default. D in the Library
+  the five Photo Merge tools and Denoise bindable without a default. D in the Library
   opens the photo in Develop. A cleared shortcut stays off; each row in
   Settings → Shortcuts can clear its key or restore its default, and Esc
   cancels recording.
@@ -1432,9 +1432,22 @@ details are in `RELEASE_NOTES.MD`.
   (Detail or Smooth), Auto Crop and Create Stack; the preview switches
   between the result and a depth map. Frames are aligned and evened out in
   brightness; the saved file is the same whatever the window or computer.
+  A frame that can't be aligned is left out, unless the others follow a path
+  steady enough to estimate its position (tripod, rail).
   RAW stacks save as a linear DNG (`-FocusStack.dng`), JPEG/TIFF stacks as
   a 16-bit TIFF.
-- HDR, Panorama and Focus Stack sit in one Photo Merge entry of the menu
+- Photo Merge › Burst Denoise (same engine and dialog; 2–100 photos): merges
+  a burst, handheld or not, into one cleaner photo as large as its frames.
+  Frames are aligned to a reference; the noise is measured from the photos,
+  and whatever moved is taken from the reference, without ghosts. Saves as
+  `-Burst` (linear DNG for RAW frames, 16-bit TIFF for JPEG/TIFF).
+- Photo Merge › Long Exposure (same engine and dialog; 2–100 photos): blends
+  a burst into one long exposure: what stands still stays sharp, what moves
+  blurs. Auto Crop, Create Stack and Smooth Motion, which fills the time
+  between frames so trails are continuous (needs a GPU). Frames that can't
+  be aligned are left out. Saves as
+  `-LongExposure` (DNG or TIFF as above).
+- All five merges sit in one Photo Merge entry of the menu
   bar and both right-click menus, behind one bottom-toolbar button, and
   have bindable keys without a default. The Metadata panel's **Merged from** lists a
   merged photo's sources; a click goes to the photo, missing files are grey.
