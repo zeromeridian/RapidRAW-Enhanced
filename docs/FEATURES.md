@@ -1079,7 +1079,8 @@ details are in `RELEASE_NOTES.MD`.
   group and one settings tree, where a profile or LUT greys out what it
   cannot hold; Update / Configure Preset and Update / Rename Profile use
   it too. Presets, profiles and LUTs preview on
-  hover (not while a button is held, e.g. dragging a slider across);
+  hover, once the pointer has rested on one for half a second (not while
+  a button is held, e.g. dragging a slider across);
   their grid previews render one at a time once the photo is shown,
   open groups only, in the background; profile previews follow the
   edit when the pointer comes back to the browser. Clicking the applied

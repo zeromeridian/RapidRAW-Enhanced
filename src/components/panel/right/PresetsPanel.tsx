@@ -849,7 +849,7 @@ export default function PresetsPanel({ onNavigateToCommunity }: PresetsPanelProp
         endPreview();
         handleApplyPreset(preset);
       },
-      onMouseEnter: () => startPreview(preset),
+      onHover: () => startPreview(preset),
       onContextMenu: (event) => handlePresetContextMenu(event, preset),
       badges: presetBadges(preset),
       details: <PresetDetails preset={preset} />,

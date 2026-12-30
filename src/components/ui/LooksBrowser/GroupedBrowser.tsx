@@ -213,7 +213,7 @@ export default function GroupedBrowser<T extends GroupedItem>({
       isFavorite: favorites.has(getFavoriteId(item)),
       onToggleFavorite: () => toggleFavorite(getFavoriteId(item)),
       onClick: () => onSelect(item),
-      onMouseEnter: onHoverStart ? () => onHoverStart(item) : undefined,
+      onHover: onHoverStart ? () => onHoverStart(item) : undefined,
       onContextMenu: (event) => handleItemContextMenu(event, item),
       badges: badges?.(item),
     };

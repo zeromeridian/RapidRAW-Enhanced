@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.53.6-dev-gui-labels — 2026-12-29
+
+### Develop
+
+- Presets, profiles and LUTs preview on the photo once the pointer has
+  rested on them for half a second. Moving the pointer across the list no
+  longer starts previews.
+
 ## 2.53.5-dev-gui-labels — 2026-12-29
 
 ### Interface

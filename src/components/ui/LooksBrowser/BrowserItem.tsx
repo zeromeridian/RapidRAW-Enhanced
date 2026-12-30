@@ -17,9 +17,8 @@ export interface BrowserItemProps {
   isFavorite: boolean;
   onToggleFavorite(): void;
   onClick(): void;
-  /** The pointer came over the item with no button held (a drag across it does not count). */
-  onMouseEnter?(): void;
-  onMouseLeave?(): void;
+  /** The pointer rested on the item with no button held (a drag across it does not count). */
+  onHover?(): void;
   onContextMenu?(event: React.MouseEvent): void;
   /** Small marks such as B&W or a preset's masks and crop: on the preview in the grid, after the name in the list. */
   badges?: ReactNode;
@@ -31,16 +30,33 @@ export interface BrowserItemProps {
 /** How long a left panel section takes to open (`CollapsibleSection`), before its item can be scrolled to. */
 const SECTION_OPEN_MS = 300;
 
+/** How long the pointer rests on an item before its hover preview, so moving across the list shows none. */
+const HOVER_PREVIEW_DELAY_MS = 500;
+
 /**
- * `onMouseEnter` for a hover preview, skipped while a button is held (dragging a slider or a mask's
- * handle across the browser must not show the item on the photo) and while Crop is open, whose
- * render leaves hover previews out (owner decision 8 of Plan item 49).
+ * An item's mouse handlers for a hover preview, which starts once the pointer has rested on it. It is
+ * skipped while a button is held (dragging a slider or a mask's handle across the browser must not show
+ * the item on the photo) and while Crop is open, whose render leaves hover previews out (owner decision 8
+ * of Plan item 49). A press ends the wait: the click applies the item or opens its menu.
  */
-const hoverHandler = (onMouseEnter: (() => void) | undefined) =>
-  onMouseEnter &&
-  ((event: React.MouseEvent) => {
-    if (event.buttons === 0 && useUIStore.getState().activeRightPanel !== Panel.Crop) onMouseEnter();
-  });
+function useHoverPreview(onHover: (() => void) | undefined) {
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const onHoverRef = useRef(onHover);
+  useEffect(() => {
+    onHoverRef.current = onHover;
+  }, [onHover]);
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const cancel = () => clearTimeout(timerRef.current);
+  const handleMouseEnter = (event: React.MouseEvent) => {
+    cancel();
+    if (event.buttons !== 0) return;
+    timerRef.current = setTimeout(() => {
+      if (useUIStore.getState().activeRightPanel !== Panel.Crop) onHoverRef.current?.();
+    }, HOVER_PREVIEW_DELAY_MS);
+  };
+  return { onMouseEnter: handleMouseEnter, onMouseLeave: cancel, onMouseDown: cancel };
+}
 
 /**
  * Scrolls the selected item into view as the Looks tab opens (the current profile), or in the left
@@ -119,13 +135,13 @@ export function BrowserTile({
   isFavorite,
   onToggleFavorite,
   onClick,
-  onMouseEnter,
-  onMouseLeave,
+  onHover,
   onContextMenu,
   badges,
   tooltip,
 }: BrowserItemProps) {
   const ref = useRevealWhenSelected(isSelected);
+  const hoverHandlers = useHoverPreview(onHover);
   return (
     <div
       ref={ref}
@@ -136,8 +152,7 @@ export function BrowserTile({
       data-tooltip={tooltip ?? name}
       onClick={onClick}
       onContextMenu={onContextMenu}
-      onMouseEnter={hoverHandler(onMouseEnter)}
-      onMouseLeave={onMouseLeave}
+      {...hoverHandlers}
       role="button"
     >
       <Preview name={name} preview={preview} />
@@ -158,14 +173,14 @@ export function BrowserRow({
   isFavorite,
   onToggleFavorite,
   onClick,
-  onMouseEnter,
-  onMouseLeave,
+  onHover,
   onContextMenu,
   badges,
   details,
   tooltip,
 }: BrowserItemProps) {
   const ref = useRevealWhenSelected(isSelected);
+  const hoverHandlers = useHoverPreview(onHover);
   return (
     <div
       ref={ref}
@@ -176,8 +191,7 @@ export function BrowserRow({
       data-tooltip={tooltip}
       onClick={onClick}
       onContextMenu={onContextMenu}
-      onMouseEnter={hoverHandler(onMouseEnter)}
-      onMouseLeave={onMouseLeave}
+      {...hoverHandlers}
       role="button"
     >
       <div className="w-20 h-14 compact:w-16 compact:h-11 rounded-md overflow-hidden bg-bg-tertiary shrink-0">
