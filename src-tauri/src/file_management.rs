@@ -348,6 +348,9 @@ pub fn start_metadata_workers(app_handle: tauri::AppHandle) {
         let manager_clone = manager.clone();
 
         std::thread::spawn(move || {
+            // Low priority, but without waiting for interactive work: the Library shows and
+            // filters by what these read (owner 2026-12-30).
+            crate::image_preload::set_current_thread_background(true);
             let mut settings = load_settings(app_clone.clone()).unwrap_or_default();
             loop {
                 let (item, resumed_from_idle) = {
@@ -2698,6 +2701,7 @@ fn edit_refresh_pool() -> Option<&'static rayon::ThreadPool> {
     POOL.get_or_init(|| {
         rayon::ThreadPoolBuilder::new()
             .num_threads(EDIT_REFRESH_THREADS)
+            .start_handler(|_| crate::image_preload::set_current_thread_background(true))
             .thread_name(|index| format!("edit-refresh-{index}"))
             .build()
             .ok()
@@ -2735,6 +2739,8 @@ fn refresh_edited_thumbnails(app_handle: &AppHandle, paths: Vec<String>) {
 fn render_next_edit_refresh(app_handle: &AppHandle) {
     let state = app_handle.state::<AppState>();
     let manager = &state.thumbnail_manager;
+    // Before taking the photo, so that it is still the newest request.
+    state.interactive_work.wait_for_background_turn();
     let Some((path, generation)) = manager.edit_refresh_queue.lock().unwrap().pop() else {
         return;
     };
@@ -5335,10 +5341,10 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
                     };
                     // Refresh thumbnails renders again even when the key still matches.
                     let rerender = matches!(job, ThumbnailJob::Refresh);
-                    let is_folder_job = matches!(job, ThumbnailJob::Folder { .. });
-                    // A folder fill yields the CPU to the app; on Linux the thread
-                    // stays at the lower priority afterwards (`image_preload`).
-                    if is_folder_job {
+                    let is_background_job = !matches!(job, ThumbnailJob::OnScreen(_));
+                    // Folder fills and refreshes yield the CPU to the app; on Linux the
+                    // thread stays at the lower priority afterwards (`image_preload`).
+                    if is_background_job {
                         crate::image_preload::set_current_thread_background(true);
                     }
                     let result = generate_single_thumbnail_and_cache_with(
@@ -5351,7 +5357,7 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
                         &settings,
                         prefetch_before_decode,
                     );
-                    if is_folder_job {
+                    if is_background_job {
                         crate::image_preload::set_current_thread_background(false);
                     }
 
@@ -5434,8 +5440,8 @@ enum ThumbnailJob {
 }
 
 /// Blocks until this worker has a job: on-screen requests first, then the folder fill (while
-/// fewer than `folder_cap` workers render it and no interactive work runs), then, on worker 0
-/// only, explicit refreshes.
+/// fewer than `folder_cap` workers render it), then, on worker 0 only, explicit refreshes. The
+/// last two wait for a background turn (`InteractiveWork`).
 fn take_thumbnail_job(
     state: &AppState,
     worker_index: usize,
@@ -5452,7 +5458,8 @@ fn take_thumbnail_job(
         }
         let mut fill = manager.folder_fill.lock().unwrap();
         let folder_waiting = !fill.queue.is_empty();
-        if folder_waiting && fill.busy < folder_cap && state.interactive_work.is_quiet() {
+        if folder_waiting && fill.busy < folder_cap && state.interactive_work.take_background_turn()
+        {
             let job = fill
                 .queue
                 .pop_front()
@@ -5469,13 +5476,17 @@ fn take_thumbnail_job(
         drop(fill);
         // Only one worker services explicit refreshes, leaving the rest immediately
         // available to the active folder.
-        if worker_index == 0
-            && let Some(path) = manager.refresh_queue.lock().unwrap().pop_back()
+        let mut refreshes = manager.refresh_queue.lock().unwrap();
+        let refresh_waiting = worker_index == 0 && !refreshes.is_empty();
+        if refresh_waiting
+            && state.interactive_work.take_background_turn()
+            && let Some(path) = refreshes.pop_back()
         {
             return (path, ThumbnailJob::Refresh);
         }
-        // Folder work waits for interactive work, or for the other workers already on it.
-        queue = if folder_waiting {
+        drop(refreshes);
+        // Background work waits for interactive work, or for the other workers already on it.
+        queue = if folder_waiting || refresh_waiting {
             manager
                 .cvar
                 .wait_timeout(queue, crate::app_state::BACKGROUND_RECHECK)
@@ -5554,6 +5565,7 @@ pub fn prepare_folder_thumbnails(
     std::thread::Builder::new()
         .name("thumbnail-folder-scan".to_string())
         .spawn(move || {
+            crate::image_preload::set_current_thread_background(true);
             scan_folder_thumbnails(&scan_handle, paths, context_generation, scan_generation)
         })
         .map(|_| ())

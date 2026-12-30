@@ -858,7 +858,6 @@ pub struct AppSettings {
     pub last_folder_state: Option<LastFolderState>,
     pub ui_visibility: Option<Value>,
     pub enable_ai_tagging: Option<bool>,
-    pub tagging_thread_count: Option<u32>,
     /// Replaced by `keyword_sets`; read only to migrate older settings.
     #[serde(default = "default_tagging_shortcuts_option", skip_serializing)]
     pub tagging_shortcuts: Option<Vec<String>>,
@@ -1256,7 +1255,6 @@ impl Default for AppSettings {
             last_folder_state: None,
             ui_visibility: None,
             enable_ai_tagging: Some(false),
-            tagging_thread_count: Some(3),
             tagging_shortcuts: default_tagging_shortcuts_option(),
             keyword_sets: None,
             active_keyword_set: None,

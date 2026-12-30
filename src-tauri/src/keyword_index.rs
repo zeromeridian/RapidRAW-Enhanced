@@ -29,6 +29,7 @@ use crate::file_management::{
     read_xmp_on_sight, resolve_xmp_path,
 };
 use crate::formats::{is_raw_file, is_supported_image_file};
+use crate::image_preload::set_current_thread_background;
 use crate::image_processing::{is_image_edited, resolve_tonemapper_override};
 use crate::library_catalog::{self, KeywordIndexEntry};
 use crate::tagging::{KEYWORD_PATH_SEPARATOR, USER_TAG_PREFIX, is_ai_tag};
@@ -319,6 +320,7 @@ fn scan_scopes(app_handle: &AppHandle, scopes: &[ScanScope]) -> Result<(), Strin
 
     let scan_pool = rayon::ThreadPoolBuilder::new()
         .num_threads(SCAN_THREADS)
+        .start_handler(|_| set_current_thread_background(true))
         .build()
         .map_err(|error| error.to_string())?;
     let interactive_work = Arc::clone(&app_handle.state::<AppState>().interactive_work);
@@ -327,7 +329,7 @@ fn scan_scopes(app_handle: &AppHandle, scopes: &[ScanScope]) -> Result<(), Strin
             batch
                 .par_iter()
                 .filter_map(|(source_path, copy_id)| {
-                    interactive_work.wait_until_quiet();
+                    interactive_work.wait_for_background_turn();
                     let key = source_key(source_path, copy_id.as_deref());
                     let (_, sidecar_path) = parse_virtual_path(&key);
                     // Reading a cloud placeholder would download it; keep what the index has.
@@ -393,6 +395,7 @@ fn request_scan(app_handle: &AppHandle, scopes: Vec<ScanScope>) {
     let _ = app_handle.emit(KEYWORD_INDEX_UPDATED_EVENT, ());
     let app_handle = app_handle.clone();
     thread::spawn(move || {
+        set_current_thread_background(true);
         loop {
             let scopes = std::mem::take(&mut *PENDING_SCOPES.lock().unwrap());
             if !scopes.is_empty() {

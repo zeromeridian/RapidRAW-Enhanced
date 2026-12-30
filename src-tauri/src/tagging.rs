@@ -1,21 +1,17 @@
 use anyhow::Result;
-use futures::stream::{self, StreamExt};
 use image::{DynamicImage, imageops::FilterType};
 use ndarray::{Array, Axis};
-use ort::session::Session;
 use ort::value::Tensor;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, State};
-use tokenizers::Tokenizer;
-use tokio::task::JoinHandle;
 use walkdir::WalkDir;
 
+use crate::ai_processing::ClipModels;
 use crate::file_management::{self, xmp_sync_for_path};
 use crate::formats::is_supported_image_file;
 use crate::hierarchy::TAG_HIERARCHY;
@@ -144,8 +140,11 @@ pub fn merge_xmp_keyword_tags(tags: &mut Vec<String>, subject: &[String], xmp_ta
     }
 }
 
+/// The side of the square image CLIP looks at.
+const CLIP_INPUT_SIZE: u32 = 224;
+
 fn preprocess_clip_image(image: &DynamicImage) -> Array<f32, ndarray::Dim<[usize; 4]>> {
-    let input_size = 224;
+    let input_size = CLIP_INPUT_SIZE;
     let resized = image.resize_to_fill(input_size, input_size, FilterType::Triangle);
     let rgb_image = resized.to_rgb8();
 
@@ -275,18 +274,25 @@ fn clip_candidates(custom_tags: Option<&[String]>) -> Vec<String> {
     }
 }
 
-/// Scores every candidate text against the image with CLIP and returns the candidates whose
-/// probability passes `CLIP_CONFIDENCE_THRESHOLD`, best first.
-fn score_clip_candidates(
-    image: &DynamicImage,
-    clip_session_mutex: &Mutex<Session>,
-    tokenizer: &Tokenizer,
-    text_inputs: &[String],
-) -> Result<Vec<(String, f32)>> {
-    let image_input = preprocess_clip_image(image);
+/// CLIP's learned factor (`logit_scale`) between an embedding similarity and its logit.
+const CLIP_LOGIT_SCALE: f32 = 100.0;
 
-    let encodings = tokenizer
-        .encode_batch(text_inputs.to_vec(), true)
+/// Words embedded in one model run: enough that the image each run also takes costs little, few
+/// enough that keyword suggestions waiting for the model get it between two runs.
+const CLIP_WORD_BATCH: usize = 128;
+
+/// Runs CLIP on a preprocessed image and `words`, and returns the rows of the model output named
+/// `output`. The model always takes both, so a caller that wants the embedding of only one side
+/// passes the least it can for the other.
+fn run_clip(
+    clip_models: &ClipModels,
+    image_input: Array<f32, ndarray::Dim<[usize; 4]>>,
+    words: &[String],
+    output: &str,
+) -> Result<Vec<Vec<f32>>> {
+    let encodings = clip_models
+        .tokenizer
+        .encode_batch(words.to_vec(), true)
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
 
     let max_len = encodings
@@ -314,8 +320,8 @@ fn score_clip_candidates(
         mask_data.extend_from_slice(&mask);
     }
 
-    let ids_array = Array::from_shape_vec((text_inputs.len(), max_len), ids_data)?;
-    let mask_array = Array::from_shape_vec((text_inputs.len(), max_len), mask_data)?;
+    let ids_array = Array::from_shape_vec((words.len(), max_len), ids_data)?;
+    let mask_array = Array::from_shape_vec((words.len(), max_len), mask_data)?;
 
     let image_input_dyn = image_input.into_dyn();
     let ids_array_dyn = ids_array.into_dyn();
@@ -329,14 +335,67 @@ fn score_clip_candidates(
     let ids_val = Tensor::from_array(ids_layout.into_owned())?;
     let mask_val = Tensor::from_array(mask_layout.into_owned())?;
 
-    let mut clip_session = clip_session_mutex.lock().unwrap();
+    let mut clip_session = clip_models.model.lock().unwrap();
     let outputs = crate::ai_processing::gpu_inference(
         clip_session.run(ort::inputs![ids_val, image_val, mask_val]),
     )?;
+    let rows = outputs[output]
+        .try_extract_array::<f32>()?
+        .outer_iter()
+        .map(|row| row.iter().copied().collect())
+        .collect();
+    Ok(rows)
+}
 
-    let logits_dyn = outputs[0].try_extract_array::<f32>()?.to_owned();
-    let logits = logits_dyn.into_dimensionality::<ndarray::Dim<[usize; 2]>>()?;
-    let probs = softmax(&logits);
+/// The embeddings of `words`, in their order; the model runs only for words not embedded before.
+fn clip_word_embeddings(clip_models: &ClipModels, words: &[String]) -> Result<Vec<Vec<f32>>> {
+    let missing: Vec<String> = {
+        let known = clip_models.word_embeddings.lock().unwrap();
+        words
+            .iter()
+            .filter(|word| !known.contains_key(*word))
+            .cloned()
+            .collect()
+    };
+    for batch in missing.chunks(CLIP_WORD_BATCH) {
+        let no_image = Array::zeros((1, 3, CLIP_INPUT_SIZE as usize, CLIP_INPUT_SIZE as usize));
+        let embeddings = run_clip(clip_models, no_image, batch, "text_embeds")?;
+        clip_models
+            .word_embeddings
+            .lock()
+            .unwrap()
+            .extend(batch.iter().cloned().zip(embeddings));
+    }
+    let known = clip_models.word_embeddings.lock().unwrap();
+    Ok(words.iter().map(|word| known[word].clone()).collect())
+}
+
+/// Scores every candidate text against the image with CLIP and returns the candidates whose
+/// probability passes `CLIP_CONFIDENCE_THRESHOLD`, best first.
+fn score_clip_candidates(
+    image: &DynamicImage,
+    clip_models: &ClipModels,
+    text_inputs: &[String],
+) -> Result<Vec<(String, f32)>> {
+    let word_embeddings = clip_word_embeddings(clip_models, text_inputs)?;
+    let image_embedding = run_clip(
+        clip_models,
+        preprocess_clip_image(image),
+        &text_inputs[..1],
+        "image_embeds",
+    )?
+    .pop()
+    .ok_or_else(|| anyhow::anyhow!("CLIP returned no image embedding"))?;
+
+    // Both sides are unit vectors, so their dot product is the cosine similarity.
+    let logits: Vec<f32> = word_embeddings
+        .iter()
+        .map(|word| {
+            let similarity: f32 = word.iter().zip(&image_embedding).map(|(a, b)| a * b).sum();
+            similarity * CLIP_LOGIT_SCALE
+        })
+        .collect();
+    let probs = softmax(&Array::from_shape_vec((1, logits.len()), logits)?);
 
     let mut scored_tags: Vec<(String, f32)> = Vec::new();
 
@@ -353,14 +412,13 @@ fn score_clip_candidates(
 
 pub fn generate_tags_with_clip(
     image: &DynamicImage,
-    clip_session_mutex: &Mutex<Session>,
-    tokenizer: &Tokenizer,
-    custom_tags: Option<Vec<String>>,
+    clip_models: &ClipModels,
+    custom_tags: Option<&[String]>,
     max_tags: usize,
 ) -> Result<Vec<String>> {
-    let is_custom = custom_tags.as_ref().is_some_and(|tags| !tags.is_empty());
-    let text_inputs = clip_candidates(custom_tags.as_deref());
-    let scored_tags = score_clip_candidates(image, clip_session_mutex, tokenizer, &text_inputs)?;
+    let is_custom = custom_tags.is_some_and(|tags| !tags.is_empty());
+    let text_inputs = clip_candidates(custom_tags);
+    let scored_tags = score_clip_candidates(image, clip_models, &text_inputs)?;
     let initial_tags: Vec<String> = scored_tags
         .into_iter()
         .take(max_tags)
@@ -469,13 +527,8 @@ pub async fn suggest_ai_keywords(
                 push_unique(&mut candidates, &level);
             }
         }
-        let scored = score_clip_candidates(
-            &image,
-            &clip_models.model,
-            &clip_models.tokenizer,
-            &candidates,
-        )
-        .map_err(|error| error.to_string())?;
+        let scored = score_clip_candidates(&image, &clip_models, &candidates)
+            .map_err(|error| error.to_string())?;
         Ok(select_ai_keyword_suggestions(
             &scored,
             &user_keywords,
@@ -496,10 +549,6 @@ pub async fn start_background_indexing(
         .indexing_generation
         .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
         + 1;
-    if let Some(handle) = state.indexing_task_handle.lock().unwrap().take() {
-        println!("Cancelling previous indexing task.");
-        handle.abort();
-    }
 
     let _ = app_handle.emit(
         "indexing-started",
@@ -525,7 +574,6 @@ pub async fn start_background_indexing(
         return Ok(());
     }
 
-    let max_concurrent_tasks = settings.tagging_thread_count.unwrap_or(3).max(1) as usize;
     let custom_ai_tags = settings.custom_ai_tags.clone();
     let ai_tag_count = settings.ai_tag_count.unwrap_or(10) as usize;
 
@@ -556,194 +604,151 @@ pub async fn start_background_indexing(
         return Ok(());
     }
 
-    let app_handle_clone = app_handle.clone();
-    let indexed_folder_path = folder_path.clone();
+    std::thread::Builder::new()
+        .name("ai-tagging".to_string())
+        .spawn(move || {
+            crate::image_preload::set_current_thread_background(true);
+            tag_folder(
+                &app_handle,
+                job_id,
+                &folder_path,
+                &clip_models,
+                custom_ai_tags.as_deref(),
+                ai_tag_count,
+            );
+        })
+        .map(|_| ())
+        .map_err(|error| format!("Failed to start AI tagging: {error}"))
+}
 
-    let task: JoinHandle<()> = tokio::spawn(async move {
-        println!("Starting background indexing for: {}", folder_path);
-        println!(
-            "Using {} concurrent threads for AI tagging.",
-            max_concurrent_tasks
-        );
+/// Tags the photos of a folder that have no AI tags yet, one at a time on the calling thread;
+/// stops before the next photo once a newer job started.
+fn tag_folder(
+    app_handle: &AppHandle,
+    job_id: usize,
+    folder_path: &str,
+    clip_models: &ClipModels,
+    custom_ai_tags: Option<&[String]>,
+    ai_tag_count: usize,
+) {
+    let state = app_handle.state::<AppState>();
+    let is_current = || state.indexing_generation.load(Ordering::SeqCst) == job_id;
 
-        let state_clone = app_handle_clone.state::<AppState>();
-        let gpu_context =
-            crate::gpu_processing::get_or_init_gpu_context(&state_clone, &app_handle).ok();
-
-        let image_paths: Vec<PathBuf> = match fs::read_dir(&folder_path) {
-            Ok(entries) => entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
-                .filter(|path| {
-                    path.is_file() && is_supported_image_file(path.to_string_lossy().as_ref())
-                })
-                .collect(),
-            Err(e) => {
-                eprintln!("Failed to read directory '{}': {}", folder_path, e);
-                let _ = app_handle_clone.emit(
-                    "indexing-error",
-                    serde_json::json!({
-                        "jobId": job_id,
-                        "folderPath": indexed_folder_path,
-                        "error": format!("Failed to read directory: {}", e)
-                    }),
-                );
-                let app_state = app_handle_clone.state::<AppState>();
-                if app_state
-                    .indexing_generation
-                    .load(std::sync::atomic::Ordering::SeqCst)
-                    == job_id
-                {
-                    *app_state.indexing_task_handle.lock().unwrap() = None;
-                }
-                return;
-            }
-        };
-
-        println!(
-            "Found {} images to process in {}",
-            image_paths.len(),
-            folder_path
-        );
-        let total_images = image_paths.len();
-        let processed_count = Arc::new(Mutex::new(0));
-        // Images whose sidecar received new AI tags; the Library reloads only if any did.
-        let changed_count = Arc::new(AtomicUsize::new(0));
-        let custom_ai_tags_shared = Arc::new(custom_ai_tags);
-
-        stream::iter(image_paths)
-            .for_each_concurrent(max_concurrent_tasks, |path| {
-                let app_handle_inner = app_handle_clone.clone();
-                let clip_models_inner = clip_models.clone();
-                let gpu_context_inner = gpu_context.clone();
-                let processed_count_inner = Arc::clone(&processed_count);
-                let changed_count_inner = Arc::clone(&changed_count);
-                let tags_inner = Arc::clone(&custom_ai_tags_shared);
-                let indexed_folder_path_inner = indexed_folder_path.clone();
-
-                async move {
-                    if app_handle_inner
-                        .state::<AppState>()
-                        .indexing_generation
-                        .load(std::sync::atomic::Ordering::Relaxed)
-                        != job_id
-                    {
-                        return;
-                    }
-                    let path_str = path.to_string_lossy().to_string();
-
-                    // AI tagging is background work. Yield to everything the
-                    // user started and while the Library has visible thumbnail
-                    // work, so both get the next available CPU/GPU and
-                    // filesystem capacity.
-                    loop {
-                        let is_foreground_idle = {
-                            let app_state = app_handle_inner.state::<AppState>();
-                            app_state.interactive_work.is_quiet()
-                                && app_state.thumbnail_manager.queue.lock().unwrap().is_empty()
-                        };
-                        if is_foreground_idle {
-                            break;
-                        }
-                        tokio::time::sleep(crate::app_state::BACKGROUND_RECHECK).await;
-                    }
-
-                    let metadata = crate::sidecar_store::read(&path_str);
-
-                    // The photo may have been deleted or moved while this waited.
-                    let should_generate_tags = path.exists()
-                        && match &metadata.tags {
-                            None => true,
-                            Some(tags) => !tags.iter().any(|tag| is_ai_tag(tag)),
-                        };
-
-                    if should_generate_tags {
-                        let analysis_image = clip_analysis_image(
-                            &path_str,
-                            gpu_context_inner.as_ref(),
-                            &app_handle_inner,
-                        );
-                        match analysis_image {
-                            Ok(image) => {
-                                if let Ok(ai_tags) = generate_tags_with_clip(
-                                    &image,
-                                    &clip_models_inner.model,
-                                    &clip_models_inner.tokenizer,
-                                    (*tags_inner).clone(),
-                                    ai_tag_count,
-                                ) {
-                                    // Merged into the tags as they are now: the photo may have
-                                    // changed while the model ran, or be gone (then no new
-                                    // `.tirdata` is written for it).
-                                    let updated =
-                                        crate::sidecar_store::update(&path_str, None, |metadata| {
-                                            if !path.exists() {
-                                                return Ok(false);
-                                            }
-                                            let mut tags: HashSet<String> = metadata
-                                                .tags
-                                                .take()
-                                                .unwrap_or_default()
-                                                .into_iter()
-                                                .collect();
-                                            tags.extend(ai_tags);
-                                            let mut tags: Vec<String> = tags.into_iter().collect();
-                                            tags.sort_unstable();
-                                            metadata.tags = Some(tags);
-                                            Ok(true)
-                                        });
-                                    if updated.is_ok_and(|updated| updated.written) {
-                                        changed_count_inner.fetch_add(1, Ordering::Relaxed);
-                                    }
-                                }
-                            }
-                            Err(e) => {
-                                eprintln!(
-                                    "Could not get or generate image for tagging {}: {}",
-                                    path_str, e
-                                );
-                            }
-                        }
-                    }
-
-                    let mut count = processed_count_inner.lock().unwrap();
-                    *count += 1;
-                    let _ = app_handle_inner.emit(
-                        "indexing-progress",
-                        serde_json::json!({
-                            "jobId": job_id,
-                            "folderPath": indexed_folder_path_inner,
-                            "current": *count,
-                            "total": total_images
-                        }),
-                    );
-                }
+    let image_paths: Vec<PathBuf> = match fs::read_dir(folder_path) {
+        Ok(entries) => entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.is_file() && is_supported_image_file(path.to_string_lossy().as_ref())
             })
-            .await;
+            .collect(),
+        Err(error) => {
+            log::warn!("Failed to read directory '{folder_path}' for AI tagging: {error}");
+            let _ = app_handle.emit(
+                "indexing-error",
+                serde_json::json!({
+                    "jobId": job_id,
+                    "folderPath": folder_path,
+                    "error": format!("Failed to read directory: {error}")
+                }),
+            );
+            return;
+        }
+    };
 
-        println!("Background indexing finished for: {}", folder_path);
-        let _ = app_handle_clone.emit(
-            "indexing-finished",
+    let gpu_context = crate::gpu_processing::get_or_init_gpu_context(&state, app_handle).ok();
+    let total = image_paths.len();
+    // Photos whose sidecar received new AI tags; the Library reloads only if any did.
+    let mut changed_count = 0;
+    for (index, path) in image_paths.iter().enumerate() {
+        if !is_current() {
+            return;
+        }
+        let path_str = path.to_string_lossy();
+        let has_ai_tags = crate::sidecar_store::read(&path_str)
+            .tags
+            .is_some_and(|tags| tags.iter().any(|tag| is_ai_tag(tag)));
+        if !has_ai_tags {
+            // Everything the user started comes first, and the folder's thumbnails, which the
+            // analysis then reads from the cache instead of rendering its own.
+            while state.thumbnail_manager.is_making_folder_thumbnails()
+                || !state.interactive_work.take_background_turn()
+            {
+                if !is_current() {
+                    return;
+                }
+                std::thread::sleep(crate::app_state::BACKGROUND_RECHECK);
+            }
+            match tag_photo(
+                app_handle,
+                path,
+                gpu_context.as_ref(),
+                clip_models,
+                custom_ai_tags,
+                ai_tag_count,
+            ) {
+                Ok(true) => changed_count += 1,
+                Ok(false) => {}
+                Err(error) => log::warn!("AI tagging failed for '{path_str}': {error}"),
+            }
+        }
+        let _ = app_handle.emit(
+            "indexing-progress",
             serde_json::json!({
                 "jobId": job_id,
-                "folderPath": indexed_folder_path,
-                "changedCount": changed_count.load(Ordering::Relaxed)
+                "folderPath": folder_path,
+                "current": index + 1,
+                "total": total
             }),
         );
+    }
 
-        let app_state = app_handle_clone.state::<AppState>();
-        if app_state
-            .indexing_generation
-            .load(std::sync::atomic::Ordering::SeqCst)
-            == job_id
-        {
-            *app_state.indexing_task_handle.lock().unwrap() = None;
+    let _ = app_handle.emit(
+        "indexing-finished",
+        serde_json::json!({
+            "jobId": job_id,
+            "folderPath": folder_path,
+            "changedCount": changed_count
+        }),
+    );
+}
+
+/// Adds AI tags to one photo; returns whether its sidecar was written.
+fn tag_photo(
+    app_handle: &AppHandle,
+    path: &Path,
+    gpu_context: Option<&GpuContext>,
+    clip_models: &ClipModels,
+    custom_ai_tags: Option<&[String]>,
+    ai_tag_count: usize,
+) -> Result<bool> {
+    // The photo may have been deleted or moved while the job waited.
+    if !path.exists() {
+        return Ok(false);
+    }
+    let path_str = path.to_string_lossy();
+    let image = clip_analysis_image(&path_str, gpu_context, app_handle)?;
+    let ai_tags = generate_tags_with_clip(&image, clip_models, custom_ai_tags, ai_tag_count)?;
+    // Merged into the tags as they are now: the photo may have changed while the model ran, or be
+    // gone (then no new `.tirdata` is written for it).
+    crate::sidecar_store::update(&path_str, None, |metadata| {
+        if !path.exists() {
+            return Ok(false);
         }
-    });
-
-    *state.indexing_task_handle.lock().unwrap() = Some(task);
-
-    Ok(())
+        let mut tags: HashSet<String> = metadata
+            .tags
+            .take()
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        tags.extend(ai_tags);
+        let mut tags: Vec<String> = tags.into_iter().collect();
+        tags.sort_unstable();
+        metadata.tags = Some(tags);
+        Ok(true)
+    })
+    .map(|updated| updated.written)
+    .map_err(|error| anyhow::anyhow!(error))
 }
 
 /// Changes one path's tags and saves them, to its XMP too with `xmp` (`xmp_sync_for_path`).
@@ -1255,6 +1260,89 @@ pub fn start_keyword_job(
 #[tauri::command]
 pub fn cancel_keyword_job() {
     KEYWORD_JOB_CANCELLED.store(true, Ordering::SeqCst);
+}
+
+/// Needs the CLIP model and photos, so it runs only on request:
+/// `THISISRAW_MODELS_DIR=<models> THISISRAW_CLIP_PHOTOS=<folder of JPEGs>
+/// cargo test --lib clip_scores -- --ignored --nocapture`.
+#[cfg(test)]
+mod clip_tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    #[ignore = "needs the CLIP model and photos"]
+    fn clip_scores_match_the_model_comparing_every_word_itself() {
+        let models_dir = PathBuf::from(std::env::var_os("THISISRAW_MODELS_DIR").unwrap());
+        let photos_dir = std::env::var_os("THISISRAW_CLIP_PHOTOS").unwrap();
+        if std::env::var_os("ORT_DYLIB_PATH").is_none() {
+            let library = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("resources")
+                .join(crate::ORT_LIBRARY_NAME);
+            // SAFETY: set once, before any thread of this test reads the environment.
+            unsafe { std::env::set_var("ORT_DYLIB_PATH", library) };
+        }
+        crate::ai_processing::init_onnx_runtime("AI-Tagging");
+        let clip_models = ClipModels::load(
+            &models_dir.join("clip_model.onnx"),
+            &models_dir.join("clip_tokenizer.json"),
+            false,
+        )
+        .unwrap();
+        let words = clip_candidates(None);
+
+        let start = Instant::now();
+        clip_word_embeddings(&clip_models, &words).unwrap();
+        println!("{} words embedded in {:.2?}", words.len(), start.elapsed());
+
+        let mut compared = 0;
+        for path in fs::read_dir(photos_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+        {
+            let Ok(image) = image::open(&path) else {
+                continue;
+            };
+            let image = image.thumbnail(1280, 1280);
+            let start = Instant::now();
+            let scored = score_clip_candidates(&image, &clip_models, &words).unwrap();
+            let split_time = start.elapsed();
+
+            let start = Instant::now();
+            let logits = run_clip(
+                &clip_models,
+                preprocess_clip_image(&image),
+                &words,
+                "logits_per_image",
+            )
+            .unwrap()
+            .remove(0);
+            let whole_time = start.elapsed();
+            let probs = softmax(&Array::from_shape_vec((1, words.len()), logits).unwrap());
+            let mut expected: Vec<(String, f32)> = words
+                .iter()
+                .cloned()
+                .zip(probs.iter().copied())
+                .filter(|(_, prob)| *prob > CLIP_CONFIDENCE_THRESHOLD)
+                .collect();
+            expected.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+            println!(
+                "{}: {split_time:.2?} instead of {whole_time:.2?}, {:?}",
+                path.file_name().unwrap().display(),
+                scored.first()
+            );
+            let names = |scores: &[(String, f32)]| -> Vec<String> {
+                scores.iter().map(|(word, _)| word.clone()).collect()
+            };
+            assert_eq!(names(&scored), names(&expected), "{}", path.display());
+            for ((_, score), (_, expected)) in scored.iter().zip(&expected) {
+                assert!((score - expected).abs() < 1e-3, "{score} vs {expected}");
+            }
+            compared += 1;
+        }
+        assert!(compared > 0, "no photos compared");
+    }
 }
 
 #[cfg(test)]

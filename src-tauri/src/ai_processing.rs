@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -500,6 +500,9 @@ impl AiModels {
 enum SessionKind {
     OneShot,
     Persistent,
+    /// Kept like `Persistent`, but runs only on the calling thread, so background work can lower
+    /// its priority and takes one core at most.
+    Background,
 }
 
 /// Sets up ONNX Runtime's process-wide environment; the first call wins, later ones change
@@ -583,13 +586,16 @@ fn create_session(
 ) -> Result<Session> {
     let use_gpu = gpu_provider.is_some();
     let cpu_provider = CPUExecutionProvider::default()
-        .with_arena_allocator(kind == SessionKind::Persistent)
+        .with_arena_allocator(kind != SessionKind::OneShot)
         .build();
     let providers: Vec<_> = gpu_provider.into_iter().chain([cpu_provider]).collect();
 
     let mut builder = Session::builder()?;
     if use_gpu || kind == SessionKind::OneShot {
         builder = builder.with_memory_pattern(false)?;
+    }
+    if kind == SessionKind::Background {
+        builder = builder.with_intra_threads(1)?;
     }
     for &(name, size) in fixed_dims {
         builder = builder.with_dimension_override(name, size)?;
@@ -687,6 +693,25 @@ pub fn reset_ai_sessions(ai_state_mutex: &Mutex<Option<AiState>>) {
 pub struct ClipModels {
     pub model: Mutex<Session>,
     pub tokenizer: Tokenizer,
+    /// The CLIP embedding of every word compared with a photo so far (`tagging`). They depend on
+    /// the word alone, so each is made once.
+    pub word_embeddings: Mutex<HashMap<String, Vec<f32>>>,
+}
+
+impl ClipModels {
+    pub fn load(model_path: &Path, tokenizer_path: &Path, use_gpu: bool) -> Result<Self> {
+        Ok(Self {
+            model: Mutex::new(build_session(
+                model_path,
+                SessionKind::Background,
+                use_gpu,
+                None,
+            )?),
+            tokenizer: Tokenizer::from_file(tokenizer_path)
+                .map_err(|e| anyhow::anyhow!(e.to_string()))?,
+            word_embeddings: Mutex::default(),
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -1362,19 +1387,13 @@ pub async fn get_or_init_clip_models(
     let clip_tokenizer_path = models_dir.join(CLIP_TOKENIZER_FILENAME);
 
     init_onnx_runtime("AI-Tagging");
-    let clip_model_path = models_dir.join(CLIP_MODEL_FILENAME);
-    let model = Mutex::new(build_session(
-        &clip_model_path,
-        SessionKind::Persistent,
+    let clip_models = Arc::new(ClipModels::load(
+        &models_dir.join(CLIP_MODEL_FILENAME),
+        &clip_tokenizer_path,
         gpu_allowed_on_platform() && gpu_acceleration_enabled(app_handle),
-        None,
     )?);
-    let tokenizer =
-        Tokenizer::from_file(clip_tokenizer_path).map_err(|e| anyhow::anyhow!(e.to_string()))?;
 
     crate::register_exit_handler();
-
-    let clip_models = Arc::new(ClipModels { model, tokenizer });
 
     ai_state_mutex
         .lock()

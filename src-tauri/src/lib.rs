@@ -2916,7 +2916,6 @@ pub fn run() {
             merge_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             memory_budget: crate::memory_budget::MemoryBudget::from_total_ram(0.6),
             denoise_result: Arc::new(Mutex::new(None)),
-            indexing_task_handle: Mutex::new(None),
             indexing_generation: AtomicUsize::new(0),
             library_scan_generation: AtomicUsize::new(0),
             lut_cache: Mutex::new(HashMap::new()),

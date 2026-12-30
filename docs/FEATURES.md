@@ -605,9 +605,13 @@ details are in `RELEASE_NOTES.MD`.
   background; temporarily unavailable roots retain their last usable tree.
   Sidecar/XMP reconciliation uses bounded background workers, and optional AI
   indexing yields to visible thumbnails and cannot refresh an unrelated folder.
-  AI tagging, the keyword scan and the thumbnail prefetch wait, between
-  photos, for everything the user starts: delete, move, copy, rename,
-  import, Develop, AI masks and exports (`2.52.0`).
+  AI tagging, the keyword scan and thumbnails that are not on screen
+  (prefetch, Refresh, after multi-photo edits) run at low priority and
+  wait, between photos, for everything the user starts: delete, move,
+  copy, rename, import, Develop, AI masks and exports; during long work
+  they still do one photo every 30 seconds. Ratings and labels of large
+  folders load at low priority without waiting. AI tagging starts after
+  the folder's thumbnails and uses one processor core (`2.53.7`).
   Files, `.tirdata`, and XMP remain authoritative; the bundled SQLite catalog
   requires no server.
 - The library catalog location is visible and customizable in Settings → Library;

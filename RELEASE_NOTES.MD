@@ -5,6 +5,20 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.53.7-fix-background-priority — 2026-12-30
+
+### Library
+
+- AI tagging needs far less processing power per photo and uses at most
+  one processor core. The tags stay the same.
+- AI tagging starts once the folder's thumbnails are ready, so a
+  thumbnail is no longer rendered twice.
+- Refresh Folders, thumbnails after editing several photos, the keyword
+  scan and loading ratings in large folders run at low priority. Refreshed
+  thumbnails also wait while you edit, export or move files.
+- Background tasks no longer stop completely during long work such as a
+  large export: they continue with one photo every 30 seconds.
+
 ## 2.53.6-dev-gui-labels — 2026-12-29
 
 ### Develop

@@ -9,7 +9,6 @@ use image::DynamicImage;
 use serde::{Deserialize, Serialize};
 use sysinfo::Disks;
 use tokio::sync::Mutex as TokioMutex;
-use tokio::task::JoinHandle;
 use wgpu::{Texture, TextureView};
 
 use crate::ai_processing::AiState;
@@ -276,6 +275,11 @@ impl ThumbnailManager {
         self.active_paths.lock().unwrap().extend(paths);
     }
 
+    /// Whether on-screen thumbnails or the open folder's fill are still to be made.
+    pub fn is_making_folder_thumbnails(&self) -> bool {
+        !self.queue.lock().unwrap().is_empty() || !self.folder_fill.lock().unwrap().is_finished()
+    }
+
     pub fn is_active_path(&self, path: &str) -> bool {
         self.active_paths.lock().unwrap().contains(path)
     }
@@ -356,7 +360,7 @@ pub struct AppState {
     /// Memory that merges reserve per full-size source while decoding.
     pub memory_budget: Arc<crate::memory_budget::MemoryBudget>,
     pub denoise_result: Arc<Mutex<Option<DynamicImage>>>,
-    pub indexing_task_handle: Mutex<Option<JoinHandle<()>>>,
+    /// Bumped by every AI tagging start; an older run stops before its next photo.
     pub indexing_generation: AtomicUsize,
     /// Bumped by every folder listing; older listings and their EXIF reads stop.
     pub library_scan_generation: AtomicUsize,
@@ -397,15 +401,24 @@ const INTERACTIVE_QUIET: Duration = Duration::from_millis(300);
 /// How often waiting background work looks again whether it may go on.
 pub const BACKGROUND_RECHECK: Duration = Duration::from_millis(50);
 
+/// While interactive work goes on without a break, one background photo still gets a turn this
+/// often, so background work is slowed but always finishes (owner 2026-12-30).
+const BACKGROUND_MAX_WAIT: Duration = Duration::from_secs(30);
+
 /// Everything the user started that is in progress: Develop renders, photo loads, AI masks,
 /// exports, imports and the file commands (`blocking_command::run_in_file_order`: delete, move,
-/// copy, rename, sidecar changes). Background work, namely a folder's thumbnails (Plan item 159),
-/// AI tagging and the library index scan (item 175, owner 2026-12-29), waits between two photos
-/// while any runs and for `INTERACTIVE_QUIET` after.
+/// copy, rename, sidecar changes). Background work, namely thumbnails nobody is looking at (Plan
+/// item 159), AI tagging and the library index scan (item 175, owner 2026-12-29), waits between
+/// two photos while any runs and for `INTERACTIVE_QUIET` after, but gets a turn every
+/// `BACKGROUND_MAX_WAIT`. Background AI Denoise and Super Resolution do not wait: the user starts
+/// them on purpose (owner 2026-12-30).
 pub struct InteractiveWork {
     active: AtomicUsize,
     /// When the last one ended, in milliseconds since `started`.
     last_end_ms: AtomicU64,
+    /// When the current stretch of interactive work began or, if later, when background work last
+    /// got a turn during it; in milliseconds since `started`.
+    background_waits_since_ms: AtomicU64,
     started: Instant,
 }
 
@@ -414,6 +427,7 @@ impl Default for InteractiveWork {
         Self {
             active: AtomicUsize::new(0),
             last_end_ms: AtomicU64::new(0),
+            background_waits_since_ms: AtomicU64::new(0),
             started: Instant::now(),
         }
     }
@@ -422,20 +436,38 @@ impl Default for InteractiveWork {
 impl InteractiveWork {
     /// Marks interactive work as running until the guard is dropped.
     pub fn begin(self: &Arc<Self>) -> InteractiveWorkGuard {
+        if self.is_quiet_for(INTERACTIVE_QUIET) {
+            self.background_waits_since_ms
+                .store(self.elapsed_ms(), Ordering::Release);
+        }
         self.active.fetch_add(1, Ordering::AcqRel);
         InteractiveWorkGuard(Arc::clone(self))
     }
 
-    /// Whether background work may run now.
-    pub fn is_quiet(&self) -> bool {
-        self.is_quiet_for(INTERACTIVE_QUIET)
+    /// Whether background work may do its next photo now. During interactive work a `true` uses up
+    /// the turn, so ask only with a photo ready to be done.
+    pub fn take_background_turn(&self) -> bool {
+        self.take_background_turn_after(INTERACTIVE_QUIET, BACKGROUND_MAX_WAIT)
     }
 
-    /// Blocks a background thread until background work may run.
-    pub fn wait_until_quiet(&self) {
-        while !self.is_quiet() {
+    /// Blocks a background thread until it may do its next photo.
+    pub fn wait_for_background_turn(&self) {
+        while !self.take_background_turn() {
             std::thread::sleep(BACKGROUND_RECHECK);
         }
+    }
+
+    fn take_background_turn_after(&self, quiet: Duration, max_wait: Duration) -> bool {
+        if self.is_quiet_for(quiet) {
+            return true;
+        }
+        let since = self.background_waits_since_ms.load(Ordering::Acquire);
+        let now = self.elapsed_ms();
+        now.saturating_sub(since) >= max_wait.as_millis() as u64
+            && self
+                .background_waits_since_ms
+                .compare_exchange(since, now, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
     }
 
     fn is_quiet_for(&self, quiet: Duration) -> bool {
@@ -633,11 +665,23 @@ mod interactive_work_tests {
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let background = Arc::clone(&work);
         std::thread::spawn(move || {
-            background.wait_until_quiet();
+            background.wait_for_background_turn();
             done_tx.send(()).unwrap();
         });
         assert!(done_rx.recv_timeout(Duration::from_millis(400)).is_err());
         drop(guard);
         assert!(done_rx.recv_timeout(Duration::from_secs(5)).is_ok());
+    }
+
+    #[test]
+    fn background_work_gets_one_turn_per_wait_during_endless_interactive_work() {
+        let work = Arc::new(InteractiveWork::default());
+        let _guard = work.begin();
+        let max_wait = Duration::from_millis(200);
+        let take = || work.take_background_turn_after(Duration::ZERO, max_wait);
+        assert!(!take(), "the wait starts with the interactive work");
+        std::thread::sleep(max_wait * 2);
+        assert!(take());
+        assert!(!take(), "one turn, then it waits again");
     }
 }
