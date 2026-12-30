@@ -4086,6 +4086,7 @@
     },
     "language": "Language",
     "languageDesc": "Change the application language.",
+    "loadFailed": "Your settings could not be read, so changes to them are not saved until ThisIsRAW can read them again at launch. {{error}}",
     "lenses": {
       "addButton": "Add to My Lenses",
       "addNew": "Add New Lens",

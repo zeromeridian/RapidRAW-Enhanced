@@ -372,8 +372,9 @@ impl MetadataManager {
 }
 
 pub struct AppState {
-    /// `settings.json` as last loaded or saved; see `app_settings::settings_snapshot`.
-    pub settings: Mutex<Option<Arc<crate::app_settings::AppSettings>>>,
+    /// The settings as last loaded or saved, or why they could not be loaded; see
+    /// `app_settings::settings_snapshot`.
+    pub settings: Mutex<Option<Result<Arc<crate::app_settings::AppSettings>, String>>>,
     /// Fair (FIFO) turn for file commands; see `blocking_command::run_in_file_order`.
     pub file_command_order: TokioMutex<()>,
     pub window_setup_complete: AtomicBool,

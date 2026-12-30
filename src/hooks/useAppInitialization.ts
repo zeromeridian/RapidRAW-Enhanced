@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { toast } from 'react-toastify';
 import { useShallow } from 'zustand/react/shallow';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
@@ -165,6 +166,17 @@ export const useAppInitialization = ({
   }, [setSupportedTypes]);
 
   useEffect(() => {
+    const notifyReady = () =>
+      invoke('frontend_ready')
+        .then((launch: any) => {
+          if (launch?.editSession) {
+            useProcessStore.getState().setProcess({ externalEditSession: launch.editSession });
+          } else if (launch?.openWithFile) {
+            useProcessStore.getState().setProcess({ initialFileToOpen: launch.openWithFile });
+          }
+        })
+        .catch((e) => console.error('Failed to notify backend of readiness:', e));
+
     invoke(Invokes.LoadSettings)
       .then(async (settings: any) => {
         if (
@@ -291,18 +303,13 @@ export const useAppInitialization = ({
           });
         }
 
-        invoke('frontend_ready')
-          .then((launch: any) => {
-            if (launch?.editSession) {
-              useProcessStore.getState().setProcess({ externalEditSession: launch.editSession });
-            } else if (launch?.openWithFile) {
-              useProcessStore.getState().setProcess({ initialFileToOpen: launch.openWithFile });
-            }
-          })
-          .catch((e) => console.error('Failed to notify backend of readiness:', e));
+        notifyReady();
       })
       .catch((err) => {
         console.error('Failed to load settings:', err);
+        // The backend saves no settings until they load, so these stand-ins replace nothing.
+        toast.error(i18n.t('settings.loadFailed', { error: String(err) }), { autoClose: false });
+        notifyReady();
         setAppSettings({
           lastRootPath: null,
           theme: DEFAULT_THEME_ID as Theme,

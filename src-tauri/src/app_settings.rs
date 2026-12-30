@@ -1404,6 +1404,9 @@ impl Default for AppSettings {
     }
 }
 
+/// The app-wide settings, in the data folder; the open library's are in its `library.json`.
+pub const SETTINGS_FILE: &str = "settings.json";
+
 pub fn get_settings_path(app_handle: &AppHandle) -> Result<PathBuf, String> {
     let settings_dir = app_handle
         .path()
@@ -1414,23 +1417,22 @@ pub fn get_settings_path(app_handle: &AppHandle) -> Result<PathBuf, String> {
         fs::create_dir_all(&settings_dir).map_err(|e| e.to_string())?;
     }
 
-    Ok(settings_dir.join("settings.json"))
+    Ok(settings_dir.join(SETTINGS_FILE))
 }
 
-/// The current settings without copying them. They are read from disk and migrated once,
-/// then served from memory; `save_settings` replaces them.
+/// The current settings, app-wide and the open library's, without copying them. They are read
+/// from disk and migrated once, then served from memory; `save_settings` replaces them. A
+/// failed read stays failed until the app ends: the frontend then shows stand-in settings,
+/// which must not be saved over the real ones.
 pub fn settings_snapshot(app_handle: &AppHandle) -> Result<Arc<AppSettings>, String> {
     let Some(state) = app_handle.try_state::<AppState>() else {
         return read_settings_from_disk(app_handle).map(Arc::new);
     };
     // Held while reading, so concurrent first readers do not migrate the file twice.
     let mut cached = state.settings.lock().unwrap();
-    if let Some(settings) = cached.as_ref() {
-        return Ok(Arc::clone(settings));
-    }
-    let settings = Arc::new(read_settings_from_disk(app_handle)?);
-    *cached = Some(Arc::clone(&settings));
-    Ok(settings)
+    cached
+        .get_or_insert_with(|| read_settings_from_disk(app_handle).map(Arc::new))
+        .clone()
 }
 
 #[tauri::command]
@@ -1464,11 +1466,16 @@ fn settings_from_json(value: Value) -> AppSettings {
 
 fn read_settings_from_disk(app_handle: &AppHandle) -> Result<AppSettings, String> {
     let path = get_settings_path(app_handle)?;
+    // First: the first launch with libraries takes the library's settings from the file.
+    let library = crate::library::current(app_handle)?;
+    let default_settings =
+        || serde_json::to_value(AppSettings::default()).map_err(|error| error.to_string());
 
-    let mut settings: AppSettings = if path.exists() {
+    let app_settings = if path.exists() {
         let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        match serde_json::from_str::<Value>(content.trim_start_matches('\u{feff}')) {
-            Ok(value) => settings_from_json(value),
+        match crate::library::parse_json(&content) {
+            Ok(value @ Value::Object(_)) => value,
+            Ok(_) => default_settings()?,
             Err(error) => {
                 // Defaults are written over the file below, so keep the unreadable one.
                 let broken = path.with_extension("json.broken");
@@ -1480,17 +1487,16 @@ fn read_settings_from_disk(app_handle: &AppHandle) -> Result<AppSettings, String
                 if let Err(error) = fs::copy(&path, &broken) {
                     log::error!("Could not keep {}: {error}", broken.display());
                 }
-                AppSettings::default()
+                default_settings()?
             }
         }
     } else {
-        AppSettings::default()
+        default_settings()?
     };
 
-    if migrate_settings(&mut settings)
-        && let Ok(json_string) = serde_json::to_string_pretty(&settings)
-    {
-        let _ = crate::file_management::write_file_atomically(&path, json_string.as_bytes());
+    let mut settings = settings_from_json(library.with_library_settings(app_settings)?);
+    if migrate_settings(&mut settings) {
+        let _ = library.save_settings(&settings, &path);
     }
 
     Ok(settings)
@@ -1726,12 +1732,12 @@ pub fn apply_module_settings(settings: &AppSettings) {
 
 #[tauri::command]
 pub fn save_settings(mut settings: AppSettings, app_handle: AppHandle) -> Result<(), String> {
-    let previous = settings_snapshot(&app_handle).ok();
+    // Settings that could not be read are never written over.
+    let previous = settings_snapshot(&app_handle)?;
     // Saved settings used to be migrated by the next read from disk; the cache skips that read.
     migrate_settings(&mut settings);
-    let path = get_settings_path(&app_handle)?;
-    let json_string = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
-    crate::file_management::write_file_atomically(&path, json_string.as_bytes())?;
+    crate::library::current(&app_handle)?
+        .save_settings(&settings, &get_settings_path(&app_handle)?)?;
 
     let state = app_handle.state::<AppState>();
     let cache_size = settings.image_cache_size.unwrap_or(5) as usize;
@@ -1741,24 +1747,14 @@ pub fn save_settings(mut settings: AppSettings, app_handle: AppHandle) -> Result
         .unwrap()
         .set_capacity(cache_size);
 
-    if previous
-        .as_ref()
-        .map(|previous| previous.ai_gpu_acceleration)
-        != Some(settings.ai_gpu_acceleration)
-    {
+    if previous.ai_gpu_acceleration != settings.ai_gpu_acceleration {
         crate::ai_processing::reset_ai_sessions(&state.ai_state);
     }
     apply_module_settings(&settings);
     let settings = Arc::new(settings);
-    *state.settings.lock().unwrap() = Some(Arc::clone(&settings));
+    *state.settings.lock().unwrap() = Some(Ok(Arc::clone(&settings)));
     // After the new settings are in place, so the thumbnails asked for again use them.
-    if let Some(previous) = previous {
-        crate::file_management::invalidate_thumbnails_for_settings(
-            &previous,
-            &settings,
-            &app_handle,
-        );
-    }
+    crate::file_management::invalidate_thumbnails_for_settings(&previous, &settings, &app_handle);
     Ok(())
 }
 

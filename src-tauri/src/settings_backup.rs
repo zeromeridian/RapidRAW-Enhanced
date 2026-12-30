@@ -13,10 +13,11 @@ use tauri::{AppHandle, Manager};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+use crate::app_settings::SETTINGS_FILE;
+
 const BACKUP_FORMAT: &str = "ThisIsRAW settings backup";
 const BACKUP_VERSION: u32 = 1;
 const MANIFEST_FILE: &str = "manifest.json";
-const SETTINGS_FILE: &str = "settings.json";
 const CATALOG_FILE: &str = "library-catalog.sqlite3";
 /// The data folder's user folders, backed up and restored whole.
 const USER_FOLDERS: &[&str] = &["presets", "luts", "profiles", "albums"];

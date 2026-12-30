@@ -1630,6 +1630,11 @@ details are in `RELEASE_NOTES.MD`.
   only after asking; an unreadable setting falls back to its default alone
   and a damaged `settings.json` is kept as `settings.json.broken`; an
   unreadable `presets.json` is never overwritten.
+- The library's own settings (folders, pins, stacks, target album, catalog
+  location, sort, filter, last view and last import choices) are in
+  `library.json`, apart from the app-wide `settings.json` (`2.55.1`,
+  groundwork for several libraries). A damaged or missing `library.json` is
+  reported at launch, and no settings are saved over it.
 - Automatically preserves settings, catalogs, and cached thumbnails from the
   previous application identifier without blocking the UI on large caches.
 - Downloaded AI models live outside the user-data folder (default: a sibling

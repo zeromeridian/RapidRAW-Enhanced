@@ -5,6 +5,19 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.55.1-dev-libraries — 2026-12-30
+
+### Library
+
+- Groundwork for several libraries: your folders, pinned folders, stacks,
+  sorting, filter, last view and last import choices are now saved in a
+  `library.json` of their own, apart from the app's settings. Your library
+  stays where it is and nothing changes on screen. The settings file from
+  before the update is kept as `settings.before-libraries.json`.
+- If the settings or the library cannot be read at launch, ThisIsRAW says
+  so and leaves the files as they are. Before, empty settings could be
+  saved over them.
+
 ## 2.55.0-dev-photo-switching — 2026-12-30
 
 ### Develop

@@ -33,12 +33,12 @@ use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::OpenFlags;
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tokio::io::AsyncWriteExt;
 use zeroize::Zeroizing;
 
 use crate::blocking_command::run_blocking;
-use crate::file_management::{albums_dir, write_file_atomically};
+use crate::file_management::write_file_atomically;
 
 const SERVERS_FILE: &str = "sftp_servers.json";
 const KNOWN_HOSTS_FILE: &str = "sftp_known_hosts";
@@ -163,8 +163,20 @@ fn failed(message: impl Into<String>) -> SftpProblem {
 
 static SERVERS_LOCK: Mutex<()> = Mutex::new(());
 
+/// The folder of the servers and the app's known hosts: `albums` in the data folder whichever
+/// library is open, as every library uses the same servers.
+fn sftp_dir(app_handle: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app_handle
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("albums");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
 fn servers_path(app_handle: &AppHandle) -> Result<PathBuf, String> {
-    Ok(albums_dir(app_handle)?.join(SERVERS_FILE))
+    Ok(sftp_dir(app_handle)?.join(SERVERS_FILE))
 }
 
 fn read_servers(path: &Path) -> Result<Vec<SftpServer>, String> {
@@ -592,7 +604,7 @@ fn known_hosts_paths(app_handle: &AppHandle) -> Result<Vec<PathBuf>, String> {
     if let Some(ssh_dir) = user_ssh_dir() {
         paths.push(ssh_dir.join("known_hosts"));
     }
-    paths.push(albums_dir(app_handle)?.join(KNOWN_HOSTS_FILE));
+    paths.push(sftp_dir(app_handle)?.join(KNOWN_HOSTS_FILE));
     Ok(paths)
 }
 

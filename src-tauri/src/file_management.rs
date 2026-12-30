@@ -3544,16 +3544,15 @@ pub enum AlbumItem {
     },
 }
 
-/// The app data folder holding `albums.json` and the albums' publish records;
+/// The open library's folder holding `albums.json` and the albums' publish records;
 /// the settings backup saves all of it.
 pub(crate) fn albums_dir(app_handle: &AppHandle) -> Result<PathBuf, String> {
-    let data_dir = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?;
-    let albums_dir = data_dir.join("albums");
+    let albums_dir = crate::library::current(app_handle)?.albums_dir();
     if !albums_dir.exists() {
-        fs::create_dir_all(&albums_dir).map_err(|e| e.to_string())?;
+        // Not its parents: a library folder that is gone (an unplugged drive) is an error.
+        fs::create_dir(&albums_dir)
+            .or_else(|e| if albums_dir.is_dir() { Ok(()) } else { Err(e) })
+            .map_err(|e| e.to_string())?;
     }
     Ok(albums_dir)
 }

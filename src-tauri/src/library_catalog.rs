@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::file_management::{FolderNode, ImageFile, THUMBNAIL_RENDERER_VERSION};
 
@@ -39,20 +39,20 @@ fn now() -> i64 {
 }
 
 fn database_path(app_handle: &AppHandle) -> Result<PathBuf, String> {
-    let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
+    // An error, not the defaults, which would start an empty catalog in another place.
+    let settings = crate::app_settings::settings_snapshot(app_handle)?;
     let directory = match settings
         .catalog_directory
         .as_deref()
         .map(str::trim)
         .filter(|directory| !directory.is_empty())
     {
-        Some(directory) => PathBuf::from(directory),
-        None => app_handle
-            .path()
-            .app_data_dir()
-            .map_err(|error| error.to_string())?,
+        Some(directory) => {
+            fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+            Path::new(directory)
+        }
+        None => crate::library::current(app_handle)?.folder(),
     };
-    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     Ok(directory.join("library-catalog.sqlite3"))
 }
 
@@ -1257,12 +1257,8 @@ pub fn move_library_catalog(
                 .canonicalize()
                 .map_err(|error| error.to_string())?
         }
-        None => app_handle
-            .path()
-            .app_data_dir()
-            .map_err(|error| error.to_string())?,
+        None => crate::library::current(&app_handle)?.folder().to_path_buf(),
     };
-    fs::create_dir_all(&target_directory).map_err(|error| error.to_string())?;
     let target = target_directory.join("library-catalog.sqlite3");
     let configured_directory =
         requested_directory.map(|_| target_directory.to_string_lossy().into_owned());
