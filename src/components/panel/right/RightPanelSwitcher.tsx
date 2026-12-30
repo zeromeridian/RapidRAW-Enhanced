@@ -24,7 +24,8 @@ import { ToolbarDivider, ToolbarIndicatorDot } from '../../ui/Toolbar';
 import { useIsTitleBarShown } from '../../../window/TitleBar';
 import { LEFT_PANEL_TABS } from '../../../store/useUIStore';
 import { useEditorStore } from '../../../store/useEditorStore';
-import { hasActiveMasks } from '../../../utils/maskUtils';
+import { isPhotoReframed } from '../../../utils/cropUtils';
+import { hasActiveAiPatches, hasActiveMasks } from '../../../utils/maskUtils';
 import { isBlendPadActive } from '../../../utils/blendPad';
 import { isZoneTintActive } from '../../../utils/zoneTint';
 import { isGroupVisible } from '../../../utils/adjustments';
@@ -86,12 +87,14 @@ export default function RightPanelSwitcher({
   hasDevelopLeftPanel,
 }: RightPanelSwitcherProps) {
   const { t } = useTranslation();
-  // The Masks, Orbit Blend Pad and Zone Editor buttons mark a photo their tool acts on (Plan
-  // items 170 and 173).
+  // The Crop, Orbit Blend Pad, Zone Editor, Masks and AI buttons mark a photo their tool acts on
+  // (Plan items 170 and 173).
   const blendPadParameters = useBlendPadParameters();
   const panelsInUse: Partial<Record<Panel, boolean>> = useEditorStore(
-    useShallow(({ adjustments }) => ({
+    useShallow(({ adjustments, selectedImage }) => ({
+      [Panel.Crop]: isPhotoReframed(adjustments, selectedImage?.width ?? 0, selectedImage?.height ?? 0),
       [Panel.Masks]: hasActiveMasks(adjustments.masks),
+      [Panel.Ai]: hasActiveAiPatches(adjustments.aiPatches),
       [Panel.BlendPad]: isBlendPadActive(adjustments.blendPad, blendPadParameters),
       [Panel.ZoneTint]: isZoneTintActive(
         adjustments.zoneTint,

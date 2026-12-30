@@ -1779,7 +1779,6 @@
       "placeholder": "新しいグループ名を入力..."
     },
     "transform": {
-      "amount": "適用量",
       "apply": "適用",
       "aspect": "アスペクト比",
       "cancel": "キャンセル",

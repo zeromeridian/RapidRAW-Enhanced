@@ -1779,7 +1779,6 @@
       "placeholder": "輸入新的組名稱..."
     },
     "transform": {
-      "amount": "數量",
       "apply": "應用",
       "aspect": "縱橫比",
       "cancel": "取消",

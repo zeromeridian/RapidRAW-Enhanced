@@ -590,8 +590,12 @@ export default function ColorPanel({
         <AdjustmentSlider control={ColorAdjustment.Saturation} {...sliderProps} />
       </AdjustmentTool>
 
-      <AdjustmentTool id="hue" title={isForMask ? t('adjustments.color.localHue') : undefined}>
-        <AdjustmentSlider control={ColorAdjustment.Hue} {...sliderProps} />
+      <AdjustmentTool id="hue">
+        <AdjustmentSlider
+          control={ColorAdjustment.Hue}
+          {...sliderProps}
+          {...(isForMask && { label: t('adjustments.color.localHue') })}
+        />
       </AdjustmentTool>
 
       <AdjustmentTool id="colorGrading" titleClassName="mb-3 compact:mb-1" isSectionNamesake>

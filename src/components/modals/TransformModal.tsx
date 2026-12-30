@@ -348,22 +348,15 @@ export default function TransformModal({ isOpen, onClose, onApply, currentAdjust
 
       <div className="grow overflow-y-auto p-4 flex flex-col gap-8" onPointerDownCapture={handleInteractionStart}>
         <div className="section-stack">
-          <div>
-            <Text variant={TextVariants.heading} className="mb-2">
-              {t('modals.transform.distortion')}
-            </Text>
-            <div className="space-y-3">
-              <Slider
-                label={t('modals.transform.amount')}
-                value={params.distortion}
-                min={-100}
-                max={100}
-                defaultValue={0}
-                step={1}
-                onChange={(e) => handleChange('distortion', Number(e.target.value))}
-              />
-            </div>
-          </div>
+          <Slider
+            label={t('modals.transform.distortion')}
+            value={params.distortion}
+            min={-100}
+            max={100}
+            defaultValue={0}
+            step={1}
+            onChange={(e) => handleChange('distortion', Number(e.target.value))}
+          />
 
           <div>
             <Text variant={TextVariants.heading} className="mb-2">

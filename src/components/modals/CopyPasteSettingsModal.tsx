@@ -214,14 +214,16 @@ export default function CopyPasteSettingsModal({ isOpen, onClose, onSave, settin
           </div>
 
           <div>
-            <Text variant={TextVariants.heading} className="block mb-2">
-              {t('modals.copyPaste.autoSyncTitle')}
-            </Text>
-            <Switch
-              label={t('modals.copyPaste.autoSyncLabel')}
-              checked={localSettings.autoSync}
-              onChange={(checked) => setLocalSettings((p) => ({ ...p, autoSync: checked }))}
-            />
+            <div className="flex items-center justify-between gap-2">
+              <Text variant={TextVariants.heading}>{t('modals.copyPaste.autoSyncTitle')}</Text>
+              <Switch
+                className="relative shrink-0"
+                label={t('modals.copyPaste.autoSyncLabel')}
+                hideLabel
+                checked={localSettings.autoSync}
+                onChange={(checked) => setLocalSettings((p) => ({ ...p, autoSync: checked }))}
+              />
+            </div>
             <Text variant={TextVariants.small} className="mt-2">
               {t('modals.copyPaste.autoSyncDesc')}
             </Text>

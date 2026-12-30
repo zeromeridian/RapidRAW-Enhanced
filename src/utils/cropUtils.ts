@@ -1,4 +1,5 @@
 import { Crop } from 'react-image-crop';
+import type { CropGeometry } from './adjustments';
 
 /** The fine rotation range in degrees, either way (Crop panel slider and the corner drag). */
 export const MAX_FINE_ROTATION = 45;
@@ -46,6 +47,26 @@ export function getCropOrigin(
     x: isPercent ? (crop.x / 100) * orientedWidth : crop.x,
     y: isPercent ? (crop.y / 100) * orientedHeight : crop.y,
   };
+}
+
+/** Rounding a crop to whole pixels can leave it this much off the photo's edges. */
+const FULL_FRAME_TOLERANCE_PX = 2;
+
+/**
+ * Whether the Crop panel's settings change the photo: a turn, flip or rotation, or a crop smaller
+ * than the photo. Opening Crop saves a frame around the whole photo, which changes nothing.
+ */
+export function isPhotoReframed(
+  { crop, flipHorizontal, flipVertical, orientationSteps, rotation }: Omit<CropGeometry, 'aspectRatio'>,
+  imageWidth: number,
+  imageHeight: number,
+): boolean {
+  if (orientationSteps || rotation || flipHorizontal || flipVertical) return true;
+  if (!crop || !imageWidth || !imageHeight) return false;
+  const isPercent = crop.unit === '%';
+  const width = isPercent ? (crop.width / 100) * imageWidth : crop.width;
+  const height = isPercent ? (crop.height / 100) * imageHeight : crop.height;
+  return imageWidth - width > FULL_FRAME_TOLERANCE_PX || imageHeight - height > FULL_FRAME_TOLERANCE_PX;
 }
 
 export function calculateCenteredCrop(

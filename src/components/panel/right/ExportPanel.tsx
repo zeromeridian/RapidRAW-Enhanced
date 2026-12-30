@@ -958,6 +958,7 @@ export default function ExportPanel({
         customTexts={shownCustomTexts}
         disabled={isExporting}
         errors={filenamePreview?.errors}
+        hideLabel
         isNarrow
         label={t('modals.renameFile.fileNamingTemplate')}
         onCustomTextsChange={setCustomTexts}
@@ -1209,14 +1210,20 @@ export default function ExportPanel({
                   )}
                 </Section>
 
-                <Section title={t('export.sections.watermark')}>
-                  <Switch
-                    label={t('export.watermark.addWatermark')}
-                    checked={enableWatermark}
-                    onChange={setEnableWatermark}
-                    disabled={isExporting}
-                    trackClassName="bg-surface"
-                  />
+                <Section
+                  title={t('export.sections.watermark')}
+                  actions={
+                    <Switch
+                      className="relative shrink-0"
+                      label={t('export.watermark.addWatermark')}
+                      hideLabel
+                      checked={enableWatermark}
+                      onChange={setEnableWatermark}
+                      disabled={isExporting}
+                      trackClassName="bg-surface"
+                    />
+                  }
+                >
                   {enableWatermark && (
                     <div className="space-y-4 compact:space-y-2 pl-2 border-l-2 border-surface">
                       <div className={isExporting ? 'opacity-50 pointer-events-none' : ''}>

@@ -5,7 +5,14 @@ import type { ParseKeys } from 'i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { ADJUSTMENT_TOOLS_BY_ID, withAdjustmentLayout } from '../utils/adjustments';
-import { Favorite, favoriteKey, getFavorites, parseFavorite, withFavoriteToggled } from '../utils/adjustmentControls';
+import {
+  Favorite,
+  favoriteKey,
+  getFavoriteKeys,
+  getFavorites,
+  parseFavorite,
+  withFavoriteToggled,
+} from '../utils/adjustmentControls';
 import { FAVORITE_DATA_ATTRIBUTE } from '../components/adjustments/AdjustmentTool';
 import { useControlLabel } from './useControlLabel';
 
@@ -49,7 +56,7 @@ export function useFavorites() {
       const closestKey = (kind: string) =>
         element?.closest(`[${FAVORITE_DATA_ATTRIBUTE}^="${kind}:"]`)?.getAttribute(FAVORITE_DATA_ATTRIBUTE);
       const keys = [closestKey('control'), closestKey('tool'), favoriteKey('section', section)];
-      const saved = appSettings?.adjustmentLayout?.favorites ?? [];
+      const saved = getFavoriteKeys(appSettings?.adjustmentLayout);
       return keys
         .map((key) => (key ? parseFavorite(key) : null))
         .filter((favorite): favorite is Favorite => favorite !== null)
@@ -61,7 +68,7 @@ export function useFavorites() {
           onClick: () => toggleFavorite(favorite.key),
         }));
     },
-    [appSettings?.adjustmentLayout?.favorites, getLabel, t, toggleFavorite],
+    [appSettings?.adjustmentLayout, getLabel, t, toggleFavorite],
   );
 
   return { favorites, getLabel, toggleFavorite, reorderFavorites, getFavoriteMenuOptions };

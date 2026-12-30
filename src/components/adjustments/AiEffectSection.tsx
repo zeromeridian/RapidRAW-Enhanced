@@ -114,7 +114,7 @@ export function EffectMapStatus({
   );
 }
 
-/** A toggled adjustment section whose result depends on an AI model run. */
+/** A tool whose result depends on an AI model run; its switch sits in the heading, which names it. */
 export default function AiEffectSection({
   toolId,
   title,
@@ -137,9 +137,20 @@ export default function AiEffectSection({
   };
 
   return (
-    <AdjustmentTool id={toolId}>
-      <Switch label={title} checked={enabled} onChange={handleEnabledChange} />
-
+    <AdjustmentTool
+      id={toolId}
+      title={title}
+      titleClassName=""
+      actions={
+        <Switch
+          className="relative shrink-0"
+          label={title}
+          hideLabel
+          checked={enabled}
+          onChange={handleEnabledChange}
+        />
+      }
+    >
       <div
         className={`grid transition-all duration-300 ease-in-out ${
           enabled ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'

@@ -2780,7 +2780,6 @@
       "unreadable": "Can't be read"
     },
     "recipe": {
-      "color": "Color",
       "curves": "Curves",
       "exposure": "Exposure",
       "gain": "Gain (linear)",
@@ -3524,7 +3523,6 @@
       "yes": "Yes"
     },
     "transform": {
-      "amount": "Amount",
       "apply": "Apply",
       "aspect": "Aspect",
       "cancel": "Cancel",

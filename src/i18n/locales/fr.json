@@ -1819,7 +1819,6 @@
       "placeholder": "Saisir le nouveau nom du groupe..."
     },
     "transform": {
-      "amount": "Quantité",
       "apply": "Appliquer",
       "aspect": "Aspect",
       "cancel": "Annuler",

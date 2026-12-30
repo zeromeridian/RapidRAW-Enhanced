@@ -1857,7 +1857,6 @@
       "placeholder": "Wpisz nową nazwę grupy..."
     },
     "transform": {
-      "amount": "Ilość",
       "apply": "Zastosuj",
       "aspect": "Proporcja",
       "cancel": "Anuluj",

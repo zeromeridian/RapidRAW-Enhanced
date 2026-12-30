@@ -7,7 +7,7 @@ import Text from '../ui/Text';
 import { TextVariants } from '../../types/typography';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { ADJUSTMENT_TOOLS_BY_ID, getAdjustmentToolOrder } from '../../utils/adjustments';
-import { favoriteKey, withFavoriteToggled } from '../../utils/adjustmentControls';
+import { favoriteKey, getFavoriteKeys, SINGLE_SLIDER_TOOLS, withFavoriteToggled } from '../../utils/adjustmentControls';
 
 interface AdjustmentPanelContextValue {
   /** Sections, tools and sliders show a Favorites star (the photo's panels; masks have none). */
@@ -37,8 +37,8 @@ interface FavoriteStarProps {
 export function FavoriteStar({ favorite }: FavoriteStarProps) {
   const { t } = useTranslation();
   const { canFavorite } = useContext(AdjustmentPanelContext);
-  const isFavorite = useSettingsStore(
-    (state) => state.appSettings?.adjustmentLayout?.favorites?.includes(favorite) ?? false,
+  const isFavorite = useSettingsStore((state) =>
+    getFavoriteKeys(state.appSettings?.adjustmentLayout).includes(favorite),
   );
   if (!canFavorite) return null;
 
@@ -67,7 +67,7 @@ interface AdjustmentToolProps {
   actions?: ReactNode;
   children: ReactNode;
   id: string;
-  /** Overrides the heading's default label (e.g. Local Hue in masks). */
+  /** Overrides the heading's default label (e.g. AI Super Resolution (2x)). */
   title?: string;
   titleClassName?: string;
   /** No heading: the block is one labelled control (Black & White) and the star sits after it. */
@@ -78,7 +78,8 @@ interface AdjustmentToolProps {
 
 /**
  * One tool block of an adjustment section: its heading with the Favorites star, placed in the
- * Customize Panels order (the section's container must be a flex column).
+ * Customize Panels order (the section's container must be a flex column). A one-slider tool
+ * (`SINGLE_SLIDER_TOOLS`) is just its slider, which has the tool's name and star.
  */
 export default function AdjustmentTool({
   actions,
@@ -99,7 +100,8 @@ export default function AdjustmentTool({
   useLayoutEffect(() => (isShown ? registerTool?.(id, order) : undefined), [isShown, registerTool, id, order]);
   if (!isShown) return null;
   const favorite = favoriteKey('tool', id);
-  const showsTitle = !isUntitled && (!isSectionNamesake || isInFavorites);
+  const isSingleSlider = id in SINGLE_SLIDER_TOOLS;
+  const showsTitle = !isUntitled && !isSingleSlider && (!isSectionNamesake || isInFavorites);
   const blockProps = {
     className: clsx(
       'p-2 compact:p-1.5 bg-bg-tertiary rounded-md transition-opacity duration-300',
@@ -109,8 +111,10 @@ export default function AdjustmentTool({
       firstTool !== undefined && firstTool !== id && 'divider-above',
     ),
     style: { order },
-    [FAVORITE_DATA_ATTRIBUTE]: favorite,
+    [FAVORITE_DATA_ATTRIBUTE]: isSingleSlider ? undefined : favorite,
   };
+
+  if (isSingleSlider) return <div {...blockProps}>{children}</div>;
 
   if (isUntitled) {
     return (

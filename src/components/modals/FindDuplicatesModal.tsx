@@ -85,13 +85,17 @@ function LikelySection({ isAdvancedOpen, likely, onChange, onToggleAdvanced }: L
 
   return (
     <section className="flex flex-col gap-2">
-      <Text variant={TextVariants.heading}>{t('library.duplicates.likely.title')}</Text>
-      <Switch
-        checked={likely.isOn}
-        label={t('library.duplicates.likely.switch')}
-        onChange={(isOn) => onChange({ ...likely, isOn })}
-        tooltip={t('library.duplicates.likely.switchTooltip')}
-      />
+      <div className="flex items-center justify-between gap-2">
+        <Text variant={TextVariants.heading}>{t('library.duplicates.likely.title')}</Text>
+        <Switch
+          checked={likely.isOn}
+          className="relative shrink-0"
+          hideLabel
+          label={t('library.duplicates.likely.switch')}
+          onChange={(isOn) => onChange({ ...likely, isOn })}
+          tooltip={t('library.duplicates.likely.switchTooltip')}
+        />
+      </div>
       <Text variant={TextVariants.small}>{t('library.duplicates.likely.description')}</Text>
       {likely.isOn && !hasLikelyAnchor(likely) && (
         <Text variant={TextVariants.small} color={TextColors.error}>

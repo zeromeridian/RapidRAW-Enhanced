@@ -173,7 +173,7 @@ Contrast and all four curves).
 | **Tone** | Contrast | −100 to +100 | An S-curve around middle grey. |
 | | Curve (RGB, R, G, B) | points 0–255 | Click to add a point, drag to move it, double-click to remove it. The two end points stay at the left and right edges and move only up and down (their cursor shows it): a LUT is used on many photos, so it should not cut off their shadows or highlights. To cut them on purpose, add a point near the end and pull it down or up. Right-click the curve to reset the shown channel, or all four once another one is changed; a right-click never adds or moves a point. On R, G and B the graph is tinted as in Develop: the channel's colour above the diagonal, its opposite (cyan, magenta, yellow) below. The curve never overshoots between points. A dot marks each changed channel. |
 | **Color Bands** | eight bands: Red, Orange, Yellow, Green, Aqua, Blue, Purple, Magenta | Hue, Saturation, Lightness −100 to +100 | Change the colours of one band. Neighbouring bands share the hues between them, so there are no seams. A dot marks a changed band. Lightness leaves greys alone. The sliders show the band's colours, as Develop's Color Mixer does: Hue from the colour it turns towards on the left to the one on the right. |
-| **Saturation** | Saturation | −100 to +100 | All colours stronger or weaker. |
+| (no heading) | Saturation | −100 to +100 | All colours stronger or weaker. Click its name to reset it. |
 | **Calibration** (folded) | Red, Green, Blue swatch, then Hue and Saturation of the chosen primary | −100 to +100 | Turns and strengthens the primaries, as in a camera calibration; white stays white. Pick the primary with its swatch, as in Develop's Color Calibration; the sliders show its colours (Hue + turns red towards green, green towards blue, blue towards red). Marked "edited" when changed. |
 
 The controls apply in this order: Calibration, Contrast, Curve, Color
@@ -201,7 +201,7 @@ resets from its right-click menu.
 | | Lift R / G / B | −0.5 to +0.5 (0): moves the blacks most, white not at all |
 | | Gamma R / G / B | 0.2–5 (1): above 1 brightens the midtones |
 | | Wheel gain R / G / B | 0–2 (1): shows most in the highlights |
-| **Color** | Saturation | −100 to +100 (0) |
+| (no heading) | Saturation | −100 to +100 (0) |
 | **Split tone** | Shadow hue / Highlight hue | 0–360° (220 / 40) |
 | | Shadow amount / Highlight amount | 0–100 (0) |
 | | Balance | −100 to +100 (0): where shadows end and highlights begin |

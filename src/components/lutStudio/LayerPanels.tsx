@@ -81,6 +81,8 @@ function useParams({ layer, defaults }: PanelProps) {
   return { num, set, slider, isChanged, reset, resetOf };
 }
 
+const SECTION_CLASS = 'flex flex-col gap-1.5 pt-3 mt-3 border-t border-surface';
+
 interface SectionProps {
   title: string;
   aside?: string;
@@ -110,7 +112,7 @@ function SectionReset({ title, onReset }: { title: string; onReset(): void }) {
 /** A section of a LUT Studio panel; its title is a TIR section heading, as Export's sections. */
 export function Section({ title, aside, onReset, children }: SectionProps) {
   return (
-    <section className="flex flex-col gap-1.5 pt-3 mt-3 border-t border-surface">
+    <section className={SECTION_CLASS}>
       <div className="flex items-center justify-between gap-2 min-h-5">
         <Text variant={TextVariants.heading} className={HEADING_CLASS}>
           {title}
@@ -129,7 +131,7 @@ function Collapsible({ title, aside, onReset, children }: SectionProps) {
   const [isOpen, setIsOpen] = useState(false);
   const Chevron = isOpen ? ChevronDown : ChevronRight;
   return (
-    <section className="flex flex-col gap-1.5 pt-3 mt-3 border-t border-surface">
+    <section className={SECTION_CLASS}>
       <div
         role="button"
         tabIndex={0}
@@ -307,9 +309,8 @@ export function GradePanel(props: PanelProps) {
         })}
       </Section>
 
-      <Section title={t('lutStudio.grade.saturation')} onReset={resetOf([['saturation']])}>
-        {slider(t('lutStudio.grade.saturation'), ['saturation'], -100, 100)}
-      </Section>
+      {/* One slider: its label names the section, and clicking the label resets it. */}
+      <section className={SECTION_CLASS}>{slider(t('lutStudio.grade.saturation'), ['saturation'], -100, 100)}</section>
 
       <Collapsible
         title={t('lutStudio.grade.calibration')}
@@ -384,9 +385,7 @@ export function RecipePanel(props: PanelProps) {
       {triple(t('lutStudio.recipe.lift'), 'lift', -0.5, 0.5, 0.005)}
       {triple(t('lutStudio.recipe.gamma'), 'gamma', 0.2, 5, 0.01)}
       {triple(t('lutStudio.recipe.wheelGain'), 'wheelGain', 0, 2, 0.01)}
-      <Section title={t('lutStudio.recipe.color')} onReset={resetOf([['saturation']])}>
-        {slider(t('lutStudio.grade.saturation'), ['saturation'], -100, 100)}
-      </Section>
+      <section className={SECTION_CLASS}>{slider(t('lutStudio.grade.saturation'), ['saturation'], -100, 100)}</section>
       <Section title={t('lutStudio.recipe.splitTone')} onReset={resetOf([['splitTone']])}>
         {slider(t('lutStudio.recipe.shadowHue'), ['splitTone', 'shadowHue'], 0, 360, { suffix: '°' })}
         {slider(t('lutStudio.recipe.shadowAmount'), ['splitTone', 'shadowStrength'], 0, 100)}

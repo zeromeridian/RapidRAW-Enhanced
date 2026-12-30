@@ -5,6 +5,29 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.53.4-dev-gui-labels — 2026-12-29
+
+### Develop
+
+- Names that appeared twice now appear once, so the panels are shorter.
+  Relight, Fog, Lens Blur, AI Denoise and AI Super Resolution have their
+  switch in the heading. Light Flares, Gaussian Blur and Hue are a single
+  slider with the tool's name, and one Favorites star.
+- Favorites saved for these tools are kept.
+- The Crop and AI buttons show a red dot while they change the photo, as
+  Masks does: Crop for a crop, rotation, turn or flip, AI for an edit that
+  is switched on and has a result.
+- Lens Profile no longer repeats Auto and Manual as headings, and
+  Distortion in Manual Transform is one slider.
+
+### Other panels
+
+- Export: Watermark has its switch in the heading, and File Naming no
+  longer repeats its name above the field. Import does the same.
+- LUT Studio: Saturation is one slider without a heading of its own.
+- Repeated names are also gone from Tagging, Copy & Paste Settings and
+  Find Duplicates.
+
 ## 2.53.3-dev-smart-brush — 2026-12-29
 
 ### Masks

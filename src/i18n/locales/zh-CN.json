@@ -1779,7 +1779,6 @@
       "placeholder": "输入新的组名称..."
     },
     "transform": {
-      "amount": "数量",
       "apply": "应用",
       "aspect": "纵横比",
       "cancel": "取消",

@@ -239,19 +239,17 @@ export const ADJUSTMENT_CONTROLS: Array<AdjustmentControl> = [
   },
   {
     id: CreativeAdjustment.FlareAmount,
-    label: 'adjustments.effects.amount',
+    label: 'adjustments.effects.lightFlares',
     parent: 'lightFlares',
     min: 0,
     max: 100,
     step: 1,
-    qualify: true,
   },
   {
     id: Effect.GaussianBlurAmount,
-    label: 'adjustments.effects.amount',
+    label: 'adjustments.effects.gaussianBlur',
     parent: 'gaussianBlur',
     ...positive,
-    qualify: true,
   },
   {
     id: Effect.MotionBlurAmount,
@@ -326,6 +324,16 @@ export const ADJUSTMENT_CONTROLS_BY_ID: Record<string, AdjustmentControl> = Obje
   ADJUSTMENT_CONTROLS.map((control) => [control.id, control]),
 );
 
+/**
+ * The tools that are one slider, and that slider. The slider carries the tool's name, so the block
+ * has no heading, and the slider is the Favorite (older settings may have saved the tool).
+ */
+export const SINGLE_SLIDER_TOOLS: Readonly<Record<string, string>> = {
+  hue: ColorAdjustment.Hue,
+  lightFlares: CreativeAdjustment.FlareAmount,
+  gaussianBlur: Effect.GaussianBlurAmount,
+};
+
 const SPEED_EDIT_IDS = new Set<string>(SPEED_EDIT_ADJUSTMENTS.map((adjustment) => adjustment.id));
 
 /** Speed Edit can drive the slider when it is one of the sliders Settings offers. */
@@ -364,16 +372,28 @@ export const parseFavorite = (key: string): Favorite | null => {
   return section ? { key, kind: kind as FavoriteKind, id, section } : null;
 };
 
+/** The Favorites that are a one-slider tool, and the slider they stand for. */
+const SLIDER_OF_TOOL_FAVORITE: Record<string, string> = Object.fromEntries(
+  Object.entries(SINGLE_SLIDER_TOOLS).map(([tool, control]) => [
+    favoriteKey('tool', tool),
+    favoriteKey('control', control),
+  ]),
+);
+
+/** The saved Favorites' keys in their order, without repeats; a one-slider tool is its slider. */
+export const getFavoriteKeys = (layout?: AdjustmentLayout): Array<string> => [
+  ...new Set((layout?.favorites ?? []).map((key) => SLIDER_OF_TOOL_FAVORITE[key] ?? key)),
+];
+
 /** The saved Favorites in their order; unknown and repeated ids are dropped. */
 export const getFavorites = (layout?: AdjustmentLayout): Array<Favorite> =>
-  (layout?.favorites ?? [])
-    .filter((key, index, keys) => keys.indexOf(key) === index)
+  getFavoriteKeys(layout)
     .map(parseFavorite)
     .filter((favorite): favorite is Favorite => favorite !== null);
 
 /** Adds a Favorite at the end of the Favorites panel, or removes it. */
 export const withFavoriteToggled = (settings: AppSettings, key: string): AppSettings => {
-  const favorites = settings.adjustmentLayout?.favorites ?? [];
+  const favorites = getFavoriteKeys(settings.adjustmentLayout);
   return withAdjustmentLayout(settings, {
     favorites: favorites.includes(key) ? favorites.filter((favorite) => favorite !== key) : [...favorites, key],
   });

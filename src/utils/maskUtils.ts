@@ -116,6 +116,10 @@ export const hasPaintedSubMasks = (masks: MaskContainer[] | undefined): boolean 
 export const hasActiveMasks = (masks: MaskContainer[] | undefined): boolean =>
   !!masks?.some((container) => container.visible && container.subMasks?.some((subMask) => subMask.visible));
 
+/** Whether any AI edit (erase, clone, heal, generated) is on and has pixels to put on the photo, as the renderer decides. */
+export const hasActiveAiPatches = (patches: AiPatch[] | undefined): boolean =>
+  !!patches?.some((patch) => patch.visible && !!patch.patchData?.color);
+
 const withoutAiBitmap = (subMask: SubMask): SubMask => {
   if (!AI_SUB_MASK_TYPES.has(subMask.type) || !hasBitmap(subMask)) return subMask;
   const parameters = { ...subMask.parameters };

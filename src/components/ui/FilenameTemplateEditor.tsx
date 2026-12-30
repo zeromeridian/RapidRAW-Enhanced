@@ -19,6 +19,8 @@ import {
 } from '../../utils/filenameTemplates';
 
 interface FilenameTemplateEditorProps {
+  /** Keeps the label for screen readers only, where the section's heading already names the field. */
+  hideLabel?: boolean;
   label: string;
   template: string;
   onTemplateChange(template: string): void;
@@ -45,6 +47,7 @@ interface FilenameTemplateEditorProps {
  * Custom Text field for each of `{text}`, `{text2}`, `{text3}` the template uses.
  */
 export default function FilenameTemplateEditor({
+  hideLabel = false,
   label,
   template,
   onTemplateChange,
@@ -117,10 +120,13 @@ export default function FilenameTemplateEditor({
       />
 
       <div>
-        <Text variant={TextVariants.heading} className="block mb-2">
-          {label}
-        </Text>
+        {!hideLabel && (
+          <Text variant={TextVariants.heading} className="block mb-2">
+            {label}
+          </Text>
+        )}
         <input
+          aria-label={label}
           autoFocus={autoFocus}
           className={clsx(fieldClass, 'font-mono')}
           disabled={disabled}

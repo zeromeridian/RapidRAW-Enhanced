@@ -671,6 +671,7 @@ export default function ImportSettingsModal({
                 <FilenameTemplateEditor
                   customTexts={shownTexts}
                   errors={preview?.errors}
+                  hideLabel
                   label={t('modals.renameFile.fileNamingTemplate')}
                   onCustomTextsChange={setCustomTexts}
                   onSelectedTemplateChange={setTemplateId}

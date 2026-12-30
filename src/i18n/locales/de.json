@@ -1781,7 +1781,6 @@
       "placeholder": "Neuen Gruppennamen eingeben..."
     },
     "transform": {
-      "amount": "Betrag",
       "apply": "Anwenden",
       "aspect": "Seitenverhältnis",
       "cancel": "Abbrechen",

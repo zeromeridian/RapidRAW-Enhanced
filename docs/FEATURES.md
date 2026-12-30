@@ -822,7 +822,9 @@ details are in `RELEASE_NOTES.MD`.
   blocks, or single sliders (a star appears on hover beside the title or
   label; the right-click menu offers the same) and arrange them by drag.
   They edit the photo's own values, with the same history, XMP and Speed
-  Edit. For the photo only; masks keep their full panels.
+  Edit. For the photo only; masks keep their full panels. A tool that is
+  one slider (Hue, Light Flares, Gaussian Blur) has no heading: the
+  slider carries the tool's name and its one star.
 - **Orbit Blend Pad** tab in the Develop tool bar: up to 8 tools sit on
   a circle (new pads start with Exposure, Whites, Blacks), each
   with a target; dragging one puck adds their values on top of the
@@ -1233,9 +1235,10 @@ details are in `RELEASE_NOTES.MD`.
   blend their colours by amount. The three colour sliders can be Speed
   Edit sliders.
 - The Masks button in Develop's tool bar carries a small red dot while
-  the photo has a mask that is on with a part shown. The Orbit Blend Pad
-  and Zone Editor buttons carry the same dot while their tool changes
-  the photo.
+  the photo has a mask that is on with a part shown. The Crop, AI, Orbit
+  Blend Pad and Zone Editor buttons carry the same dot while their tool
+  changes the photo (Crop: a crop, rotation, turn or flip; AI: an edit
+  that is on and has a result).
 - Mask overlays can be hidden without disabling the selected mask through a
   dedicated Masking-panel control or configurable `O` shortcut. The
   overlay stays visible and follows the drag while range bars, Tolerance,

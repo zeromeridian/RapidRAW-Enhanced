@@ -1819,7 +1819,6 @@
       "placeholder": "Inserisci nuovo nome gruppo..."
     },
     "transform": {
-      "amount": "Quantità",
       "apply": "Applica",
       "aspect": "Proporzioni",
       "cancel": "Annulla",

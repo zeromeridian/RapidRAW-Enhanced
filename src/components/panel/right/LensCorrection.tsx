@@ -397,60 +397,52 @@ export default function LensCorrection({
         )}
 
         {params.lensCorrectionMode === 'auto' ? (
-          <div>
-            <Text variant={TextVariants.heading} className="mb-2">
-              {t('modals.lensCorrection.autoDetectStatus')}
-            </Text>
-            <div
-              className={clsx(
-                'w-full flex items-center justify-center gap-2 px-3 py-3 text-sm font-semibold rounded-md border',
-                detectedLens === null
-                  ? 'bg-red-500/10 text-red-400 border-red-500/20'
-                  : detectedLens
-                    ? 'bg-green-500/10 text-green-400 border-green-500/20'
-                    : 'bg-surface text-text-secondary border-surface',
-              )}
-            >
-              {detectedLens === undefined ? (
-                <>
-                  <Loader size={16} className="animate-spin" /> {t('modals.lensCorrection.detectingExif')}
-                </>
-              ) : detectedLens === null ? (
-                t('modals.lensCorrection.lensProfileNotFound')
-              ) : (
-                <>
-                  <Check size={16} /> {detectedLens.maker} - {detectedLens.model}
-                </>
-              )}
-            </div>
+          <div
+            role="status"
+            aria-label={t('modals.lensCorrection.autoDetectStatus')}
+            className={clsx(
+              'w-full flex items-center justify-center gap-2 px-3 py-3 text-sm font-semibold rounded-md border',
+              detectedLens === null
+                ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                : detectedLens
+                  ? 'bg-green-500/10 text-green-400 border-green-500/20'
+                  : 'bg-surface text-text-secondary border-surface',
+            )}
+          >
+            {detectedLens === undefined ? (
+              <>
+                <Loader size={16} className="animate-spin" /> {t('modals.lensCorrection.detectingExif')}
+              </>
+            ) : detectedLens === null ? (
+              t('modals.lensCorrection.lensProfileNotFound')
+            ) : (
+              <>
+                <Check size={16} /> {detectedLens.maker} - {detectedLens.model}
+              </>
+            )}
           </div>
         ) : (
-          <div>
-            <Text variant={TextVariants.heading} className="mb-2">
-              {t('modals.lensCorrection.manualSelection')}
-            </Text>
-            <div className="space-y-4">
+          <div role="group" aria-label={t('modals.lensCorrection.manualSelection')} className="space-y-4">
+            <Dropdown
+              options={myLensOptions}
+              value=""
+              onChange={handleMyLensSelect}
+              placeholder={t('modals.lensCorrection.chooseSavedLens')}
+            />
+            <Dropdown
+              options={makerOptions}
+              value={params.lensMaker}
+              onChange={handleMakerChange}
+              placeholder={t('modals.lensCorrection.selectManufacturer')}
+            />
+            {params.lensMaker && (
               <Dropdown
-                options={myLensOptions}
-                value=""
-                onChange={handleMyLensSelect}
-                placeholder={t('modals.lensCorrection.chooseSavedLens')}
+                options={lensOptions}
+                value={params.lensModel}
+                onChange={handleModelChange}
+                placeholder={t('modals.lensCorrection.selectLensModel')}
               />
-              <Dropdown
-                options={makerOptions}
-                value={params.lensMaker}
-                onChange={handleMakerChange}
-                placeholder={t('modals.lensCorrection.selectManufacturer')}
-              />
-              {params.lensMaker && (
-                <Dropdown
-                  options={lensOptions}
-                  value={params.lensModel}
-                  onChange={handleModelChange}
-                  placeholder={t('modals.lensCorrection.selectLensModel')}
-                />
-              )}
-            </div>
+            )}
           </div>
         )}
 

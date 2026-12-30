@@ -140,9 +140,6 @@ export default function TaggingPanel({ onClose }: TaggingPanelProps) {
             </Text>
 
             <div>
-              <Text variant={TextVariants.heading} className="mb-3 compact:mb-1.5 compact:text-sm">
-                {t('editor.tagging.addTag')}
-              </Text>
               <div
                 className={clsx(
                   'flex items-center bg-bg-primary border rounded-md px-3 py-2 transition-colors',
@@ -150,6 +147,7 @@ export default function TaggingPanel({ onClose }: TaggingPanelProps) {
                 )}
               >
                 <input
+                  aria-label={t('editor.tagging.addTag')}
                   type="text"
                   value={tagInput}
                   onChange={(event) => setTagInput(event.target.value)}
