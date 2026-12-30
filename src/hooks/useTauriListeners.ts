@@ -4,7 +4,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { invoke } from '@tauri-apps/api/core';
 import { AlbumPublished, AlbumUploadProgress, ImportReport, Status } from '../components/ui/ExportImportProperties';
 import { Invokes, LibraryViewMode } from '../components/ui/AppProperties';
-import type { ImageEditState, ImageFile, Progress, XmpStackMetadata } from '../components/ui/AppProperties';
+import type { ImageEditState, ImageFile, XmpStackMetadata } from '../components/ui/AppProperties';
 import { useProcessStore } from '../store/useProcessStore';
 import { useEditorStore } from '../store/useEditorStore';
 import { useUIStore } from '../store/useUIStore';
@@ -14,7 +14,8 @@ import { usePublishStore } from '../store/usePublishStore';
 import { toast } from 'react-toastify';
 import { refreshPreviousImport } from '../utils/albums';
 import { autoStackCreatedImages } from '../utils/autoStacking';
-import { BackgroundAiProgress, finishBackgroundAiProgress, showBackgroundAiProgress } from '../utils/backgroundAiToast';
+import type { BackgroundAiProgress } from '../utils/backgroundActivity';
+import { finishBackgroundAiProgress, showBackgroundAiProgress } from '../utils/backgroundAiToast';
 import { mergeXmpImageStacks } from '../utils/imageStacks';
 import { globalImageCache } from '../utils/ImageLRUCache';
 import { isCollectionView, isPathWithin, isPhotoDirectlyIn, openFoldersOf } from '../utils/libraryViews';
@@ -278,9 +279,6 @@ export function useTauriListeners({
             .getState()
             .setProcess({ thumbnailProgress: { current: event.payload.current, total: event.payload.total } });
       }),
-      listen<Progress>('folder-thumbnail-progress', (event) => {
-        if (isEffectActive) useProcessStore.getState().setProcess({ folderThumbnailProgress: event.payload });
-      }),
       listen('thumbnail-generation-complete', () => {
         if (isEffectActive) useProcessStore.getState().setProcess({ thumbnailProgress: { current: 0, total: 0 } });
       }),
@@ -360,50 +358,11 @@ export function useTauriListeners({
           toastId: `noise-reduction-failed-${event.payload.path}`,
         });
       }),
-      listen('indexing-started', (event: any) => {
-        if (isEffectActive)
-          useProcessStore.getState().setProcess({
-            isIndexing: true,
-            indexingFolderPath: event.payload?.folderPath ?? null,
-            indexingJobId: event.payload?.jobId ?? null,
-            indexingProgress: { current: 0, total: 0 },
-          });
-      }),
-      listen('indexing-progress', (event: any) => {
-        const process = useProcessStore.getState();
-        if (isEffectActive && (event.payload?.jobId == null || event.payload.jobId === process.indexingJobId)) {
-          process.setProcess({ indexingProgress: event.payload });
+      // AI tagging ended or was cancelled in this folder and wrote new tags.
+      listen<string>('indexing-finished', (event) => {
+        if (isEffectActive && useLibraryStore.getState().currentFolderPath === event.payload) {
+          refs.current.refreshImageList();
         }
-      }),
-      listen('indexing-finished', (event: any) => {
-        if (isEffectActive) {
-          const process = useProcessStore.getState();
-          if (event.payload?.jobId != null && event.payload.jobId !== process.indexingJobId) return;
-          const indexedPath = event.payload?.folderPath ?? process.indexingFolderPath;
-          process.setProcess({
-            isIndexing: false,
-            indexingFolderPath: null,
-            indexingJobId: null,
-            indexingProgress: { current: 0, total: 0 },
-          });
-          // Reload only when indexing wrote new tags; a no-op run (AI tagging off) would list the folder twice.
-          const currentPath = useLibraryStore.getState().currentFolderPath;
-          if (event.payload?.changedCount > 0 && currentPath && (!indexedPath || currentPath === indexedPath)) {
-            refs.current.refreshImageList();
-          }
-        }
-      }),
-      listen('indexing-error', (event: any) => {
-        if (!isEffectActive) return;
-        const process = useProcessStore.getState();
-        if (event.payload?.jobId != null && event.payload.jobId !== process.indexingJobId) return;
-        process.setProcess({
-          isIndexing: false,
-          indexingFolderPath: null,
-          indexingJobId: null,
-          indexingProgress: { current: 0, total: 0 },
-        });
-        console.error('Background indexing failed:', event.payload?.error ?? event.payload);
       }),
       listen('batch-export-progress', (event: any) => {
         if (isEffectActive) useProcessStore.getState().setExportState({ progress: event.payload });

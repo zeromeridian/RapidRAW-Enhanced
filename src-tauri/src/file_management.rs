@@ -9,8 +9,8 @@ use std::hash::{Hash, Hasher};
 use std::io::{Cursor, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use anyhow::Result;
@@ -33,6 +33,7 @@ use crate::PendingMetadata;
 use crate::android_integration::*;
 use crate::app_settings::*;
 use crate::app_state::{FolderFill, FolderJob, cancel_task, start_cancellable_task};
+use crate::background_activity::TaskKind;
 use crate::dehaze::DehazeVersion;
 use crate::exif_processing;
 use crate::formats::{is_raw_file, is_supported_image_file};
@@ -296,6 +297,9 @@ fn enqueue_metadata(
     if !pending.insert(sidecar_path.clone()) {
         return;
     }
+    state
+        .background_activity
+        .update(app_handle, |tasks| tasks.start(TaskKind::PhotoInfo, 1));
     drop(pending);
 
     manager.queue.lock().unwrap().push_back(PendingMetadata {
@@ -324,9 +328,15 @@ fn clear_pending_metadata(app_handle: &AppHandle) {
     // removing them would allow the same sidecar to be scheduled twice by a
     // rapid folder switch. Only queued items are safe to release.
     let mut pending = manager.pending.lock().unwrap();
-    for sidecar_path in cancelled_sidecars {
-        pending.remove(&sidecar_path);
+    for sidecar_path in &cancelled_sidecars {
+        pending.remove(sidecar_path);
     }
+    state.background_activity.update(app_handle, |tasks| {
+        tasks.drop_photos(TaskKind::PhotoInfo, cancelled_sidecars.len());
+        if pending.is_empty() {
+            tasks.finish(TaskKind::PhotoInfo);
+        }
+    });
 }
 
 // Not compute-heavy — these threads mostly block waiting on iCloud to
@@ -384,11 +394,17 @@ pub fn start_metadata_workers(app_handle: tauri::AppHandle) {
                     &metadata.xmp_stack,
                 );
 
-                manager_clone
-                    .pending
-                    .lock()
-                    .unwrap()
-                    .remove(&item.sidecar_path);
+                let mut pending = manager_clone.pending.lock().unwrap();
+                pending.remove(&item.sidecar_path);
+                app_clone
+                    .state::<AppState>()
+                    .background_activity
+                    .update(&app_clone, |tasks| {
+                        tasks.advance(TaskKind::PhotoInfo);
+                        if pending.is_empty() {
+                            tasks.finish(TaskKind::PhotoInfo);
+                        }
+                    });
             }
         });
     }
@@ -2709,6 +2725,30 @@ fn edit_refresh_pool() -> Option<&'static rayon::ThreadPool> {
     .as_ref()
 }
 
+/// Counts `count` photos whose thumbnails follow an edit written to many photos; each ends with
+/// `finish_edit_thumbnail`.
+fn start_edit_thumbnails(state: &AppState, app_handle: &AppHandle, count: usize) {
+    if count == 0 {
+        return;
+    }
+    let mut refreshes = state.thumbnail_manager.edit_refreshes.lock().unwrap();
+    refreshes.unfinished += count;
+    state.background_activity.update(app_handle, |tasks| {
+        tasks.start(TaskKind::EditThumbnails, count)
+    });
+}
+
+fn finish_edit_thumbnail(state: &AppState, app_handle: &AppHandle) {
+    let mut refreshes = state.thumbnail_manager.edit_refreshes.lock().unwrap();
+    refreshes.unfinished -= 1;
+    state.background_activity.update(app_handle, |tasks| {
+        tasks.advance(TaskKind::EditThumbnails);
+        if refreshes.unfinished == 0 {
+            tasks.finish(TaskKind::EditThumbnails);
+        }
+    });
+}
+
 /// Renders the thumbnails of `paths` again after their sidecars changed, in the
 /// background on `edit_refresh_pool`, newest request first. A path changed again before
 /// its turn is skipped without decoding, so only its latest request renders.
@@ -2723,8 +2763,13 @@ fn refresh_edited_thumbnails(app_handle: &AppHandle, paths: Vec<String>) {
         })
         .collect();
     let count = requests.len();
-    add_to_thumbnail_queue(&state, count, app_handle);
-    manager.edit_refresh_queue.lock().unwrap().extend(requests);
+    start_edit_thumbnails(&state, app_handle, count);
+    manager
+        .edit_refreshes
+        .lock()
+        .unwrap()
+        .queue
+        .extend(requests);
 
     for _ in 0..count {
         let app_handle = app_handle.clone();
@@ -2741,7 +2786,7 @@ fn render_next_edit_refresh(app_handle: &AppHandle) {
     let manager = &state.thumbnail_manager;
     // Before taking the photo, so that it is still the newest request.
     state.interactive_work.wait_for_background_turn();
-    let Some((path, generation)) = manager.edit_refresh_queue.lock().unwrap().pop() else {
+    let Some((path, generation)) = manager.edit_refreshes.lock().unwrap().queue.pop() else {
         return;
     };
 
@@ -2778,7 +2823,7 @@ fn render_next_edit_refresh(app_handle: &AppHandle) {
     }
 
     manager.finish_live_update(&path, generation);
-    increment_thumbnail_progress(&state, app_handle);
+    finish_edit_thumbnail(&state, app_handle);
 }
 
 /// An image's EXIF as the Library shows it: the copy cached in its sidecar, which needs no access
@@ -5391,10 +5436,8 @@ pub fn start_thumbnail_workers(app_handle: tauri::AppHandle) {
                             error
                         );
                     }
-                    finish_thumbnail_job(&state, &app_clone, &job);
-                } else if matches!(job, ThumbnailJob::Folder { .. }) {
-                    finish_thumbnail_job(&state, &app_clone, &job);
                 }
+                finish_thumbnail_job(&state, &app_clone, &job);
                 manager_clone
                     .processing_now
                     .lock()
@@ -5441,7 +5484,8 @@ enum ThumbnailJob {
 
 /// Blocks until this worker has a job: on-screen requests first, then the folder fill (while
 /// fewer than `folder_cap` workers render it), then, on worker 0 only, explicit refreshes. The
-/// last two wait for a background turn (`InteractiveWork`).
+/// last two wait for their turn among the background tasks (`background_activity`) and for a
+/// background turn (`InteractiveWork`).
 fn take_thumbnail_job(
     state: &AppState,
     worker_index: usize,
@@ -5458,7 +5502,12 @@ fn take_thumbnail_job(
         }
         let mut fill = manager.folder_fill.lock().unwrap();
         let folder_waiting = !fill.queue.is_empty();
-        if folder_waiting && fill.busy < folder_cap && state.interactive_work.take_background_turn()
+        if folder_waiting
+            && fill.busy < folder_cap
+            && state
+                .background_activity
+                .may_run(TaskKind::FolderThumbnails)
+            && state.interactive_work.take_background_turn()
         {
             let job = fill
                 .queue
@@ -5477,15 +5526,18 @@ fn take_thumbnail_job(
         // Only one worker services explicit refreshes, leaving the rest immediately
         // available to the active folder.
         let mut refreshes = manager.refresh_queue.lock().unwrap();
-        let refresh_waiting = worker_index == 0 && !refreshes.is_empty();
+        let refresh_waiting = worker_index == 0 && !refreshes.waiting.is_empty();
         if refresh_waiting
+            && state
+                .background_activity
+                .may_run(TaskKind::RefreshThumbnails)
             && state.interactive_work.take_background_turn()
-            && let Some(path) = refreshes.pop_back()
+            && let Some(path) = refreshes.waiting.pop_back()
         {
             return (path, ThumbnailJob::Refresh);
         }
         drop(refreshes);
-        // Background work waits for interactive work, or for the other workers already on it.
+        // Background work waits for its turn, or for the other workers already on it.
         queue = if folder_waiting || refresh_waiting {
             manager
                 .cvar
@@ -5500,41 +5552,61 @@ fn take_thumbnail_job(
 
 /// Counts a finished (or skipped) job toward its progress.
 fn finish_thumbnail_job(state: &AppState, app_handle: &AppHandle, job: &ThumbnailJob) {
-    let ThumbnailJob::Folder {
-        scan_generation, ..
-    } = job
-    else {
-        increment_thumbnail_progress(state, app_handle);
-        return;
-    };
-    let mut fill = state.thumbnail_manager.folder_fill.lock().unwrap();
-    fill.busy = fill.busy.saturating_sub(1);
-    // A job of an earlier list or folder no longer counts.
-    if fill.scan_generation == *scan_generation {
-        fill.completed += 1;
-        emit_folder_thumbnail_progress(&mut fill, app_handle);
+    match job {
+        ThumbnailJob::OnScreen(_) => increment_thumbnail_progress(state, app_handle),
+        ThumbnailJob::Refresh => {
+            let refreshes = state.thumbnail_manager.refresh_queue.lock().unwrap();
+            state.background_activity.update(app_handle, |tasks| {
+                tasks.advance(TaskKind::RefreshThumbnails);
+                // One worker renders the refreshes, so none is left once the queue is empty.
+                if refreshes.waiting.is_empty() {
+                    tasks.finish(TaskKind::RefreshThumbnails);
+                }
+            });
+        }
+        ThumbnailJob::Folder {
+            scan_generation, ..
+        } => {
+            let mut fill = state.thumbnail_manager.folder_fill.lock().unwrap();
+            fill.busy = fill.busy.saturating_sub(1);
+            // A job of an earlier list or folder no longer counts.
+            if fill.scan_generation == *scan_generation {
+                fill.completed += 1;
+                report_folder_fill(&mut fill, state, app_handle);
+            }
+        }
     }
 }
 
-/// Sends the folder fill's progress; once it is finished, resets it and sends 0 of 0, which
-/// hides the counter.
-fn emit_folder_thumbnail_progress(fill: &mut FolderFill, app_handle: &AppHandle) {
+/// Reports the folder fill's progress; once it is finished, resets it and ends the task.
+fn report_folder_fill(fill: &mut FolderFill, state: &AppState, app_handle: &AppHandle) {
     if fill.is_finished() {
         fill.completed = 0;
         fill.total = 0;
+        state
+            .background_activity
+            .update(app_handle, |tasks| tasks.finish(TaskKind::FolderThumbnails));
+    } else {
+        state.background_activity.update(app_handle, |tasks| {
+            tasks.set_progress(TaskKind::FolderThumbnails, fill.completed, fill.total)
+        });
     }
-    let _ = app_handle.emit(
-        "folder-thumbnail-progress",
-        serde_json::json!({ "current": fill.completed, "total": fill.total }),
-    );
 }
 
-/// Every this many queued photos the miss scan sends its progress (and once at its end).
-const FOLDER_SCAN_PROGRESS_STEP: usize = 64;
+/// Makes `context_id` the view whose thumbnails are made; the previous one's fill ends, also a
+/// cancelled one.
+fn activate_thumbnail_context(state: &AppState, app_handle: &AppHandle, context_id: String) {
+    if state.thumbnail_manager.activate_context(context_id) {
+        state
+            .background_activity
+            .update(app_handle, |tasks| tasks.clear(TaskKind::FolderThumbnails));
+    }
+}
 
 /// Queues the open folder's photos whose thumbnails are missing (or out of date) for the
 /// workers, in the order given, so they are made in the background (Plan item 159). A later
-/// call for the same folder replaces the list; an empty list stops the fill.
+/// call for the same folder replaces the list (and leaves a cancelled fill cancelled); an empty
+/// list stops the fill. The first call for a folder also takes up its cancelled refreshes.
 #[tauri::command]
 pub fn prepare_folder_thumbnails(
     context_id: String,
@@ -5543,64 +5615,170 @@ pub fn prepare_folder_thumbnails(
 ) -> Result<(), String> {
     let state = app_handle.state::<AppState>();
     let manager = &state.thumbnail_manager;
-    manager.activate_context(context_id);
+    activate_thumbnail_context(&state, &app_handle, context_id);
     let context_generation = manager.foreground_generation();
-
-    let scan_generation = {
-        let mut fill = manager.folder_fill.lock().unwrap();
-        fill.reset();
-        fill.scanning = !paths.is_empty();
-        emit_folder_thumbnail_progress(&mut fill, &app_handle);
-        fill.scan_generation
-    };
-    if paths.is_empty() {
-        return Ok(());
-    }
 
     let mut paths = paths;
     if manager.rotational_disk.load(Ordering::Relaxed) {
         paths.sort();
     }
+    let paths: Arc<[String]> = paths.into();
+    let is_newly_opened = {
+        let mut fill = manager.folder_fill.lock().unwrap();
+        let is_newly_opened = fill.context_generation != context_generation;
+        fill.context_generation = context_generation;
+        fill.paths = Arc::clone(&paths);
+        if paths.is_empty() {
+            fill.reset();
+            state
+                .background_activity
+                .update(&app_handle, |tasks| tasks.clear(TaskKind::FolderThumbnails));
+        }
+        is_newly_opened
+    };
+    if is_newly_opened {
+        let opened: HashSet<&String> = paths.iter().collect();
+        resume_refreshes(&state, &app_handle, |path| opened.contains(path));
+    }
+    start_folder_fill(&app_handle)
+}
+
+/// Looks for missing thumbnails among the open folder's photos and queues them, unless the fill
+/// is cancelled.
+fn start_folder_fill(app_handle: &AppHandle) -> Result<(), String> {
+    let state = app_handle.state::<AppState>();
+    let manager = &state.thumbnail_manager;
+    let (paths, context_generation, scan_generation) = {
+        let mut fill = manager.folder_fill.lock().unwrap();
+        if fill.is_cancelled || fill.paths.is_empty() {
+            return Ok(());
+        }
+        fill.stop();
+        fill.scanning = true;
+        report_folder_fill(&mut fill, &state, app_handle);
+        (
+            Arc::clone(&fill.paths),
+            fill.context_generation,
+            fill.scan_generation,
+        )
+    };
+
     let scan_handle = app_handle.clone();
     std::thread::Builder::new()
         .name("thumbnail-folder-scan".to_string())
         .spawn(move || {
             crate::image_preload::set_current_thread_background(true);
-            scan_folder_thumbnails(&scan_handle, paths, context_generation, scan_generation)
+            scan_folder_thumbnails(&scan_handle, &paths, context_generation, scan_generation)
         })
         .map(|_| ())
-        .map_err(|error| format!("Failed to start the folder thumbnail scan: {error}"))
+        .map_err(|error| {
+            finish_folder_scan(&state, app_handle, scan_generation);
+            format!("Failed to start the folder thumbnail scan: {error}")
+        })
+}
+
+/// Ends the miss scan `scan_generation`, unless another list or folder replaced it.
+fn finish_folder_scan(state: &AppState, app_handle: &AppHandle, scan_generation: usize) {
+    let mut fill = state.thumbnail_manager.folder_fill.lock().unwrap();
+    if fill.scan_generation == scan_generation {
+        fill.scanning = false;
+        report_folder_fill(&mut fill, state, app_handle);
+    }
+}
+
+/// Stops making the open folder's thumbnails after the ones being rendered.
+pub fn cancel_folder_fill(app_handle: &AppHandle) {
+    let state = app_handle.state::<AppState>();
+    let mut fill = state.thumbnail_manager.folder_fill.lock().unwrap();
+    if fill.queue.is_empty() && !fill.scanning {
+        return;
+    }
+    fill.stop();
+    fill.is_cancelled = true;
+    state
+        .background_activity
+        .update(app_handle, |tasks| tasks.cancel(TaskKind::FolderThumbnails));
+}
+
+/// Makes the thumbnails that a cancelled fill left out.
+pub fn restart_folder_fill(app_handle: &AppHandle) -> Result<(), String> {
+    let state = app_handle.state::<AppState>();
+    {
+        let mut fill = state.thumbnail_manager.folder_fill.lock().unwrap();
+        if !fill.is_cancelled {
+            return Ok(());
+        }
+        fill.is_cancelled = false;
+        state
+            .background_activity
+            .update(app_handle, |tasks| tasks.clear(TaskKind::FolderThumbnails));
+    }
+    start_folder_fill(app_handle)
+}
+
+/// Stops Refresh Folders after the thumbnail being rendered.
+pub fn cancel_refreshes(app_handle: &AppHandle) {
+    let state = app_handle.state::<AppState>();
+    let mut refreshes = state.thumbnail_manager.refresh_queue.lock().unwrap();
+    if refreshes.waiting.is_empty() {
+        return;
+    }
+    let waiting = std::mem::take(&mut refreshes.waiting);
+    refreshes.cancelled.extend(waiting);
+    state.background_activity.update(app_handle, |tasks| {
+        tasks.cancel(TaskKind::RefreshThumbnails)
+    });
+}
+
+/// Renders the thumbnails that a cancelled Refresh Folders left out.
+pub fn restart_refreshes(app_handle: &AppHandle) {
+    resume_refreshes(&app_handle.state::<AppState>(), app_handle, |_| true);
+}
+
+/// Queues the cancelled refreshes that are wanted again.
+fn resume_refreshes(state: &AppState, app_handle: &AppHandle, is_wanted: impl Fn(&String) -> bool) {
+    let manager = &state.thumbnail_manager;
+    // Queued under `queue`, so a worker checking for work cannot miss the notification.
+    let _queue = manager.queue.lock().unwrap();
+    let mut refreshes = manager.refresh_queue.lock().unwrap();
+    let count = refreshes.resume(is_wanted);
+    if count == 0 {
+        return;
+    }
+    state.background_activity.update(app_handle, |tasks| {
+        tasks.resume(TaskKind::RefreshThumbnails, count);
+        if refreshes.cancelled.is_empty() {
+            tasks.forget_cancelled(TaskKind::RefreshThumbnails);
+        }
+    });
+    drop(refreshes);
+    manager.cvar.notify_all();
 }
 
 /// Queues each photo whose thumbnail file is missing for the current settings and sidecar;
 /// stops when another list or folder replaces it.
 fn scan_folder_thumbnails(
     app_handle: &AppHandle,
-    paths: Vec<String>,
+    paths: &[String],
     context_generation: usize,
     scan_generation: usize,
 ) {
     let state = app_handle.state::<AppState>();
     let manager = &state.thumbnail_manager;
     let Ok(cache_dir) = resolve_thumbnail_cache_dir(app_handle) else {
-        let mut fill = manager.folder_fill.lock().unwrap();
-        if fill.scan_generation == scan_generation {
-            fill.scanning = false;
-            emit_folder_thumbnail_progress(&mut fill, app_handle);
-        }
+        finish_folder_scan(&state, app_handle, scan_generation);
         return;
     };
-    let mut queued = 0;
     for path in paths {
         if manager.folder_fill.lock().unwrap().scan_generation != scan_generation {
             return;
         }
         let settings = crate::app_settings::settings_snapshot(app_handle).unwrap_or_default();
         // A cloud placeholder makes no thumbnail until it is downloaded.
-        if is_cloud_placeholder(&parse_virtual_path(&path).0) {
+        if is_cloud_placeholder(&parse_virtual_path(path).0) {
             continue;
         }
-        let is_missing = thumbnail_cache_entry(&path, &cache_dir, &settings, app_handle)
+        let is_missing = thumbnail_cache_entry(path, &cache_dir, &settings, app_handle)
             .is_some_and(|entry| !entry.cache_path.exists());
         if !is_missing {
             continue;
@@ -5612,24 +5790,17 @@ fn scan_folder_thumbnails(
             return;
         }
         fill.queue.push_back(FolderJob {
-            path,
+            path: path.clone(),
             context_generation,
             scan_generation,
         });
         fill.total += 1;
-        queued += 1;
-        if queued % FOLDER_SCAN_PROGRESS_STEP == 0 {
-            emit_folder_thumbnail_progress(&mut fill, app_handle);
-        }
+        report_folder_fill(&mut fill, &state, app_handle);
         drop(fill);
         manager.cvar.notify_one();
     }
 
-    let mut fill = manager.folder_fill.lock().unwrap();
-    if fill.scan_generation == scan_generation {
-        fill.scanning = false;
-        emit_folder_thumbnail_progress(&mut fill, app_handle);
-    }
+    finish_folder_scan(&state, app_handle, scan_generation);
 }
 
 #[tauri::command]
@@ -5640,11 +5811,7 @@ pub fn update_thumbnail_queue(
 ) -> Result<(), String> {
     let state = app_handle.state::<crate::AppState>();
 
-    if state.thumbnail_manager.activate_context(context_id) {
-        // The previous folder's fill was dropped: hide its counter.
-        let mut fill = state.thumbnail_manager.folder_fill.lock().unwrap();
-        emit_folder_thumbnail_progress(&mut fill, &app_handle);
-    }
+    activate_thumbnail_context(&state, &app_handle, context_id);
 
     let mut queue = state.thumbnail_manager.queue.lock().unwrap();
 
@@ -5734,8 +5901,8 @@ pub async fn refresh_folder_thumbnails(
     let state = app_handle.state::<crate::AppState>();
     let foreground = state.thumbnail_manager.queue.lock().unwrap();
     let processing = state.thumbnail_manager.processing_now.lock().unwrap();
-    let mut refresh_queue = state.thumbnail_manager.refresh_queue.lock().unwrap();
-    let already_queued: HashSet<String> = refresh_queue.iter().cloned().collect();
+    let mut refreshes = state.thumbnail_manager.refresh_queue.lock().unwrap();
+    let already_queued: HashSet<String> = refreshes.waiting.iter().cloned().collect();
     let mut additions: Vec<String> = paths
         .into_iter()
         .filter(|path| {
@@ -5746,12 +5913,25 @@ pub async fn refresh_folder_thumbnails(
         .collect();
     additions.sort();
     let added = additions.len();
-    refresh_queue.extend(additions.into_iter().rev());
-    drop(refresh_queue);
+    if added > 0 {
+        // Photos of an earlier, cancelled refresh are queued by this one.
+        let requested: HashSet<&String> = additions.iter().collect();
+        let cancelled_count = refreshes.cancelled.len();
+        refreshes.cancelled.retain(|path| !requested.contains(path));
+        let resumed = cancelled_count - refreshes.cancelled.len();
+        refreshes.waiting.extend(additions.into_iter().rev());
+        state.background_activity.update(&app_handle, |tasks| {
+            tasks.resume(TaskKind::RefreshThumbnails, resumed);
+            if refreshes.cancelled.is_empty() {
+                tasks.forget_cancelled(TaskKind::RefreshThumbnails);
+            }
+            tasks.start(TaskKind::RefreshThumbnails, added - resumed);
+        });
+    }
+    drop(refreshes);
     drop(processing);
     drop(foreground);
 
-    add_to_thumbnail_queue(&state, added, &app_handle);
     state.thumbnail_manager.cvar.notify_all();
     Ok(added)
 }
@@ -7628,7 +7808,7 @@ fn edit_decoded_paths(
     edit: impl Fn(&DecodedForEdit, &mut ImageMetadata) -> bool + Send + Sync + 'static,
 ) -> Result<(), String> {
     let state = app_handle.state::<AppState>();
-    add_to_thumbnail_queue(&state, paths.len(), &app_handle);
+    start_edit_thumbnails(&state, &app_handle, paths.len());
 
     tauri::async_runtime::spawn_blocking(move || {
         let settings = load_settings(app_handle.clone()).unwrap_or_default();
@@ -7642,7 +7822,7 @@ fn edit_decoded_paths(
                     emit_thumbnail_cache_setup_error(&app_handle, path, &e);
                 }
                 for _ in 0..paths.len() {
-                    increment_thumbnail_progress(&state, &app_handle);
+                    finish_edit_thumbnail(&state, &app_handle);
                 }
                 return;
             }
@@ -7693,7 +7873,7 @@ fn edit_decoded_paths(
 
                 let loaded_image = match edited {
                     Ok(None) => {
-                        increment_thumbnail_progress(&state, &app_handle);
+                        finish_edit_thumbnail(&state, &app_handle);
                         return;
                     }
                     Ok(Some(image)) => Some(image),
@@ -7724,7 +7904,7 @@ fn edit_decoded_paths(
                     );
                 }
 
-                increment_thumbnail_progress(&state, &app_handle);
+                finish_edit_thumbnail(&state, &app_handle);
             })
         };
         match edit_refresh_pool() {

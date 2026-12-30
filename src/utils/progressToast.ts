@@ -37,11 +37,19 @@ export function showProgressToast(message: ReactNode, onClose?: () => void) {
   const id = toast.loading(message, { onClose });
   const finish = (render: string, type: TypeOptions, autoClose: number) =>
     // `progress: undefined` hands the bar back to `autoClose`.
-    toast.update(id, { autoClose, isLoading: false, progress: undefined, render, type });
+    toast.update(id, { autoClose, isLoading: false, onClick: undefined, progress: undefined, render, type });
   return {
-    /** A controlled bar closes the toast at 1, so it stops just short until `done`. */
-    update: (render: ReactNode, current: number, total: number) =>
-      toast.update(id, { progress: total > 0 ? Math.min(current / total, 0.99) : undefined, render }),
+    /**
+     * A controlled bar closes the toast at 1, so it stops just short until `done`. With `onClick` a click on the
+     * toast runs it and closes the toast (react-toastify reports clicks only on a toast that a click closes).
+     */
+    update: (render: ReactNode, current: number, total: number, onClick?: () => void) =>
+      toast.update(id, {
+        closeOnClick: !!onClick,
+        onClick,
+        progress: total > 0 ? Math.min(current / total, 0.99) : undefined,
+        render,
+      }),
     done: (render: string, type: TypeOptions = 'success') => finish(render, type, 5000),
     fail: (render: string) => finish(render, 'error', 8000),
     /** Closes the toast without a closing note, for background work that ends quietly. */

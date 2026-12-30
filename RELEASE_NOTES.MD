@@ -5,6 +5,22 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.54.0-dev-background-activity — 2026-12-30
+
+### Library
+
+- New Background Activity list: it shows folder thumbnails, Refresh
+  Folders, the keyword scan, AI tagging, photo info, thumbnails after
+  edits and background AI Denoise and Super Resolution, each with its
+  progress. Open it with the icon that appears in the top bar while
+  something runs, or by clicking the progress note at the bottom right.
+- Folder thumbnails, Refresh Folders, the keyword scan and AI tagging can
+  be cancelled and restarted. A cancelled task keeps what it finished; the
+  rest is done after Restart or when you open the folder again.
+- Background tasks take turns instead of all running at once: thumbnails
+  after edits, folder thumbnails, Refresh Folders, keyword scan, then AI
+  tagging. Thumbnails you are looking at always come first.
+
 ## 2.53.7-fix-background-priority — 2026-12-30
 
 ### Library

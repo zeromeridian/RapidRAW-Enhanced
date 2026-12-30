@@ -7,8 +7,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -20,6 +20,7 @@ use walkdir::WalkDir;
 
 use crate::AppSettings;
 use crate::app_state::AppState;
+use crate::background_activity::TaskKind;
 use crate::color_label_check::PhotoLabel;
 use crate::color_labels::AmbiguousLabel;
 use crate::embedded_xmp::can_embed_xmp;
@@ -69,8 +70,9 @@ const RULE_EXIF_KEYS: [&str; 18] = [
     "IptcJobId",
 ];
 
-static IS_SCANNING: AtomicBool = AtomicBool::new(false);
-static PENDING_SCOPES: Mutex<Vec<ScanScope>> = Mutex::new(Vec::new());
+static SCAN: Mutex<ScanQueue> = Mutex::new(ScanQueue::new());
+/// Bumped by every cancel; a scan that started before it stops after the photos it is at.
+static SCAN_GENERATION: AtomicUsize = AtomicUsize::new(0);
 static WRITTEN_SIDECARS: OnceLock<mpsc::Sender<PathBuf>> = OnceLock::new();
 
 /// What smart albums read of a photo, in the shape of the Library's `ImageFile`, and the name it
@@ -258,6 +260,64 @@ impl ScanScope {
     }
 }
 
+/// The parts of the library waiting for the scan thread, being scanned, and set aside by Cancel
+/// in the activity list.
+struct ScanQueue {
+    waiting: Vec<ScanScope>,
+    running: Vec<ScanScope>,
+    cancelled: Vec<ScanScope>,
+    /// The scan thread is there and takes what is waiting.
+    is_scanning: bool,
+}
+
+impl ScanQueue {
+    const fn new() -> Self {
+        Self {
+            waiting: Vec::new(),
+            running: Vec::new(),
+            cancelled: Vec::new(),
+            is_scanning: false,
+        }
+    }
+
+    /// Queues `scopes`; those cancelled earlier start again with it.
+    fn add(&mut self, scopes: Vec<ScanScope>) {
+        self.cancelled.retain(|scope| !scopes.contains(scope));
+        for scope in scopes {
+            if !self.waiting.contains(&scope) {
+                self.waiting.push(scope);
+            }
+        }
+    }
+
+    /// Sets everything waiting and running aside; returns whether there was anything.
+    fn cancel(&mut self) -> bool {
+        let stopped: Vec<ScanScope> = self
+            .running
+            .drain(..)
+            .chain(self.waiting.drain(..))
+            .collect();
+        let is_stopped = !stopped.is_empty();
+        for scope in stopped {
+            if !self.cancelled.contains(&scope) {
+                self.cancelled.push(scope);
+            }
+        }
+        is_stopped
+    }
+
+    /// What the scan thread does next: everything waiting; none ends the thread.
+    fn take_next(&mut self) -> Vec<ScanScope> {
+        self.running = std::mem::take(&mut self.waiting);
+        self.is_scanning = !self.running.is_empty();
+        self.running.clone()
+    }
+}
+
+fn is_scanning() -> bool {
+    SCAN.lock().unwrap().is_scanning
+}
+
 /// Every image and virtual copy in `root` (and below it when `recursive`), with its sidecar.
 fn library_entries(root: &Path, recursive: bool) -> Vec<(PathBuf, Option<String>)> {
     let mut images = Vec::new();
@@ -302,8 +362,17 @@ fn removed_keys(
 
 /// Brings the index up to date with `scopes`: reads the sidecars whose stamp changed, saving
 /// as it goes so a quit keeps what was read, then removes the entries of images that are gone.
-/// Pauses between two images while the user's own work runs (`InteractiveWork`).
-fn scan_scopes(app_handle: &AppHandle, scopes: &[ScanScope]) -> Result<(), String> {
+/// Waits before each image for its turn (`wait_for_task_turn`). Once `is_current` is false it
+/// stops, keeping what it read.
+fn scan_scopes(
+    app_handle: &AppHandle,
+    scopes: &[ScanScope],
+    is_current: impl Fn() -> bool + Sync,
+) -> Result<(), String> {
+    let state = app_handle.state::<AppState>();
+    if !state.wait_for_task_turn(TaskKind::KeywordScan, &is_current) {
+        return Ok(());
+    }
     let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
     let enable_xmp_sync = is_xmp_sync_enabled(&settings);
     let stored = library_catalog::load_keyword_index_stamps(app_handle)?;
@@ -323,39 +392,54 @@ fn scan_scopes(app_handle: &AppHandle, scopes: &[ScanScope]) -> Result<(), Strin
         .start_handler(|_| set_current_thread_background(true))
         .build()
         .map_err(|error| error.to_string())?;
-    let interactive_work = Arc::clone(&app_handle.state::<AppState>().interactive_work);
+    // `None` when the index is up to date with the image.
+    let read_changed = |source_path: &Path, copy_id: Option<&str>| {
+        let key = source_key(source_path, copy_id);
+        let (_, sidecar_path) = parse_virtual_path(&key);
+        // Reading a cloud placeholder would download it; keep what the index has.
+        if is_cloud_placeholder(&sidecar_path)
+            || (enable_xmp_sync
+                && resolve_xmp_path(source_path).is_some_and(|xmp| is_cloud_placeholder(&xmp)))
+        {
+            return None;
+        }
+        let stamp = index_stamp(source_path, &sidecar_path, &settings);
+        (stored.get(&key) != Some(&stamp)).then(|| {
+            read_entry(
+                source_path,
+                &sidecar_path,
+                key,
+                copy_id.is_some(),
+                &settings,
+                stamp,
+            )
+        })
+    };
+    let activity = &state.background_activity;
+    activity.update(app_handle, |tasks| {
+        if is_current() {
+            tasks.set_progress(TaskKind::KeywordScan, 0, entries.len());
+        }
+    });
     for batch in entries.chunks(WRITE_BATCH_SIZE) {
         let changed: Vec<KeywordIndexEntry> = scan_pool.install(|| {
             batch
                 .par_iter()
                 .filter_map(|(source_path, copy_id)| {
-                    interactive_work.wait_for_background_turn();
-                    let key = source_key(source_path, copy_id.as_deref());
-                    let (_, sidecar_path) = parse_virtual_path(&key);
-                    // Reading a cloud placeholder would download it; keep what the index has.
-                    if is_cloud_placeholder(&sidecar_path)
-                        || (enable_xmp_sync
-                            && resolve_xmp_path(source_path)
-                                .is_some_and(|xmp| is_cloud_placeholder(&xmp)))
-                    {
+                    if !state.wait_for_task_turn(TaskKind::KeywordScan, &is_current) {
                         return None;
                     }
-                    let stamp = index_stamp(source_path, &sidecar_path, &settings);
-                    (stored.get(&key) != Some(&stamp)).then(|| {
-                        read_entry(
-                            source_path,
-                            &sidecar_path,
-                            key,
-                            copy_id.is_some(),
-                            &settings,
-                            stamp,
-                        )
-                    })
+                    let entry = read_changed(source_path, copy_id.as_deref());
+                    activity.update(app_handle, |tasks| tasks.advance(TaskKind::KeywordScan));
+                    entry
                 })
                 .collect()
         });
         if !changed.is_empty() {
             library_catalog::write_keyword_index(app_handle, &changed, &[])?;
+        }
+        if !is_current() {
+            return Ok(());
         }
     }
 
@@ -382,38 +466,67 @@ fn request_scan(app_handle: &AppHandle, scopes: Vec<ScanScope>) {
         return;
     }
     {
-        let mut pending = PENDING_SCOPES.lock().unwrap();
-        for scope in scopes {
-            if !pending.contains(&scope) {
-                pending.push(scope);
-            }
+        let mut scan = SCAN.lock().unwrap();
+        scan.add(scopes);
+        app_handle
+            .state::<AppState>()
+            .background_activity
+            .update(app_handle, |tasks| {
+                if scan.cancelled.is_empty() {
+                    tasks.forget_cancelled(TaskKind::KeywordScan);
+                }
+                tasks.start(TaskKind::KeywordScan, 0);
+            });
+        if std::mem::replace(&mut scan.is_scanning, true) {
+            return;
         }
-    }
-    if IS_SCANNING.swap(true, Ordering::SeqCst) {
-        return;
     }
     let _ = app_handle.emit(KEYWORD_INDEX_UPDATED_EVENT, ());
     let app_handle = app_handle.clone();
     thread::spawn(move || {
         set_current_thread_background(true);
-        loop {
-            let scopes = std::mem::take(&mut *PENDING_SCOPES.lock().unwrap());
-            if !scopes.is_empty() {
-                if let Err(error) = scan_scopes(&app_handle, &scopes) {
-                    log::warn!("Keyword index scan failed: {error}");
-                }
-                let _ = app_handle.emit(KEYWORD_INDEX_UPDATED_EVENT, ());
-                continue;
+        while let Some((scopes, generation)) = take_next_scan(&app_handle) {
+            let is_current = || SCAN_GENERATION.load(Ordering::SeqCst) == generation;
+            if let Err(error) = scan_scopes(&app_handle, &scopes, is_current) {
+                log::warn!("Keyword index scan failed: {error}");
             }
-            IS_SCANNING.store(false, Ordering::SeqCst);
-            // A request between the take above and the store would otherwise be lost.
-            if PENDING_SCOPES.lock().unwrap().is_empty() || IS_SCANNING.swap(true, Ordering::SeqCst)
-            {
-                break;
-            }
+            let _ = app_handle.emit(KEYWORD_INDEX_UPDATED_EVENT, ());
         }
         let _ = app_handle.emit(KEYWORD_INDEX_UPDATED_EVENT, ());
     });
+}
+
+/// The scopes to scan next with their scan's generation; `None` ends the scan.
+fn take_next_scan(app_handle: &AppHandle) -> Option<(Vec<ScanScope>, usize)> {
+    let mut scan = SCAN.lock().unwrap();
+    let scopes = scan.take_next();
+    if scopes.is_empty() {
+        app_handle
+            .state::<AppState>()
+            .background_activity
+            .update(app_handle, |tasks| tasks.finish(TaskKind::KeywordScan));
+        return None;
+    }
+    Some((scopes, SCAN_GENERATION.load(Ordering::SeqCst)))
+}
+
+/// Stops the scan after the photos it is at; what it read stays in the index.
+pub fn cancel_scan(app_handle: &AppHandle) {
+    let mut scan = SCAN.lock().unwrap();
+    if !scan.cancel() {
+        return;
+    }
+    SCAN_GENERATION.fetch_add(1, Ordering::SeqCst);
+    app_handle
+        .state::<AppState>()
+        .background_activity
+        .update(app_handle, |tasks| tasks.cancel(TaskKind::KeywordScan));
+}
+
+/// Scans what was cancelled; photos already read are skipped by their stamp.
+pub fn restart_scan(app_handle: &AppHandle) {
+    let scopes = SCAN.lock().unwrap().cancelled.clone();
+    request_scan(app_handle, scopes);
 }
 
 /// The library roots, as the Library shows them (`rootFolders`, else the last root).
@@ -425,19 +538,23 @@ pub(crate) fn library_roots(settings: &AppSettings) -> Vec<PathBuf> {
     }
 }
 
-/// Scans the library roots that were never scanned (the first time, or a root added since);
-/// `rescan_all` (the Keyword List's Rescan Keywords) scans every root. The index is otherwise
-/// kept up to date by opened folders and ThisIsRAW's own edits, so a launch reads nothing.
+/// Scans the library roots that were never scanned (the first time, or a root added since), but
+/// not one whose scan was cancelled; `rescan_all` (the Keyword List's Rescan Keywords) scans every
+/// root. The index is otherwise kept up to date by opened folders and ThisIsRAW's own edits, so a
+/// launch reads nothing.
 #[tauri::command]
 pub fn refresh_keyword_index(
     root_paths: Vec<String>,
     rescan_all: Option<bool>,
     app_handle: AppHandle,
 ) -> Result<(), String> {
-    let indexed = if rescan_all.unwrap_or(false) {
-        HashSet::new()
+    let (indexed, cancelled) = if rescan_all.unwrap_or(false) {
+        (HashSet::new(), Vec::new())
     } else {
-        library_catalog::keyword_indexed_roots(&app_handle)?
+        (
+            library_catalog::keyword_indexed_roots(&app_handle)?,
+            SCAN.lock().unwrap().cancelled.clone(),
+        )
     };
     let scopes = root_paths
         .into_iter()
@@ -447,13 +564,15 @@ pub fn refresh_keyword_index(
             recursive: true,
             is_library_root: true,
         })
+        .filter(|scope| !cancelled.contains(scope))
         .collect();
     request_scan(&app_handle, scopes);
     Ok(())
 }
 
 /// Re-reads the keywords of an opened folder inside the library (with its subfolders when it
-/// was listed with them), so changes made by other apps show up.
+/// was listed with them), so changes made by other apps show up. A cancelled scan of the folder
+/// starts again.
 pub fn refresh_opened_folder(app_handle: &AppHandle, folder: &str, recursive: bool) {
     let folder = PathBuf::from(folder);
     let settings = crate::app_settings::load_settings(app_handle.clone()).unwrap_or_default();
@@ -463,14 +582,23 @@ pub fn refresh_opened_folder(app_handle: &AppHandle, folder: &str, recursive: bo
     {
         return;
     }
-    request_scan(
-        app_handle,
-        vec![ScanScope {
-            folder,
-            recursive,
-            is_library_root: false,
-        }],
-    );
+    let mut scopes: Vec<ScanScope> = SCAN
+        .lock()
+        .unwrap()
+        .cancelled
+        .iter()
+        .filter(|scope| scope.folder == folder)
+        .cloned()
+        .collect();
+    let opened = ScanScope {
+        folder,
+        recursive,
+        is_library_root: false,
+    };
+    if !scopes.contains(&opened) {
+        scopes.push(opened);
+    }
+    request_scan(app_handle, scopes);
 }
 
 /// Starts indexing the sidecars ThisIsRAW writes (`note_sidecar_written`), so a new rating, label,
@@ -565,7 +693,7 @@ fn index_written_sidecars(app_handle: &AppHandle, sidecars: &HashSet<PathBuf>) {
         return;
     }
     // A scan running now may have read these sidecars before the write: read their folders again.
-    if IS_SCANNING.load(Ordering::SeqCst) {
+    if is_scanning() {
         let scopes = crate::file_management::parent_folders(&keys)
             .into_iter()
             .map(|folder| ScanScope {
@@ -645,7 +773,7 @@ pub fn get_keyword_index(app_handle: AppHandle) -> Result<KeywordIndex, String> 
     Ok(KeywordIndex {
         keywords,
         ai_tags,
-        is_scanning: IS_SCANNING.load(Ordering::SeqCst),
+        is_scanning: is_scanning(),
     })
 }
 
@@ -664,7 +792,7 @@ fn library_index_photos(app_handle: &AppHandle) -> Result<LibraryIndexPhotos, St
         .collect();
     Ok(LibraryIndexPhotos {
         photos,
-        is_scanning: IS_SCANNING.load(Ordering::SeqCst),
+        is_scanning: is_scanning(),
     })
 }
 
@@ -675,7 +803,7 @@ pub fn indexed_originals(app_handle: &AppHandle) -> Result<(Vec<IndexedOriginal>
         .iter()
         .filter_map(|json| indexed_original(serde_json::from_str(json).ok()?))
         .collect();
-    Ok((originals, IS_SCANNING.load(Ordering::SeqCst)))
+    Ok((originals, is_scanning()))
 }
 
 /// The labels of the indexed Library photos and virtual copies; `is_scanning` says the list may
@@ -693,7 +821,7 @@ pub fn indexed_labels(app_handle: &AppHandle) -> Result<(Vec<PhotoLabel>, bool),
             )
         })
         .collect();
-    Ok((labels, IS_SCANNING.load(Ordering::SeqCst)))
+    Ok((labels, is_scanning()))
 }
 
 /// The indexed Library photos, without virtual copies (they share their master's file), for the
@@ -714,7 +842,7 @@ pub fn indexed_duplicate_candidates(
             original_name: photo.original_name,
         })
         .collect();
-    Ok((candidates, IS_SCANNING.load(Ordering::SeqCst)))
+    Ok((candidates, is_scanning()))
 }
 
 fn indexed_original(photo: IndexedPhoto) -> Option<IndexedOriginal> {
@@ -837,6 +965,31 @@ mod tests {
         // Only user keywords change; a parent name alone is not a whole-path match.
         assert_eq!(spell("Sky"), "Sky");
         assert_eq!(spell("user:Place"), "user:Place");
+    }
+
+    #[test]
+    fn a_cancelled_scan_waits_for_its_restart_or_its_folder() {
+        let scope = |folder: &str| ScanScope {
+            folder: PathBuf::from(folder),
+            recursive: true,
+            is_library_root: true,
+        };
+        let mut scan = ScanQueue::new();
+        assert!(!scan.cancel(), "nothing to cancel");
+
+        scan.add(vec![scope("/a"), scope("/b"), scope("/a")]);
+        assert_eq!(scan.take_next(), [scope("/a"), scope("/b")]);
+        scan.add(vec![scope("/c")]);
+        assert!(scan.cancel());
+        assert_eq!(scan.cancelled, [scope("/a"), scope("/b"), scope("/c")]);
+
+        // Another folder is scanned meanwhile; opening a cancelled one takes it up again.
+        scan.add(vec![scope("/d"), scope("/b")]);
+        assert_eq!(scan.cancelled, [scope("/a"), scope("/c")]);
+        assert_eq!(scan.take_next(), [scope("/d"), scope("/b")]);
+        assert!(scan.is_scanning);
+        assert!(scan.take_next().is_empty());
+        assert!(!scan.is_scanning);
     }
 
     #[test]

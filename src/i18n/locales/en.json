@@ -1733,6 +1733,25 @@
     }
   },
   "library": {
+    "activity": {
+      "cancel": "Cancel",
+      "cancelled": "Cancelled",
+      "count": "{{current}} of {{total}}",
+      "empty": "Nothing is running in the background.",
+      "restart": "Restart",
+      "starting": "Starting…",
+      "tasks": {
+        "aiResults": "AI Denoise and Super Resolution",
+        "aiTagging": "AI tagging",
+        "editThumbnails": "Thumbnails after edits",
+        "folderThumbnails": "Folder thumbnails",
+        "keywordScan": "Keywords and smart albums",
+        "photoInfo": "Photo info",
+        "refreshThumbnails": "Refresh Folders"
+      },
+      "title": "Background Activity",
+      "waiting": "Waiting"
+    },
     "albums": {
       "addedToAlbum_one": "{{count}} photo added to {{album}}",
       "addedToAlbum_other": "{{count}} photos added to {{album}}",

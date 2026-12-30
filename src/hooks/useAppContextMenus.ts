@@ -83,7 +83,6 @@ import {
   EXTERNAL_EDIT_FORMAT_LABELS,
   LibraryViewMode,
   SmartAlbum,
-  type Progress,
 } from '../components/ui/AppProperties';
 import { getActiveFilterCriteria } from '../utils/libraryFilters';
 import { filterCriteriaToRules } from '../utils/libraryRules';
@@ -98,6 +97,7 @@ import { isCollectionView, isPathWithin, openFoldersOf } from '../utils/libraryV
 import type { PhotoMenuOptionSource } from '../utils/menuBar';
 import { getRejectedPathsForLoadedFolder, isImageFlagTag } from '../utils/imageFlags';
 import { USER_TAG_PREFIX } from '../utils/keywords';
+import { type BackgroundTask, openBackgroundActivity } from '../utils/backgroundActivity';
 import { showProgressToast } from '../utils/progressToast';
 import {
   addPhotosToAlbum,
@@ -188,34 +188,39 @@ export function useAppContextMenus(props: UseAppContextMenusProps) {
       );
       await props.refreshAllFolderTrees();
       const includeSubfolders = useSettingsStore.getState().appSettings?.libraryViewMode === 'recursive';
-      let queued: number;
+      // The thumbnails render in the background; follow that task until it ends or is cancelled. It may end before
+      // the command below returns, so it is followed from here.
+      let isQueued = false;
+      let hasStarted = false;
+      const follow = ({ backgroundTasks }: { backgroundTasks: BackgroundTask[] }) => {
+        const task = backgroundTasks.find(({ kind }) => kind === 'refreshThumbnails');
+        if (task && task.status !== 'cancelled') {
+          hasStarted = true;
+          const { current, total } = task;
+          const text = t('contextMenus.folders.refreshingThumbnails', { current, total });
+          progress.update(text, current, total, openBackgroundActivity);
+        } else if (isQueued && hasStarted) {
+          unsubscribe();
+          if (task) progress.dismiss();
+          else progress.done(t('contextMenus.folders.refreshed'));
+        }
+      };
+      const unsubscribe = useProcessStore.subscribe(follow);
       try {
-        queued = await invoke<number>(Invokes.RefreshFolderThumbnails, { folderPaths, includeSubfolders });
+        const queued = await invoke<number>(Invokes.RefreshFolderThumbnails, { folderPaths, includeSubfolders });
+        if (queued === 0) {
+          unsubscribe();
+          progress.done(t('contextMenus.folders.refreshed'));
+          return;
+        }
       } catch (err) {
+        unsubscribe();
         console.error('Failed to refresh folder thumbnails:', err);
         progress.fail(`Failed to refresh folder thumbnails: ${err}`);
         return;
       }
-      if (queued === 0) {
-        progress.done(t('contextMenus.folders.refreshed'));
-        return;
-      }
-      // The thumbnails render in the background; follow the Library's thumbnail progress until it ends.
-      let finished = false;
-      const follow = ({ current = 0, total = 0 }: Progress) => {
-        if (finished) return;
-        if (total > 0 && current < total) {
-          progress.update(t('contextMenus.folders.refreshingThumbnails', { current, total }), current, total);
-          return;
-        }
-        finished = true;
-        unsubscribe();
-        useProcessStore.getState().setProcess({ isThumbnailRefreshFollowed: false });
-        progress.done(t('contextMenus.folders.refreshed'));
-      };
-      useProcessStore.getState().setProcess({ isThumbnailRefreshFollowed: true });
-      const unsubscribe = useProcessStore.subscribe((state) => follow(state.thumbnailProgress));
-      follow(useProcessStore.getState().thumbnailProgress);
+      isQueued = true;
+      follow(useProcessStore.getState());
     },
     [props.refreshAllFolderTrees, t],
   );

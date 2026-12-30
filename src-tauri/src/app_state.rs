@@ -12,6 +12,7 @@ use tokio::sync::Mutex as TokioMutex;
 use wgpu::{Texture, TextureView};
 
 use crate::ai_processing::AiState;
+use crate::background_activity::{BackgroundActivity, TaskKind};
 use crate::cache_utils::{DecodedImageCache, WarpedImageCache};
 use crate::gpu_processing::GpuProcessor;
 use crate::image_processing::GpuContext;
@@ -172,6 +173,12 @@ pub struct FolderJob {
 /// (Plan item 159), and their progress.
 #[derive(Default)]
 pub struct FolderFill {
+    /// The open folder's photos as last sent, in the order to make them; Restart checks them again.
+    pub paths: Arc<[String]>,
+    /// The context generation `paths` were sent in.
+    pub context_generation: usize,
+    /// Cancelled in the activity list: nothing is made until Restart or another folder.
+    pub is_cancelled: bool,
     /// In the grid's order (path order on a rotational disk).
     pub queue: VecDeque<FolderJob>,
     /// Workers rendering a folder job now.
@@ -187,12 +194,19 @@ pub struct FolderFill {
 impl FolderFill {
     /// Drops the queued jobs and the progress and stops the running scan; jobs being rendered
     /// finish without counting.
-    pub fn reset(&mut self) {
+    pub fn stop(&mut self) {
         self.queue.clear();
         self.scan_generation += 1;
         self.scanning = false;
         self.completed = 0;
         self.total = 0;
+    }
+
+    /// Stops the fill and forgets its photos: another folder was opened.
+    pub fn reset(&mut self) {
+        self.stop();
+        self.paths = Arc::default();
+        self.is_cancelled = false;
     }
 
     /// Whether every job of the current scan is done and the scan has ended.
@@ -201,13 +215,45 @@ impl FolderFill {
     }
 }
 
+/// Refresh Folders' thumbnails, rendered again even when they are up to date.
+#[derive(Default)]
+pub struct RefreshQueue {
+    /// The next one is last.
+    pub waiting: VecDeque<String>,
+    /// Set aside by Cancel in the activity list, in the same order.
+    pub cancelled: Vec<String>,
+}
+
+impl RefreshQueue {
+    /// Queues the cancelled photos that `is_wanted` again, ahead of the others; returns how many.
+    pub fn resume(&mut self, is_wanted: impl Fn(&String) -> bool) -> usize {
+        let (wanted, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.cancelled)
+            .into_iter()
+            .partition(is_wanted);
+        self.cancelled = rest;
+        let count = wanted.len();
+        self.waiting.extend(wanted);
+        count
+    }
+}
+
+/// Thumbnails to render again after an edit was written to many photos.
+#[derive(Default)]
+pub struct EditRefreshes {
+    /// The photos not taken by a thread yet, with their live-update generation; the newest
+    /// request is last.
+    pub queue: Vec<(String, usize)>,
+    /// Photos queued or being rendered.
+    pub unfinished: usize,
+}
+
 pub struct ThumbnailManager {
     /// Missing thumbnails requested by the currently visible Library/filmstrip.
     pub queue: Mutex<VecDeque<String>>,
     /// The open folder's missing thumbnails (Plan item 159). Locked after `queue` when both are.
     pub folder_fill: Mutex<FolderFill>,
     /// Low-priority work created only by an explicit folder refresh.
-    pub refresh_queue: Mutex<VecDeque<String>>,
+    pub refresh_queue: Mutex<RefreshQueue>,
     pub cvar: Condvar,
     pub processing_now: Mutex<HashSet<String>>,
     active_context: Mutex<Option<String>>,
@@ -217,9 +263,7 @@ pub struct ThumbnailManager {
     pub io_gate: Mutex<()>,
     live_update_generation: AtomicUsize,
     latest_live_update: Mutex<HashMap<String, usize>>,
-    /// Thumbnails to render again after an edit was written to many photos, with
-    /// their live-update generation; the newest request is last.
-    pub edit_refresh_queue: Mutex<Vec<(String, usize)>>,
+    pub edit_refreshes: Mutex<EditRefreshes>,
 }
 
 impl ThumbnailManager {
@@ -227,7 +271,7 @@ impl ThumbnailManager {
         Arc::new(Self {
             queue: Mutex::new(VecDeque::new()),
             folder_fill: Mutex::new(FolderFill::default()),
-            refresh_queue: Mutex::new(VecDeque::new()),
+            refresh_queue: Mutex::default(),
             cvar: Condvar::new(),
             processing_now: Mutex::new(HashSet::new()),
             active_context: Mutex::new(None),
@@ -237,7 +281,7 @@ impl ThumbnailManager {
             io_gate: Mutex::new(()),
             live_update_generation: AtomicUsize::new(0),
             latest_live_update: Mutex::new(HashMap::new()),
-            edit_refresh_queue: Mutex::new(Vec::new()),
+            edit_refreshes: Mutex::default(),
         })
     }
 
@@ -275,9 +319,9 @@ impl ThumbnailManager {
         self.active_paths.lock().unwrap().extend(paths);
     }
 
-    /// Whether on-screen thumbnails or the open folder's fill are still to be made.
-    pub fn is_making_folder_thumbnails(&self) -> bool {
-        !self.queue.lock().unwrap().is_empty() || !self.folder_fill.lock().unwrap().is_finished()
+    /// Whether thumbnails requested on screen are still waiting for a worker.
+    pub fn has_on_screen_requests(&self) -> bool {
+        !self.queue.lock().unwrap().is_empty()
     }
 
     pub fn is_active_path(&self, path: &str) -> bool {
@@ -360,8 +404,10 @@ pub struct AppState {
     /// Memory that merges reserve per full-size source while decoding.
     pub memory_budget: Arc<crate::memory_budget::MemoryBudget>,
     pub denoise_result: Arc<Mutex<Option<DynamicImage>>>,
-    /// Bumped by every AI tagging start; an older run stops before its next photo.
+    /// Bumped by every AI tagging start and cancel; an older run stops before its next photo.
     pub indexing_generation: AtomicUsize,
+    /// The folder AI tagging last started for, which Restart goes on with.
+    pub indexing_folder: Mutex<Option<String>>,
     /// Bumped by every folder listing; older listings and their EXIF reads stop.
     pub library_scan_generation: AtomicUsize,
     pub lut_cache: LutCache,
@@ -389,9 +435,29 @@ pub struct AppState {
     pub thumbnail_manager: Arc<ThumbnailManager>,
     /// Work the user started and waits for; see `InteractiveWork`.
     pub interactive_work: Arc<InteractiveWork>,
+    /// The background tasks and whose turn it is.
+    pub background_activity: BackgroundActivity,
     pub metadata_manager: Arc<MetadataManager>,
     pub disks_cache: Mutex<Option<Disks>>,
     pub disks_cache_refreshing: AtomicBool,
+}
+
+impl AppState {
+    /// Blocks a background task's thread until it may do its next photo: after thumbnails
+    /// requested on screen, the tasks that come before it and the user's own work. Returns false
+    /// once `is_current` says the task was cancelled or replaced.
+    pub fn wait_for_task_turn(&self, kind: TaskKind, is_current: impl Fn() -> bool) -> bool {
+        while is_current() {
+            if !self.thumbnail_manager.has_on_screen_requests()
+                && self.background_activity.may_run(kind)
+                && self.interactive_work.take_background_turn()
+            {
+                return true;
+            }
+            std::thread::sleep(BACKGROUND_RECHECK);
+        }
+        false
+    }
 }
 
 /// How long background work keeps waiting after interactive work ended: longer than the gap
@@ -571,6 +637,7 @@ mod thumbnail_manager_tests {
             .refresh_queue
             .lock()
             .unwrap()
+            .waiting
             .push_back("explicit.jpg".to_string());
         let old_generation = manager.foreground_generation();
 
@@ -580,7 +647,7 @@ mod thumbnail_manager_tests {
         assert!(manager.activate_context("folder-b".to_string()));
         assert!(manager.queue.lock().unwrap().is_empty());
         assert!(!manager.is_active_path("old.jpg"));
-        assert_eq!(manager.refresh_queue.lock().unwrap().len(), 1);
+        assert_eq!(manager.refresh_queue.lock().unwrap().waiting.len(), 1);
         assert!(!manager.is_current_foreground_generation(old_generation));
     }
 
@@ -598,6 +665,8 @@ mod thumbnail_manager_tests {
             });
             fill.total = 1;
             fill.busy = 1;
+            fill.paths = vec!["a.jpg".to_string()].into();
+            fill.is_cancelled = true;
             fill.scan_generation
         };
 
@@ -609,8 +678,27 @@ mod thumbnail_manager_tests {
         assert!(fill.queue.is_empty());
         assert_eq!((fill.completed, fill.total), (0, 0));
         assert_ne!(fill.scan_generation, scan_generation);
+        assert!(fill.paths.is_empty() && !fill.is_cancelled);
         // The job being rendered still finishes and gives its worker back.
         assert_eq!(fill.busy, 1);
+    }
+}
+
+#[cfg(test)]
+mod refresh_queue_tests {
+    use super::RefreshQueue;
+
+    #[test]
+    fn only_the_wanted_cancelled_photos_are_queued_again() {
+        let mut refreshes = RefreshQueue {
+            waiting: ["new.jpg".to_string()].into(),
+            cancelled: ["c.jpg", "b.jpg", "a.jpg"].map(String::from).to_vec(),
+        };
+        assert_eq!(refreshes.resume(|path| path != "b.jpg"), 2);
+        assert_eq!(refreshes.waiting, ["new.jpg", "c.jpg", "a.jpg"]);
+        assert_eq!(refreshes.cancelled, ["b.jpg"]);
+        assert_eq!(refreshes.resume(|_| true), 1);
+        assert!(refreshes.cancelled.is_empty());
     }
 }
 

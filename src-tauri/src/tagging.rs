@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use walkdir::WalkDir;
 
 use crate::ai_processing::ClipModels;
+use crate::background_activity::{TaskKind, Tasks};
 use crate::file_management::{self, xmp_sync_for_path};
 use crate::formats::is_supported_image_file;
 use crate::hierarchy::TAG_HIERARCHY;
@@ -545,37 +546,28 @@ pub async fn start_background_indexing(
     app_handle: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let job_id = state
-        .indexing_generation
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-        + 1;
-
-    let _ = app_handle.emit(
-        "indexing-started",
-        serde_json::json!({ "jobId": job_id, "folderPath": folder_path }),
-    );
-
-    let settings = crate::load_settings(app_handle.clone()).map_err(|message| {
-        let _ = app_handle.emit(
-            "indexing-error",
-            serde_json::json!({
-                "jobId": job_id,
-                "folderPath": folder_path,
-                "error": message
-            }),
-        );
-        message
-    })?;
-    if !settings.enable_ai_tagging.unwrap_or(false) {
-        let _ = app_handle.emit(
-            "indexing-finished",
-            serde_json::json!({ "jobId": job_id, "folderPath": folder_path, "changedCount": 0 }),
-        );
+    let job_id = state.indexing_generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let settings = crate::load_settings(app_handle.clone())?;
+    let is_enabled = settings.enable_ai_tagging.unwrap_or(false);
+    update_tagging_task(&app_handle, job_id, |tasks| {
+        // The previous folder's tagging ends, also a cancelled one.
+        tasks.clear(TaskKind::AiTagging);
+        if is_enabled {
+            tasks.start(TaskKind::AiTagging, 0);
+            *state.indexing_folder.lock().unwrap() = Some(folder_path.clone());
+        }
+    });
+    if !is_enabled {
         return Ok(());
     }
 
     let custom_ai_tags = settings.custom_ai_tags.clone();
     let ai_tag_count = settings.ai_tag_count.unwrap_or(10) as usize;
+    let finish_task = move |app_handle: &AppHandle| {
+        update_tagging_task(app_handle, job_id, |tasks| {
+            tasks.finish(TaskKind::AiTagging)
+        });
+    };
 
     let clip_models = crate::ai_processing::get_or_init_clip_models(
         &app_handle,
@@ -584,45 +576,79 @@ pub async fn start_background_indexing(
     )
     .await
     .map_err(|error| {
-        let message = error.to_string();
-        let _ = app_handle.emit(
-            "indexing-error",
-            serde_json::json!({
-                "jobId": job_id,
-                "folderPath": folder_path,
-                "error": message
-            }),
-        );
-        message
+        finish_task(&app_handle);
+        error.to_string()
     })?;
 
-    if state
-        .indexing_generation
-        .load(std::sync::atomic::Ordering::SeqCst)
-        != job_id
-    {
+    if !is_current_tagging(&state, job_id) {
         return Ok(());
     }
 
+    let worker_handle = app_handle.clone();
     std::thread::Builder::new()
         .name("ai-tagging".to_string())
         .spawn(move || {
             crate::image_preload::set_current_thread_background(true);
-            tag_folder(
-                &app_handle,
+            let changed_count = tag_folder(
+                &worker_handle,
                 job_id,
                 &folder_path,
                 &clip_models,
                 custom_ai_tags.as_deref(),
                 ai_tag_count,
             );
+            finish_task(&worker_handle);
+            // The Library reloads the folder to show the new tags, also after a cancel.
+            if changed_count > 0 {
+                let _ = worker_handle.emit("indexing-finished", folder_path);
+            }
         })
         .map(|_| ())
-        .map_err(|error| format!("Failed to start AI tagging: {error}"))
+        .map_err(|error| {
+            finish_task(&app_handle);
+            format!("Failed to start AI tagging: {error}")
+        })
+}
+
+/// Whether no newer AI tagging was started and this one was not cancelled.
+fn is_current_tagging(state: &AppState, job_id: usize) -> bool {
+    state.indexing_generation.load(Ordering::SeqCst) == job_id
+}
+
+/// Changes the AI tagging task, unless a newer job owns it.
+fn update_tagging_task(app_handle: &AppHandle, job_id: usize, change: impl FnOnce(&mut Tasks)) {
+    let state = app_handle.state::<AppState>();
+    state.background_activity.update(app_handle, |tasks| {
+        if is_current_tagging(&state, job_id) {
+            change(tasks);
+        }
+    });
+}
+
+/// Stops AI tagging after the photo it is at.
+pub fn cancel_ai_tagging(app_handle: &AppHandle) {
+    let state = app_handle.state::<AppState>();
+    state.background_activity.update(app_handle, |tasks| {
+        state.indexing_generation.fetch_add(1, Ordering::SeqCst);
+        tasks.cancel(TaskKind::AiTagging);
+    });
+}
+
+/// Tags the photos that a cancelled run left out; the others already have their tags.
+pub async fn restart_ai_tagging(app_handle: AppHandle) -> Result<(), String> {
+    let state = app_handle.state::<AppState>();
+    let folder_path = state.indexing_folder.lock().unwrap().clone();
+    match folder_path {
+        Some(folder_path) => {
+            start_background_indexing(folder_path, app_handle.clone(), state).await
+        }
+        None => Ok(()),
+    }
 }
 
 /// Tags the photos of a folder that have no AI tags yet, one at a time on the calling thread;
-/// stops before the next photo once a newer job started.
+/// stops before the next photo once it is cancelled or a newer job started. Returns how many
+/// photos received new tags.
 fn tag_folder(
     app_handle: &AppHandle,
     job_id: usize,
@@ -630,9 +656,9 @@ fn tag_folder(
     clip_models: &ClipModels,
     custom_ai_tags: Option<&[String]>,
     ai_tag_count: usize,
-) {
+) -> usize {
     let state = app_handle.state::<AppState>();
-    let is_current = || state.indexing_generation.load(Ordering::SeqCst) == job_id;
+    let is_current = || is_current_tagging(&state, job_id);
 
     let image_paths: Vec<PathBuf> = match fs::read_dir(folder_path) {
         Ok(entries) => entries
@@ -644,40 +670,26 @@ fn tag_folder(
             .collect(),
         Err(error) => {
             log::warn!("Failed to read directory '{folder_path}' for AI tagging: {error}");
-            let _ = app_handle.emit(
-                "indexing-error",
-                serde_json::json!({
-                    "jobId": job_id,
-                    "folderPath": folder_path,
-                    "error": format!("Failed to read directory: {error}")
-                }),
-            );
-            return;
+            return 0;
         }
     };
 
     let gpu_context = crate::gpu_processing::get_or_init_gpu_context(&state, app_handle).ok();
     let total = image_paths.len();
-    // Photos whose sidecar received new AI tags; the Library reloads only if any did.
     let mut changed_count = 0;
     for (index, path) in image_paths.iter().enumerate() {
         if !is_current() {
-            return;
+            break;
         }
         let path_str = path.to_string_lossy();
         let has_ai_tags = crate::sidecar_store::read(&path_str)
             .tags
             .is_some_and(|tags| tags.iter().any(|tag| is_ai_tag(tag)));
         if !has_ai_tags {
-            // Everything the user started comes first, and the folder's thumbnails, which the
-            // analysis then reads from the cache instead of rendering its own.
-            while state.thumbnail_manager.is_making_folder_thumbnails()
-                || !state.interactive_work.take_background_turn()
-            {
-                if !is_current() {
-                    return;
-                }
-                std::thread::sleep(crate::app_state::BACKGROUND_RECHECK);
+            // After the folder's thumbnails, which the analysis then reads from the cache instead
+            // of rendering its own.
+            if !state.wait_for_task_turn(TaskKind::AiTagging, is_current) {
+                break;
             }
             match tag_photo(
                 app_handle,
@@ -692,25 +704,11 @@ fn tag_folder(
                 Err(error) => log::warn!("AI tagging failed for '{path_str}': {error}"),
             }
         }
-        let _ = app_handle.emit(
-            "indexing-progress",
-            serde_json::json!({
-                "jobId": job_id,
-                "folderPath": folder_path,
-                "current": index + 1,
-                "total": total
-            }),
-        );
+        update_tagging_task(app_handle, job_id, |tasks| {
+            tasks.set_progress(TaskKind::AiTagging, index + 1, total)
+        });
     }
-
-    let _ = app_handle.emit(
-        "indexing-finished",
-        serde_json::json!({
-            "jobId": job_id,
-            "folderPath": folder_path,
-            "changedCount": changed_count
-        }),
-    );
+    changed_count
 }
 
 /// Adds AI tags to one photo; returns whether its sidecar was written.

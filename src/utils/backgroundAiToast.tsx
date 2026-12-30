@@ -1,14 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import i18n from 'i18next';
 import { Invokes } from '../components/ui/AppProperties';
+import { useProcessStore } from '../store/useProcessStore';
+import type { BackgroundAiProgress } from './backgroundActivity';
 import { showProgressToast } from './progressToast';
-
-/** The background AI job's progress (`ai_background.rs`, Plan item 142). */
-export interface BackgroundAiProgress {
-  done: number;
-  total: number;
-  cancelled: boolean;
-}
 
 let toast: ReturnType<typeof showProgressToast> | null = null;
 
@@ -25,14 +20,16 @@ const progressContent = ({ done, total }: BackgroundAiProgress) => (
   </div>
 );
 
-/** Shows the job's progress in one toast, with a button that cancels it. */
+/** Shows the job's progress in one toast, with a button that cancels it, and in the activity list. */
 export function showBackgroundAiProgress(progress: BackgroundAiProgress) {
+  useProcessStore.getState().setProcess({ backgroundAiProgress: progress });
   toast ??= showProgressToast(progressContent(progress));
   toast.update(progressContent(progress), progress.done, progress.total);
 }
 
 /** Ends the toast with what the job made. */
 export function finishBackgroundAiProgress({ done, total, cancelled }: BackgroundAiProgress) {
+  useProcessStore.getState().setProcess({ backgroundAiProgress: null });
   if (!toast) return;
   if (cancelled) toast.done(i18n.t('editor.ai.background.cancelled', { done, total }), 'info');
   else toast.done(i18n.t('editor.ai.background.done', { count: done }));

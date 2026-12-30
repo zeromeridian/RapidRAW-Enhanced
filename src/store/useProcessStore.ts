@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { Progress } from '../components/ui/AppProperties';
 import { ExportState, ImportState, Status } from '../components/ui/ExportImportProperties';
+import type { BackgroundAiProgress, BackgroundTask } from '../utils/backgroundActivity';
 import { KeywordOperation } from '../utils/keywords';
 
 export interface ExternalEditSession {
@@ -19,18 +20,15 @@ export interface KeywordJob {
 interface ProcessState {
   exportState: ExportState;
   importState: ImportState;
-  isIndexing: boolean;
-  indexingFolderPath: string | null;
-  indexingJobId: number | null;
-  indexingProgress: Progress;
+  /** The backend's background tasks (Plan item 177), in the order they take turns. */
+  backgroundTasks: BackgroundTask[];
+  /** AI Denoise and Super Resolution being finished in the background (Plan item 142). */
+  backgroundAiProgress: BackgroundAiProgress | null;
   thumbnails: Record<string, string>;
   /** Photos whose cell shows the camera's embedded preview until their thumbnail arrives (Plan item 159). */
   cameraPreviewPaths: Record<string, true>;
+  /** Thumbnails requested on screen and after a single edit; background ones are `backgroundTasks`. */
   thumbnailProgress: Progress;
-  /** The open folder's background thumbnails (Plan item 159); 0 of 0 when none are being made. */
-  folderThumbnailProgress: Progress;
-  /** Refresh Folders follows `thumbnailProgress` in its own toast, so the library activity toast leaves it out. */
-  isThumbnailRefreshFollowed: boolean;
   previews: Record<string, { url: string; thumbKey: string; timestamp: number }>;
   aiModelDownloadStatus: string | null;
   copiedFilePaths: Array<string>;
@@ -58,15 +56,11 @@ const MAX_PREVIEW_CACHE_SIZE = 10;
 export const useProcessStore = create<ProcessState>((set, get) => ({
   exportState: { errorMessage: '', progress: { current: 0, total: 0 }, status: Status.Idle },
   importState: { errorMessage: '', path: '', progress: { current: 0, total: 0 }, status: Status.Idle },
-  isIndexing: false,
-  indexingFolderPath: null,
-  indexingJobId: null,
-  indexingProgress: { current: 0, total: 0 },
+  backgroundTasks: [],
+  backgroundAiProgress: null,
   thumbnails: {},
   cameraPreviewPaths: {},
   thumbnailProgress: { current: 0, total: 0 },
-  folderThumbnailProgress: { current: 0, total: 0 },
-  isThumbnailRefreshFollowed: false,
   previews: {},
   aiModelDownloadStatus: null,
   copiedFilePaths: [],

@@ -18,6 +18,7 @@ mod android_integration;
 mod app_settings;
 mod app_state;
 mod auto_straighten;
+mod background_activity;
 mod baseline_exposure;
 mod blend_pad;
 mod blocking_command;
@@ -2917,6 +2918,7 @@ pub fn run() {
             memory_budget: crate::memory_budget::MemoryBudget::from_total_ram(0.6),
             denoise_result: Arc::new(Mutex::new(None)),
             indexing_generation: AtomicUsize::new(0),
+            indexing_folder: Mutex::new(None),
             library_scan_generation: AtomicUsize::new(0),
             lut_cache: Mutex::new(HashMap::new()),
             initial_file_path: Mutex::new(None),
@@ -2939,6 +2941,7 @@ pub fn run() {
             image_preloader: Default::default(),
             thumbnail_manager: ThumbnailManager::new(),
             interactive_work: Default::default(),
+            background_activity: Default::default(),
             metadata_manager: MetadataManager::new(),
             disks_cache: Mutex::new(None),
             disks_cache_refreshing: AtomicBool::new(false),
@@ -3044,6 +3047,9 @@ pub fn run() {
             ai_upscale::clear_ai_upscale_cache,
             ai_upscale::cancel_ai_upscale,
             ai_background::cancel_background_ai,
+            background_activity::get_background_activity,
+            background_activity::cancel_background_task,
+            background_activity::restart_background_task,
             inpainting::invoke_generative_replace_with_mask_def,
             inpainting::generate_manual_cleanup_patch,
             denoising::apply_denoising,

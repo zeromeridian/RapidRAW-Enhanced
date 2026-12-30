@@ -2,6 +2,7 @@ import { useCallback, useState, useEffect, useLayoutEffect, useRef } from 'react
 import { platform } from '@tauri-apps/plugin-os';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Minus, Square, X } from 'lucide-react';
+import { BackgroundActivityButton } from '../components/panel/BackgroundActivityButton';
 import { LibraryFilterControls } from '../components/panel/LibraryFilterControls';
 import { SidePanelToggles } from '../components/panel/SidePanelToggles';
 import type { MenuBarModel } from '../hooks/useMenuBar';
@@ -84,19 +85,16 @@ export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
 
   // Shown with the main pane in Library and Develop, and in LUT Studio, whose hidden Library and Develop
   // panes publish no useful bounds (it shows only the module switch). Their labels follow the language and
-  // toolbar settings, so their width is measured.
+  // toolbar settings, and the activity icon beside them comes and goes, so their width is measured.
   const isLutStudio = useUIStore((state) => state.activeView === 'lutStudio');
   const showPanelToggles = Boolean(mainPaneBounds) || isLutStudio;
   useLayoutEffect(() => {
     const element = panelTogglesRef.current;
-    if (!element) {
-      setPanelTogglesWidth(0);
-      return;
-    }
+    if (!element) return;
     const observer = new ResizeObserver(() => setPanelTogglesWidth(element.offsetWidth));
     observer.observe(element);
     return () => observer.disconnect();
-  }, [showPanelToggles, osPlatform]);
+  }, [osPlatform]);
 
   useEffect(() => {
     const handleResize = () => setWindowWidth(window.innerWidth);
@@ -234,11 +232,10 @@ export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
           </div>
         )}
         <div data-tauri-drag-region className="flex-1 h-full" />
-        {showPanelToggles && (
-          <div ref={panelTogglesRef} className="flex items-center h-full pr-1 z-10">
-            <SidePanelToggles group="panels" isItemVisible={isToolbarItemVisible} />
-          </div>
-        )}
+        <div ref={panelTogglesRef} className="flex items-center gap-1 h-full pr-1 z-10">
+          <BackgroundActivityButton />
+          {showPanelToggles && <SidePanelToggles group="panels" isItemVisible={isToolbarItemVisible} />}
+        </div>
         <div ref={windowControlsRef} className="flex items-center h-full z-10">
           {isLinux && showWindowControls && (
             <div className="flex items-center gap-2 pr-2 h-full">

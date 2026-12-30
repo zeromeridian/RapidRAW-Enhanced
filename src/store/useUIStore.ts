@@ -210,6 +210,8 @@ interface UIState {
   isWindowFullScreen: boolean;
   isInstantTransition: boolean;
   isLayoutReady: boolean;
+  /** The top bar's list of background tasks (Plan item 177). */
+  isBackgroundActivityOpen: boolean;
   // Horizontal extent of the main pane in window pixels, published by the mounted BottomBar so the
   // title bar can align its controls with the pane; null when no BottomBar is shown.
   mainPaneBounds: { left: number; right: number } | null;
@@ -347,6 +349,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   isWindowFullScreen: false,
   isInstantTransition: false,
   isLayoutReady: false,
+  isBackgroundActivityOpen: false,
   mainPaneBounds: null,
   uiVisibility: {
     folderTree: true,

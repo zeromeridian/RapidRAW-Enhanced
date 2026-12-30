@@ -8,6 +8,7 @@ import CancelableProgress from '../components/ui/CancelableProgress';
 import { Status } from '../components/ui/ExportImportProperties';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { useProcessStore } from '../store/useProcessStore';
+import { type BackgroundTask, type BackgroundTaskKind, openBackgroundActivity } from '../utils/backgroundActivity';
 import { LOADING_TOAST_DELAY_MS, showProgressToast } from '../utils/progressToast';
 
 /** How long the toast stays after the work ends, so one step following another does not flicker. */
@@ -16,7 +17,14 @@ const LINGER_MS = 500;
 interface Activity {
   content: ReactNode;
   progress?: Progress;
+  onClick?(): void;
 }
+
+/**
+ * The background tasks the toast reports. Refresh Folders has its own toast; photo info and the keyword scan show
+ * only in the activity list.
+ */
+const TOAST_TASKS: BackgroundTaskKind[] = ['editThumbnails', 'folderThumbnails', 'aiTagging'];
 
 const NO_PROGRESS: Progress = { current: 0, total: 0 };
 
@@ -39,20 +47,32 @@ const importContent = (progress: Progress, path: string | undefined, isCancellin
   />
 );
 
+/** The background task whose turn it is, else the next one waiting; a folder still being checked is left out. */
+const findTask = (tasks: BackgroundTask[]) => {
+  const shown = tasks.filter(({ kind, total }) => TOAST_TASKS.includes(kind) && (total > 0 || kind === 'aiTagging'));
+  return shown.find(({ status }) => status === 'running') ?? shown.find(({ status }) => status === 'waiting');
+};
+
+const thumbnailsContent = ({ current, total }: Progress) =>
+  i18n.t('library.status.preparingThumbnails', { current, total });
+
+const taskContent = ({ kind, current, total }: BackgroundTask) => {
+  if (kind !== 'aiTagging') return thumbnailsContent({ current, total });
+  return total > 0 ? i18n.t('library.status.indexing', { current, total }) : i18n.t('library.status.indexingStarting');
+};
+
 /**
  * The Library's background work, one step at a time and most important first: import, AI model download, opening a
- * folder, indexing, reading the library for a smart album, preparing thumbnails. `null` when nothing runs.
+ * folder, reading the library for a smart album, the background tasks (a click opens their list), thumbnails on
+ * screen. `null` when nothing runs.
  */
 function useLibraryActivity(): Activity | null {
   const process = useProcessStore(
     useShallow((state) => ({
       importState: state.importState,
       aiModelDownloadStatus: state.aiModelDownloadStatus,
-      isIndexing: state.isIndexing,
-      indexingProgress: state.indexingProgress,
+      backgroundTasks: state.backgroundTasks,
       thumbnailProgress: state.thumbnailProgress,
-      folderThumbnailProgress: state.folderThumbnailProgress,
-      isThumbnailRefreshFollowed: state.isThumbnailRefreshFollowed,
     })),
   );
   const library = useLibraryStore(
@@ -76,20 +96,14 @@ function useLibraryActivity(): Activity | null {
     if (library.isViewLoading && library.pendingFolderPath) {
       return { content: i18n.t('library.status.opening', { name: fileName(library.pendingFolderPath) }) };
     }
-    if (process.isIndexing) {
-      const progress = process.indexingProgress;
-      const content =
-        progress.total > 0
-          ? i18n.t('library.status.indexing', { ...progress })
-          : i18n.t('library.status.indexingStarting');
-      return { content, progress };
+    if (library.isReadingSmartAlbum) {
+      return { content: i18n.t('modals.smartAlbum.readingLibrary'), onClick: openBackgroundActivity };
     }
-    if (library.isReadingSmartAlbum) return { content: i18n.t('modals.smartAlbum.readingLibrary') };
-    // Refresh Folders follows its own thumbnails in its own toast.
-    const visible = process.isThumbnailRefreshFollowed ? NO_PROGRESS : process.thumbnailProgress;
-    const thumbnails = [visible, process.folderThumbnailProgress].find(isRunning);
-    if (thumbnails) {
-      return { content: i18n.t('library.status.preparingThumbnails', { ...thumbnails }), progress: thumbnails };
+    const task = findTask(process.backgroundTasks);
+    if (task) return { content: taskContent(task), progress: task, onClick: openBackgroundActivity };
+    const { thumbnailProgress } = process;
+    if (isRunning(thumbnailProgress)) {
+      return { content: thumbnailsContent(thumbnailProgress), progress: thumbnailProgress };
     }
     return null;
   }, [process, library]);
@@ -98,7 +112,8 @@ function useLibraryActivity(): Activity | null {
 /**
  * Reports the Library's background work in one bottom-right toast, like every other progress (Plan item 166, owner
  * 2026-12-26: consistent design). It shows only once the work has run for a moment, follows it step by step and
- * closes quietly when it ends; clicked away, it stays away until the work ends. A failed import shows its error.
+ * closes quietly when it ends. A click on a background task opens the activity list instead (Plan item 177), and the
+ * toast stays away until the work ends. A failed import shows its error.
  */
 export function useLibraryActivityToast() {
   const activity = useLibraryActivity();
@@ -122,9 +137,12 @@ export function useLibraryActivityToast() {
       }, LINGER_MS);
       return;
     }
-    const { content, progress = NO_PROGRESS } = activity;
+    const show = (shown: ReturnType<typeof showProgressToast>, { content, progress, onClick }: Activity) => {
+      const { current = 0, total } = progress ?? NO_PROGRESS;
+      shown.update(content, current, total, onClick);
+    };
     if (toastRef.current) {
-      toastRef.current.update(content, progress.current ?? 0, progress.total);
+      show(toastRef.current, activity);
       return;
     }
     if (isClickedAway.current || showTimer.current !== undefined) return;
@@ -139,7 +157,7 @@ export function useLibraryActivityToast() {
         isClickedAway.current = true;
       });
       toastRef.current = shown;
-      if (current.progress) shown.update(current.content, current.progress.current ?? 0, current.progress.total);
+      show(shown, current);
     }, LOADING_TOAST_DELAY_MS);
   }, [activity]);
 

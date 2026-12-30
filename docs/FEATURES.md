@@ -614,6 +614,15 @@ details are in `RELEASE_NOTES.MD`.
   the folder's thumbnails and uses one processor core (`2.53.7`).
   Files, `.tirdata`, and XMP remain authoritative; the bundled SQLite catalog
   requires no server.
+- **Background Activity** (`2.54.0`): a list of everything the Library does
+  in the background, with progress: photo info, thumbnails after edits,
+  folder thumbnails, Refresh Folders, the keyword scan, AI tagging, and
+  background AI Denoise and Super Resolution. It opens from an icon in the
+  top bar (there while something runs or was cancelled) or by clicking the
+  progress note. The tasks take turns in that order; photo info and the AI
+  results run beside them. Folder thumbnails, Refresh Folders, the scan and
+  AI tagging have Cancel and Restart: finished photos are kept, and the rest
+  is done after Restart or when the folder is opened again.
 - The library catalog location is visible and customizable in Settings → Library;
   changing it safely moves the existing catalog, with an option to restore the
   platform-default location.
