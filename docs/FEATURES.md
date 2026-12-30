@@ -104,9 +104,11 @@ details are in `RELEASE_NOTES.MD`.
   Compact density), selectable beside Dark, Light and Grey. Dark separates
   its panels, boxes and controls about halfway to Graphite (`2.52.0`).
   In every theme, panel sections are edge-to-edge boxes split by a
-  dark-over-light divider pair; in Compact, tool headings are padded
-  grey bands, one size below the panel titles and one above the slider
-  names. A section's eye is always shown
+  dark-over-light divider pair; in Dark and Graphite the section titles
+  sit on the panel's own grey and only the content is a lighter box.
+  Tool headings are in capitals, one size below the panel titles; in
+  Compact they are padded grey bands, one size above the slider names.
+  A section's eye is always shown
   at the left of its heading, dimmed while on, lit when off. The same
   divider pair runs between the tools inside a section and between the
   headed sections of other panels and dialogs (Export, Crop, Metadata,

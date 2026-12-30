@@ -3,7 +3,7 @@ import { ChevronDown, Eye, EyeOff } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import Text from './Text';
-import { TextVariants, TextWeights } from '../../types/typography';
+import { TextVariants } from '../../types/typography';
 
 interface CollapsibleSectionProps {
   canToggleVisibility?: boolean;
@@ -81,7 +81,9 @@ export default function CollapsibleSection({
   };
 
   return (
-    <div className="bg-surface section-box overflow-hidden shrink-0" onContextMenu={onContextMenu}>
+    // The title sits on the panel's own ground and the content on a lighter box, where the theme sets the
+    // two apart (Dark and Graphite, as in Lightroom Classic).
+    <div className="bg-section-title section-box overflow-hidden shrink-0" onContextMenu={onContextMenu}>
       <div
         className={clsx(
           'group/favorite w-full px-4 py-3 compact:px-3 compact:py-1 flex min-h-10 compact:min-h-7 items-center justify-between text-left hover:bg-card-active transition-colors duration-200',
@@ -124,11 +126,7 @@ export default function CollapsibleSection({
             </button>
           )}
           {titleIcon}
-          <Text
-            variant={TextVariants.title}
-            weight={TextWeights.normal}
-            className="compact:text-base compact:font-semibold"
-          >
+          <Text as="h2" variant={TextVariants.heading} className="text-shadow-shiny">
             {title}
           </Text>
           {titleAddon}
@@ -145,11 +143,11 @@ export default function CollapsibleSection({
           />
         </div>
       </div>
-      <div ref={wrapperRef} className="overflow-hidden transition-all duration-300 ease-in-out">
+      <div ref={wrapperRef} className="bg-surface overflow-hidden transition-all duration-300 ease-in-out">
         <div
           className={clsx(
             'transition-opacity duration-300',
-            !isFlush && 'px-4 pb-4 compact:px-3 compact:pb-2.5',
+            !isFlush && 'px-4 pt-2 pb-4 compact:px-3 compact:pt-1.5 compact:pb-2.5',
             !isContentVisible && 'opacity-30 pointer-events-none',
           )}
           ref={contentRef}

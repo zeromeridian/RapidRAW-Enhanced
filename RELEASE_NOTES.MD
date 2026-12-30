@@ -5,6 +5,17 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.53.5-dev-gui-labels — 2026-12-29
+
+### Interface
+
+- Dark and Graphite: panel titles now sit on the panel itself, and each
+  panel's content is a lighter box below its title, as in Lightroom
+  Classic. Light and Grey keep their colours.
+- Comfortable layout: panel titles are smaller, and tool names such as
+  Sharpening are smaller and in capitals, as in Compact.
+- A little more space between a panel's title and its first control.
+
 ## 2.53.4-dev-gui-labels — 2026-12-29
 
 ### Develop

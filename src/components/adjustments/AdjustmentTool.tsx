@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
 import Text from '../ui/Text';
-import { TextVariants } from '../../types/typography';
+import { TextColors, TextVariants, TextWeights } from '../../types/typography';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { ADJUSTMENT_TOOLS_BY_ID, getAdjustmentToolOrder } from '../../utils/adjustments';
 import { favoriteKey, getFavoriteKeys, SINGLE_SLIDER_TOOLS, withFavoriteToggled } from '../../utils/adjustmentControls';
@@ -139,8 +139,11 @@ export default function AdjustmentTool({
         <div className="flex items-center gap-1 min-w-0">
           {showsTitle && (
             <Text
-              variant={TextVariants.heading}
-              className="compact:text-sm compact:uppercase compact:tracking-wide truncate"
+              as="h3"
+              variant={TextVariants.label}
+              weight={TextWeights.semibold}
+              color={TextColors.primary}
+              className="uppercase tracking-wide truncate"
             >
               {title ?? t(tool.label as ParseKeys)}
             </Text>

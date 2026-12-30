@@ -4,7 +4,7 @@ import { GripVertical } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import Text from '../../ui/Text';
-import { TextVariants, TextWeights } from '../../../types/typography';
+import { TextVariants } from '../../../types/typography';
 import { LENS_GEOMETRY_SECTION, getSectionEye, isGroupVisible } from '../../../utils/adjustments';
 import ChromaticAberration from '../../adjustments/ChromaticAberration';
 import { ADJUSTMENT_CONTROLS_BY_ID, Favorite } from '../../../utils/adjustmentControls';
@@ -60,18 +60,16 @@ function FavoriteContent({ favorite, label, sectionProps }: Omit<FavoriteRowProp
   }
 
   return (
-    <div className="bg-surface section-box px-4 pt-3 pb-4 compact:px-3 compact:pt-1 compact:pb-2.5">
-      <div className="group/favorite flex items-center gap-1 mb-2 compact:mb-1 min-h-7 compact:min-h-6">
-        <Text
-          variant={TextVariants.title}
-          weight={TextWeights.normal}
-          className="compact:text-base compact:font-semibold"
-        >
+    <div className="bg-section-title section-box">
+      <div className="group/favorite flex items-center gap-1 px-4 py-2 min-h-10 compact:px-3 compact:py-1 compact:min-h-7">
+        <Text as="h2" variant={TextVariants.heading} className="text-shadow-shiny">
           {label}
         </Text>
         <FavoriteStar favorite={favorite.key} />
       </div>
-      <SectionComponent {...sectionProps} />
+      <div className="bg-surface px-4 pt-2 pb-4 compact:px-3 compact:pt-1.5 compact:pb-2.5">
+        <SectionComponent {...sectionProps} />
+      </div>
     </div>
   );
 }

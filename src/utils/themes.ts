@@ -66,6 +66,7 @@ export const THEMES: Array<ThemeProps> = [
       '--app-accent': 'rgb(255, 255, 255)',
       '--app-border-color': 'rgb(58, 58, 58)',
       '--app-hover-color': 'rgb(255, 255, 255)',
+      '--app-section-title': 'rgb(32, 32, 32)', // the panel, `--app-bg-secondary`
       '--app-subband': 'rgb(41, 41, 41)',
       '--app-divider-dark': 'rgb(24, 24, 24)',
       '--app-divider-light': 'rgb(62, 62, 62)',
@@ -97,6 +98,7 @@ export const THEMES: Array<ThemeProps> = [
       '--app-accent': 'rgb(230, 230, 230)',
       '--app-border-color': 'rgb(40, 40, 40)',
       '--app-hover-color': 'rgb(255, 255, 255)',
+      '--app-section-title': 'rgb(44, 44, 44)', // the panel, `--app-bg-secondary`
       '--app-subband': 'rgb(61, 61, 61)',
       '--app-divider-dark': 'rgb(40, 40, 40)',
       '--app-divider-light': 'rgb(86, 86, 86)',
@@ -123,6 +125,7 @@ export const THEMES: Array<ThemeProps> = [
       '--app-accent': 'rgb(198, 142, 110)',
       '--app-border-color': 'rgb(224, 224, 224)',
       '--app-hover-color': 'rgb(198, 142, 110)',
+      '--app-section-title': 'rgb(241, 241, 241)', // one box with the content, `--app-surface`
       '--app-subband': 'rgb(232, 232, 232)',
       '--app-divider-dark': 'rgb(204, 204, 204)',
       '--app-divider-light': 'rgb(255, 255, 255)',
@@ -148,6 +151,7 @@ export const THEMES: Array<ThemeProps> = [
       '--app-accent': 'rgb(220, 220, 220)',
       '--app-border-color': 'rgb(138, 138, 138)',
       '--app-hover-color': 'rgb(220, 220, 220)',
+      '--app-section-title': 'rgb(108, 108, 108)', // one box with the content, `--app-surface`
       '--app-subband': 'rgb(100, 100, 100)',
       '--app-divider-dark': 'rgb(80, 80, 80)',
       '--app-divider-light': 'rgb(132, 132, 132)',
