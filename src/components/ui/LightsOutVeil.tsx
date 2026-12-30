@@ -6,7 +6,6 @@ import { Invokes } from './AppProperties';
 import { LightsOutMode, useUIStore } from '../../store/useUIStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useEditorStore } from '../../store/useEditorStore';
-import { PHOTO_SWAP_FADE_IN_MS, PHOTO_SWAP_FADE_OUT_MS } from '../../hooks/usePhotoSwap';
 import { getDisplayFilename } from '../../utils/outputNaming';
 import {
   buildLightsOutPaths,
@@ -25,6 +24,9 @@ import {
   normalizeLightsOutScreenColor,
 } from '../../utils/lightsOut';
 
+/** How the border and the file name come and go. */
+const FADE_IN_MS = 150;
+const FADE_OUT_MS = 100;
 /** After a change that can move a lit element, it is followed every frame this long, covering the transitions it starts. */
 const TRACK_AFTER_CHANGE_MS = 500;
 /** Catches the rare layout change that none of the watched events announce. */
@@ -41,7 +43,7 @@ const WAKE_EVENT_OPTIONS: AddEventListenerOptions = { capture: true, passive: tr
  * notifications and an idle screen costs nothing. It is positioned inside the app root rather than fixed, so the
  * root's rounded macOS window corners clip it. The backend's cover windows darken the rest of the screen with the
  * same colour and opacity, and report when the window loses focus. With the setting on, full Lights Out writes the
- * photo's file name quietly under the photo in Develop; it fades out while photos swap and in with the next one.
+ * photo's file name quietly under the photo in Develop; it changes with the photo on screen.
  */
 export default function LightsOutVeil() {
   const lightsOutMode = useUIStore((s) => s.lightsOutMode);
@@ -50,10 +52,10 @@ export default function LightsOutVeil() {
   const borderColor = useSettingsStore((s) => normalizeLightsOutBorderColor(s.appSettings?.lightsOutBorderColor));
   const borderWidth = useSettingsStore((s) => normalizeLightsOutBorderWidth(s.appSettings?.lightsOutBorderWidth));
   const showsFileName = useSettingsStore((s) => s.appSettings?.lightsOutShowFileName ?? false);
-  // Only the photo on screen is named: none while one photo is held or swapped for the next.
-  const fileName = useEditorStore((s) =>
-    s.selectedImage && s.photoSwapPhase === 'idle' ? getDisplayFilename(s.selectedImage.path).baseName : null,
+  const openFileName = useEditorStore((s) =>
+    s.selectedImage ? getDisplayFilename(s.selectedImage.path).baseName : null,
   );
+  const isPhotoHeld = useEditorStore((s) => s.isPhotoHeld);
   const isOut = isFullLightsOut(lightsOutMode);
   const opacity = lightsOutOpacity(lightsOutMode, dimLevel);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -65,12 +67,12 @@ export default function LightsOutVeil() {
   // The last active mode keeps its colour while the layer fades out.
   const [shownMode, setShownMode] = useState<Exclude<LightsOutMode, 'off'>>('dim');
   const [isTracking, setIsTracking] = useState(false);
-  // The last file name stays written while it fades out.
+  // The last file name stays written while its photo is held on screen for the next one, and while it fades out.
   const [shownFileName, setShownFileName] = useState('');
 
   useEffect(() => {
-    if (fileName) setShownFileName(fileName);
-  }, [fileName]);
+    if (openFileName && !isPhotoHeld) setShownFileName(openFileName);
+  }, [openFileName, isPhotoHeld]);
 
   useEffect(() => {
     if (lightsOutMode !== 'off') {
@@ -129,7 +131,7 @@ export default function LightsOutVeil() {
       veil = next.veil;
       if (!!next.border !== isBorderShown) {
         isBorderShown = !!next.border;
-        borderPath.style.transition = `opacity ${isBorderShown ? PHOTO_SWAP_FADE_IN_MS : PHOTO_SWAP_FADE_OUT_MS}ms ease-in-out`;
+        borderPath.style.transition = `opacity ${isBorderShown ? FADE_IN_MS : FADE_OUT_MS}ms ease-in-out`;
         borderPath.style.opacity = isBorderShown ? '1' : '0';
       }
       const position = next.photo && lightsOutFileNamePosition(next.photo, shownBorderWidth);
@@ -184,7 +186,7 @@ export default function LightsOutVeil() {
 
   const fill = lightsOutColor(shownMode, screenColor);
   const pointerEvents = isOut ? 'fill' : 'none';
-  const isFileNameShown = showsFileName && isFullLightsOut(shownMode) && !!fileName;
+  const isFileNameShown = showsFileName && isFullLightsOut(shownMode) && !!openFileName;
 
   return (
     <svg
@@ -219,7 +221,7 @@ export default function LightsOutVeil() {
           fill: LIGHTS_OUT_FILE_NAME_COLORS[screenColor],
           opacity: isFileNameShown ? 1 : 0,
           transition: `fill ${LIGHTS_OUT_FADE_MS}ms ease-in-out, opacity ${
-            isFileNameShown ? PHOTO_SWAP_FADE_IN_MS : PHOTO_SWAP_FADE_OUT_MS
+            isFileNameShown ? FADE_IN_MS : FADE_OUT_MS
           }ms ease-in-out`,
         }}
         textAnchor="middle"

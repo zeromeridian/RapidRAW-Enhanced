@@ -36,8 +36,7 @@ details are in `RELEASE_NOTES.MD`.
   including the menu bar, Dock, and notification banners on macOS (not on Wayland, where only the app
   window darkens). Lights Out turns off when the window loses focus, for
   example when switching apps. In Develop only the photo being edited
-  stays lit, and a newly opened photo appears only once its final render is
-  ready; in the Library Grid or List every thumbnail stays lit unless two
+  stays lit; in the Library Grid or List every thumbnail stays lit unless two
   or more photos are selected, in which case only those do; in Culling the
   compared photos stay lit. Dim keeps the interface usable; Lights Out blocks
   clicks outside the photo. Settings → Interface sets the **Lights Dim level**
@@ -49,9 +48,12 @@ details are in `RELEASE_NOTES.MD`.
   file name** writes the photo's file name (with extension) in small, muted
   text under the photo in Develop, in both full Lights Out steps; it is
   left out where there is no room under the photo.
-- Develop keeps the current photo on screen while the next one renders and
-  then switches with a short fade, so stepping never shows a blank stage or an
-  unedited preview (GPU renderer).
+- Fast stepping in Develop: the next two photos in the direction of travel
+  and the one behind are prepared in the background (decoded, sharpened and
+  shrunk for the Fit view), within the image cache size setting. The current
+  photo stays on screen until the next one is ready and is then replaced
+  directly; when that takes longer than a moment, the next photo's thumbnail
+  stands in for it, in Lights Out too (GPU renderer).
 - Customizable bottom toolbar shared by Library and Develop, with Productivity,
   Copy, Stacking (one button with a menu, like Photo Merge), Flags, and
   direct color-label controls; the image count can be hidden too. When the window is

@@ -109,11 +109,18 @@ pub fn calculate_patch_hash(adjustments: &serde_json::Value) -> u64 {
 
     hash_ai_base(adjustments, &mut hasher);
 
-    if let Some(patches) = adjustments.get("aiPatches") {
-        patches.to_string().hash(&mut hasher);
+    // An edit without patches is one edit, whether it holds an empty list or none.
+    if has_ai_patches(adjustments) {
+        adjustments["aiPatches"].to_string().hash(&mut hasher);
     }
 
     hasher.finish()
+}
+
+pub fn has_ai_patches(adjustments: &serde_json::Value) -> bool {
+    adjustments["aiPatches"]
+        .as_array()
+        .is_some_and(|patches| !patches.is_empty())
 }
 
 pub fn calculate_geometry_hash(adjustments: &serde_json::Value) -> u64 {
@@ -413,11 +420,83 @@ impl DecodedImageCache {
     }
 }
 
+/// A photo's patched base shrunk for the Fit view's upload to the GPU, so the editor's first
+/// frame needs no full-size work (`lib::prepare_preview_source`).
+#[derive(Clone)]
+pub struct PreparedPreview {
+    /// The size of the patched base it was made from.
+    pub base_size: (u32, u32),
+    /// The size asked for, which the image's own can miss by a pixel.
+    pub upload_size: (u32, u32),
+    pub image: Arc<DynamicImage>,
+}
+
+struct PreparedEntry {
+    path: String,
+    source: Weak<DynamicImage>,
+    patch_hash: u64,
+    preview: PreparedPreview,
+}
+
+/// The prepared previews of the photos around the open one (`image_preload`), one per photo,
+/// oldest first. An entry counts only for the very decode it was made from and goes when that
+/// leaves `DecodedImageCache`. Edits with AI patches are never kept: those also depend on the
+/// geometry.
+#[derive(Default)]
+pub struct PreparedPreviews(Vec<PreparedEntry>);
+
+impl PreparedPreviews {
+    pub fn get(
+        &self,
+        path: &str,
+        source: &Arc<DynamicImage>,
+        patch_hash: u64,
+    ) -> Option<PreparedPreview> {
+        self.0
+            .iter()
+            .find(|entry| {
+                entry.path == path
+                    && entry.patch_hash == patch_hash
+                    && Weak::ptr_eq(&entry.source, &Arc::downgrade(source))
+            })
+            .map(|entry| entry.preview.clone())
+    }
+
+    pub fn insert(
+        &mut self,
+        path: &str,
+        source: &Arc<DynamicImage>,
+        patch_hash: u64,
+        preview: PreparedPreview,
+        capacity: usize,
+    ) {
+        self.0
+            .retain(|entry| entry.path != path && entry.source.strong_count() > 0);
+        self.0.push(PreparedEntry {
+            path: path.to_string(),
+            source: Arc::downgrade(source),
+            patch_hash,
+            preview,
+        });
+        let excess = self.0.len().saturating_sub(capacity);
+        self.0.drain(..excess);
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
 #[tauri::command]
 pub fn clear_image_caches(state: tauri::State<AppState>) {
     if let Ok(mut decoded_cache) = state.decoded_image_cache.lock() {
         decoded_cache.clear();
     }
+    state
+        .prepared_previews
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
     state.editor_gpu.clear_sources();
     state.thumbnail_gpu.clear_sources();
     for preview_cache in [&state.cached_preview, &state.cached_original_preview] {
@@ -435,19 +514,6 @@ pub fn clear_preview_stage_caches(state: &AppState) {
     }
 }
 
-#[tauri::command]
-pub fn clear_session_caches(state: tauri::State<AppState>) {
-    if let Ok(mut patch_cache) = state.patch_cache.lock() {
-        patch_cache.clear();
-    }
-    if let Ok(mut mask_cache) = state.mask_cache.lock() {
-        mask_cache.clear();
-    }
-    if let Ok(mut geometry_cache) = state.geometry_cache.lock() {
-        geometry_cache.clear();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -462,6 +528,47 @@ mod tests {
         let mut changed = adjustments.clone();
         changed["masks"][0]["id"] = serde_json::json!("b");
         assert_ne!(base, calculate_full_job_hash("a.raw", &changed));
+    }
+
+    #[test]
+    fn an_empty_patch_list_is_the_same_edit_as_none() {
+        let without = serde_json::json!({ "exposure": 0.5 });
+        let empty = serde_json::json!({ "exposure": 0.5, "aiPatches": [] });
+        let patched = serde_json::json!({ "exposure": 0.5, "aiPatches": [{ "id": "a" }] });
+
+        assert_eq!(calculate_patch_hash(&without), calculate_patch_hash(&empty));
+        assert_ne!(
+            calculate_patch_hash(&without),
+            calculate_patch_hash(&patched)
+        );
+    }
+
+    #[test]
+    fn a_prepared_preview_counts_only_for_its_own_decode_and_edit() {
+        let photo = || Arc::new(DynamicImage::new_rgb8(4, 4));
+        let preview = || PreparedPreview {
+            base_size: (4, 4),
+            upload_size: (2, 2),
+            image: Arc::new(DynamicImage::new_rgb8(2, 2)),
+        };
+        let (a, b, c) = (photo(), photo(), photo());
+        let mut prepared = PreparedPreviews::default();
+        prepared.insert("a", &a, 1, preview(), 2);
+        assert!(prepared.get("a", &a, 1).is_some());
+        assert!(prepared.get("a", &a, 2).is_none());
+        assert!(prepared.get("a?vc=1", &a, 1).is_none());
+        // The same file decoded again.
+        assert!(prepared.get("a", &photo(), 1).is_none());
+
+        prepared.insert("b", &b, 1, preview(), 2);
+        prepared.insert("c", &c, 1, preview(), 2);
+        assert!(prepared.get("a", &a, 1).is_none());
+        assert!(prepared.get("b", &b, 1).is_some());
+
+        drop(b);
+        prepared.insert("c", &c, 2, preview(), 2);
+        assert_eq!(prepared.0.len(), 1);
+        assert!(prepared.get("c", &c, 2).is_some());
     }
 
     fn fingerprint(len: u64) -> DecodeFingerprint {

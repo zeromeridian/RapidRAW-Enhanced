@@ -25,7 +25,6 @@ import {
 } from '../components/ui/AppProperties';
 import { ChannelConfig } from '../components/adjustments/Curves';
 import { ImageDimensions } from '../hooks/useImageRenderSize';
-import type { PhotoSwapPhase } from '../hooks/usePhotoSwap';
 import { OverlayMode } from '../components/panel/right/CropPanel';
 import type { SpeedEditTarget } from '../components/ui/Slider';
 import { describeHistoryChange } from '../utils/editHistory';
@@ -139,6 +138,11 @@ export interface EditorState {
   displaySize: ImageDimensions;
   previewSize: ImageDimensions;
   baseRenderSize: BaseRenderSize;
+  /**
+   * The size a photo's first frame renders at: the largest the Fit view needed in the present stage, so photos
+   * prepared ahead fit whatever their shape. `null` until a photo was shown at Fit.
+   */
+  fitPreviewDim: number | null;
   originalSize: ImageDimensions;
 
   // Tools State
@@ -188,7 +192,8 @@ export interface EditorState {
   generatingEffectMaps: Partial<Record<EffectMapKey, boolean>>;
   isAIConnectorConnected: boolean;
   hasRenderedFirstFrame: boolean;
-  photoSwapPhase: PhotoSwapPhase;
+  /** The native display still shows the previous photo; the open one is neither shown nor lit yet (`usePhotoSwap`). */
+  isPhotoHeld: boolean;
   patchesSentToBackend: Set<string>;
 
   // Clipboard
@@ -260,6 +265,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   displaySize: { width: 0, height: 0 },
   previewSize: { width: 0, height: 0 },
   baseRenderSize: { width: 0, height: 0, offsetX: 0, offsetY: 0, containerWidth: 0, containerHeight: 0 },
+  fitPreviewDim: null,
   originalSize: { width: 0, height: 0 },
 
   isRotationActive: false,
@@ -299,7 +305,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isMaskControlHovered: false,
   hoveredMaskItemId: null,
   hasRenderedFirstFrame: false,
-  photoSwapPhase: 'idle',
+  isPhotoHeld: false,
   patchesSentToBackend: new Set<string>(),
 
   setEditor: (updater) => set((state) => (typeof updater === 'function' ? updater(state) : updater)),

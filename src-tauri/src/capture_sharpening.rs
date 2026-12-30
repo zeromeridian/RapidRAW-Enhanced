@@ -133,6 +133,19 @@ fn develop(path: &str) -> Option<Develop> {
 /// `image` capture-sharpened, if it is the decoded RAW `remember` recorded for `path` (same
 /// size); otherwise `image` unchanged.
 pub fn apply<'a>(image: Cow<'a, DynamicImage>, path: &str) -> Cow<'a, DynamicImage> {
+    sharpen(image, path, true)
+}
+
+/// Like [`apply`], for a photo that is not open: the gains kept for the open one stay.
+pub fn apply_ahead<'a>(image: Cow<'a, DynamicImage>, path: &str) -> Cow<'a, DynamicImage> {
+    sharpen(image, path, false)
+}
+
+fn sharpen<'a>(
+    image: Cow<'a, DynamicImage>,
+    path: &str,
+    keeps_gains: bool,
+) -> Cow<'a, DynamicImage> {
     let Some(develop) = develop(path).filter(|d| d.dims == image.dimensions()) else {
         return image;
     };
@@ -140,7 +153,7 @@ pub fn apply<'a>(image: Cow<'a, DynamicImage>, path: &str) -> Cow<'a, DynamicIma
     let Some(source) = image.as_rgb32f().or(converted.as_ref()) else {
         return image;
     };
-    let Some(stops) = gains(source, path, develop) else {
+    let Some(stops) = gains(source, path, develop, keeps_gains) else {
         return image;
     };
     let started = Instant::now();
@@ -180,7 +193,12 @@ fn identity(rgb: &Rgb32FImage, path: &str, develop: Develop) -> u64 {
     hasher.finish()
 }
 
-fn gains(rgb: &Rgb32FImage, path: &str, develop: Develop) -> Option<Arc<Vec<f32>>> {
+fn gains(
+    rgb: &Rgb32FImage,
+    path: &str,
+    develop: Develop,
+    keeps_gains: bool,
+) -> Option<Arc<Vec<f32>>> {
     let radius = develop.radius;
     let key = identity(rgb, path, develop);
     if let Some((cached, stops)) = GAINS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
@@ -226,7 +244,9 @@ fn gains(rgb: &Rgb32FImage, path: &str, develop: Develop) -> Option<Arc<Vec<f32>
         started.elapsed() - prepared
     );
     let stops = Arc::new(stops);
-    *GAINS.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, Arc::clone(&stops)));
+    if keeps_gains {
+        *GAINS.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, Arc::clone(&stops)));
+    }
     Some(stops)
 }
 
@@ -1145,6 +1165,10 @@ mod tests {
         ));
         let sharpened = apply(Cow::Borrowed(&image), path);
         assert_ne!(sharpened.as_rgb32f().unwrap().as_raw(), rgb.as_raw());
+        assert_eq!(
+            apply_ahead(Cow::Borrowed(&image), path).as_rgb32f(),
+            sharpened.as_rgb32f()
+        );
 
         // A non-RAW decode, or capture sharpening turned off, forgets the photo.
         remember(path, (200, 160), None, &settings);

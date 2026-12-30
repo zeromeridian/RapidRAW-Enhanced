@@ -97,7 +97,6 @@ import { TOAST_CLASS, TOAST_PROGRESS_CLASS } from './utils/progressToast';
 
 import ImageProcessingManager from './components/managers/ImageProcessingManager';
 import ImageLoaderManager from './components/managers/ImageLoaderManager';
-import { isPhotoHeld } from './hooks/usePhotoSwap';
 
 const CLERK_PUBLISHABLE_KEY = 'pk_test_YnJpZWYtc2Vhc25haWwtMTIuY2xlcmsuYWNjb3VudHMuZGV2JA'; // local dev key
 
@@ -225,7 +224,7 @@ function App() {
     activeMaskContainerId,
     activeAiPatchContainerId,
     hasRenderedFirstFrame,
-    photoSwapPhase,
+    isPhotoHeld,
     setEditor,
   } = useEditorStore(
     useShallow((state) => ({
@@ -233,7 +232,7 @@ function App() {
       activeMaskContainerId: state.activeMaskContainerId,
       activeAiPatchContainerId: state.activeAiPatchContainerId,
       hasRenderedFirstFrame: state.hasRenderedFirstFrame,
-      photoSwapPhase: state.photoSwapPhase,
+      isPhotoHeld: state.isPhotoHeld,
       setEditor: state.setEditor,
     })),
   );
@@ -957,8 +956,7 @@ function App() {
   // LUT Studio covers the display: the window stays opaque while it is shown.
   const isWgpuActive =
     !isLutStudio &&
-    ((appSettings?.useWgpuRenderer !== false && selectedImage?.isReady && hasRenderedFirstFrame) ||
-      isPhotoHeld(photoSwapPhase));
+    ((appSettings?.useWgpuRenderer !== false && selectedImage?.isReady && hasRenderedFirstFrame) || isPhotoHeld);
   // Lights Out squares the window so its corners darken with the screen covers.
   const useMacWindowShell =
     osPlatform === 'macos' && !appSettings?.decorations && !isWindowFullScreen && !isFullScreen && !isLightsOut;

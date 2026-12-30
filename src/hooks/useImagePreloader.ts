@@ -3,18 +3,21 @@ import { invoke } from '@tauri-apps/api/core';
 import { isPhotoOnScreen, useEditorStore } from '../store/useEditorStore';
 import { ImageFile, Invokes } from '../components/ui/AppProperties';
 
-const requestPreload = (anchor: string, paths: string[]) =>
-  invoke(Invokes.PreloadImages, { anchor, paths }).catch((err) => console.warn('Preload request failed:', err));
+const requestPreload = (anchor: string, paths: string[], previewDim: number | null = null) =>
+  invoke(Invokes.PreloadImages, { anchor, paths, previewDim }).catch((err) =>
+    console.warn('Preload request failed:', err),
+  );
 
 /**
- * Once the photo open in Develop is on screen, asks the backend to decode its
- * neighbours, the one in the direction of travel first. Navigation wraps, so
- * the neighbours do too.
+ * Once the photo open in Develop is on screen, asks the backend to prepare the
+ * next two photos in the direction of travel and the one behind, for the size
+ * the Fit view renders at. Navigation wraps, so the neighbours do too.
  */
 export function useImagePreloader(sortedImageList: ImageFile[]) {
   const path = useEditorStore((s) => s.selectedImage?.path ?? null);
   const isReady = useEditorStore((s) => Boolean(s.selectedImage?.isReady));
   const isOnScreen = useEditorStore(isPhotoOnScreen);
+  const fitPreviewDim = useEditorStore((s) => s.fitPreviewDim);
 
   const listRef = useRef(sortedImageList);
   const previousPathRef = useRef<string | null>(null);
@@ -51,6 +54,6 @@ export function useImagePreloader(sortedImageList: ImageFile[]) {
     const at = (offset: number) => sortedImageList[(((index + offset) % length) + length) % length].path;
     const direction = directionRef.current;
     anchorRef.current = path;
-    requestPreload(path, [at(direction), at(-direction)]);
-  }, [path, isReady, isOnScreen, sortedImageList]);
+    requestPreload(path, [at(direction), at(2 * direction), at(-direction)], fitPreviewDim);
+  }, [path, isReady, isOnScreen, fitPreviewDim, sortedImageList]);
 }

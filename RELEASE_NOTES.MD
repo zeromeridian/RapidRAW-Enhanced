@@ -5,6 +5,19 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.55.0-dev-photo-switching — 2026-12-30
+
+### Develop
+
+- Stepping from photo to photo is faster, in Lights Out too. The next two
+  photos in the direction you are moving and the one behind are prepared
+  in advance, capture sharpening included.
+- The next photo replaces the old one directly, without a fade.
+- When you step faster than photos can be prepared, the next photo's
+  thumbnail shows at once and turns sharp when the photo is ready. Before,
+  the old photo stayed on screen.
+- Going back to a photo you just had open is faster.
+
 ## 2.54.0-dev-background-activity — 2026-12-30
 
 ### Library

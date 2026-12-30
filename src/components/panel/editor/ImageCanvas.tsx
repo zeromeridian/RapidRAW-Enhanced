@@ -161,8 +161,6 @@ interface ImageCanvasProps {
   onRotationDragEnd(rotation: number): void;
   onStraighten(val: number): void;
   selectedImage: SelectedImage;
-  /** Whether the library thumbnail stands in for the photo until its final render is ready. */
-  showLoadingThumbnail: boolean;
   setCrop(crop: Crop, perfentCrop: PercentCrop): void;
   setIsMaskHovered(isHovered: boolean): void;
   setIsMaskTouchInteracting(isInteracting: boolean): void;
@@ -1309,7 +1307,6 @@ const ImageCanvas = memo(
     onRotationDragEnd,
     onStraighten,
     selectedImage,
-    showLoadingThumbnail,
     setCrop,
     setIsMaskHovered,
     setIsMaskTouchInteracting,
@@ -1380,9 +1377,8 @@ const ImageCanvas = memo(
 
     const isWgpuActive =
       useNativePreview && appSettings?.useWgpuRenderer !== false && selectedImage?.isReady && hasRenderedFirstFrame;
-    // Without the thumbnail stand-in, nothing is shown or lit until the photo's final render is ready.
-    const isPhotoShown = !isPhotoHeld && (showLoadingThumbnail || isWgpuActive || !!finalPreviewUrl);
-    const canShowSource = (src: string) => !isPhotoHeld && (showLoadingThumbnail || src !== selectedImage.thumbnailUrl);
+    // The thumbnail stands in until the photo's final render is ready; without either, nothing is shown or lit.
+    const isPhotoShown = !isPhotoHeld && (isWgpuActive || !!finalPreviewUrl || !!selectedImage.thumbnailUrl);
     const { t } = useTranslation();
     const osPlatform = useOsPlatform();
     const modifierKey = osPlatform === 'macos' ? 'Cmd' : 'Ctrl';
@@ -3159,7 +3155,7 @@ const ImageCanvas = memo(
                     {...lightsOutTarget(isPhotoShown && !isCropViewVisible, 0, true)}
                   />
                 )}
-                {displayState.base && canShowSource(displayState.base) && !isWgpuActive && (
+                {displayState.base && !isPhotoHeld && !isWgpuActive && (
                   <image
                     href={displayState.base}
                     x="0"
@@ -3170,7 +3166,7 @@ const ImageCanvas = memo(
                   />
                 )}
 
-                {displayState.fade && canShowSource(displayState.fade) && !isWgpuActive && (
+                {displayState.fade && !isPhotoHeld && !isWgpuActive && (
                   <image
                     href={displayState.fade}
                     x="0"

@@ -40,6 +40,9 @@ export interface AdjustmentsBaseline {
 /** The backend drew the frame on the WGPU display instead of returning an image. */
 const isWgpuRender = (buffer: ArrayBuffer) => new TextDecoder().decode(buffer.slice(0, 11)) === 'WGPU_RENDER';
 
+/** Preview sizes go in steps, so a slightly different size on screen reuses the same render. */
+const roundUpRes = (res: number) => Math.ceil(res / 256) * 256;
+
 /** A failed preview render that only means a newer request replaced it. */
 const SUPERSEDED_ERROR = 'Superseded or worker failed';
 
@@ -99,6 +102,8 @@ export function useImageProcessing(
   } | null>(null);
   /** The Before photo last requested: its adjustments and path (`beforeKey`) and its size. */
   const originalRenderRef = useRef<{ key: string; targetRes: number } | null>(null);
+  /** The open photo, once its first frame was asked for. */
+  const renderedPathRef = useRef<string | null>(null);
   const dragIdleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSyncQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const lastInteractiveAnalyticsAtRef = useRef(0);
@@ -347,19 +352,31 @@ export function useImageProcessing(
   );
 
   const upscaleFactor = getUpscaleFactor(adjustments);
-  const calculateTargetRes = useCallback(() => {
-    const baseTargetRes = appSettings?.editorPreviewResolution || 1920;
-    if (!(appSettings?.enableZoomHifi ?? true) || displaySize.width === 0) {
-      return baseTargetRes;
-    }
+  const usesDisplaySize = (appSettings?.enableZoomHifi ?? true) && displaySize.width > 0;
+  /** What the photo's size on screen asks for, however large the photo is. */
+  const displayRes = useMemo(() => {
+    if (!usesDisplaySize) return appSettings?.editorPreviewResolution || 1920;
 
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     const sharpnessFactor = 1.25;
     const zoomMultiplier = appSettings?.highResZoomMultiplier || 1.0;
     const effectiveDpr = appSettings?.useFullDpiRendering ? dpr : 1;
 
-    let targetRes = Math.max(displaySize.width, displaySize.height) * effectiveDpr * sharpnessFactor * zoomMultiplier;
-    targetRes = Math.max(targetRes, 512);
+    return Math.max(
+      Math.max(displaySize.width, displaySize.height) * effectiveDpr * sharpnessFactor * zoomMultiplier,
+      512,
+    );
+  }, [
+    usesDisplaySize,
+    appSettings?.editorPreviewResolution,
+    appSettings?.highResZoomMultiplier,
+    appSettings?.useFullDpiRendering,
+    displaySize.width,
+    displaySize.height,
+  ]);
+  const calculateTargetRes = useCallback(() => {
+    if (!usesDisplaySize) return displayRes;
+    let targetRes = displayRes;
 
     // Super Resolution renders from a base twice the photo's size, so zooming in can use it.
     const origMax = originalSize ? Math.max(originalSize.width, originalSize.height) * upscaleFactor : 0;
@@ -371,19 +388,39 @@ export function useImageProcessing(
     }
 
     if (originalSize && targetRes !== origMax) {
-      targetRes = Math.ceil(targetRes / 256) * 256;
+      targetRes = roundUpRes(targetRes);
     }
 
     return Math.round(targetRes);
+  }, [upscaleFactor, usesDisplaySize, displayRes, originalSize]);
+
+  // Remembers the largest size the Fit view asked for in the present stage (`fitPreviewDim`).
+  const fitStageRef = useRef('');
+  useEffect(() => {
+    const isFit = baseRenderSize.width > 0 && displaySize.width <= baseRenderSize.width * 1.01;
+    if (!selectedImage?.isReady || displaySize.width === 0 || !isFit) return;
+    const fitRes = usesDisplaySize ? roundUpRes(displayRes) : displayRes;
+    const stage = [
+      baseRenderSize.containerWidth,
+      baseRenderSize.containerHeight,
+      usesDisplaySize,
+      appSettings?.editorPreviewResolution,
+      appSettings?.highResZoomMultiplier,
+      appSettings?.useFullDpiRendering,
+    ].join(':');
+    const known = fitStageRef.current === stage ? (useEditorStore.getState().fitPreviewDim ?? 0) : 0;
+    fitStageRef.current = stage;
+    if (fitRes !== known) setEditor({ fitPreviewDim: Math.max(known, fitRes) });
   }, [
-    upscaleFactor,
-    appSettings?.enableZoomHifi,
+    selectedImage?.isReady,
+    baseRenderSize,
+    displaySize.width,
+    usesDisplaySize,
+    displayRes,
     appSettings?.editorPreviewResolution,
     appSettings?.highResZoomMultiplier,
     appSettings?.useFullDpiRendering,
-    displaySize.width,
-    displaySize.height,
-    originalSize,
+    setEditor,
   ]);
 
   const requestHiFiZoom = useMemo(
@@ -457,7 +494,13 @@ export function useImageProcessing(
 
     if (dragIdleTimer.current) clearTimeout(dragIdleTimer.current);
 
-    const targetRes = calculateTargetRes();
+    // The photo's own size on screen is not known before its first frame, which therefore renders
+    // at the size photos are prepared for.
+    const isFirstRender = renderedPathRef.current !== selectedImage.path;
+    const targetRes = Math.max(
+      calculateTargetRes(),
+      isFirstRender ? (useEditorStore.getState().fitPreviewDim ?? 0) : 0,
+    );
     const renderAdjustments = previewOverride ?? adjustments;
 
     if (isSliderDragging) {
@@ -467,6 +510,7 @@ export function useImageProcessing(
     } else {
       dragIdleTimer.current = setTimeout(() => {
         currentResRef.current = targetRes;
+        renderedPathRef.current = selectedImage.path;
 
         applyAdjustments(renderAdjustments, false, targetRes);
 

@@ -13,7 +13,7 @@ use wgpu::{Texture, TextureView};
 
 use crate::ai_processing::AiState;
 use crate::background_activity::{BackgroundActivity, TaskKind};
-use crate::cache_utils::{DecodedImageCache, WarpedImageCache};
+use crate::cache_utils::{DecodedImageCache, PreparedPreviews, WarpedImageCache};
 use crate::gpu_processing::GpuProcessor;
 use crate::image_processing::GpuContext;
 use crate::launch_request::ExternalEditSession;
@@ -431,6 +431,7 @@ pub struct AppState {
     /// That base shrunk for upload to the GPU (`lib::prepare_preview_source`).
     pub upload_cache: Mutex<Option<(u64, Arc<DynamicImage>)>>,
     pub decoded_image_cache: Mutex<DecodedImageCache>,
+    pub prepared_previews: Mutex<PreparedPreviews>,
     pub image_preloader: crate::image_preload::ImagePreloader,
     pub thumbnail_manager: Arc<ThumbnailManager>,
     /// Work the user started and waits for; see `InteractiveWork`.

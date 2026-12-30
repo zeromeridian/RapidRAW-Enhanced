@@ -8033,6 +8033,20 @@ fn load_metadata_blocking(path: String, app_handle: AppHandle) -> Result<LoadedM
     })
 }
 
+/// The photo's saved adjustments with the defaults `load_metadata` adds, only read: no XMP is
+/// imported.
+pub(crate) fn saved_adjustments(path: &str, settings: &AppSettings) -> Value {
+    let (source_path, sidecar_path) = parse_virtual_path(path);
+    let mut metadata = crate::exif_processing::load_sidecar(&sidecar_path);
+    apply_loaded_defaults(
+        &mut metadata.adjustments,
+        &metadata.exif,
+        &source_path,
+        settings,
+    );
+    metadata.adjustments
+}
+
 /// Adds what Develop shows for a photo without saving it: the default tone mapper and lens
 /// profile.
 fn apply_loaded_defaults(

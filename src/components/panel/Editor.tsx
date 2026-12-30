@@ -44,22 +44,12 @@ import { useSettingsStore } from '../../store/useSettingsStore';
 import { useUIStore } from '../../store/useUIStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useAiMasking } from '../../hooks/useAiMasking';
-import {
-  isPhotoHeld,
-  PHOTO_SWAP_FADE_IN_MS,
-  PHOTO_SWAP_FADE_OUT_MS,
-  PhotoRect,
-  usePhotoSwap,
-} from '../../hooks/usePhotoSwap';
+import { PhotoRect, usePhotoSwap } from '../../hooks/usePhotoSwap';
 import {
   lightsOutBorderWidthIn,
   lightsOutClip,
-  lightsOutColor,
-  lightsOutOpacity,
   lightsOutTarget,
   normalizeLightsOutBorderWidth,
-  normalizeLightsOutDimLevel,
-  normalizeLightsOutScreenColor,
 } from '../../utils/lightsOut';
 
 const parseRgb = (rgbStr: string): [number, number, number, number] => {
@@ -187,7 +177,6 @@ interface WgpuRenderState {
   useWgpuRenderer: boolean | undefined;
   nativePreviewVisible: boolean;
   isReady: boolean;
-  hasRenderedFirstFrame: boolean;
   /** Keep the previous photo on the display while the next one renders. */
   holdFrame: boolean;
   isCropping: boolean;
@@ -488,13 +477,13 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
       height: imageRenderSize.height * scale,
     };
   }, [imageRenderSize, transformState]);
-  const { heldRect, phase: photoSwapPhase } = usePhotoSwap(
+  const { heldRect, isPhotoHeld } = usePhotoSwap(
     selectedImage?.path ?? null,
     isNativePhotoShown,
     canHoldPhoto,
+    !!selectedImage?.thumbnailUrl,
     photoRect,
   );
-  const isPreviousPhotoHeld = isPhotoHeld(photoSwapPhase);
 
   const transformConfig = useMemo(() => {
     if (!selectedImage || !imageRenderSize.scale || !originalSize) {
@@ -1438,8 +1427,7 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
     useWgpuRenderer: appSettings?.useWgpuRenderer,
     nativePreviewVisible: true,
     isReady: selectedImage?.isReady ?? false,
-    hasRenderedFirstFrame,
-    holdFrame: isPreviousPhotoHeld,
+    holdFrame: isPhotoHeld,
     isCropping,
     uncroppedAdjustedPreviewUrl,
     isOriginalShown,
@@ -1461,8 +1449,7 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
       useWgpuRenderer: appSettings?.useWgpuRenderer,
       nativePreviewVisible,
       isReady: selectedImage?.isReady ?? false,
-      hasRenderedFirstFrame,
-      holdFrame: isPreviousPhotoHeld,
+      holdFrame: isPhotoHeld,
       isCropping,
       uncroppedAdjustedPreviewUrl,
       isOriginalShown,
@@ -1475,8 +1462,7 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
     appSettings?.useWgpuRenderer,
     appSettings?.editorNeutralGreyBg,
     selectedImage?.isReady,
-    hasRenderedFirstFrame,
-    isPreviousPhotoHeld,
+    isPhotoHeld,
     isCropping,
     uncroppedAdjustedPreviewUrl,
     isOriginalShown,
@@ -1591,8 +1577,10 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
           });
       };
 
-      if (state.holdFrame || state.useWgpuRenderer === false || !state.isReady || !state.hasRenderedFirstFrame) {
-        // A held frame stays where it is; otherwise the display is moved out of sight.
+      if (state.holdFrame || state.useWgpuRenderer === false || !state.isReady) {
+        // A held frame stays where it is; otherwise the display is moved out of sight. Once the photo is
+        // loaded the display takes its place behind the page, so its first frame is there when the page
+        // uncovers it.
         sendTransform(-999999, -999999, 1, 1, false, state.holdFrame);
         if (isEffectActive) {
           wgpuSyncRef.current = requestAnimationFrame(syncWgpu);
@@ -2392,17 +2380,7 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
   const isWgpuActive = useNativePreview && appSettings?.useWgpuRenderer !== false && hasRenderedFirstFrame;
   const hasRenderedAnyPreview = hasRenderedFirstFrame || !!finalPreviewUrl;
 
-  // While photos swap, the stage is covered by its own background, and the photo's place by what surrounds the
-  // photo on screen: the background seen through the Lights Out layer. The covered place stays lit while the
-  // previous photo is held, so Lights Out shows it there.
   const editorBackground = appSettings?.editorNeutralGreyBg ? NEUTRAL_GREY_CSS : 'var(--app-bg-secondary)';
-  const photoCoverColor =
-    lightsOutMode === 'off'
-      ? editorBackground
-      : `color-mix(in srgb, ${lightsOutColor(lightsOutMode, normalizeLightsOutScreenColor(appSettings?.lightsOutScreenColor))} ${
-          lightsOutOpacity(lightsOutMode, normalizeLightsOutDimLevel(appSettings?.lightsOutDimLevel)) * 100
-        }%, ${editorBackground})`;
-  const photoCoverRect = photoSwapPhase === 'fadingIn' ? (photoRect ?? heldRect) : heldRect;
 
   // Compare and Show Original. The WGPU display draws the Before photo itself (`displaySplit`);
   // without it (Linux, or the renderer off) the page shows the Before picture over the edit.
@@ -2497,9 +2475,7 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
           'flex-1 flex relative overflow-hidden isolate',
           isFullScreen ? 'rounded-none' : 'rounded-lg',
           appSettings?.useWgpuRenderer !== false && !isFullScreen && 'ring-[9999px] ring-bg-secondary',
-          !isWgpuActive &&
-            !isPreviousPhotoHeld &&
-            (appSettings?.editorNeutralGreyBg ? 'bg-[#808080]' : 'bg-bg-secondary'),
+          !isWgpuActive && !isPhotoHeld && (appSettings?.editorNeutralGreyBg ? 'bg-[#808080]' : 'bg-bg-secondary'),
         )}
       >
         {isSideBySide && (
@@ -2597,8 +2573,7 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
               onSelectMask={(id) => setEditor({ activeMaskId: id })}
               onStraighten={handleStraighten}
               selectedImage={selectedImage}
-              isPhotoHeld={isPreviousPhotoHeld}
-              showLoadingThumbnail={lightsOutMode === 'off'}
+              isPhotoHeld={isPhotoHeld}
               setCrop={handleCropChange}
               setIsMaskHovered={setIsMaskHovered}
               setIsMaskTouchInteracting={setIsMaskTouchInteracting}
@@ -2636,24 +2611,14 @@ export default function Editor({ onContextMenu, onImageSelect, transformWrapperR
             />
           )}
 
-          {photoSwapPhase !== 'idle' && (
+          {/* The held photo's place stays lit, so Lights Out shows it there. */}
+          {isPhotoHeld && heldRect && (
             <div
               aria-hidden="true"
-              className="absolute inset-0 pointer-events-none"
-              style={{
-                backgroundColor: editorBackground,
-                opacity: photoSwapPhase === 'fadingOut' ? 1 : 0,
-                transition: `opacity ${photoSwapPhase === 'fadingIn' ? PHOTO_SWAP_FADE_IN_MS : PHOTO_SWAP_FADE_OUT_MS}ms ease-in-out`,
-              }}
-            >
-              {photoCoverRect && (
-                <div
-                  className="absolute"
-                  style={{ ...photoCoverRect, backgroundColor: photoCoverColor }}
-                  {...lightsOutTarget(isPreviousPhotoHeld, 0, photoSwapPhase === 'held')}
-                />
-              )}
-            </div>
+              className="absolute pointer-events-none"
+              style={heldRect}
+              {...lightsOutTarget(true, 0, true)}
+            />
           )}
           <SpeedEditOverlay />
           <ZoneHoverReadout />

@@ -1,22 +1,36 @@
-//! Decodes the photos next to the one open in Develop into the decoded-image
-//! cache at lowered priority, so stepping to them skips the decode.
+//! Prepares the photos around the one open in Develop at lowered priority: decodes them into the
+//! decoded-image cache and shrinks their base for the Fit view, so stepping to them only renders.
 
-use crate::app_settings::load_settings;
-use crate::app_state::AppState;
-use crate::cache_utils::DecodeFingerprint;
-use crate::file_management::{is_cloud_placeholder, parse_virtual_path};
+use crate::ai_denoise;
+use crate::ai_upscale;
+use crate::app_settings::{AppSettings, load_settings};
+use crate::app_state::{AppState, LoadedImage};
+use crate::cache_utils::{
+    DecodeFingerprint, PreparedPreview, calculate_patch_hash, has_ai_patches,
+};
+use crate::file_management::{is_cloud_placeholder, parse_virtual_path, saved_adjustments};
+use crate::formats::is_raw_file;
 use crate::image_loader::decode_pristine;
+use crate::image_processing::{downscale_f32_image, get_or_init_gpu_context};
+use image::{DynamicImage, GenericImageView};
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, State};
 
-/// The next and the previous photo.
-const MAX_PRELOAD_TARGETS: usize = 2;
-/// Lets the open photo's first renders run before a preload competes with them.
+/// Two photos in the direction of travel and the one behind.
+const MAX_PRELOAD_TARGETS: usize = 3;
+/// Lets the open photo's first renders run before preparing others competes with them.
 const START_DELAY: Duration = Duration::from_millis(300);
 
+/// The file behind `path`, which can be a virtual copy.
+fn source_of(path: &str) -> String {
+    parse_virtual_path(path).0.to_string_lossy().into_owned()
+}
+
+/// A photo being prepared, and the flag that cancels it.
 struct Running {
     path: String,
     cancel: Arc<AtomicUsize>,
@@ -28,18 +42,35 @@ impl Running {
     }
 }
 
+/// A photo that is due.
+struct Target {
+    path: String,
+    /// The Fit view's preview size, once the editor knows it; without it photos are only decoded.
+    preview_dim: Option<u32>,
+    cancel: Arc<AtomicUsize>,
+}
+
 #[derive(Default)]
 struct PreloadState {
     /// Source path of the photo open in Develop.
     current: Option<String>,
     /// Bumped by every load and every new request, which restarts the start delay.
     ticket: u64,
+    /// The start delay has passed for `ticket`.
+    is_due: bool,
+    /// The open photo first, then its neighbours.
     targets: Vec<String>,
+    preview_dim: Option<u32>,
     running: Option<Running>,
 }
 
 impl PreloadState {
-    fn take_target(&mut self) -> Option<(String, Arc<AtomicUsize>)> {
+    fn restart(&mut self) {
+        self.ticket += 1;
+        self.is_due = false;
+    }
+
+    fn take_target(&mut self) -> Option<Target> {
         if self.targets.is_empty() {
             return None;
         }
@@ -49,7 +80,11 @@ impl PreloadState {
             path: path.clone(),
             cancel: Arc::clone(&cancel),
         });
-        Some((path, cancel))
+        Some(Target {
+            path,
+            preview_dim: self.preview_dim,
+            cancel,
+        })
     }
 }
 
@@ -92,18 +127,21 @@ impl ImagePreloader {
         }
     }
 
-    /// Called when Develop opens a photo. Cancels preloading any other photo;
-    /// returns true when this photo is being preloaded, which then continues at
-    /// normal priority and is awaited with [`Self::wait_until_decoded`].
-    pub fn begin_load(&self, source_path: &str) -> bool {
+    /// Called when Develop opens a photo. Returns true when this photo is being prepared, which
+    /// then continues at normal priority and is awaited with [`Self::wait_until_prepared`].
+    /// Another photo's preparation makes way for this one's decode, unless this one is already
+    /// decoded: stepping on then loses no work.
+    pub fn begin_load(&self, source_path: &str, is_decoded: bool) -> bool {
         let mut state = self.lock();
-        state.ticket += 1;
+        state.restart();
         state.current = Some(source_path.to_string());
         state.targets.clear();
         let adopted = match &state.running {
-            Some(running) if running.path == source_path => true,
+            Some(running) if source_of(&running.path) == source_path => true,
             Some(running) => {
-                running.cancel();
+                if !is_decoded {
+                    running.cancel();
+                }
                 false
             }
             None => false,
@@ -115,32 +153,36 @@ impl ImagePreloader {
         adopted
     }
 
-    pub fn wait_until_decoded(&self, source_path: &str) {
+    pub fn wait_until_prepared(&self, source_path: &str) {
         let mut state = self.lock();
         while state
             .running
             .as_ref()
-            .is_some_and(|running| running.path == source_path)
+            .is_some_and(|running| source_of(&running.path) == source_path)
         {
             state = self.changed.wait(state).unwrap_or_else(|e| e.into_inner());
         }
     }
 
-    fn request(&self, anchor: &str, paths: Vec<String>, limit: usize) {
+    /// Prepares the open photo `anchor` and up to `limit` of `paths`; no `paths` cancels.
+    fn request(&self, anchor: &str, paths: Vec<String>, limit: usize, preview_dim: Option<u32>) {
         let mut state = self.lock();
-        if state.current.as_deref() != Some(anchor) {
+        if state.current.as_deref() != Some(source_of(anchor).as_str()) {
             return;
         }
-        let mut targets: Vec<String> = Vec::with_capacity(limit);
+        let mut targets: Vec<String> = Vec::with_capacity(limit + 1);
+        if !paths.is_empty() {
+            targets.push(anchor.to_string());
+        }
         for path in paths {
-            if targets.len() == limit {
+            if targets.len() > limit {
                 break;
             }
-            if path != anchor && !targets.contains(&path) {
+            if !targets.contains(&path) {
                 targets.push(path);
             }
         }
-        if state.targets == targets {
+        if state.targets == targets && state.preview_dim == preview_dim {
             return;
         }
         if let Some(running) = &state.running
@@ -148,28 +190,31 @@ impl ImagePreloader {
         {
             running.cancel();
         }
-        state.ticket += 1;
+        state.restart();
         state.targets = targets;
+        state.preview_dim = preview_dim;
         self.changed.notify_all();
     }
 
     /// Blocks until a target is due: requested, and unchanged for the start delay.
-    fn next_target(&self) -> (String, Arc<AtomicUsize>) {
+    fn next_target(&self) -> Target {
         let mut state = self.lock();
         loop {
             if state.targets.is_empty() {
                 state = self.changed.wait(state).unwrap_or_else(|e| e.into_inner());
                 continue;
             }
-            let ticket = state.ticket;
-            state = self
-                .changed
-                .wait_timeout_while(state, START_DELAY, |s| s.ticket == ticket)
-                .unwrap_or_else(|e| e.into_inner())
-                .0;
-            if state.ticket == ticket
-                && let Some(target) = state.take_target()
-            {
+            if !state.is_due {
+                let ticket = state.ticket;
+                state = self
+                    .changed
+                    .wait_timeout_while(state, START_DELAY, |s| s.ticket == ticket)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
+                state.is_due = state.ticket == ticket;
+                continue;
+            }
+            if let Some(target) = state.take_target() {
                 return target;
             }
         }
@@ -181,32 +226,168 @@ impl ImagePreloader {
     }
 }
 
-fn preload(app_handle: &AppHandle, app_state: &AppState, path: &str, cancel: Arc<AtomicUsize>) {
-    let source_path = Path::new(path);
+fn prepare(app_handle: &AppHandle, state: &State<AppState>, target: Target) -> Result<(), String> {
+    let source = source_of(&target.path);
+    let settings = load_settings(app_handle.clone()).unwrap_or_default();
+    let Some(decoded) = decode(state, &source, &settings, &target.cancel)? else {
+        return Ok(());
+    };
+    match target.preview_dim {
+        Some(preview_dim) if target.cancel.load(Ordering::SeqCst) == 0 => prepare_preview(
+            app_handle,
+            state,
+            &target,
+            &decoded,
+            is_raw_file(&source),
+            &settings,
+            preview_dim,
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// The photo at `source` from the decoded-image cache, decoded into it when missing; `None` when
+/// it cannot be decoded now.
+fn decode(
+    state: &State<AppState>,
+    source: &str,
+    settings: &AppSettings,
+    cancel: &Arc<AtomicUsize>,
+) -> Result<Option<Arc<DynamicImage>>, String> {
+    let source_path = Path::new(source);
     // Reading a cloud placeholder would start its download.
     if is_cloud_placeholder(source_path) {
-        return;
+        return Ok(None);
     }
-    let settings = load_settings(app_handle.clone()).unwrap_or_default();
-    let Some(fingerprint) = DecodeFingerprint::for_file(source_path, &settings) else {
-        return;
+    let Some(fingerprint) = DecodeFingerprint::for_file(source_path, settings) else {
+        return Ok(None);
     };
     let cache = || {
-        app_state
+        state
             .decoded_image_cache
             .lock()
             .unwrap_or_else(|e| e.into_inner())
     };
-    if cache().contains(path, &fingerprint) {
-        return;
+    if let Some(cached) = cache().get(source, &fingerprint) {
+        return Ok(Some(cached.image));
     }
-    let preloader = &app_state.image_preloader;
-    preloader.set_background(true);
-    match preloader.in_background(|| decode_pristine(path, &settings, Some((cancel, 0)))) {
-        Ok(decoded) => cache().insert(path.to_string(), fingerprint, decoded),
-        Err(e) if !e.contains("cancelled") => log::debug!("Preloading '{}' failed: {}", path, e),
-        Err(_) => {}
+    let decoded = decode_pristine(source, settings, Some((Arc::clone(cancel), 0)))?;
+    let image = Arc::clone(&decoded.image);
+    cache().insert(source.to_string(), fingerprint, decoded);
+    Ok(Some(image))
+}
+
+/// Makes the photo's `PreparedPreview` from its saved edit. For the open photo it also makes the
+/// patched full-size base, which a first frame drawn from a prepared preview skipped: zooming in
+/// then needs no wait. Edits with AI patches get none (`PreparedPreviews`), and AI results are
+/// read only for the open photo, as only one photo's are kept in memory.
+fn prepare_preview(
+    app_handle: &AppHandle,
+    state: &State<AppState>,
+    target: &Target,
+    decoded: &Arc<DynamicImage>,
+    is_raw: bool,
+    settings: &AppSettings,
+    preview_dim: u32,
+) -> Result<(), String> {
+    let path = &target.path;
+    let is_open = || {
+        state
+            .original_image
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|open| open.path == *path && Arc::ptr_eq(&open.image, decoded))
+    };
+    let mut adjustments = saved_adjustments(path, settings);
+    crate::lens_correction::insert_lens_profile(path, &mut adjustments);
+    let for_open_photo = is_open();
+    let uses_ai_base = ai_denoise::is_enabled(&adjustments) || ai_upscale::is_enabled(&adjustments);
+    if has_ai_patches(&adjustments) || (uses_ai_base && !for_open_photo) {
+        return Ok(());
     }
+
+    let context = get_or_init_gpu_context(state, app_handle)?;
+    let patch_hash = calculate_patch_hash(&adjustments);
+    let upload_size = |base_size: (u32, u32)| {
+        crate::preview_sizes(
+            &context,
+            &adjustments,
+            decoded.width(),
+            base_size,
+            preview_dim,
+        )
+        .upload
+    };
+    let is_prepared = state
+        .prepared_previews
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(path, decoded, patch_hash)
+        .is_some_and(|prepared| upload_size(prepared.base_size) == Some(prepared.upload_size));
+
+    let base = if for_open_photo {
+        let key = crate::patched_key(path, patch_hash);
+        let cached = {
+            let patched = state
+                .patched_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            patched
+                .as_ref()
+                .filter(|(cached_key, _)| *cached_key == key)
+                .map(|(_, base)| Arc::clone(base))
+        };
+        match cached {
+            Some(base) => base,
+            None => {
+                let photo = LoadedImage {
+                    path: path.clone(),
+                    image: Arc::clone(decoded),
+                    is_raw,
+                };
+                let base = crate::compute_patched(&photo, &adjustments)?;
+                // Busy: a render is making the same base itself.
+                if let Ok(mut patched) = state.patched_cache.try_lock()
+                    && is_open()
+                {
+                    *patched = Some((key, Arc::clone(&base)));
+                }
+                base
+            }
+        }
+    } else if is_prepared {
+        return Ok(());
+    } else {
+        // Without AI results and patches, capture sharpening is all the base needs.
+        let sharpened =
+            crate::capture_sharpening::apply_ahead(Cow::Borrowed(decoded.as_ref()), path);
+        crate::into_stage_image(sharpened, decoded)
+    };
+
+    let base_size = base.dimensions();
+    let Some(upload_size) = upload_size(base_size) else {
+        return Ok(());
+    };
+    if is_prepared || target.cancel.load(Ordering::SeqCst) != 0 {
+        return Ok(());
+    }
+    let preview = PreparedPreview {
+        base_size,
+        upload_size,
+        image: Arc::new(downscale_f32_image(&base, upload_size.0, upload_size.1)),
+    };
+    let capacity = state
+        .decoded_image_cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .capacity();
+    state
+        .prepared_previews
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(path, decoded, patch_hash, preview, capacity);
+    Ok(())
 }
 
 pub fn start_preload_worker(app_handle: AppHandle) {
@@ -216,8 +397,15 @@ pub fn start_preload_worker(app_handle: AppHandle) {
             let app_state = app_handle.state::<AppState>();
             let preloader = &app_state.image_preloader;
             loop {
-                let (path, cancel) = preloader.next_target();
-                preload(&app_handle, &app_state, &path, cancel);
+                let target = preloader.next_target();
+                let path = target.path.clone();
+                preloader.set_background(true);
+                match preloader.in_background(|| prepare(&app_handle, &app_state, target)) {
+                    Err(e) if !e.contains("cancelled") => {
+                        log::debug!("Preparing '{}' failed: {}", path, e)
+                    }
+                    _ => {}
+                }
                 preloader.finish();
             }
         });
@@ -226,22 +414,25 @@ pub fn start_preload_worker(app_handle: AppHandle) {
     }
 }
 
-/// Preloads `paths` while `anchor` is open in Develop; an empty list cancels.
+/// Prepares `anchor`, the photo open in Develop, and its neighbours `paths` for a Fit view
+/// rendered at `preview_dim`; an empty list cancels.
 #[tauri::command]
-pub fn preload_images(anchor: String, paths: Vec<String>, state: tauri::State<'_, AppState>) {
-    let source = |path: &str| parse_virtual_path(path).0.to_string_lossy().to_string();
+pub fn preload_images(
+    anchor: String,
+    paths: Vec<String>,
+    preview_dim: Option<u32>,
+    state: State<'_, AppState>,
+) {
     let capacity = state
         .decoded_image_cache
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .capacity();
-    // The open photo keeps its cache slot, so preloading never adds memory.
+    // The open photo keeps its cache slot, so preloading decodes no more photos than the cache holds.
     let limit = MAX_PRELOAD_TARGETS.min(capacity.saturating_sub(1));
-    state.image_preloader.request(
-        &source(&anchor),
-        paths.iter().map(|path| source(path)).collect(),
-        limit,
-    );
+    state
+        .image_preloader
+        .request(&anchor, paths, limit, preview_dim);
 }
 
 #[cfg(target_os = "windows")]
@@ -297,69 +488,126 @@ pub(crate) fn set_current_thread_background(_background: bool) {}
 mod tests {
     use super::*;
 
+    const DIM: Option<u32> = Some(2560);
+
     fn paths(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| name.to_string()).collect()
     }
 
     fn opened(path: &str) -> ImagePreloader {
         let preloader = ImagePreloader::default();
-        assert!(!preloader.begin_load(path));
+        assert!(!preloader.begin_load(path, false));
         preloader
     }
 
-    #[test]
-    fn requests_keep_only_the_open_photos_distinct_neighbours() {
-        let preloader = opened("b");
-        preloader.request("a", paths(&["c"]), 2);
-        assert!(preloader.lock().targets.is_empty());
+    /// Takes targets until `path`'s, which is left running.
+    fn take(preloader: &ImagePreloader, path: &str) -> Target {
+        loop {
+            let target = preloader.lock().take_target().unwrap();
+            if target.path == path {
+                return target;
+            }
+        }
+    }
 
-        preloader.request("b", paths(&["c", "b", "c", "a", "d"]), 2);
-        assert_eq!(preloader.lock().targets, paths(&["c", "a"]));
-
-        let opened_small_cache = opened("b");
-        opened_small_cache.request("b", paths(&["c", "a"]), 0);
-        assert!(opened_small_cache.lock().targets.is_empty());
+    fn is_cancelled(target: &Target) -> bool {
+        target.cancel.load(Ordering::SeqCst) != 0
     }
 
     #[test]
-    fn opening_the_preloading_photo_keeps_its_decode_and_others_cancel_it() {
+    fn requests_keep_the_open_photo_and_its_distinct_neighbours() {
         let preloader = opened("b");
-        preloader.request("b", paths(&["c", "a"]), 2);
-        let (_, cancel_c) = preloader.lock().take_target().unwrap();
+        preloader.request("a", paths(&["c"]), 2, DIM);
+        assert!(preloader.lock().targets.is_empty());
 
-        assert!(preloader.begin_load("c"));
-        assert_eq!(cancel_c.load(Ordering::SeqCst), 0);
+        preloader.request("b", paths(&["c", "b", "c", "a", "d"]), 2, DIM);
+        assert_eq!(preloader.lock().targets, paths(&["b", "c", "a"]));
+
+        let opened_small_cache = opened("b");
+        opened_small_cache.request("b", paths(&["c", "a"]), 0, DIM);
+        assert_eq!(opened_small_cache.lock().targets, paths(&["b"]));
+
+        let opened_copy = opened("b");
+        opened_copy.request("b?vc=1", paths(&["b", "c"]), 2, DIM);
+        assert_eq!(opened_copy.lock().targets, paths(&["b?vc=1", "b", "c"]));
+    }
+
+    #[test]
+    fn opening_the_photo_being_prepared_keeps_it_and_an_undecoded_one_cancels_it() {
+        let preloader = opened("b");
+        preloader.request("b", paths(&["c", "a"]), 2, DIM);
+        let c = take(&preloader, "c");
+
+        assert!(preloader.begin_load("c", false));
+        assert!(!is_cancelled(&c));
         assert!(preloader.lock().targets.is_empty());
 
         preloader.finish();
-        preloader.request("c", paths(&["d", "b"]), 2);
-        let (_, cancel_d) = preloader.lock().take_target().unwrap();
-        assert!(!preloader.begin_load("a"));
-        assert_eq!(cancel_d.load(Ordering::SeqCst), 1);
+        preloader.request("c", paths(&["d", "b"]), 2, DIM);
+        let d = take(&preloader, "d");
+        assert!(!preloader.begin_load("a", false));
+        assert!(is_cancelled(&d));
     }
 
     #[test]
-    fn a_new_request_cancels_only_an_unwanted_decode() {
+    fn stepping_to_a_decoded_photo_keeps_the_next_ones_preparation() {
         let preloader = opened("b");
-        preloader.request("b", paths(&["c", "a"]), 2);
-        let (_, cancel_c) = preloader.lock().take_target().unwrap();
+        preloader.request("b", paths(&["c", "d", "a"]), 3, DIM);
+        let d = take(&preloader, "d");
 
-        preloader.request("b", paths(&["c", "z"]), 2);
-        assert_eq!(cancel_c.load(Ordering::SeqCst), 0);
-        preloader.request("b", Vec::new(), 2);
-        assert_eq!(cancel_c.load(Ordering::SeqCst), 1);
+        assert!(!preloader.begin_load("c", true));
+        preloader.request("c", paths(&["d", "e", "b"]), 3, DIM);
+        assert!(!is_cancelled(&d));
     }
 
     #[test]
-    fn waiting_for_a_preloaded_photo_ends_when_its_decode_finishes() {
+    fn a_new_request_cancels_only_unwanted_work() {
+        let preloader = opened("b");
+        preloader.request("b", paths(&["c", "a"]), 2, DIM);
+        let c = take(&preloader, "c");
+
+        preloader.request("b", paths(&["c", "z"]), 2, DIM);
+        assert!(!is_cancelled(&c));
+        preloader.request("b", Vec::new(), 2, DIM);
+        assert!(is_cancelled(&c));
+        assert!(preloader.lock().targets.is_empty());
+    }
+
+    #[test]
+    fn a_new_preview_size_prepares_the_same_photos_again() {
+        let preloader = opened("b");
+        preloader.request("b", paths(&["c"]), 2, None);
+        let ticket = preloader.lock().ticket;
+        preloader.request("b", paths(&["c"]), 2, None);
+        assert_eq!(preloader.lock().ticket, ticket);
+
+        preloader.request("b", paths(&["c"]), 2, DIM);
+        assert_eq!(preloader.lock().ticket, ticket + 1);
+        assert_eq!(take(&preloader, "c").preview_dim, DIM);
+    }
+
+    #[test]
+    fn the_start_delay_runs_once_per_request() {
+        let preloader = opened("b");
+        preloader.request("b", paths(&["c"]), 2, DIM);
+        assert_eq!(preloader.next_target().path, "b");
+        assert!(preloader.lock().is_due);
+        assert_eq!(preloader.next_target().path, "c");
+
+        preloader.request("b", paths(&["d"]), 2, DIM);
+        assert!(!preloader.lock().is_due);
+    }
+
+    #[test]
+    fn waiting_for_a_photo_ends_when_its_preparation_finishes() {
         let preloader = Arc::new(opened("b"));
-        preloader.request("b", paths(&["c"]), 2);
-        preloader.lock().take_target().unwrap();
-        assert!(preloader.begin_load("c"));
+        preloader.request("b", paths(&["c"]), 2, DIM);
+        take(&preloader, "c");
+        assert!(preloader.begin_load("c", false));
 
         let waiter = {
             let preloader = Arc::clone(&preloader);
-            std::thread::spawn(move || preloader.wait_until_decoded("c"))
+            std::thread::spawn(move || preloader.wait_until_prepared("c"))
         };
         std::thread::sleep(Duration::from_millis(20));
         assert!(!waiter.is_finished());

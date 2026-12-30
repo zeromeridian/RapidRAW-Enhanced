@@ -54,9 +54,6 @@ export function useImageLoader(
 
       const loadMetadataEarly = async () => {
         try {
-          useEditorStore.getState().patchesSentToBackend.clear();
-          await invoke('clear_session_caches').catch((e) => console.warn('Cache clear failed:', e));
-
           const metadata: any = await invoke(Invokes.LoadMetadata, { path: selectedImage.path });
           if (!isEffectActive) return;
 
@@ -75,9 +72,11 @@ export function useImageLoader(
         }
       };
 
-      const loadFullImageData = async () => {
+      // The photo loads while its edit does; both are needed for the first render.
+      const loadFullImageData = async (metadataLoad: Promise<void>) => {
         try {
           const loadImageResult: any = await invoke(Invokes.LoadImage, { path: selectedImage.path });
+          await metadataLoad;
           if (!isEffectActive) return;
           notifyDecodeNotice(loadImageResult);
 
@@ -132,14 +131,9 @@ export function useImageLoader(
         }
       };
 
-      const loadAll = async () => {
-        await loadMetadataEarly();
-        if (isEffectActive) {
-          await loadFullImageData();
-        }
-      };
-
-      loadAll();
+      // `load_image` drops the backend's patch data, so it is sent again.
+      useEditorStore.getState().patchesSentToBackend.clear();
+      loadFullImageData(loadMetadataEarly());
 
       return () => {
         isEffectActive = false;

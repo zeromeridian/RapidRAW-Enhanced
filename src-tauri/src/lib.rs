@@ -262,7 +262,10 @@ fn get_or_compute_stage(
     Ok(img)
 }
 
-fn into_stage_image(image: Cow<'_, DynamicImage>, source: &Arc<DynamicImage>) -> Arc<DynamicImage> {
+pub(crate) fn into_stage_image(
+    image: Cow<'_, DynamicImage>,
+    source: &Arc<DynamicImage>,
+) -> Arc<DynamicImage> {
     match image {
         Cow::Borrowed(_) => Arc::clone(source),
         Cow::Owned(img) => Arc::new(img),
@@ -273,31 +276,39 @@ fn into_stage_image(image: Cow<'_, DynamicImage>, source: &Arc<DynamicImage>) ->
 /// decision 2 in `GPU_COMPUTE_PLAN.md`), so the warp's resampling stays sharp.
 pub(crate) const GEOMETRY_PREVIEW_SUPERSAMPLE: f64 = 2.0;
 
-/// Builds the editor preview: the patched full-resolution base (cached), shrunk (cached) to
-/// the preview size, or to `GEOMETRY_PREVIEW_SUPERSAMPLE` times it when the edit warps; the
-/// warp, the shrink to the preview size, relight, fog, lens blur, orientation, rotation and
-/// crop follow on the GPU (the returned stages), so adjusting any of them only re-runs the
-/// GPU stages.
-pub fn prepare_preview_source(
-    state: &tauri::State<AppState>,
-    context: &GpuContext,
-    loaded_image: &LoadedImage,
-    adjustments: &serde_json::Value,
-    preview_dim: u32,
-) -> Result<PreviewSource, String> {
+/// Identifies a photo's patched full-resolution base in `AppState::patched_cache`.
+pub(crate) fn patched_key(path: &str, patch_hash: u64) -> u64 {
     let mut hasher = DefaultHasher::new();
-    loaded_image.path.hash(&mut hasher);
-    calculate_patch_hash(adjustments).hash(&mut hasher);
-    let patched_key = hasher.finish();
+    path.hash(&mut hasher);
+    patch_hash.hash(&mut hasher);
+    hasher.finish()
+}
 
-    let patched = get_or_compute_stage(&state.patched_cache, patched_key, || {
-        compute_patched(loaded_image, adjustments)
-    })?;
+/// The sizes an edit's preview is made at (`preview_sizes`).
+pub(crate) struct PreviewSizes {
+    /// The patched base's pixels per decoded-photo pixel.
+    base_scale: f64,
+    crop: Option<Crop>,
+    /// The cropped photo's width, in decoded-photo pixels.
+    full_w: f64,
+    /// The whole frame at the preview size.
+    target: (u32, u32),
+    /// What the patched base is shrunk to for upload; `None` uploads it as it is.
+    pub(crate) upload: Option<(u32, u32)>,
+}
 
-    let (patched_w, patched_h) = patched.dimensions();
+/// The sizes of the preview of `adjustments` at `preview_dim` on the long side, for a photo
+/// decoded `decoded_w` wide whose patched base is `patched_w` by `patched_h`.
+pub(crate) fn preview_sizes(
+    context: &GpuContext,
+    adjustments: &serde_json::Value,
+    decoded_w: u32,
+    (patched_w, patched_h): (u32, u32),
+    preview_dim: u32,
+) -> PreviewSizes {
     // The crop and the returned scale are in decoded-photo pixels; the patched
     // base is `base_scale` times larger with Super Resolution.
-    let base_scale = patched_w as f64 / loaded_image.image.width().max(1) as f64;
+    let base_scale = patched_w as f64 / decoded_w.max(1) as f64;
     let orientation_steps = adjustments["orientationSteps"].as_u64().unwrap_or(0);
     let (oriented_w, oriented_h) = if orientation_steps % 2 == 1 {
         (patched_h as f64 / base_scale, patched_w as f64 / base_scale)
@@ -317,11 +328,13 @@ pub fn prepare_preview_source(
         .unwrap_or((oriented_w, oriented_h));
 
     let target_scale = (preview_dim as f64 / (full_w.max(full_h) * base_scale)).min(1.0);
-    let target_w = ((patched_w as f64 * target_scale).round() as u32).max(1);
-    let target_h = ((patched_h as f64 * target_scale).round() as u32).max(1);
-
-    let warp = crate::render_source::warp_of(adjustments);
-    let upload_scale = if warp.is_some() {
+    let scaled = |scale: f64| {
+        (
+            ((patched_w as f64 * scale).round() as u32).max(1),
+            ((patched_h as f64 * scale).round() as u32).max(1),
+        )
+    };
+    let upload_scale = if crate::render_source::warp_of(adjustments).is_some() {
         target_scale * GEOMETRY_PREVIEW_SUPERSAMPLE
     } else {
         target_scale
@@ -329,20 +342,72 @@ pub fn prepare_preview_source(
     .min(gpu_processing::gpu_fit_scale(context, patched_w, patched_h) as f64)
     .min(1.0);
 
-    let uploaded = if upload_scale < 1.0 {
-        let upload_w = ((patched_w as f64 * upload_scale).round() as u32).max(1);
-        let upload_h = ((patched_h as f64 * upload_scale).round() as u32).max(1);
+    PreviewSizes {
+        base_scale,
+        crop,
+        full_w,
+        target: scaled(target_scale),
+        upload: (upload_scale < 1.0).then(|| scaled(upload_scale)),
+    }
+}
 
-        let mut hasher = DefaultHasher::new();
-        patched_key.hash(&mut hasher);
-        (upload_w, upload_h).hash(&mut hasher);
-
-        get_or_compute_stage(&state.upload_cache, hasher.finish(), || {
-            Ok(Arc::new(downscale_f32_image(&patched, upload_w, upload_h)))
-        })?
-    } else {
-        Arc::clone(&patched)
+/// Builds the editor preview: the patched full-resolution base (cached), shrunk (cached, or
+/// prepared ahead by `image_preload`) to the preview size, or to
+/// `GEOMETRY_PREVIEW_SUPERSAMPLE` times it when the edit warps; the warp, the shrink to the
+/// preview size, relight, fog, lens blur, orientation, rotation and crop follow on the GPU
+/// (the returned stages), so adjusting any of them only re-runs the GPU stages.
+pub fn prepare_preview_source(
+    state: &tauri::State<AppState>,
+    context: &GpuContext,
+    loaded_image: &LoadedImage,
+    adjustments: &serde_json::Value,
+    preview_dim: u32,
+) -> Result<PreviewSource, String> {
+    let patch_hash = calculate_patch_hash(adjustments);
+    let patched_key = patched_key(&loaded_image.path, patch_hash);
+    let patched = || {
+        get_or_compute_stage(&state.patched_cache, patched_key, || {
+            compute_patched(loaded_image, adjustments)
+        })
     };
+    let prepared = state
+        .prepared_previews
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&loaded_image.path, &loaded_image.image, patch_hash);
+
+    let (patched_w, patched_h) = match &prepared {
+        Some(prepared) => prepared.base_size,
+        None => patched()?.dimensions(),
+    };
+    let PreviewSizes {
+        base_scale,
+        crop,
+        full_w,
+        target: (target_w, target_h),
+        upload,
+    } = preview_sizes(
+        context,
+        adjustments,
+        loaded_image.image.width(),
+        (patched_w, patched_h),
+        preview_dim,
+    );
+
+    let uploaded = match (upload, prepared) {
+        (Some(size), Some(prepared)) if prepared.upload_size == size => prepared.image,
+        (Some(size), _) => {
+            let mut hasher = DefaultHasher::new();
+            patched_key.hash(&mut hasher);
+            size.hash(&mut hasher);
+
+            get_or_compute_stage(&state.upload_cache, hasher.finish(), || {
+                Ok(Arc::new(downscale_f32_image(&*patched()?, size.0, size.1)))
+            })?
+        }
+        (None, _) => patched()?,
+    };
+    let warp = crate::render_source::warp_of(adjustments);
 
     let mut hasher = DefaultHasher::new();
     patched_key.hash(&mut hasher);
@@ -386,7 +451,7 @@ pub fn prepare_preview_source(
     })
 }
 
-fn compute_patched(
+pub(crate) fn compute_patched(
     loaded_image: &LoadedImage,
     adjustments: &serde_json::Value,
 ) -> Result<Arc<DynamicImage>, String> {
@@ -2938,6 +3003,7 @@ pub fn run() {
             patched_cache: Mutex::new(None),
             upload_cache: Mutex::new(None),
             decoded_image_cache: Mutex::new(DecodedImageCache::new(5)),
+            prepared_previews: Default::default(),
             image_preloader: Default::default(),
             thumbnail_manager: ThumbnailManager::new(),
             interactive_work: Default::default(),
@@ -3019,7 +3085,6 @@ pub fn run() {
             render_original_preview,
             release_original_preview,
             android_integration::resolve_android_content_uri_name,
-            cache_utils::clear_session_caches,
             cache_utils::clear_image_caches,
             app_settings::load_settings,
             app_settings::save_settings,

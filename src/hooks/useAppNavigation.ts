@@ -343,7 +343,8 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
       }
 
       const cached = globalImageCache.get(path);
-      const isFrontendCached = Boolean(cached && cached.selectedImage?.isReady);
+      // The native display keeps no picture of a photo, so there a visited photo loads like any other.
+      const isFrontendCached = Boolean(cached?.selectedImage?.isReady && cached.finalPreviewUrl);
 
       selectedImagePathRef.current = path;
 
@@ -455,13 +456,13 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
           metadata: null,
           originalUrl: null,
           path,
-          thumbnailUrl: useProcessStore.getState().thumbnails[path],
+          thumbnailUrl: useProcessStore.getState().thumbnails[path] || cached?.selectedImage?.thumbnailUrl,
           width: 0,
         },
         originalSize: { width: 0, height: 0 },
         previewSize: { width: 0, height: 0 },
-        histogram: null,
-        waveform: null,
+        histogram: cached?.histogram ?? null,
+        waveform: cached?.waveform ?? null,
         uncroppedAdjustedPreviewUrl: null,
       });
 

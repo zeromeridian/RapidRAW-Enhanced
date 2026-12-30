@@ -985,15 +985,26 @@ pub async fn load_image(
 
     let path_clone = source_path_str.clone();
 
-    // A photo the preloader is decoding is finished there and then read from the cache.
-    if state.image_preloader.begin_load(&source_path_str) {
+    let is_decoded = DecodeFingerprint::for_file(&source_path, &settings).is_some_and(|fp| {
+        state
+            .decoded_image_cache
+            .lock()
+            .unwrap()
+            .contains(&source_path_str, &fp)
+    });
+
+    // A photo the preloader is preparing is finished there and then read from the cache.
+    if state
+        .image_preloader
+        .begin_load(&source_path_str, is_decoded)
+    {
         let preload_handle = app_handle.clone();
         let preload_path = source_path_str.clone();
         tokio::task::spawn_blocking(move || {
             preload_handle
                 .state::<AppState>()
                 .image_preloader
-                .wait_until_decoded(&preload_path);
+                .wait_until_prepared(&preload_path);
         })
         .await
         .map_err(|e| e.to_string())?;
