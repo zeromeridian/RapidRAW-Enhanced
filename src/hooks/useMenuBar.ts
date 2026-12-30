@@ -15,6 +15,7 @@ import {
   Panel,
 } from '../components/ui/AppProperties';
 import { useEditorStore } from '../store/useEditorStore';
+import { useLibrariesStore } from '../store/useLibrariesStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import {
   newLutProject,
@@ -27,12 +28,13 @@ import {
 import { useProcessStore } from '../store/useProcessStore';
 import { usePublishStore } from '../store/usePublishStore';
 import { useSettingsStore } from '../store/useSettingsStore';
-import { SettingsPageId, useUIStore } from '../store/useUIStore';
+import { SettingsPageId, isModalOpen, useUIStore } from '../store/useUIStore';
 import { isPublishBusy, markPhotosUpToDate, publishAlbum, stopPublishing } from '../utils/albumPublish';
 import { getModifiedPublishedPaths, getOpenAlbum, getOpenAlbumPublishStatus, openAlbumExport } from '../utils/albums';
 import { isBuiltInColorLabelSet } from '../utils/colorLabels';
 import { getRejectedPathsForLoadedFolder } from '../utils/imageFlags';
 import { findCommandKeybind, formatActionCombo } from '../utils/keyboardUtils';
+import { newLibrary, openLibrary, switchLibrary } from '../utils/libraries';
 import { DUPLICATES_VIEW, isCollectionView } from '../utils/libraryViews';
 import type { CompareMode } from '../utils/lutStudio/renderer';
 import {
@@ -103,6 +105,9 @@ const openSettingsPage = (settingsPage: SettingsPageId): MenuCommandHandler => (
   canRun: () => true,
   run: () => useUIStore.getState().setUI({ isSettingsOpen: true, settingsPage }),
 });
+
+/** How many libraries Open Recent Library lists; Settings → Library has them all. */
+const RECENT_LIBRARIES_SHOWN = 10;
 
 /** Greying out follows the app's state at most this often. */
 const ENABLED_REFRESH_MS = 150;
@@ -290,6 +295,8 @@ export function useMenuBar({
       canRun: () => !!getOpenFolder(),
       run: () => useUIStore.getState().setUI({ folderActionTarget: getOpenFolder(), isCreateFolderModalOpen: true }),
     },
+    newLibrary: { canRun: () => !isModalOpen(useUIStore.getState()), run: newLibrary },
+    openLibrary: { canRun: () => !isModalOpen(useUIStore.getState()), run: () => void openLibrary() },
     newSmartAlbum: {
       canRun: () => true,
       run: () => useUIStore.getState().setUI({ smartAlbumEditor: { smartAlbumId: null, parentId: null } }),
@@ -375,6 +382,21 @@ export function useMenuBar({
         label: t('lutStudio.menu.openRecent'),
         disabled: recent.length === 0,
         submenu: recent.map((path) => ({ label: path, onClick: () => openLutProject(path) })),
+      };
+    },
+    recentLibraries: () => {
+      const others = useLibrariesStore
+        .getState()
+        .libraries.filter((library) => !library.isOpen)
+        .slice(0, RECENT_LIBRARIES_SHOWN);
+      return {
+        label: t('menuBar.items.openRecentLibrary'),
+        disabled: others.length === 0 || isModalOpen(useUIStore.getState()),
+        submenu: others.map(({ id, name, isAvailable }) => ({
+          label: name,
+          disabled: !isAvailable,
+          onClick: () => void switchLibrary(id),
+        })),
       };
     },
     // Metadata › Color Label Set: one click makes a set the one in use (decision 8 as revised 2026-12-20).
@@ -588,6 +610,7 @@ export function useMenuBar({
     refreshRef.current = scheduleRefresh;
     const unsubscribes = [
       useEditorStore,
+      useLibrariesStore,
       useLibraryStore,
       useLutStudioStore,
       useUIStore,

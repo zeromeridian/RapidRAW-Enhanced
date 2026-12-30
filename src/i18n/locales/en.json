@@ -1732,6 +1732,39 @@
       "subfolderPlaceholder": "e.g. final, WebP"
     }
   },
+  "libraries": {
+    "alreadyOpen": "This library is already open.",
+    "chooser": {
+      "known": "Your libraries",
+      "message": "Its folder may be on a drive that is not connected. Nothing was changed. Connect the drive and try again, or open another library.",
+      "openAnother": "Open Another…",
+      "restore": "Restore from Backup…",
+      "title": "Your library could not be opened",
+      "tryAgain": "Try Again"
+    },
+    "description": "Each library has its own folders, albums, stacks and catalog. Edits, ratings and keywords stay with the photo, so they are the same in every library. Opening another library restarts ThisIsRAW.",
+    "new": {
+      "choose": "Choose…",
+      "create": "Create and Open",
+      "description": "A new, empty library with its own folders, albums and stacks. ThisIsRAW restarts to open it.",
+      "location": "Location",
+      "name": "Library name",
+      "networkDrive": "This is a network drive, where the library's catalog can be damaged. A drive connected to this computer is safer.",
+      "title": "New Library"
+    },
+    "open": "Open now",
+    "openButton": "Open",
+    "openFailed": "Could not open the library",
+    "openTitle": "Choose a library's folder",
+    "openTooltip": "Open library: {{name}}",
+    "remove": "Remove from List (keeps its files)",
+    "rename": "Rename",
+    "renameTitle": "Rename Library",
+    "sharedFolder": "Photos in this folder are also in the library {{libraries}}. Their edits, ratings and keywords are the same in both. If you rename or move them here, they drop out of the other library's albums and stacks.",
+    "sharesFolders": "Has folders in common with {{libraries}}",
+    "title": "Libraries",
+    "unavailable": "Not available: its drive may not be connected"
+  },
   "library": {
     "activity": {
       "cancel": "Cancel",
@@ -2907,10 +2940,13 @@
       "minimize": "Minimize",
       "newAlbum": "New Album…",
       "newFolder": "New Folder…",
+      "newLibrary": "New Library…",
       "newSmartAlbum": "New Smart Album…",
       "nextKeywordSet": "Next Keyword Set",
       "nextPhoto": "Next Photo",
       "openInDevelop": "Open in Develop",
+      "openLibrary": "Open Library…",
+      "openRecentLibrary": "Open Recent Library",
       "panorama": "Panorama…",
       "pasteFiles": "Paste Files",
       "photoMerge": "Photo Merge",
@@ -3671,6 +3707,19 @@
     "summary": "Applied: {{applied}} · Failed: {{failed}} · Total images: {{total}}",
     "title": "Apply preset"
   },
+  "relaunch": {
+    "busy": "ThisIsRAW cannot restart yet: {{job}} is still running. Wait until it is done, or cancel it.",
+    "failed": "Could not restart ThisIsRAW",
+    "jobs": {
+      "backgroundAi": "AI Denoise or Super Resolution",
+      "duplicateSearch": "the search for duplicates",
+      "export": "an export or Publish",
+      "import": "an import",
+      "keywordChange": "a change to a keyword",
+      "merge": "a photo merge",
+      "presetBatch": "applying a preset to many photos"
+    }
+  },
   "settings": {
     "adjustments": {
       "chromaticAberration": "Chromatic Aberration",
@@ -3801,7 +3850,7 @@
       "title": "Data Management",
       "backup": {
         "button": "Back Up…",
-        "description": "Saves your settings, presets, LUTs, profiles and albums in one .zip file, to keep or to move to another computer. Edits stay in the XMP files beside your photos.",
+        "description": "Saves your settings, presets, LUTs and profiles, and the open library with its folders and albums, in one .zip file, to keep or to move to another computer. Edits stay in the XMP files beside your photos. Back up each library while it is open.",
         "failed": "Could not back up the settings",
         "includeCatalog": "Include library catalog",
         "saved": "Settings backed up to {{path}}.",
@@ -3809,9 +3858,13 @@
         "title": "Back Up Settings"
       },
       "restore": {
+        "asNewLibrary": {
+          "message": "This backup belongs to the library {{library}}, which is not the open one, so it is restored as a new library and the open one stays as it is. Your settings, presets, LUTs and profiles are replaced by the backup; they are first saved to the restore-backups folder in the app's data folder.",
+          "title": "Restore as a New Library"
+        },
         "button": "Restore…",
         "confirm": "Restore and Restart",
-        "description": "Replaces your settings, presets, LUTs, profiles and albums with a backup. This computer's catalog and AI models locations and its processing and GPU choices stay as they are.",
+        "description": "Replaces your settings, presets, LUTs, profiles and the open library's albums with a backup. A backup of another library is restored as a new library. This computer's catalog and AI models locations and its processing and GPU choices stay as they are.",
         "failed": "Could not restore the settings",
         "message": "Your current settings, presets, LUTs, profiles and albums are replaced by the backup (and the library catalog, if the backup has one). They are first saved to the restore-backups folder in the app's data folder. ThisIsRAW restarts afterwards.",
         "restoring": "Restoring settings...",

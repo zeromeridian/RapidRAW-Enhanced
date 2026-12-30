@@ -2,11 +2,13 @@ import { useCallback, useState, useEffect, useLayoutEffect, useRef } from 'react
 import { platform } from '@tauri-apps/plugin-os';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Minus, Square, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { BackgroundActivityButton } from '../components/panel/BackgroundActivityButton';
 import { LibraryFilterControls } from '../components/panel/LibraryFilterControls';
 import { SidePanelToggles } from '../components/panel/SidePanelToggles';
 import type { MenuBarModel } from '../hooks/useMenuBar';
 import { MenuBarMenus } from './MenuBarMenus';
+import { useLibrariesStore } from '../store/useLibrariesStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
 import { isSharedToolbarItemShown } from '../utils/toolbarContexts';
@@ -50,6 +52,11 @@ const RestoreDownIcon = ({ size = 14, className = '' }) => (
 
 /** On Windows and Linux the app's menus take the place of its name (`useMenuBar`). */
 export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
+  const { t } = useTranslation();
+  // Named only once there is a second library to mix it up with (Plan item 171).
+  const libraryName = useLibrariesStore(({ libraries }) =>
+    libraries.length > 1 ? libraries.find((library) => library.isOpen)?.name : undefined,
+  );
   const [osPlatform, setOsPlatform] = useState('');
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -213,6 +220,15 @@ export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
             >
               <p className="text-sm font-semibold text-text-secondary pointer-events-none">ThisIsRAW</p>
             </div>
+          )}
+          {libraryName && (
+            <p
+              data-tauri-drag-region
+              className="max-w-48 truncate pl-3 pr-1 text-sm text-text-secondary"
+              data-tooltip={t('libraries.openTooltip', { name: libraryName })}
+            >
+              {libraryName}
+            </p>
           )}
           {showPanelToggles && (
             <div className="flex items-center h-full pl-2 z-10">

@@ -1630,11 +1630,20 @@ details are in `RELEASE_NOTES.MD`.
   only after asking; an unreadable setting falls back to its default alone
   and a damaged `settings.json` is kept as `settings.json.broken`; an
   unreadable `presets.json` is never overwritten.
-- The library's own settings (folders, pins, stacks, target album, catalog
-  location, sort, filter, last view and last import choices) are in
-  `library.json`, apart from the app-wide `settings.json` (`2.55.1`,
-  groundwork for several libraries). A damaged or missing `library.json` is
-  reported at launch, and no settings are saved over it.
+- Several libraries, one open at a time (`2.56.0`): each has its own
+  folders, pins, stacks, target album, catalog, sort, filter, last view and
+  last import choices (`library.json`) and albums, in a folder of its own;
+  edits, ratings and keywords stay with the photo, and all other settings
+  with the app. File → New Library…, Open Library…, Open Recent Library;
+  Settings → Library lists them with Open, Rename, Show in File Explorer
+  and Remove from List (keeps the files). Opening another one restarts the
+  app after doing all pending saves; it is refused while an import, export,
+  Publish, preset batch, background AI result, duplicate search, keyword
+  change or merge runs. The top bar names the open library once there are
+  two. A library that cannot be opened at launch shows a chooser (Try
+  Again, Open Another, Restore from Backup) and is never replaced or saved
+  over. A note appears when a folder is in two libraries, and on network
+  drives when making a library.
 - Automatically preserves settings, catalogs, and cached thumbnails from the
   previous application identifier without blocking the UI on large caches.
 - Downloaded AI models live outside the user-data folder (default: a sibling
@@ -1645,8 +1654,10 @@ details are in `RELEASE_NOTES.MD`.
   downloaded models; an unavailable chosen folder stops the AI tools with a
   message instead of downloading elsewhere.
 - Back Up / Restore Settings (Settings → Storage and the File menu): one
-  `.zip` of settings, presets, LUTs, profiles, albums and, optionally (on by
-  default), the library catalog. A restore replaces them all, after saving
-  the current state in `restore-backups/` (last three kept), keeps this
-  machine's catalog and models locations and processing/GPU choices, and
-  relaunches the app.
+  `.zip` of settings, presets, LUTs, profiles, SFTP servers and the open
+  library: its folders, albums and, optionally (on by default), its catalog.
+  A restore replaces them, after saving the current state in
+  `restore-backups/` (last three kept), keeps this machine's catalog and
+  models locations, processing/GPU choices and SFTP servers the backup
+  lacks, and relaunches the app. The library's part goes only into the
+  library it came from or an empty one; otherwise it becomes a new library.

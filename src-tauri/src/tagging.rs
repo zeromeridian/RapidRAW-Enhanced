@@ -1130,6 +1130,11 @@ const KEYWORD_JOB_BATCH_SIZE: usize = 100;
 static KEYWORD_JOB_RUNNING: AtomicBool = AtomicBool::new(false);
 static KEYWORD_JOB_CANCELLED: AtomicBool = AtomicBool::new(false);
 
+/// Whether a keyword is being renamed, moved or deleted in the library's photos.
+pub fn is_keyword_job_running() -> bool {
+    KEYWORD_JOB_RUNNING.load(Ordering::SeqCst)
+}
+
 /// True for `keyword_tag` itself and, for a user keyword, its child keywords.
 fn matches_keyword(tag: &str, keyword_tag: &str) -> bool {
     tag == keyword_tag

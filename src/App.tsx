@@ -16,7 +16,9 @@ import Resizer from './components/ui/Resizer';
 import GlobalTooltip from './components/ui/GlobalTooltip';
 import LightsOutVeil from './components/ui/LightsOutVeil';
 import AppModals from './components/modals/AppModals';
+import NewLibraryModal from './components/modals/NewLibraryModal';
 import PublishDialogs from './components/modals/PublishDialogs';
+import LibraryChooser from './components/LibraryChooser';
 
 import EditorView from './components/views/EditorView';
 import LibraryView from './components/views/LibraryView';
@@ -1156,6 +1158,8 @@ function App() {
           handleRenameAlbumItem={handleRenameAlbumItem}
         />
         <PublishDialogs />
+        <LibraryChooser />
+        <NewLibraryModal />
         <ToastContainer
           position="bottom-right"
           autoClose={5000}

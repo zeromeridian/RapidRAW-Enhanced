@@ -206,17 +206,22 @@ fn record_path(app_handle: &AppHandle, album_id: &str) -> Result<PathBuf, String
 
 /// Every album's publish record file.
 fn record_files(app_handle: &AppHandle) -> Result<Vec<PathBuf>, String> {
-    let Ok(entries) = fs::read_dir(albums_dir(app_handle)?.join(PUBLISH_FOLDER)) else {
-        return Ok(Vec::new());
+    Ok(record_files_in(&albums_dir(app_handle)?))
+}
+
+/// The publish record files of the library whose `albums` folder this is.
+fn record_files_in(albums_dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(albums_dir.join(PUBLISH_FOLDER)) else {
+        return Vec::new();
     };
-    Ok(entries
+    entries
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| {
             path.extension()
                 .is_some_and(|extension| extension == "json")
         })
-        .collect())
+        .collect()
 }
 
 fn read_record(path: &Path) -> Result<Option<PublishRecord>, String> {
@@ -973,26 +978,50 @@ pub fn set_album_publishing(
 }
 
 /// Removes a saved SFTP server and its remembered secret; refused while an
-/// album publishes to it.
+/// album of any library publishes to it, or a library cannot be asked.
 #[tauri::command]
 pub async fn remove_sftp_server(server_id: String, app_handle: AppHandle) -> Result<(), String> {
-    let users = {
+    {
         let (app_handle, server_id) = (app_handle.clone(), server_id.clone());
-        run_blocking(move || albums_publishing_to(&app_handle, &server_id)).await?
-    };
-    if users > 0 {
-        return Err(format!(
-            "{users} album(s) publish to this server; stop their publishing first"
-        ));
+        run_blocking(move || {
+            check_server_unused(
+                &crate::library::known::albums_dirs(&app_handle)?,
+                &server_id,
+            )
+        })
+        .await?;
     }
     sftp::remove_server(&app_handle, &server_id).await
 }
 
-/// How many albums publish to the server.
-fn albums_publishing_to(app_handle: &AppHandle, server_id: &str) -> Result<usize, String> {
-    let record_files = record_files(app_handle)?;
+/// An error when an album in one of `libraries` (their names and `albums` folders, `None` when
+/// out of reach) publishes to the server or may do so.
+fn check_server_unused(
+    libraries: &[(String, Option<PathBuf>)],
+    server_id: &str,
+) -> Result<(), String> {
+    for (library, albums_dir) in libraries {
+        let Some(albums_dir) = albums_dir else {
+            return Err(format!(
+                "The library {library} cannot be reached, so its albums may still publish to this \
+                 server. Connect its drive, or remove it from the list in Settings → Library."
+            ));
+        };
+        let users = albums_publishing_to(albums_dir, server_id);
+        if users > 0 {
+            return Err(format!(
+                "{users} album(s) in the library {library} publish to this server; stop their \
+                 publishing first"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// How many albums of the library with this `albums` folder publish to the server.
+fn albums_publishing_to(albums_dir: &Path, server_id: &str) -> usize {
     let _guard = lock_records();
-    Ok(record_files
+    record_files_in(albums_dir)
         .into_iter()
         .filter_map(|path| read_record(&path).ok().flatten())
         .filter(|record| {
@@ -1002,7 +1031,7 @@ fn albums_publishing_to(app_handle: &AppHandle, server_id: &str) -> Result<usize
                 .as_ref()
                 .is_some_and(|destination| destination.server_id == server_id)
         })
-        .count())
+        .count()
 }
 
 /// What Publish (or, with `republish_all`, Republish All) would write and
@@ -1341,6 +1370,29 @@ mod tests {
 
     fn strings(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    /// A server used only by a library that is not open must not disappear under it.
+    #[test]
+    fn a_server_is_unused_only_when_every_library_says_so() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut published = record(&[], &[]);
+        published.settings.sftp = Some(SftpDestination {
+            server_id: "nas".to_string(),
+            folder: "web".to_string(),
+        });
+        let albums = folder.path().join("albums");
+        write_record(&albums.join(PUBLISH_FOLDER).join("a.json"), &published).unwrap();
+        let open = ("Open".to_string(), Some(folder.path().join("none")));
+        let closed = ("Closed".to_string(), Some(albums));
+        let gone = ("Gone".to_string(), None);
+
+        assert!(check_server_unused(std::slice::from_ref(&open), "nas").is_ok());
+        assert!(check_server_unused(&[open.clone(), closed.clone()], "other").is_ok());
+        let error = check_server_unused(&[open.clone(), closed], "nas").unwrap_err();
+        assert!(error.contains("Closed"), "{error}");
+        let error = check_server_unused(&[open, gone], "nas").unwrap_err();
+        assert!(error.contains("Gone"), "{error}");
     }
 
     #[test]

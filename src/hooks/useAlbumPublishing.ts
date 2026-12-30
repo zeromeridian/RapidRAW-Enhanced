@@ -9,6 +9,7 @@ import { pickExportSettings, panelSettingsOfExport, useExportStore } from '../st
 import { useLibraryStore } from '../store/useLibraryStore';
 import { usePublishStore } from '../store/usePublishStore';
 import { publishAlbum, publishDestinationLabel, refreshSftpServers, stopPublishing } from '../utils/albumPublish';
+import { registerPendingSave } from '../utils/pendingSaves';
 import { refreshAlbumPublishStatus } from './useAlbumPublishStatus';
 
 interface UseAlbumPublishingOptions {
@@ -141,7 +142,11 @@ export function useAlbumPublishing({ album, currentSettings, isShown, canSaveSet
   useEffect(() => {
     if (!hasUnsavedSettings) return;
     const timer = setTimeout(() => void saveSettingsRef.current(), SETTINGS_SAVE_DELAY_MS);
-    return () => clearTimeout(timer);
+    const unregister = registerPendingSave(() => saveSettingsRef.current());
+    return () => {
+      clearTimeout(timer);
+      unregister();
+    };
   }, [hasUnsavedSettings, panelSettingsKey]);
 
   /** Publish from the panel: a change made just before is saved first, so Publish writes with what it shows. */

@@ -10,6 +10,7 @@ interface FolderModalProps {
   title?: string;
   placeholder?: string;
   buttonText?: string;
+  initialName?: string;
   /** Options shown between the name field and the buttons. */
   children?: ReactNode;
 }
@@ -21,6 +22,7 @@ export default function CreateFolderModal({
   title,
   placeholder,
   buttonText,
+  initialName = '',
   children,
 }: FolderModalProps) {
   const { t } = useTranslation();
@@ -30,6 +32,7 @@ export default function CreateFolderModal({
 
   useEffect(() => {
     if (isOpen) {
+      setName(initialName);
       setIsMounted(true);
       const timer = setTimeout(() => setShow(true), 10);
       return () => clearTimeout(timer);
@@ -41,7 +44,7 @@ export default function CreateFolderModal({
       }, 300);
       return () => clearTimeout(timer);
     }
-  }, [isOpen]);
+  }, [isOpen, initialName]);
 
   const handleSave = useCallback(() => {
     if (name.trim()) {

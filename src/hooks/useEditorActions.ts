@@ -43,6 +43,7 @@ import {
 } from '../utils/maskUtils';
 import { Invokes, Panel, SelectedImage } from '../components/ui/AppProperties';
 import { globalImageCache } from '../utils/ImageLRUCache';
+import { registerPendingSave } from '../utils/pendingSaves';
 
 export { debouncedSetHistory };
 
@@ -60,6 +61,11 @@ export const debouncedSave = debounce(
     ),
   300,
 );
+
+registerPendingSave(() => {
+  debouncedSetHistory.flush();
+  return debouncedSave.flush();
+});
 
 /** Turns Develop Auto Sync on or off; it syncs edits to every selected image. */
 export const toggleAutoSync = () => {

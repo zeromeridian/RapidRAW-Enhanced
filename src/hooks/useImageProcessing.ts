@@ -17,6 +17,7 @@ import { debouncedSave } from './useEditorActions';
 import { globalImageCache } from '../utils/ImageLRUCache';
 import { stripSentMaskData, withMasks, withoutAiBitmaps } from '../utils/maskUtils';
 import { describeHistoryChange } from '../utils/editHistory';
+import { registerPendingSave } from '../utils/pendingSaves';
 
 const INTERACTIVE_ANALYTICS_MIN_INTERVAL_MS = 250;
 const INTERACTIVE_ANALYTICS_MAX_INTERVAL_MS = 1000;
@@ -106,6 +107,7 @@ export function useImageProcessing(
   const renderedPathRef = useRef<string | null>(null);
   const dragIdleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSyncQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => registerPendingSave(() => autoSyncQueueRef.current), []);
   const lastInteractiveAnalyticsAtRef = useRef(0);
   const lastInteractiveRenderDurationRef = useRef(0);
   const wasSliderDraggingRef = useRef(false);

@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import { Adjustments } from '../utils/adjustments';
 import { toPortableMasks } from '../utils/maskUtils';
 import { comparePresetNames } from '../utils/namedPresets';
+import { registerPendingSave } from '../utils/pendingSaves';
 import { currentUiState } from '../utils/uiState';
 import { openPhotoMaskSize } from './useEditorActions';
 import { getUnlistedAdjustments, pickPresetAdjustments } from '../utils/presetSettings';
@@ -155,12 +156,15 @@ const setPresets = (update: Array<UserPreset> | ((current: Array<UserPreset>) =>
     presets: typeof update === 'function' ? update(state.presets) : update,
   }));
 
-const savePresetsToBackend = debounce((presetsToSave: Array<UserPreset>) => {
-  invoke(Invokes.SavePresets, { presets: presetsToSave }).catch((error) => {
-    console.error('Failed to save presets:', error);
-    toast.error(i18n.t('editor.presets.saveFailed', { error: String(error) }), { toastId: 'presets-save-failed' });
-  });
-}, 500);
+const savePresetsToBackend = debounce(
+  (presetsToSave: Array<UserPreset>): Promise<void> =>
+    invoke<void>(Invokes.SavePresets, { presets: presetsToSave }).catch((error) => {
+      console.error('Failed to save presets:', error);
+      toast.error(i18n.t('editor.presets.saveFailed', { error: String(error) }), { toastId: 'presets-save-failed' });
+    }),
+  500,
+);
+registerPendingSave(() => savePresetsToBackend.flush());
 
 /** `preset` with portable masks (`toPortableMasks`); the same object when they already are. */
 const withPortablePresetMasks = (preset: Preset): Preset => {

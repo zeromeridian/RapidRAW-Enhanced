@@ -11,6 +11,8 @@ use tauri::AppHandle;
 
 use crate::file_management::{FolderNode, ImageFile, THUMBNAIL_RENDERER_VERSION};
 
+/// The catalog's file name, in the library's folder or the folder the user chose for it.
+pub const CATALOG_FILE: &str = "library-catalog.sqlite3";
 const THUMBNAIL_BATCH_SIZE: usize = 256;
 const THUMBNAIL_LOOKUP_BATCH_SIZE: usize = 500;
 static THUMBNAIL_WRITER: OnceLock<mpsc::Sender<(String, String)>> = OnceLock::new();
@@ -53,7 +55,21 @@ fn database_path(app_handle: &AppHandle) -> Result<PathBuf, String> {
         }
         None => crate::library::current(app_handle)?.folder(),
     };
-    Ok(directory.join("library-catalog.sqlite3"))
+    Ok(directory.join(CATALOG_FILE))
+}
+
+/// An error when the catalog in `directory`, of a library not open now, cannot be read. A
+/// missing one is fine: it is made when the library opens.
+pub fn check_readable(directory: &Path) -> Result<(), String> {
+    let path = directory.join(CATALOG_FILE);
+    if !path.exists() {
+        return Ok(());
+    }
+    Connection::open(&path)
+        .and_then(|connection| {
+            connection.query_row("SELECT COUNT(*) FROM sqlite_master", [], |_| Ok(()))
+        })
+        .map_err(|error| format!("The catalog {} cannot be opened: {error}", path.display()))
 }
 
 fn open_at(path: PathBuf) -> Result<Connection, String> {
@@ -1259,7 +1275,7 @@ pub fn move_library_catalog(
         }
         None => crate::library::current(&app_handle)?.folder().to_path_buf(),
     };
-    let target = target_directory.join("library-catalog.sqlite3");
+    let target = target_directory.join(CATALOG_FILE);
     let configured_directory =
         requested_directory.map(|_| target_directory.to_string_lossy().into_owned());
 

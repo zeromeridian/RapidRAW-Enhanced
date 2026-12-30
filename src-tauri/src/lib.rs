@@ -2572,6 +2572,9 @@ fn force_c_numeric_locale() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    remember_start_environment();
+
     #[cfg(target_os = "linux")]
     force_c_numeric_locale();
 
@@ -3180,6 +3183,15 @@ pub fn run() {
             file_management::list_images_recursive,
             file_management::apply_preset_batch,
             file_management::cancel_preset_batch,
+            library::known::get_libraries,
+            library::known::create_library,
+            library::known::add_library,
+            library::known::switch_library,
+            library::known::rename_library,
+            library::known::remove_library,
+            library::known::get_libraries_sharing_folder,
+            library::known::is_network_folder,
+            library::known::get_unfinished_job,
             library_catalog::load_catalog_folder,
             library_catalog::load_catalog_folder_trees,
             library_catalog::get_catalog_location,
@@ -3187,6 +3199,7 @@ pub fn run() {
             models_location::get_models_location,
             models_location::move_models_folder,
             settings_backup::back_up_settings,
+            settings_backup::inspect_settings_backup,
             settings_backup::restore_settings,
             file_management::get_folder_tree,
             file_management::get_folder_children,
@@ -3305,6 +3318,13 @@ pub fn run() {
                 }
                 tauri::RunEvent::ExitRequested { api, code, .. } => {
                     api.prevent_exit();
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    let code = if code == Some(tauri::RESTART_EXIT_CODE) {
+                        start_again(app_handle);
+                        None
+                    } else {
+                        code
+                    };
                     let code = resolve_exit_code(code, process_exit_code());
 
                     #[cfg(target_os = "macos")]

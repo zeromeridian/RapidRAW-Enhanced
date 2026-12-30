@@ -21,6 +21,7 @@ import { createProvisionalFolderTrees, mergeRefreshedFolderTrees } from '../util
 import { displayTag } from '../utils/keywords';
 import { findAlbum, refreshPreviousImport } from '../utils/albums';
 import { refreshDuplicateResult } from '../utils/duplicates';
+import { warnAboutSharedFolder } from '../utils/libraries';
 import { ratingsOf } from '../utils/libraryFilters';
 import {
   ALBUM_VIEW_PREFIX,
@@ -1116,6 +1117,7 @@ export function useAppNavigation({ refs }: AppNavigationProps) {
           if (appSettings) {
             handleSettingsChange({ ...appSettings, rootFolders: newRootPaths } as any);
           }
+          if (!isAndroid) void warnAboutSharedFolder(selectedPath);
 
           setLibrary({ isTreeLoading: true });
           try {

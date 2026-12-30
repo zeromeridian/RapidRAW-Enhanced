@@ -6,10 +6,15 @@
 //! once: the open library stays the same until the app ends, so a late save cannot reach
 //! another library. A library that cannot be read is an error for as long, never an empty one:
 //! what a save would then write is not what the user had.
+//!
+//! `known` keeps the list and switches: it names another library in the list, and the app starts
+//! again.
+
+pub mod known;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -26,7 +31,7 @@ const SETTINGS_BEFORE_LIBRARIES_FILE: &str = "settings.before-libraries.json";
 const ALBUMS_FOLDER: &str = "albums";
 /// The version of both files.
 const FORMAT_VERSION: u32 = 1;
-const FIRST_LIBRARY_NAME: &str = "My Library";
+pub const FIRST_LIBRARY_NAME: &str = "My Library";
 
 /// The settings kept in `library.json`; `settings.json` holds all the others.
 const LIBRARY_SETTINGS: &[&str] = &[
@@ -62,6 +67,29 @@ struct LibraryEntry {
     folder: Option<PathBuf>,
 }
 
+impl LibraryEntry {
+    fn folder(&self, data_dir: &Path) -> PathBuf {
+        self.folder
+            .clone()
+            .unwrap_or_else(|| data_dir.to_path_buf())
+    }
+
+    /// The library, unless its folder is gone or now holds another one.
+    fn open(&self, data_dir: &Path) -> Result<Library, String> {
+        let library = open_folder(self.folder(data_dir))?;
+        if library.id == self.id {
+            Ok(library)
+        } else {
+            Err(format!(
+                "{} now holds another library ({}) in place of {}",
+                library.folder.display(),
+                library.name(),
+                self.name
+            ))
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct LibraryFile {
     version: u32,
@@ -73,11 +101,36 @@ struct LibraryFile {
 #[derive(Debug)]
 pub struct Library {
     id: String,
-    name: String,
+    /// Held while `library.json` is written, so a rename and a save of the settings keep both.
+    name: Mutex<String>,
     folder: PathBuf,
 }
 
+/// Why a file could not be read. Only a damaged one may be put aside and made anew.
+enum ReadError {
+    Unreadable(String),
+    Newer(String),
+    Damaged(String),
+}
+
+impl From<ReadError> for String {
+    fn from(error: ReadError) -> Self {
+        let (ReadError::Unreadable(message)
+        | ReadError::Newer(message)
+        | ReadError::Damaged(message)) = error;
+        message
+    }
+}
+
 impl Library {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn name(&self) -> String {
+        self.name.lock().unwrap().clone()
+    }
+
     /// The library's folder, which holds the catalog unless the user moved it.
     pub fn folder(&self) -> &Path {
         &self.folder
@@ -105,27 +158,62 @@ impl Library {
     ) -> Result<(), String> {
         let settings = serde_json::to_value(settings).map_err(|error| error.to_string())?;
         let (app_settings, library_settings) = split_settings(settings);
+        let name = self.name.lock().unwrap();
         write_library_file(
             &self.folder,
             &LibraryFile {
                 version: FORMAT_VERSION,
                 id: self.id.clone(),
-                name: self.name.clone(),
+                name: name.clone(),
                 settings: library_settings,
             },
         )?;
         write_json_if_changed(settings_path, &app_settings)
     }
+
+    fn rename(&self, new_name: &str) -> Result<(), String> {
+        let mut name = self.name.lock().unwrap();
+        let mut file: LibraryFile = read_versioned(&self.folder.join(LIBRARY_FILE))?;
+        file.name = new_name.to_string();
+        write_library_file(&self.folder, &file)?;
+        *name = file.name;
+        Ok(())
+    }
+}
+
+/// Makes a library in `folder`, which is new or empty, with the library part of `settings`.
+pub fn create_in(folder: &Path, name: &str, settings: Value) -> Result<Library, String> {
+    if fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some()) {
+        return Err(format!("{} already exists", folder.display()));
+    }
+    fs::create_dir_all(folder)
+        .map_err(|error| format!("{} cannot be made: {error}", folder.display()))?;
+    write_new_library(folder, name, split_settings(settings).1)?;
+    open_folder(folder.to_path_buf())
+}
+
+fn write_new_library(folder: &Path, name: &str, settings: SettingsMap) -> Result<(), String> {
+    write_library_file(
+        folder,
+        &LibraryFile {
+            version: FORMAT_VERSION,
+            id: uuid::Uuid::new_v4().to_string(),
+            name: name.to_string(),
+            settings,
+        },
+    )
+}
+
+/// The app's settings in `settings`, without any library's.
+pub fn without_library_settings(settings: Value) -> Value {
+    Value::Object(split_settings(settings).0)
 }
 
 /// The open library, or why it cannot be opened: the same answer until the app ends.
 pub fn current(app_handle: &AppHandle) -> Result<&'static Library, String> {
     static OPEN: OnceLock<Result<Library, String>> = OnceLock::new();
     OPEN.get_or_init(|| {
-        let data_dir = app_handle
-            .path()
-            .app_data_dir()
-            .map_err(|error| error.to_string())?;
+        let data_dir = data_dir(app_handle)?;
         fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
         open(&data_dir)
     })
@@ -133,25 +221,32 @@ pub fn current(app_handle: &AppHandle) -> Result<&'static Library, String> {
     .map_err(Clone::clone)
 }
 
-fn open(data_dir: &Path) -> Result<Library, String> {
+pub fn data_dir(app_handle: &AppHandle) -> Result<PathBuf, String> {
+    app_handle
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())
+}
+
+/// Opens the library the list in `data_dir` names; without a list, makes the first one.
+pub fn open(data_dir: &Path) -> Result<Library, String> {
     let list_path = data_dir.join(LIST_FILE);
     if !is_present(&list_path)? {
         return open_first(data_dir);
     }
     let list: LibraryList = read_versioned(&list_path)?;
-    let entry = list
-        .libraries
-        .into_iter()
+    list.libraries
+        .iter()
         .find(|entry| entry.id == list.current)
-        .ok_or_else(|| format!("{} does not list the open library", list_path.display()))?;
-    open_folder(entry.folder.unwrap_or_else(|| data_dir.to_path_buf()))
+        .ok_or_else(|| format!("{} does not list the open library", list_path.display()))?
+        .open(data_dir)
 }
 
 fn open_folder(folder: PathBuf) -> Result<Library, String> {
     let file: LibraryFile = read_versioned(&folder.join(LIBRARY_FILE))?;
     Ok(Library {
         id: file.id,
-        name: file.name,
+        name: Mutex::new(file.name),
         folder,
     })
 }
@@ -162,15 +257,7 @@ fn open_folder(folder: PathBuf) -> Result<Library, String> {
 fn open_first(data_dir: &Path) -> Result<Library, String> {
     if !is_present(&data_dir.join(LIBRARY_FILE))? {
         let (_, settings) = split_settings(settings_before_libraries(data_dir)?);
-        write_library_file(
-            data_dir,
-            &LibraryFile {
-                version: FORMAT_VERSION,
-                id: uuid::Uuid::new_v4().to_string(),
-                name: FIRST_LIBRARY_NAME.to_string(),
-                settings,
-            },
-        )?;
+        write_new_library(data_dir, FIRST_LIBRARY_NAME, settings)?;
     }
     let library = open_folder(data_dir.to_path_buf())?;
     write_json_if_changed(
@@ -180,7 +267,7 @@ fn open_first(data_dir: &Path) -> Result<Library, String> {
             current: library.id.clone(),
             libraries: vec![LibraryEntry {
                 id: library.id.clone(),
-                name: library.name.clone(),
+                name: library.name(),
                 folder: None,
             }],
         },
@@ -231,17 +318,20 @@ pub fn parse_json(text: &str) -> serde_json::Result<Value> {
     serde_json::from_str(text.trim_start_matches('\u{feff}'))
 }
 
-fn read_versioned<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
-    let unreadable = |error: serde_json::Error| format!("{} is damaged: {error}", path.display());
-    let content = parse_json(&read_text(path)?).map_err(unreadable)?;
+fn read_versioned<T: DeserializeOwned>(path: &Path) -> Result<T, ReadError> {
+    let damaged = |error: serde_json::Error| {
+        ReadError::Damaged(format!("{} is damaged: {error}", path.display()))
+    };
+    let text = read_text(path).map_err(ReadError::Unreadable)?;
+    let content = parse_json(&text).map_err(damaged)?;
     let version = content.get("version").and_then(Value::as_u64);
     if version.is_some_and(|version| version > u64::from(FORMAT_VERSION)) {
-        return Err(format!(
+        return Err(ReadError::Newer(format!(
             "{} was saved by a newer version of ThisIsRAW",
             path.display()
-        ));
+        )));
     }
-    serde_json::from_value(content).map_err(unreadable)
+    serde_json::from_value(content).map_err(damaged)
 }
 
 fn read_text(path: &Path) -> Result<String, String> {
@@ -302,7 +392,7 @@ mod tests {
         let library = open(data.path()).unwrap();
 
         assert_eq!(library.folder(), data.path());
-        assert_eq!(library.name, FIRST_LIBRARY_NAME);
+        assert_eq!(library.name(), FIRST_LIBRARY_NAME);
         let file = read_value(data.path().join(LIBRARY_FILE));
         assert_eq!(
             file["settings"],

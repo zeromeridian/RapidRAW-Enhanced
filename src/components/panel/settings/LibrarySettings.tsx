@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import Input from '../../ui/Input';
 import StackTopDropdown from '../../ui/StackTopDropdown';
 import { Invokes } from '../../ui/AppProperties';
+import LibraryList from './LibraryList';
 import SettingsPage, { SettingsPageProps } from './SettingsPage';
 import { FolderLocation, SettingSwitch } from './SettingControls';
 import { useSettingsContext } from './SettingsContext';
@@ -16,7 +17,7 @@ interface CatalogMoveResult {
 
 export default function LibrarySettings({ query }: SettingsPageProps) {
   const { t } = useTranslation();
-  const { appSettings, onSettingsChange, updateSetting } = useSettingsContext();
+  const { appSettings, onSettingsChange, osPlatform, updateSetting } = useSettingsContext();
   const [catalogLocation, setCatalogLocation] = useState('');
   const [catalogLocationMessage, setCatalogLocationMessage] = useState('');
   const [isMovingCatalog, setIsMovingCatalog] = useState(false);
@@ -58,6 +59,19 @@ export default function LibrarySettings({ query }: SettingsPageProps) {
       query={query}
       title={t('settings.categories.library')}
       sections={[
+        {
+          id: 'libraries',
+          rows: [
+            // Android keeps one library.
+            osPlatform !== 'android' && {
+              id: 'libraries',
+              label: t('libraries.title'),
+              description: t('libraries.description'),
+              stacked: true,
+              control: <LibraryList />,
+            },
+          ],
+        },
         {
           id: 'library',
           rows: [

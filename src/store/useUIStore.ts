@@ -122,6 +122,15 @@ export interface ConfirmModalState {
   title?: string;
 }
 
+/** Asks for a new library's name and place (`NewLibraryModal`). */
+export interface NewLibraryRequest {
+  title: string;
+  description: string;
+  confirmText: string;
+  name?: string;
+  onConfirm(name: string, location: string): void;
+}
+
 export interface CollageModalState {
   isOpen: boolean;
   sourceImages: Array<Pick<ImageFile, 'path'>>;
@@ -275,6 +284,11 @@ interface UIState {
   /** The open smart album editor, or null. */
   smartAlbumEditor: SmartAlbumEditorState | null;
 
+  // Libraries (Plan item 171)
+  newLibraryRequest: NewLibraryRequest | null;
+  /** Why the library could not be opened at launch; `LibraryChooser` covers the app meanwhile. */
+  libraryProblem: string | null;
+
   // Complex Modal States
   confirmModalState: ConfirmModalState;
   mergeModalState: MergeModalState;
@@ -330,6 +344,8 @@ export const isModalOpen = (ui: UIState) =>
   ui.isLabelSetsModalOpen ||
   ui.isMapLabelsModalOpen ||
   ui.isFindDuplicatesModalOpen ||
+  ui.newLibraryRequest !== null ||
+  ui.libraryProblem !== null ||
   ui.confirmModalState.isOpen ||
   ui.mergeModalState.isOpen ||
   ui.cullingModalState.isOpen ||
@@ -411,6 +427,9 @@ export const useUIStore = create<UIState>((set, get) => ({
   isRenameAlbumModalOpen: false,
   albumActionTarget: null,
   smartAlbumEditor: null,
+
+  newLibraryRequest: null,
+  libraryProblem: null,
 
   confirmModalState: { isOpen: false },
   mergeModalState: CLOSED_MERGE_MODAL_STATE,

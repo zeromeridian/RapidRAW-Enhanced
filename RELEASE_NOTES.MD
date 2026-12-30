@@ -5,6 +5,37 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.56.0-dev-libraries — 2026-12-30
+
+### Library
+
+- Several libraries, one open at a time, like Lightroom Classic's
+  catalogs. Each has its own folders, pinned folders, albums, stacks,
+  sorting, filter, last view and catalog. Edits, ratings and keywords
+  stay with the photo and are the same in every library.
+- File → New Library…, Open Library… and Open Recent Library. ThisIsRAW
+  restarts to open another library. It first saves everything still
+  waiting to be saved and asks about unsaved LUT Studio changes. While an
+  import, export, Publish or similar job runs, it says so and stays.
+- Settings → Library lists your libraries, with Open, Rename, Show in File
+  Explorer and Remove from List, which keeps the library's files.
+- The open library's name shows in the top bar once you have more than one.
+- When a library cannot be opened at launch, for example because its drive
+  is not connected, you can try again, open another one or restore a
+  backup. An empty library never takes its place.
+- Adding a folder that another library already has shows a note.
+
+### Settings
+
+- A backup now holds the open library. It is restored only into that
+  library or an empty one; otherwise it becomes a new library, and the
+  open one stays as it is.
+- Restoring a backup keeps SFTP servers that are not in the backup.
+- Restore Settings and Save & Relaunch start ThisIsRAW again. Before, it
+  only closed.
+- An SFTP server cannot be removed while an album in any library publishes
+  to it.
+
 ## 2.55.1-dev-libraries — 2026-12-30
 
 ### Library

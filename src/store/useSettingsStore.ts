@@ -22,6 +22,9 @@ interface SettingsState {
 /** The last queued settings save; see `handleSettingsChange`. */
 let settingsSaveQueue: Promise<void> = Promise.resolve();
 
+/** Resolves once every settings save so far is done. */
+export const waitForSettingsSaves = () => settingsSaveQueue;
+
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   appSettings: null,
   theme: DEFAULT_THEME_ID,

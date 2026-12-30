@@ -91,6 +91,11 @@ fn job() -> MutexGuard<'static, Job> {
     JOB.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether AI Denoise or Super Resolution results are being made in the background.
+pub fn is_running() -> bool {
+    job().running
+}
+
 #[derive(Serialize, Clone, Copy)]
 #[serde(rename_all = "camelCase")]
 struct JobProgress {

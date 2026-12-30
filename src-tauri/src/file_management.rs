@@ -6345,7 +6345,7 @@ fn validate_folder_destination(sources: &[PathBuf], destination: &Path) -> Resul
     Ok(())
 }
 
-fn copy_folder_tree(source: &Path, destination: &Path) -> Result<(), String> {
+pub(crate) fn copy_folder_tree(source: &Path, destination: &Path) -> Result<(), String> {
     fs::create_dir(destination).map_err(|error| error.to_string())?;
     for entry in fs::read_dir(source).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;

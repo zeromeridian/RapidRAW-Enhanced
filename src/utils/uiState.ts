@@ -7,6 +7,7 @@ import {
   STACK_TOP_RULES,
 } from '../components/ui/AppProperties';
 import { NAME_ROOT_RULES } from './imageStacks';
+import { registerPendingSave } from './pendingSaves';
 
 const BRUSH_SIZE_RANGE = { min: BRUSH_SIZE_MIN, max: BRUSH_SIZE_MAX } as const;
 const BRUSH_FEATHER_RANGE = { min: 0, max: BRUSH_FEATHER_MAX } as const;
@@ -176,3 +177,9 @@ export const rememberUiState = (changes: UiState) => {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = setTimeout(savePendingChanges, SAVE_DELAY_MS);
 };
+
+registerPendingSave(() => {
+  if (saveTimer === null) return;
+  clearTimeout(saveTimer);
+  savePendingChanges();
+});

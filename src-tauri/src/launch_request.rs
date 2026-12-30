@@ -22,6 +22,39 @@ pub fn resolve_exit_code(requested: Option<i32>, recorded: i32) -> i32 {
     }
 }
 
+/// The environment ThisIsRAW was started with. It sets variables for itself (`WGPU_BACKEND`, for
+/// one, from the settings), which the next process must take from its own settings.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+static START_ENVIRONMENT: std::sync::OnceLock<Vec<(std::ffi::OsString, std::ffi::OsString)>> =
+    std::sync::OnceLock::new();
+
+/// Keeps the environment for `start_again`; called before anything changes it.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn remember_start_environment() {
+    START_ENVIRONMENT.get_or_init(|| std::env::vars_os().collect());
+}
+
+/// Starts ThisIsRAW anew; the caller then ends this process. Tauri's own restart waits for
+/// `RunEvent::Exit`, which never comes: the app ends at `ExitRequested`. A photo named on the
+/// command line is not opened again.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn start_again(app_handle: &tauri::AppHandle) {
+    use tauri::Manager;
+
+    // The new process would otherwise find this one and hand over to it.
+    tauri_plugin_single_instance::destroy(app_handle);
+    let started = tauri::process::current_binary(&app_handle.env()).and_then(|binary| {
+        let mut command = std::process::Command::new(binary);
+        if let Some(environment) = START_ENVIRONMENT.get() {
+            command.env_clear().envs(environment.iter().cloned());
+        }
+        command.spawn()
+    });
+    if let Err(error) = started {
+        log::error!("ThisIsRAW could not be started again: {error}");
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalEditSession {

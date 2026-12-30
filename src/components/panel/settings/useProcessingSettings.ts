@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { relaunch } from '@tauri-apps/plugin-process';
+import i18n from 'i18next';
+import { relaunchApp } from '../../../utils/relaunch';
 import { AppSettings } from '../../ui/AppProperties';
 
 /** Settings the processing engine reads only at launch; they are saved with "Save & Relaunch". */
@@ -70,8 +71,7 @@ export const useProcessingSettings = (
 
   const saveAndRelaunch = async () => {
     if (!appSettings) return;
-    await onSettingsChange({ ...appSettings, ...values });
-    await relaunch();
+    await relaunchApp(() => onSettingsChange({ ...appSettings, ...values }), i18n.t('relaunch.failed'));
   };
 
   return { values, restartRequired, change, saveAndRelaunch };

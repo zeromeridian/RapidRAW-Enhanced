@@ -42,6 +42,8 @@ use crate::file_management::write_file_atomically;
 
 const SERVERS_FILE: &str = "sftp_servers.json";
 const KNOWN_HOSTS_FILE: &str = "sftp_known_hosts";
+/// The files in the data folder's `albums` that belong to the app, not to the first library.
+pub const SAVED_FILES: [&str; 2] = [SERVERS_FILE, KNOWN_HOSTS_FILE];
 const SERVERS_VERSION: u32 = 1;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Keeps a connection alive while the photos render before the upload.
@@ -204,6 +206,44 @@ fn write_servers(path: &Path, servers: Vec<SftpServer>) -> Result<(), String> {
     };
     let json = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
     write_file_atomically(path, json.as_bytes())
+}
+
+/// Adds the servers and known hosts in `backup`, the `albums` folder of a settings backup, to the
+/// app's. A server in both is the backup's; the others stay, as another library's albums may
+/// publish to them.
+pub fn restore_from(app_handle: &AppHandle, backup: &Path) -> Result<(), String> {
+    let _guard = SERVERS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    merge_saved(backup, &sftp_dir(app_handle)?)
+}
+
+fn merge_saved(backup: &Path, saved: &Path) -> Result<(), String> {
+    let mut servers = read_servers(&backup.join(SERVERS_FILE))?;
+    if !servers.is_empty() {
+        for server in read_servers(&saved.join(SERVERS_FILE))? {
+            if servers.iter().all(|restored| restored.id != server.id) {
+                servers.push(server);
+            }
+        }
+        write_servers(&saved.join(SERVERS_FILE), servers)?;
+    }
+
+    let Ok(restored_hosts) = std::fs::read_to_string(backup.join(KNOWN_HOSTS_FILE)) else {
+        return Ok(());
+    };
+    let known_hosts = saved.join(KNOWN_HOSTS_FILE);
+    let mut hosts = std::fs::read_to_string(&known_hosts).unwrap_or_default();
+    if !hosts.is_empty() && !hosts.ends_with('\n') {
+        hosts.push('\n');
+    }
+    let missing: Vec<&str> = restored_hosts
+        .lines()
+        .filter(|line| hosts.lines().all(|known| known != *line))
+        .collect();
+    for line in missing {
+        hosts.push_str(line);
+        hosts.push('\n');
+    }
+    write_file_atomically(&known_hosts, hosts.as_bytes())
 }
 
 /// The server with this id.
@@ -1444,6 +1484,47 @@ mod tests {
     fn verdict(files: &[&str], host: &str, port: u16, offered: &str) -> HostVerdict {
         let files: Vec<String> = files.iter().map(|file| file.to_string()).collect();
         host_verdict(&files, host, port, &key(offered))
+    }
+
+    /// Another library's albums may publish to a server the backup does not have.
+    #[test]
+    fn a_restored_backup_adds_its_servers_to_the_saved_ones() {
+        let server = |id: &str, name: &str| SftpServer {
+            id: id.to_string(),
+            name: name.to_string(),
+            host: "nas.local".to_string(),
+            port: 22,
+            user: "me".to_string(),
+            sign_in: SignIn::SshKeys,
+            remembers_secret: false,
+        };
+        let (backup, saved) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (backup, saved) = (backup.path(), saved.path());
+        write_servers(
+            &saved.join(SERVERS_FILE),
+            vec![server("a", "Now"), server("b", "Other library")],
+        )
+        .unwrap();
+        std::fs::write(saved.join(KNOWN_HOSTS_FILE), "one\ntwo").unwrap();
+
+        // A backup without servers changes nothing.
+        merge_saved(backup, saved).unwrap();
+        assert_eq!(read_servers(&saved.join(SERVERS_FILE)).unwrap().len(), 2);
+
+        write_servers(&backup.join(SERVERS_FILE), vec![server("a", "Backup")]).unwrap();
+        std::fs::write(backup.join(KNOWN_HOSTS_FILE), "two\nthree\n").unwrap();
+        merge_saved(backup, saved).unwrap();
+
+        let names: Vec<String> = read_servers(&saved.join(SERVERS_FILE))
+            .unwrap()
+            .into_iter()
+            .map(|server| server.name)
+            .collect();
+        assert_eq!(names, ["Backup", "Other library"]);
+        assert_eq!(
+            std::fs::read_to_string(saved.join(KNOWN_HOSTS_FILE)).unwrap(),
+            "one\ntwo\nthree\n"
+        );
     }
 
     #[test]

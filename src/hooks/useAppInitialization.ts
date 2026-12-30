@@ -10,6 +10,7 @@ import { useProcessStore } from '../store/useProcessStore';
 import { THEMES, DEFAULT_THEME_ID, ThemeProps } from '../utils/themes';
 import { COPYABLE_ADJUSTMENT_KEYS, withAdjustmentLayout } from '../utils/adjustments';
 import { toXmpStacks } from '../utils/imageStacks';
+import { refreshLibraries } from '../utils/libraries';
 import {
   DEFAULT_PANEL_DENSITY,
   FilterCriteria,
@@ -304,12 +305,19 @@ export const useAppInitialization = ({
         }
 
         notifyReady();
+        refreshLibraries().catch((err) => console.error('Failed to read the list of libraries:', err));
       })
       .catch((err) => {
         console.error('Failed to load settings:', err);
+        // A library that cannot be opened shows its chooser (`LibraryChooser`).
+        refreshLibraries()
+          .catch(() => null)
+          .then((libraryProblem) => {
+            if (libraryProblem) setUI({ libraryProblem });
+            else toast.error(i18n.t('settings.loadFailed', { error: String(err) }), { autoClose: false });
+          })
+          .finally(notifyReady);
         // The backend saves no settings until they load, so these stand-ins replace nothing.
-        toast.error(i18n.t('settings.loadFailed', { error: String(err) }), { autoClose: false });
-        notifyReady();
         setAppSettings({
           lastRootPath: null,
           theme: DEFAULT_THEME_ID as Theme,
