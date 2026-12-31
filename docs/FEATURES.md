@@ -435,7 +435,10 @@ details are in `RELEASE_NOTES.MD`.
   partner left behind keeps it and the renamed file gets a copy. A RAW and
   another photo renamed to one name become a pair: the RAW's XMP takes the
   stem name, the other's becomes `IMG_1.JPG.xmp` (an unused second XMP goes
-  to the Trash); renamed apart, it gets its stem XMP back. Albums, keyword index, thumbnails and external-edit sessions follow the new name.
+  to the Trash); renamed apart, it gets its stem XMP back. An
+  `IMG_1.JPG.xmp` of another program, such as darktable, keeps that form of
+  name (`2.58.1`). Albums, keyword index, thumbnails and external-edit
+  sessions follow the new name.
 - Lightroom-style Rename dialog for one or many photos (F2, rebindable, or
   Library → Rename Photos…): grouped token
   chips, live preview of the first and last name, inline template errors,
@@ -509,11 +512,12 @@ details are in `RELEASE_NOTES.MD`.
   keys (6–9) as a preset.
 - Sidecar clean-up (`2.58.0`): Library → Clean Up Sidecars… scans the open
   folder with its subfolders, or the whole Library, for sidecars no photo
-  uses and lists them by reason: redundant XMPs (ticked), and, unticked,
-  sidecars whose photo is gone, kept copies of damaged sidecars and
-  RapidRAW's `.rrdata` beside a `.tirdata`. The ticked files go to the
-  Trash or a chosen folder, each checked again first; darktable and
-  digiKam XMPs and Lightroom presets are left alone.
+  uses and lists them by reason in collapsible groups: redundant XMPs ThisIsRAW created
+  (ticked), and, unticked, those of other programs (`2.58.1`), sidecars
+  whose photo is gone, kept copies of damaged sidecars and RapidRAW's
+  `.rrdata` beside a `.tirdata`. The ticked files, each checked again
+  first, go to the Trash or to `_Deleted Sidecars` in the scanned folder,
+  which the Library does not show; Lightroom presets are left alone.
 - Duplicate finder (`2.40.0`): Library → Find Duplicates… groups photos
   with the same image data (metadata aside; a fingerprint confirmed by
   hashing all of the image data) and the same shot saved as different

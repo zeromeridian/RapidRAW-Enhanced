@@ -3866,13 +3866,12 @@ pub struct FolderNode {
 /// The first line of a `CACHEDIR.TAG` file (<https://bford.info/cachedir/>).
 const CACHEDIR_TAG_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
 
-/// Folders the Library never shows or lists: hidden ones, and caches marked with a
-/// `CACHEDIR.TAG` file, such as build output folders.
+/// Folders the Library never shows or lists: hidden ones, the sidecars Clean Up Sidecars moved
+/// away, and caches marked with a `CACHEDIR.TAG` file, such as build output folders.
 pub(crate) fn is_skipped_dir(path: &Path) -> bool {
-    if path
-        .file_name()
-        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
-    {
+    if path.file_name().is_some_and(|name| {
+        name.to_string_lossy().starts_with('.') || name == crate::sidecar_cleanup::CLEANED_UP_DIR
+    }) {
         return true;
     }
     let mut signature = [0u8; CACHEDIR_TAG_SIGNATURE.len()];
@@ -9369,7 +9368,7 @@ fn add_preserved_file_name_to_xmp_file(xmp_path: &Path, name: &str) {
     }
 }
 
-const APP_XMP_NAMESPACE: &str = "https://colrbent.com/ns/this-is-raw/1.0/";
+pub(crate) const APP_XMP_NAMESPACE: &str = "https://colrbent.com/ns/this-is-raw/1.0/";
 const LIGHTROOM_XMP_NAMESPACE: &str = "http://ns.adobe.com/lightroom/1.0/";
 const DC_XMP_NAMESPACE: &str = "http://purl.org/dc/elements/1.1/";
 const DC_SUBJECT: &str = "dc:subject";

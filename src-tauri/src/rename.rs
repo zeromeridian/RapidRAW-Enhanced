@@ -17,7 +17,11 @@
 //! brings a RAW and a JPEG together gives the RAW the stem XMP, and the JPEG's
 //! becomes its own `IMG_1.JPG.xmp`; a rename that separates them turns that
 //! back into the JPEG's stem XMP. A JPEG that has both reads its stem XMP, so
-//! that one is kept when it joins a RAW and the other goes to the Trash.
+//! that one is kept when it joins a RAW and the other goes to the Trash. An
+//! `IMG_1.JPG.xmp` without ThisIsRAW's data is another program's (darktable
+//! names its files so): it always keeps that form of name, and where the stem
+//! XMP needs it, the stem XMP goes to the Trash if ThisIsRAW created it, else
+//! the rename is refused.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -33,6 +37,7 @@ use crate::file_management::{
 use crate::formats::{is_raw_file, is_supported_image_file};
 use crate::naming::{NamingSource, Template, TemplateError, file_stem_from_rendered};
 use crate::path_changes::PathChange;
+use crate::sidecar_store::{XmpOrigin, has_own_xmp_data, xmp_origin};
 
 /// Why a photo cannot take its new name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -46,6 +51,9 @@ pub enum RenameClash {
     /// photo's sidecar names, e.g. one left behind by a deleted photo, whose
     /// edits the photo would otherwise take over.
     ExistingSidecar,
+    /// The photo has an XMP of another program and one ThisIsRAW did not
+    /// create, and only one of them can be its `IMG_1.JPG.xmp` beside a RAW.
+    OtherProgramXmp,
 }
 
 /// One photo of a rename: its physical file, the new file name, and what the
@@ -297,7 +305,8 @@ fn plan_rename(paths: &[String], template: &str, texts: &[String]) -> Result<Ren
             let new_path = final_path(image, &renaming);
             let separated = had_raw
                 && !is_raw_file(image)
-                && stem_counts.get(&new_path.with_extension("")) == Some(&1);
+                && stem_counts.get(&new_path.with_extension("")) == Some(&1)
+                && has_own_xmp_data(&xmp);
             let to = if separated {
                 xmp_like(&xmp, &file_stem(new_path))
             } else {
@@ -319,19 +328,39 @@ fn plan_rename(paths: &[String], template: &str, texts: &[String]) -> Result<Ren
                 && let Some(shared) = existing_xmp(dir, &stem)
                 && shared_xmps_done.insert(lower(&shared))
             {
-                let (moved, copied) =
+                let (mut moved, mut copied) =
                     plan_shared_xmp(&shared, index, sharers, &renaming, &raw_stems);
                 // The stem XMP is the one a photo reads, so it replaces the
-                // photo's `IMG_1.JPG.xmp` when it takes that name.
+                // photo's `IMG_1.JPG.xmp` when it takes that name; another
+                // program's file stays instead.
                 for sharer in sharers {
                     let own_name = file_name(final_path(sharer, &renaming));
-                    if moved
-                        .iter()
-                        .chain(&copied)
-                        .any(|op| file_stem(&op.to) == own_name)
-                        && let Some(own) = existing_xmp(dir, &file_name(sharer))
-                    {
+                    let takes_name = |op: &FileOperation| file_stem(&op.to) == own_name;
+                    let is_moved = moved.as_ref().is_some_and(takes_name);
+                    if !is_moved && !copied.iter().any(takes_name) {
+                        continue;
+                    }
+                    let Some(own) = existing_xmp(dir, &file_name(sharer)) else {
+                        continue;
+                    };
+                    if has_own_xmp_data(&own) {
                         replaced_xmps.push((own, index));
+                    } else if !is_moved {
+                        // The original stays or moves for another photo.
+                        copied.retain(|op| !takes_name(op));
+                    } else if copied.is_empty()
+                        && xmp_origin(&shared) == XmpOrigin::Created
+                        && dir.join(format!("{}.tirdata", file_name(sharer))).is_file()
+                    {
+                        moved = None;
+                        replaced_xmps.push((shared.clone(), index));
+                    } else {
+                        let photo = renaming
+                            .get(sharer.as_path())
+                            .map_or(index, |&(renamed, _)| renamed);
+                        items[photo]
+                            .clash
+                            .get_or_insert(RenameClash::OtherProgramXmp);
                     }
                 }
                 moves.extend(moved);
@@ -694,10 +723,16 @@ mod tests {
     use super::*;
     use crate::file_management::extract_xmp_preserved_file_name;
 
+    /// What marks the test XMPs as created by ThisIsRAW.
+    const OWN_DATA: &str =
+        r#" x:xmptk="ThisIsRAW" xmlns:rr="https://colrbent.com/ns/this-is-raw/1.0/""#;
+
+    /// A folder of files that hold their names, the XMPs with `OWN_DATA`.
     fn folder_with(names: &[&str]) -> tempfile::TempDir {
         let folder = tempfile::tempdir().unwrap();
         for name in names {
-            fs::write(folder.path().join(name), name.as_bytes()).unwrap();
+            let own_data = if name.ends_with(".xmp") { OWN_DATA } else { "" };
+            fs::write(folder.path().join(name), format!("{name}{own_data}")).unwrap();
         }
         folder
     }
@@ -716,7 +751,9 @@ mod tests {
     }
 
     fn content(folder: &tempfile::TempDir, name: &str) -> String {
-        fs::read_to_string(folder.path().join(name)).unwrap()
+        fs::read_to_string(folder.path().join(name))
+            .unwrap()
+            .replace(OWN_DATA, "")
     }
 
     fn plan(folder: &tempfile::TempDir, files: &[&str], template: &str) -> RenamePlan {
@@ -901,7 +938,7 @@ mod tests {
             let [unused] = replaced.as_slice() else {
                 panic!("{steps:?}: {replaced:?}");
             };
-            assert_eq!(fs::read_to_string(unused).unwrap(), "b.JPG.xmp");
+            assert_eq!(content(&folder, &file_name(unused)), "b.JPG.xmp");
             fs::remove_file(unused).unwrap();
             assert_eq!(names(&folder), ["c.JPG", "c.JPG.xmp", "c.ORF", "c.xmp"]);
             assert_eq!(content(&folder, "c.JPG.xmp"), "b.xmp");
@@ -934,6 +971,57 @@ mod tests {
             names(&folder),
             ["a.ORF", "b.HIF", "b.HIF.xmp", "b.JPG", "b.JPG.xmp"]
         );
+    }
+
+    #[test]
+    fn another_programs_xmp_keeps_its_form_of_name() {
+        // darktable's, and one of a program ThisIsRAW does not know.
+        for other in ["xmlns:darktable=\"http://darktable.sf.net/\"", "other"] {
+            let with_other = |names: &[&str]| {
+                let folder = folder_with(names);
+                fs::write(folder.path().join("b.JPG.xmp"), other).unwrap();
+                folder
+            };
+
+            // Separated: it stays the photo's `NAME.JPG.xmp`.
+            let folder = with_other(&["b.JPG", "b.ORF", "b.xmp"]);
+            rename(&folder, &["b.JPG"], "c");
+            assert_eq!(names(&folder), ["b.ORF", "b.xmp", "c.JPG", "c.JPG.xmp"]);
+            assert_eq!(content(&folder, "c.JPG.xmp"), other);
+
+            // Joining a RAW, in any order: ThisIsRAW's own XMP gives way.
+            let files = ["a.ORF", "a.xmp", "b.JPG", "b.JPG.tirdata", "b.xmp"];
+            for steps in [
+                &[&["a.ORF"][..], &["b.JPG"]][..],
+                &[&["b.JPG"], &["a.ORF"]],
+                &[&["b.JPG", "a.ORF"]],
+            ] {
+                let folder = with_other(&files);
+                for files in steps {
+                    let plan = plan(&folder, files, "c");
+                    assert_eq!(plan.preview.clash_count, 0, "{:?}", plan.preview.items);
+                    apply_plan(&plan).unwrap();
+                    for unused in plan.replaced {
+                        assert_eq!(content(&folder, &file_name(&unused)), "b.xmp");
+                        fs::remove_file(unused).unwrap();
+                    }
+                }
+                assert_eq!(
+                    names(&folder),
+                    ["c.JPG", "c.JPG.tirdata", "c.JPG.xmp", "c.ORF", "c.xmp"]
+                );
+                assert_eq!(content(&folder, "c.JPG.xmp"), other);
+                assert_eq!(content(&folder, "c.xmp"), "a.xmp");
+            }
+
+            // A stem XMP another program made (Lightroom's) is not given up.
+            let folder = with_other(&files);
+            fs::write(folder.path().join("b.xmp"), "crs:Exposure2012").unwrap();
+            let clash = Some(RenameClash::OtherProgramXmp);
+            assert_eq!(plan(&folder, &["a.ORF"], "b").preview.items[0].clash, clash);
+            let both = plan(&folder, &["a.ORF", "b.JPG"], "c").preview;
+            assert_eq!(both.items[1].clash, clash);
+        }
     }
 
     #[test]

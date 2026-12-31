@@ -1,8 +1,7 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { List } from 'react-window';
@@ -17,11 +16,14 @@ import { formatBytes } from '../../utils/formatBytes';
 import { openFoldersOf } from '../../utils/libraryViews';
 
 /** The groups of the list, in its order (`CleanupKind` in `sidecar_cleanup.rs`). */
-const KINDS = ['redundant', 'photoGone', 'keptCopy', 'rapidRaw'] as const;
+const KINDS = ['photoGone', 'redundant', 'otherProgram', 'keptCopy', 'rapidRaw'] as const;
 type CleanupKind = (typeof KINDS)[number];
 
-/** Only files that are certainly not needed start ticked (owner, 2026-12-31). */
+/** Only ThisIsRAW's own files that are certainly not needed start ticked (owner, 2026-12-31). */
 const TICKED_KIND: CleanupKind = 'redundant';
+
+/** Where "Move to Folder" puts the files, at the root of each scanned folder (`CLEANED_UP_DIR` in the backend). */
+const CLEANED_UP_DIR = '_Deleted_Sidecars';
 
 const SCOPES = ['folder', 'library'] as const;
 type CleanupScope = (typeof SCOPES)[number];
@@ -48,10 +50,17 @@ interface CleanupOutcome {
   stayed: string[];
 }
 
-type ListRow = { kind: CleanupKind; files: CleanupFile[] } | CleanupFile;
+interface CleanupGroup {
+  kind: CleanupKind;
+  files: CleanupFile[];
+}
+
+type ListRow = CleanupGroup | CleanupFile;
 
 interface RowData {
+  collapsed: ReadonlySet<CleanupKind>;
   isBusy: boolean;
+  onCollapse(kind: CleanupKind): void;
   onToggle(files: CleanupFile[]): void;
   rows: ListRow[];
   ticked: ReadonlySet<string>;
@@ -69,60 +78,90 @@ const totalSize = (files: CleanupFile[]) => files.reduce((size, file) => size + 
 
 const rowHeight = (index: number, { rows }: RowData) => ('files' in rows[index] ? HEADER_HEIGHT : FILE_HEIGHT);
 
-/** A group's heading, which ticks all of its files, or one file. */
-function Row({ index, isBusy, onToggle, rows, style, ticked }: RowData & { index: number; style: CSSProperties }) {
+/** A group's heading: the box ticks all of its files, the rest shows or hides them. */
+function GroupRow({ collapsed, group, isBusy, onCollapse, onToggle, ticked }: RowData & { group: CleanupGroup }) {
   const { t } = useTranslation();
-  const row = rows[index];
-  const isHeader = 'files' in row;
-  const files = isHeader ? row.files : [row];
+  const { files, kind } = group;
   const state = getTickState(countTicked(files, ticked), files.length);
-  const { folder, name } = isHeader ? { folder: '', name: '' } : splitPath(row.path);
+  const isCollapsed = collapsed.has(kind);
+  const ToggleIcon = isCollapsed ? ChevronRight : ChevronDown;
+  const title = t(`library.sidecarCleanup.kind.${kind}.title`, { count: files.length });
+  const description = t(`library.sidecarCleanup.kind.${kind}.description`);
 
   return (
-    <div style={style}>
+    <div className="flex h-full rounded-md hover:bg-bg-primary/40 transition-colors">
       <button
+        aria-label={title}
         aria-pressed={state === 'all'}
-        className="flex w-full h-full items-center gap-3 px-2 text-left rounded-md hover:bg-bg-primary/40 transition-colors disabled:opacity-50"
+        className="flex shrink-0 items-center px-2 disabled:opacity-50"
         disabled={isBusy}
         onClick={() => onToggle(files)}
         type="button"
       >
         <TickBox state={state} />
-        {isHeader ? (
-          <span className="flex-1 min-w-0">
-            <Text as="span" className="block truncate" variant={TextVariants.heading}>
-              {t(`library.sidecarCleanup.kind.${row.kind}.title`, { count: files.length })}
-            </Text>
-            <Text
-              as="span"
-              className="block truncate"
-              color={row.kind === 'photoGone' ? TextColors.error : undefined}
-              data-tooltip={t(`library.sidecarCleanup.kind.${row.kind}.description`)}
-              variant={TextVariants.small}
-            >
-              {t(`library.sidecarCleanup.kind.${row.kind}.description`)}
-            </Text>
-          </span>
-        ) : (
-          <>
-            <span className="flex-1 min-w-0" data-tooltip={row.path}>
-              <Text as="span" className="block truncate">
-                {name}
-              </Text>
-              <Text as="span" className="block truncate" variant={TextVariants.small}>
-                {folder}
-              </Text>
-            </span>
-            <Text as="span" className="shrink-0 tabular-nums" variant={TextVariants.small}>
-              {new Date(row.modified).toLocaleDateString()}
-            </Text>
-            <Text as="span" className="w-20 shrink-0 text-right tabular-nums" variant={TextVariants.small}>
-              {formatBytes(row.size, t, 1)}
-            </Text>
-          </>
-        )}
+      </button>
+      <button
+        aria-expanded={!isCollapsed}
+        className="flex flex-1 min-w-0 items-center gap-2 pr-2 text-left"
+        data-tooltip={description}
+        onClick={() => onCollapse(kind)}
+        type="button"
+      >
+        <ToggleIcon className="shrink-0 text-text-secondary" size={16} />
+        <span className="flex-1 min-w-0">
+          <Text as="span" className="block truncate" variant={TextVariants.heading}>
+            {title}
+          </Text>
+          <Text
+            as="span"
+            className="block truncate"
+            color={kind === 'photoGone' ? TextColors.error : undefined}
+            variant={TextVariants.small}
+          >
+            {description}
+          </Text>
+        </span>
       </button>
     </div>
+  );
+}
+
+function FileRow({ file, isBusy, onToggle, ticked }: RowData & { file: CleanupFile }) {
+  const { t } = useTranslation();
+  const isTicked = ticked.has(file.path);
+  const { folder, name } = splitPath(file.path);
+
+  return (
+    <button
+      aria-pressed={isTicked}
+      className="flex w-full h-full items-center gap-3 px-2 text-left rounded-md hover:bg-bg-primary/40 transition-colors disabled:opacity-50"
+      disabled={isBusy}
+      onClick={() => onToggle([file])}
+      type="button"
+    >
+      <TickBox state={getTickState(isTicked ? 1 : 0, 1)} />
+      <span className="flex-1 min-w-0" data-tooltip={file.path}>
+        <Text as="span" className="block truncate">
+          {name}
+        </Text>
+        <Text as="span" className="block truncate" variant={TextVariants.small}>
+          {folder}
+        </Text>
+      </span>
+      <Text as="span" className="shrink-0 tabular-nums" variant={TextVariants.small}>
+        {new Date(file.modified).toLocaleDateString()}
+      </Text>
+      <Text as="span" className="w-20 shrink-0 text-right tabular-nums" variant={TextVariants.small}>
+        {formatBytes(file.size, t, 1)}
+      </Text>
+    </button>
+  );
+}
+
+function Row({ index, style, ...data }: RowData & { index: number; style: CSSProperties }) {
+  const row = data.rows[index];
+  return (
+    <div style={style}>{'files' in row ? <GroupRow {...data} group={row} /> : <FileRow {...data} file={row} />}</div>
   );
 }
 
@@ -133,7 +172,7 @@ interface SidecarCleanupModalProps {
 
 /**
  * Library → Clean Up Sidecars… (Plan item 180, `SIDECAR_CLEANUP_PLAN.md`): scans folders for sidecar files no photo
- * uses, lists them and moves the ticked ones to the Trash or a folder.
+ * uses, lists them and moves the ticked ones to the Trash or `CLEANED_UP_DIR`.
  */
 export default function SidecarCleanupModal({ isOpen, onClose }: SidecarCleanupModalProps) {
   const { t } = useTranslation();
@@ -145,6 +184,7 @@ export default function SidecarCleanupModal({ isOpen, onClose }: SidecarCleanupM
   const [scannedFolders, setScannedFolders] = useState<string[]>([]);
   const [scan, setScan] = useState<CleanupScan | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<ReadonlySet<CleanupKind>>(new Set());
   const [foldersDone, setFoldersDone] = useState(0);
   const [isScanning, setIsScanning] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
@@ -183,9 +223,9 @@ export default function SidecarCleanupModal({ isOpen, onClose }: SidecarCleanupM
     () =>
       KINDS.flatMap((kind) => {
         const ofKind = files.filter((file) => file.kind === kind);
-        return ofKind.length > 0 ? [{ kind, files: ofKind }, ...ofKind] : [];
+        return ofKind.length > 0 ? [{ kind, files: ofKind }, ...(collapsed.has(kind) ? [] : ofKind)] : [];
       }),
-    [files],
+    [collapsed, files],
   );
   const chosen = files.filter((file) => ticked.has(file.path));
 
@@ -194,6 +234,14 @@ export default function SidecarCleanupModal({ isOpen, onClose }: SidecarCleanupM
       const next = new Set(previous);
       const isOn = countTicked(toggled, previous) < toggled.length;
       toggled.forEach(({ path }) => (isOn ? next.add(path) : next.delete(path)));
+      return next;
+    });
+  }, []);
+
+  const handleCollapse = useCallback((kind: CleanupKind) => {
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(kind)) next.add(kind);
       return next;
     });
   }, []);
@@ -214,6 +262,7 @@ export default function SidecarCleanupModal({ isOpen, onClose }: SidecarCleanupM
       if (!result.files) return;
       setScannedFolders(folders);
       setScan(result);
+      setCollapsed(new Set());
       setTicked(new Set(result.files.filter((file) => file.kind === TICKED_KIND).map((file) => file.path)));
     } catch (error) {
       toast.error(t('library.sidecarCleanup.scanFailed', { error: String(error) }));
@@ -223,35 +272,33 @@ export default function SidecarCleanupModal({ isOpen, onClose }: SidecarCleanupM
     }
   };
 
-  const moveChosen = async (destination: string | null) => {
+  const moveChosen = async (toFolder: boolean) => {
     setIsMoving(true);
     try {
       const { moved, stayed } = await invoke<CleanupOutcome>(Invokes.CleanUpSidecars, {
-        destination,
         files: chosen.map(({ path, kind }) => ({ path, kind })),
         folders: scannedFolders,
+        toFolder,
       });
       const gone = new Set(moved);
       setScan(
         (previous) => previous && { ...previous, files: (previous.files ?? []).filter((file) => !gone.has(file.path)) },
       );
       setTicked(new Set());
-      if (moved.length > 0) toast.success(t('library.sidecarCleanup.moved', { count: moved.length }));
+      if (moved.length > 0) {
+        toast.success(
+          t(toFolder ? 'library.sidecarCleanup.movedToFolder' : 'library.sidecarCleanup.moved', {
+            count: moved.length,
+            folder: CLEANED_UP_DIR,
+          }),
+        );
+      }
       if (stayed.length > 0) toast.warning(t('library.sidecarCleanup.stayed', { count: stayed.length }));
     } catch (error) {
       toast.error(t('library.sidecarCleanup.moveFailed', { error: String(error) }));
     } finally {
       setIsMoving(false);
     }
-  };
-
-  const handleMoveToFolder = async () => {
-    const selected = await openDialog({
-      directory: true,
-      multiple: false,
-      title: t('library.sidecarCleanup.chooseFolder'),
-    });
-    if (typeof selected === 'string') await moveChosen(selected);
   };
 
   if (!isMounted) return null;
@@ -276,7 +323,7 @@ export default function SidecarCleanupModal({ isOpen, onClose }: SidecarCleanupM
           {t('library.sidecarCleanup.title')}
         </Text>
         <Text variant={TextVariants.small} className="mb-4">
-          {t('library.sidecarCleanup.description')}
+          {t('library.sidecarCleanup.description', { folder: CLEANED_UP_DIR })}
         </Text>
         <SegmentedSwitch<CleanupScope>
           onChange={handleScopeChange}
@@ -304,7 +351,7 @@ export default function SidecarCleanupModal({ isOpen, onClose }: SidecarCleanupM
               rowComponent={Row}
               rowCount={rows.length}
               rowHeight={rowHeight}
-              rowProps={{ isBusy, onToggle: handleToggle, rows, ticked }}
+              rowProps={{ collapsed, isBusy, onCollapse: handleCollapse, onToggle: handleToggle, rows, ticked }}
             />
           </div>
         )}
@@ -329,10 +376,10 @@ export default function SidecarCleanupModal({ isOpen, onClose }: SidecarCleanupM
             </Button>
             {rows.length > 0 ? (
               <>
-                <Button disabled={chosen.length === 0 || isBusy} onClick={() => void handleMoveToFolder()}>
-                  {t('library.sidecarCleanup.moveToFolder')}
+                <Button disabled={chosen.length === 0 || isBusy} onClick={() => void moveChosen(true)}>
+                  {t('library.sidecarCleanup.moveToFolder', { folder: CLEANED_UP_DIR })}
                 </Button>
-                <Button disabled={chosen.length === 0 || isBusy} onClick={() => void moveChosen(null)}>
+                <Button disabled={chosen.length === 0 || isBusy} onClick={() => void moveChosen(false)}>
                   {t('library.sidecarCleanup.moveToTrash')}
                 </Button>
               </>

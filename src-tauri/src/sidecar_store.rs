@@ -25,8 +25,8 @@ use walkdir::WalkDir;
 use crate::ai_background::AiCheckboxes;
 use crate::exif_processing::{SidecarRead, get_primary_sidecar_path, load_sidecar, read_sidecar};
 use crate::file_management::{
-    is_cloud_placeholder, modified_nanos, parse_virtual_path, sync_metadata_from_xmp,
-    sync_metadata_to_xmp, write_metadata_file,
+    APP_XMP_NAMESPACE, is_cloud_placeholder, modified_nanos, parse_virtual_path,
+    sync_metadata_from_xmp, sync_metadata_to_xmp, write_metadata_file,
 };
 use crate::formats::{RAW_EXTENSIONS, is_raw_file, is_supported_image_file};
 use crate::image_processing::ImageMetadata;
@@ -271,6 +271,53 @@ fn write(
 /// photo neither writes nor reads `IMG_1.xmp`.
 pub(crate) fn owns_stem_xmp(image_path: &Path) -> bool {
     is_raw_file(image_path) || !has_raw_namesake(image_path)
+}
+
+/// What an XMP file shows of the programs that wrote it. ThisIsRAW renames an `IMG_1.JPG.xmp` to
+/// another form of name, or removes it, only when it holds ThisIsRAW's data: darktable and
+/// digiKam name theirs so, and any other program may.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum XmpOrigin {
+    /// Created by ThisIsRAW, so the photo's `.tirdata` holds all of it.
+    Created,
+    /// Another program's file (Lightroom's, say) with ThisIsRAW's data added.
+    Written,
+    /// Without ThisIsRAW's data, marked as another program's (`OTHER_PROGRAM_MARKS`), or
+    /// unreadable.
+    Other,
+    /// A Lightroom preset, no sidecar at all.
+    Preset,
+}
+
+/// Text only in the XMPs of darktable and digiKam, which name theirs `IMG_1.JPG.xmp`; it counts
+/// even beside ThisIsRAW's data.
+const OTHER_PROGRAM_MARKS: [&str; 2] = ["darktable", "digikam.org"];
+const PRESET_MARK: &str = "crs:PresetType";
+
+pub(crate) fn xmp_origin(xmp_path: &Path) -> XmpOrigin {
+    let Ok(bytes) = fs::read(xmp_path) else {
+        return XmpOrigin::Other;
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    if text.contains(PRESET_MARK) {
+        XmpOrigin::Preset
+    } else if !text.contains(APP_XMP_NAMESPACE)
+        || OTHER_PROGRAM_MARKS.iter().any(|mark| text.contains(mark))
+    {
+        XmpOrigin::Other
+    } else if text.contains(r#"x:xmptk="ThisIsRAW""#) {
+        XmpOrigin::Created
+    } else {
+        XmpOrigin::Written
+    }
+}
+
+/// Whether the XMP is ThisIsRAW's to rename or remove.
+pub(crate) fn has_own_xmp_data(xmp_path: &Path) -> bool {
+    matches!(
+        xmp_origin(xmp_path),
+        XmpOrigin::Created | XmpOrigin::Written
+    )
 }
 
 /// Whether a RAW with the stem of `image_path` lies beside it, its extension in lower or upper

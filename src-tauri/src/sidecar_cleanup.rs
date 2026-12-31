@@ -1,11 +1,12 @@
 //! Clean Up Sidecars (Plan item 180): finds sidecar files no photo uses and moves the ones the
-//! user ticks to the Trash or a folder, never deleting any for good.
+//! user ticks to the Trash or to `CLEANED_UP_DIR`, never deleting any for good.
 //!
 //! A folder is judged from one listing of it, names compared in lower case as macOS and Windows
 //! do. When in doubt a file counts as used: any file with its name or stem keeps it, also of a
-//! type ThisIsRAW does not open, and so does a photo that is only in the cloud. XMPs of darktable
-//! and digiKam (`IMG_1.JPG.xmp` too) and Lightroom presets are left alone. Before the move every
-//! folder is judged again under the photos' sidecar locks.
+//! type ThisIsRAW does not open, and so does a photo that is only in the cloud. Files of other
+//! programs are a kind of their own, for the user to decide (owner, 2026-12-31); Lightroom presets
+//! are no sidecars and never offered. Before the move every folder is judged again under the
+//! photos' sidecar locks.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -23,23 +24,26 @@ use crate::file_management::{
 };
 use crate::formats::is_supported_image_file;
 use crate::rename::is_unused_xmp_name;
-use crate::sidecar_store::{UNREADABLE_COPY_MARK, with_stem_locks};
+use crate::sidecar_store::{UNREADABLE_COPY_MARK, XmpOrigin, with_stem_locks, xmp_origin};
+
+/// The folder at the root of a scanned folder that takes the files moved away, in a folder per
+/// clean-up (owner, 2026-12-31). The Library does not show it (`is_skipped_dir`).
+pub(crate) const CLEANED_UP_DIR: &str = "_Deleted_Sidecars";
 
 const PROGRESS_EVENT: &str = "sidecar-cleanup-progress";
 /// The scan reports its progress every this many folders.
 const PROGRESS_STEP: usize = 20;
 /// The Trash takes this many files at a time.
 const TRASH_BATCH: usize = 200;
-/// Text in an XMP that is not a sidecar of ThisIsRAW or Lightroom: another program's own data,
-/// or a Lightroom preset.
-const FOREIGN_XMP_MARKS: [&str; 3] = ["darktable", "digikam.org", "crs:PresetType"];
 
 /// Why a file is offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CleanupKind {
-    /// Its photo is there and reads another XMP, or a rename set it aside.
+    /// Created by ThisIsRAW: its photo is there and reads another XMP, or a rename set it aside.
     Redundant,
+    /// Like `Redundant`, but created by another program, which may still read it.
+    OtherProgram,
     /// No file has its name; it may hold the only copy of the photo's edits.
     PhotoGone,
     /// A copy ThisIsRAW kept of a `.tirdata` it could not read.
@@ -137,9 +141,9 @@ impl Folder {
             .collect();
         self.sidecars
             .iter()
-            .filter_map(|(path, name)| Some((path.as_path(), self.judge(path, name, &names)?)))
+            // Judging a file that is only in the cloud could download it.
             .filter(|(path, _)| !is_cloud_placeholder(path))
-            .filter(|(path, _)| !is_xmp(path) || !is_foreign_xmp(path))
+            .filter_map(|(path, name)| Some((path.as_path(), self.judge(path, name, &names)?)))
             .collect()
     }
 
@@ -156,14 +160,26 @@ impl Folder {
                 .contains(format!("{base}.tirdata").as_str())
                 .then_some(CleanupKind::RapidRaw),
             "acr" => (!self.stems.contains(base)).then_some(CleanupKind::PhotoGone),
-            _ if is_unused_xmp_name(name) => Some(CleanupKind::Redundant),
-            _ if self.stems.contains(base) => None,
-            _ => match self.files.get(base) {
-                Some(photo) => self
-                    .reads_another_xmp(photo, path)
-                    .then_some(CleanupKind::Redundant),
-                None => Some(CleanupKind::PhotoGone),
-            },
+            _ => self.judge_xmp(path, name, base),
+        }
+    }
+
+    fn judge_xmp(&self, path: &Path, name: &str, base: &str) -> Option<CleanupKind> {
+        let is_unread = is_unused_xmp_name(name)
+            || (!self.stems.contains(base)
+                && self
+                    .files
+                    .get(base)
+                    .is_some_and(|photo| reads_another_xmp(photo, path)));
+        let is_gone = !self.stems.contains(base) && !self.files.contains_key(base);
+        if !is_unread && !is_gone {
+            return None;
+        }
+        match xmp_origin(path) {
+            XmpOrigin::Preset => None,
+            _ if !is_unread => Some(CleanupKind::PhotoGone),
+            XmpOrigin::Created => Some(CleanupKind::Redundant),
+            XmpOrigin::Written | XmpOrigin::Other => Some(CleanupKind::OtherProgram),
         }
     }
 
@@ -174,12 +190,12 @@ impl Folder {
             || parse_sidecar_filename(&format!("{base}.tirdata"))
                 .is_some_and(|(photo, _)| self.files.contains_key(&photo))
     }
+}
 
-    /// Whether `photo` reads its stem XMP rather than `own`, its `IMG_1.JPG.xmp`.
-    fn reads_another_xmp(&self, photo: &Path, own: &Path) -> bool {
-        is_supported_image_file(photo)
-            && resolve_xmp_path(photo).is_some_and(|read| lower_stem(&read) != lower_stem(own))
-    }
+/// Whether `photo` reads its stem XMP rather than `own`, its `IMG_1.JPG.xmp`.
+fn reads_another_xmp(photo: &Path, own: &Path) -> bool {
+    is_supported_image_file(photo)
+        && resolve_xmp_path(photo).is_some_and(|read| lower_stem(&read) != lower_stem(own))
 }
 
 fn is_sidecar_name(name: &str) -> bool {
@@ -194,19 +210,6 @@ fn lower_stem(path: &Path) -> String {
         .unwrap_or_default()
         .to_string_lossy()
         .to_lowercase()
-}
-
-fn is_xmp(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("xmp"))
-}
-
-/// Whether the XMP holds another program's data or a preset; also when it cannot be read.
-fn is_foreign_xmp(path: &Path) -> bool {
-    fs::read(path).map_or(true, |bytes| {
-        let text = String::from_utf8_lossy(&bytes);
-        FOREIGN_XMP_MARKS.iter().any(|mark| text.contains(mark))
-    })
 }
 
 fn cleanup_file(path: &Path, kind: CleanupKind) -> Option<CleanupFile> {
@@ -338,25 +341,20 @@ fn move_without_loss(source: &Path, target: &Path) -> io::Result<()> {
     copied
 }
 
-/// Where `path` goes below `destination`: under the name of the scanned folder that holds it,
-/// with its subfolders.
-fn target_in(destination: &Path, folders: &[PathBuf], path: &Path) -> Option<PathBuf> {
+/// Where `path` goes: into the folder `time` of the `CLEANED_UP_DIR` of the scanned folder that
+/// holds it, with its subfolders.
+fn cleaned_up_path(folders: &[PathBuf], path: &Path, time: &str) -> Option<PathBuf> {
     let folder = folders
         .iter()
         .filter(|folder| path.starts_with(folder))
         .min_by_key(|folder| folder.components().count())?;
     let below = path.strip_prefix(folder).ok()?;
-    let name = folder.file_name().unwrap_or_default();
-    Some(destination.join(name).join(below))
+    Some(folder.join(CLEANED_UP_DIR).join(time).join(below))
 }
 
-/// Moves the files of `choices` that are still unused to the Trash (`destination` `None`) or
-/// below `destination`.
-fn clean_up(
-    choices: &[CleanupChoice],
-    folders: &[PathBuf],
-    destination: Option<&Path>,
-) -> CleanupOutcome {
+/// Moves the files of `choices` that are still unused to the Trash (`time` `None`) or to their
+/// `cleaned_up_path`.
+fn clean_up(choices: &[CleanupChoice], folders: &[PathBuf], time: Option<&str>) -> CleanupOutcome {
     let names: Vec<PathBuf> = choices
         .iter()
         .flat_map(|choice| lock_names(Path::new(&choice.path)))
@@ -365,10 +363,10 @@ fn clean_up(
     with_stem_locks(&names, || {
         let (unused, mut stayed) = still_unused(choices);
         let mut moved = Vec::new();
-        match destination {
-            Some(destination) => {
+        match time {
+            Some(time) => {
                 for path in unused {
-                    let result = target_in(destination, folders, &path)
+                    let result = cleaned_up_path(folders, &path, time)
                         .ok_or_else(|| io::Error::other("not in a scanned folder"))
                         .and_then(|target| move_without_loss(&path, &target));
                     match result {
@@ -433,32 +431,22 @@ pub fn cancel_sidecar_scan(app_handle: AppHandle) -> bool {
     cancel_task(&app_handle.state::<AppState>().sidecar_scan_token)
 }
 
-/// Moves `files` of a scan of `folders` to the Trash, or into a new dated folder in
-/// `destination`, keeping their subfolders.
+/// Moves `files` of a scan of `folders` to the Trash, or, `to_folder`, to the `CLEANED_UP_DIR` of
+/// the scanned folder that holds them.
 #[tauri::command]
 pub async fn clean_up_sidecars(
     files: Vec<CleanupChoice>,
     folders: Vec<String>,
-    destination: Option<String>,
+    to_folder: bool,
     app_handle: AppHandle,
 ) -> Result<CleanupOutcome, String> {
+    if cfg!(target_os = "android") && !to_folder {
+        return Err("This device has no Trash.".to_string());
+    }
     crate::blocking_command::run_in_file_order(&app_handle, move || {
         let folders: Vec<PathBuf> = folders.into_iter().map(PathBuf::from).collect();
-        let destination = destination.map(PathBuf::from);
-        match &destination {
-            Some(destination) if folders.iter().any(|folder| destination.starts_with(folder)) => {
-                return Err("Choose a folder outside the scanned folders.".to_string());
-            }
-            None if cfg!(target_os = "android") => {
-                return Err("This device has no Trash.".to_string());
-            }
-            _ => {}
-        }
-        let destination = destination.map(|folder| {
-            let time = chrono::Local::now().format("%Y-%m-%d %H%M%S");
-            folder.join(format!("Unused sidecars {time}"))
-        });
-        Ok(clean_up(&files, &folders, destination.as_deref()))
+        let time = to_folder.then(|| chrono::Local::now().format("%Y-%m-%d %H%M%S").to_string());
+        Ok(clean_up(&files, &folders, time.as_deref()))
     })
     .await
 }
@@ -466,16 +454,22 @@ pub async fn clean_up_sidecars(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::file_management::APP_XMP_NAMESPACE;
     use tempfile::TempDir;
 
+    /// A folder of files that hold their names and what marks an XMP as created by ThisIsRAW.
     fn folder_with(names: &[&str]) -> TempDir {
         let folder = tempfile::tempdir().unwrap();
         for name in names {
             let path = folder.path().join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, name.as_bytes()).unwrap();
+            fs::write(path, own_text(name)).unwrap();
         }
         folder
+    }
+
+    fn own_text(name: &str) -> String {
+        format!("{name} x:xmptk=\"ThisIsRAW\" {APP_XMP_NAMESPACE}")
     }
 
     fn found(folder: &TempDir) -> Vec<(String, CleanupKind)> {
@@ -516,7 +510,7 @@ mod tests {
             .collect()
     }
 
-    use CleanupKind::{KeptCopy, PhotoGone, RapidRaw, Redundant};
+    use CleanupKind::{KeptCopy, OtherProgram, PhotoGone, RapidRaw, Redundant};
 
     #[test]
     fn sidecars_in_use_are_never_found() {
@@ -584,6 +578,7 @@ mod tests {
                 "sub/b.JPG.rrdata",
                 "sub/b.JPG.xmp",
                 ".hidden/c.xmp",
+                "_Deleted_Sidecars/2026-12-31 120000/d.xmp",
             ],
             &[
                 ("sub/a.CR3.a1b2c3.tirdata", PhotoGone),
@@ -613,19 +608,40 @@ mod tests {
     }
 
     #[test]
-    fn xmps_of_other_programs_and_presets_are_left_alone() {
-        let folder = folder_with(&["a.JPG", "a.xmp"]);
+    fn xmps_of_other_programs_are_a_kind_of_their_own_and_presets_are_left_alone() {
+        let folder = folder_with(&[
+            "a.JPG", "a.xmp", "b.CR3", "b.xmp", "c.JPG", "d.JPG", "d.xmp",
+        ]);
         for (name, text) in [
-            ("a.JPG.xmp", "xmlns:darktable=\"http://darktable.sf.net/\""),
+            // darktable's counts as its own even with ThisIsRAW's data.
             (
-                "b.JPG.xmp",
-                "xmlns:digiKam=\"http://www.digikam.org/ns/1.0/\"",
+                "a.JPG.xmp",
+                own_text("xmlns:darktable=\"http://darktable.sf.net/\""),
             ),
-            ("My Preset.xmp", "crs:PresetType=\"Normal\""),
+            // A program ThisIsRAW does not know.
+            ("b.CR3.xmp", "other".to_string()),
+            // The only XMP of its photo, which reads it.
+            ("c.JPG.xmp", "other".to_string()),
+            // Lightroom's, with ThisIsRAW's data added.
+            (
+                "d.JPG.xmp",
+                format!("x:xmptk=\"Adobe XMP Core\" {APP_XMP_NAMESPACE}"),
+            ),
+            ("gone.JPG.xmp", "other".to_string()),
+            ("My Preset.xmp", "crs:PresetType=\"Normal\"".to_string()),
         ] {
             fs::write(folder.path().join(name), text).unwrap();
         }
-        assert_eq!(found(&folder), []);
+        let expected = [
+            ("a.JPG.xmp", OtherProgram),
+            ("b.CR3.xmp", OtherProgram),
+            ("d.JPG.xmp", OtherProgram),
+            ("gone.JPG.xmp", PhotoGone),
+        ];
+        assert_eq!(
+            found(&folder),
+            expected.map(|(name, kind)| (name.to_string(), kind))
+        );
     }
 
     #[test]
@@ -645,34 +661,37 @@ mod tests {
     #[test]
     fn chosen_files_move_with_their_subfolders_and_the_photo_reads_the_same_xmp() {
         let folder = folder_with(&["sub/a.JPG", "sub/a.JPG.xmp", "sub/a.xmp", "gone.xmp"]);
-        let target = tempfile::tempdir().unwrap();
         let photo = folder.path().join("sub/a.JPG");
         let read_before = resolve_xmp_path(&photo);
+        // The outermost scanned folder takes them.
         let outcome = clean_up(
             &choices(&folder, &[("sub/a.JPG.xmp", Redundant)]),
-            &[folder.path().to_path_buf()],
-            Some(target.path()),
+            &[folder.path().join("sub"), folder.path().to_path_buf()],
+            Some("time"),
         );
         assert_eq!(outcome.moved.len(), 1);
         assert!(outcome.stayed.is_empty());
-        let moved = target
+        let moved = folder
             .path()
-            .join(folder.path().file_name().unwrap())
-            .join("sub/a.JPG.xmp");
-        assert_eq!(fs::read_to_string(moved).unwrap(), "sub/a.JPG.xmp");
+            .join(CLEANED_UP_DIR)
+            .join("time/sub/a.JPG.xmp");
+        assert_eq!(
+            fs::read_to_string(moved).unwrap(),
+            own_text("sub/a.JPG.xmp")
+        );
         assert_eq!(resolve_xmp_path(&photo), read_before);
+        // The files moved away are not found again.
         assert_eq!(found(&folder), [("gone.xmp".to_string(), PhotoGone)]);
     }
 
     #[test]
     fn a_file_in_use_by_now_or_never_offered_stays() {
         let folder = folder_with(&["a.xmp", "b.JPG", "b.xmp"]);
-        let target = tempfile::tempdir().unwrap();
         fs::write(folder.path().join("a.CR3"), "").unwrap();
         let outcome = clean_up(
             &choices(&folder, &[("a.xmp", PhotoGone), ("b.xmp", Redundant)]),
             &[folder.path().to_path_buf()],
-            Some(target.path()),
+            Some("time"),
         );
         assert!(outcome.moved.is_empty());
         assert_eq!(outcome.stayed.len(), 2);
@@ -685,7 +704,7 @@ mod tests {
         let folder = folder_with(&["a.xmp", "taken.xmp"]);
         let (source, target) = (folder.path().join("a.xmp"), folder.path().join("taken.xmp"));
         assert!(move_without_loss(&source, &target).is_err());
-        assert_eq!(fs::read_to_string(source).unwrap(), "a.xmp");
-        assert_eq!(fs::read_to_string(target).unwrap(), "taken.xmp");
+        assert_eq!(fs::read_to_string(source).unwrap(), own_text("a.xmp"));
+        assert_eq!(fs::read_to_string(target).unwrap(), own_text("taken.xmp"));
     }
 }

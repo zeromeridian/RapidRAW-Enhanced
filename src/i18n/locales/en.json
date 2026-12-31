@@ -2229,16 +2229,20 @@
     },
     "sidecarCleanup": {
       "cancelScan": "Cancel Scan",
-      "chooseFolder": "Choose a Folder for the Sidecar Files",
       "chosen_one": "{{count}} file ticked ({{size}})",
       "chosen_other": "{{count}} files ticked ({{size}})",
       "close": "Close",
-      "description": "Finds sidecar files no photo uses. Nothing is deleted for good: the files you tick go to the Trash or to a folder you choose. Files of darktable and digiKam and Lightroom presets are left alone.",
+      "description": "Finds sidecar files no photo uses. Nothing is deleted for good: the files you tick go to the Trash or to a folder named “{{folder}}” in the scanned folder. Only ThisIsRAW's own redundant files are ticked from the start.",
       "kind": {
         "keptCopy": {
           "description": "ThisIsRAW kept these because it could not read the sidecar whole; they may hold older edits.",
           "title_one": "Backup copy of a damaged sidecar ({{count}})",
           "title_other": "Backup copies of damaged sidecars ({{count}})"
+        },
+        "otherProgram": {
+          "description": "ThisIsRAW does not read these, but the program that made them may, for example darktable or Lightroom.",
+          "title_one": "From another program ({{count}})",
+          "title_other": "From other programs ({{count}})"
         },
         "photoGone": {
           "description": "No photo with this name is in the folder. If you moved or renamed it elsewhere, this may be the only copy of its edits.",
@@ -2258,10 +2262,12 @@
       },
       "libraryHint": "Every folder of the Library, with its subfolders.",
       "moveFailed": "The sidecar files could not be moved: {{error}}",
-      "moveToFolder": "Move to Folder…",
+      "moveToFolder": "Move to “{{folder}}”",
       "moveToTrash": "Move to Trash",
-      "moved_one": "{{count}} sidecar file moved.",
-      "moved_other": "{{count}} sidecar files moved.",
+      "movedToFolder_one": "{{count}} sidecar file moved to “{{folder}}” in the scanned folder.",
+      "movedToFolder_other": "{{count}} sidecar files moved to “{{folder}}” in the scanned folder.",
+      "moved_one": "{{count}} sidecar file moved to the Trash.",
+      "moved_other": "{{count}} sidecar files moved to the Trash.",
       "nothing": "No unused sidecar files found.",
       "scan": "Scan",
       "scanFailed": "The scan failed: {{error}}",
@@ -3513,7 +3519,8 @@
       "clash": {
         "batch": "Several photos would get the same name, e.g. {{name}}. Nothing can be renamed.",
         "existingFile": "A file named {{name}} already exists. Nothing can be renamed.",
-        "existingSidecar": "Sidecar files left over from another photo already use the name {{name}}; the photo would take over their edits. Nothing can be renamed."
+        "existingSidecar": "Sidecar files left over from another photo already use the name {{name}}; the photo would take over their edits. Nothing can be renamed.",
+        "otherProgramXmp": "A photo has two XMP files from other programs, and only one can be kept beside the RAW as {{name}}. Move one of them away first. Nothing can be renamed."
       },
       "customText": "Custom Text",
       "customTextNumbered": "Custom Text {{number}}",

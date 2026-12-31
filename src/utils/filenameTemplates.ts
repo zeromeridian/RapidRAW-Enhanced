@@ -80,7 +80,7 @@ export interface RenamePreviewItem {
   missing: Array<string>;
   cleaned: boolean;
   unchanged: boolean;
-  clash: 'batch' | 'existingFile' | 'existingSidecar' | null;
+  clash: 'batch' | 'existingFile' | 'existingSidecar' | 'otherProgramXmp' | null;
 }
 
 /** What a rename would do (`rename::preview_rename`); nothing on disk changed. */

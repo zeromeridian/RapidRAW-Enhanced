@@ -5,6 +5,29 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.58.2-dev-sidecar-cleanup — 2026-12-31
+
+### Library
+
+- In Clean Up Sidecars, click a group's heading to collapse or expand it.
+  The box beside the heading still ticks the whole group.
+- Sidecars whose photo is gone are now the first group.
+
+## 2.58.1-dev-sidecar-cleanup — 2026-12-31
+
+### Library
+
+- Clean Up Sidecars now lists unused XMP files of other programs, such as
+  darktable and Lightroom, in a group of their own. They are never ticked
+  from the start: you decide whether they go.
+- Moving files no longer asks for a folder. They go to "_Deleted_Sidecars"
+  at the top of the scanned folder, sorted by date and with their
+  subfolders kept. The Library doesn't show that folder.
+- Renaming a RAW and a JPEG or HEIF together or apart no longer changes or
+  removes XMP files that belong to another program, such as darktable. If
+  two XMP files would need the same name and neither can be given up, the
+  Rename dialog says so and changes nothing.
+
 ## 2.58.0-dev-sidecar-cleanup — 2026-12-31
 
 ### Library
