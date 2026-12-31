@@ -5,6 +5,13 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.57.2-dev-tauri-update — 2026-12-31
+
+### General
+
+- The tools that build ThisIsRAW's interface were updated, including
+  their security fixes. Nothing should look or work differently.
+
 ## 2.57.1-dev-tauri-update — 2026-12-31
 
 ### General
