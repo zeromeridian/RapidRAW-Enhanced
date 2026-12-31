@@ -61,6 +61,8 @@ mod desktop {
     use std::sync::Mutex;
     use std::time::Duration;
 
+    #[cfg(target_os = "macos")]
+    use objc2::{msg_send, runtime::AnyObject};
     use tauri::webview::PageLoadEvent;
     use tauri::{
         AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
@@ -299,8 +301,6 @@ mod desktop {
     /// Puts the cover above the menu bar and the Dock, and keeps it out of Mission Control and window cycling.
     #[cfg(target_os = "macos")]
     fn raise_above_system_ui(window: &WebviewWindow) {
-        use objc::{msg_send, sel, sel_impl};
-
         /// `NSWindowCollectionBehaviorTransient | IgnoresCycle | FullScreenAuxiliary`.
         const COLLECTION_BEHAVIOR: usize = (1 << 3) | (1 << 6) | (1 << 8);
 
@@ -309,7 +309,7 @@ mod desktop {
             let Ok(ns_window) = cover.ns_window() else {
                 return;
             };
-            let ns_window = ns_window.cast::<objc::runtime::Object>();
+            let ns_window = ns_window.cast::<AnyObject>();
             unsafe {
                 let () = msg_send![ns_window, setLevel: LIGHTS_OUT_WINDOW_LEVEL];
                 let () = msg_send![ns_window, setCollectionBehavior: COLLECTION_BEHAVIOR];
@@ -327,15 +327,13 @@ mod desktop {
     /// drops its rounded corners and shadow, whose rim would otherwise stay lit between the window and the covers.
     #[cfg(target_os = "macos")]
     fn set_main_window_lights_out(app: &AppHandle, active: bool) {
-        use objc::{msg_send, sel, sel_impl};
-
         let Some(main) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
             return;
         };
         let result = main.with_webview(move |webview| unsafe {
-            let ns_view = webview.inner().cast::<objc::runtime::Object>();
+            let ns_view = webview.inner().cast::<AnyObject>();
             set_macos_window_rounding(ns_view, !active);
-            let ns_window: *mut objc::runtime::Object = msg_send![ns_view, window];
+            let ns_window: *mut AnyObject = msg_send![ns_view, window];
             if !ns_window.is_null() {
                 let level = if active {
                     LIGHTS_OUT_WINDOW_LEVEL

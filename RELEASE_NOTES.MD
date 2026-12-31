@@ -5,6 +5,14 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.57.1-dev-tauri-update — 2026-12-31
+
+### General
+
+- ThisIsRAW now runs on Tauri 2.13, the current version of the framework
+  it is built on, and its other libraries were updated too, including
+  those for secure connections. Nothing should look or work differently.
+
 ## 2.57.0-dev-libraries — 2026-12-30
 
 ### Library

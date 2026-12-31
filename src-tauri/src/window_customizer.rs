@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+use objc2::{msg_send, runtime::AnyObject};
 use tauri::{Runtime, Webview, plugin::Plugin};
 
 pub struct PinchZoomDisablePlugin;
@@ -13,14 +15,12 @@ const MACOS_WINDOW_RADIUS: f64 = 14.0;
 /// # Safety
 /// `ns_view` must be null or a valid `NSView`, and this must run on the main thread.
 #[cfg(target_os = "macos")]
-pub unsafe fn set_macos_window_rounding(ns_view: *mut objc::runtime::Object, rounded: bool) {
-    use objc::{msg_send, sel, sel_impl};
-
+pub unsafe fn set_macos_window_rounding(ns_view: *mut AnyObject, rounded: bool) {
     if ns_view.is_null() {
         return;
     }
 
-    let ns_window: *mut objc::runtime::Object = msg_send![ns_view, window];
+    let ns_window: *mut AnyObject = msg_send![ns_view, window];
     if ns_window.is_null() {
         return;
     }
@@ -29,10 +29,10 @@ pub unsafe fn set_macos_window_rounding(ns_view: *mut objc::runtime::Object, rou
     let () = msg_send![ns_window, setOpaque: false];
     let () = msg_send![ns_window, setHasShadow: rounded];
 
-    let content_view: *mut objc::runtime::Object = msg_send![ns_window, contentView];
+    let content_view: *mut AnyObject = msg_send![ns_window, contentView];
     if !content_view.is_null() {
         let () = msg_send![content_view, setWantsLayer: true];
-        let content_layer: *mut objc::runtime::Object = msg_send![content_view, layer];
+        let content_layer: *mut AnyObject = msg_send![content_view, layer];
         if !content_layer.is_null() {
             let () = msg_send![content_layer, setCornerRadius: radius];
             let () = msg_send![content_layer, setMasksToBounds: true];
@@ -40,7 +40,7 @@ pub unsafe fn set_macos_window_rounding(ns_view: *mut objc::runtime::Object, rou
     }
 
     let () = msg_send![ns_view, setWantsLayer: true];
-    let webview_layer: *mut objc::runtime::Object = msg_send![ns_view, layer];
+    let webview_layer: *mut AnyObject = msg_send![ns_view, layer];
     if !webview_layer.is_null() {
         let () = msg_send![webview_layer, setCornerRadius: radius];
         let () = msg_send![webview_layer, setMasksToBounds: true];
@@ -75,7 +75,7 @@ impl<R: Runtime> Plugin<R> for PinchZoomDisablePlugin {
             #[cfg(target_os = "linux")]
             unsafe {
                 use gtk::GestureZoom;
-                use gtk::glib::ObjectExt;
+                use gtk::glib::object::ObjectExt;
                 use webkit2gtk::glib::gobject_ffi;
 
                 if let Some(data) = _webview.inner().data::<GestureZoom>("wk-view-zoom-gesture") {

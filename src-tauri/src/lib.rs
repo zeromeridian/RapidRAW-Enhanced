@@ -109,6 +109,8 @@ mod tagging;
 mod tagging_utils;
 mod tiff_metadata;
 mod tone_mapping;
+#[cfg(target_os = "linux")]
+mod wayland_nvidia_quirk;
 mod white_balance;
 mod window_customizer;
 mod zone_tint;
@@ -2598,7 +2600,7 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     {
         if !is_headless {
-            builder = builder.plugin(tauri_plugin_wayland_nvidia_quirk::init());
+            builder = builder.plugin(wayland_nvidia_quirk::init());
         }
     }
 
@@ -2769,7 +2771,7 @@ pub fn run() {
                 }
                 log::info!(
                     "Wayland Nvidia quirk status: {:?}",
-                    tauri_plugin_wayland_nvidia_quirk::status()
+                    wayland_nvidia_quirk::status()
                 );
             }
 

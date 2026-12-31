@@ -43,15 +43,15 @@ name = "this_is_raw_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
-tauri = { version = "2.11", features = [ "macos-private-api", "rustls-tls", "protocol-asset" ] }
-tauri-plugin-dialog = "2.7.1"
+tauri = { version = "2.13", features = [ "macos-private-api", "rustls-tls", "protocol-asset" ] }
+tauri-plugin-dialog = "2.9.0"
 serde.workspace = true
 serde_json.workspace = true
 image = "0.25.10"
 tiff = "0.11.3"
 crc32fast = "1.5.0"
 base64 = "0.22"
-tauri-plugin-fs = "2.5.1"
+tauri-plugin-fs = "2.8.0"
 rayon = "1.12.0"
 blake3 = "1.8.5"
 wgpu = "30.0"
@@ -71,8 +71,8 @@ lsdetect = "0.3.0"
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "ndarray", "load-dynamic"] }
 ndarray = "0.16"
 futures-util = "0.3"
-tauri-plugin-process = "2.3.1"
-tauri-plugin-os = "2.3.2"
+tauri-plugin-process = "2.4.0"
+tauri-plugin-os = "2.4.0"
 os_info = "3"
 log = "0.4"
 fern = "0.7"
@@ -85,7 +85,7 @@ sha2 = "0.11"
 nalgebra = "0.35.0"
 hex = "0.4"
 rand = "0.10"
-tauri-plugin-shell = "2.3.5"
+tauri-plugin-shell = "2.6.0"
 tempfile = "3.27.0"
 mimalloc = "0.1.52"
 image_hasher = "3.1.1"
@@ -126,7 +126,7 @@ wgpu = { version = "30.0", features = ["glsl"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 trash = "5.2.6"
-tauri-plugin-single-instance = "2.4.2"
+tauri-plugin-single-instance = "2.5.5"
 reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "rustls"] }
 # Publish albums over SFTP (`sftp.rs`): pure Rust SSH on the aws-lc-rs already in the tree;
 # modern algorithms only (owner 2026-12-09): no CBC, SHA-1 or finite-field DH.
@@ -146,13 +146,13 @@ windows = { version = "0.62", features = ["Win32_System_Threading", "Win32_Found
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
-objc = "0.2"
 # HEIF decoding through ImageIO (src/heif/image_io.rs); CGEvent*: the held Shift key (src/modifier_keys.rs).
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGImage", "CGDataProvider", "CGEventSource", "CGEventTypes"] }
 objc2-image-io = { version = "0.3.2", default-features = false, features = ["std", "CGImageSource", "objc2-core-graphics"] }
-# Import from cameras connected over PTP (src/camera_import/macos.rs), as Image Capture does.
+# Window and quit handling (src/window_customizer.rs, src/lights_out_cover.rs, src/lut_studio/quit.rs).
 objc2 = "0.6.4"
+# Import from cameras connected over PTP (src/camera_import/macos.rs), as Image Capture does.
 block2 = "0.6.2"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSObject", "NSString", "NSValue"] }
 objc2-image-capture-core = { version = "0.3.2", default-features = false, features = ["std", "block2", "libc", "objc2-core-graphics", "ICCameraDevice", "ICCameraFile", "ICCameraFolder", "ICCameraItem", "ICDevice", "ICDeviceBrowser"] }
@@ -174,14 +174,13 @@ include_dir = "0.7.4"
 [target.'cfg(target_os = "linux")'.dependencies]
 # Its own async-io executor (no runtime of its own inside Tokio's), pure Rust crypto.
 zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-crypto-rust"] }
-gtk = "0.18.2"
-webkit2gtk = "=2.0.2"
-tauri-plugin-wayland-nvidia-quirk = "0.1.0"
+gtk = "0.19"
+webkit2gtk = "=3.1.0"
 # HEIF decoding through the system's libheif, loaded at run time (src/heif/libheif.rs).
 libloading = "0.8"
 
 [build-dependencies]
-tauri-build = { version = "2.6", features = [] }
+tauri-build = { version = "2.8", features = [] }
 sha2 = "0.11"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 hex = "0.4"

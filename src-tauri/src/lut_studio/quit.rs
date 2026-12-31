@@ -22,8 +22,9 @@ pub fn lut_studio_set_unsaved(unsaved: bool) {
 mod macos {
     use super::HAS_UNSAVED;
     use crate::window_customizer::MAIN_WINDOW_LABEL;
-    use objc::runtime::{BOOL, Class, NO, Object, Sel, YES, class_addMethod, object_getClass};
-    use objc::{class, msg_send, sel, sel_impl};
+    use objc2::ffi::{class_addMethod, object_getClass};
+    use objc2::runtime::{AnyObject, Imp, Sel};
+    use objc2::{class, msg_send, sel};
     use std::sync::OnceLock;
     use std::sync::atomic::Ordering;
     use tauri::{AppHandle, Emitter, Manager};
@@ -37,7 +38,7 @@ mod macos {
 
     static APP: OnceLock<AppHandle> = OnceLock::new();
 
-    extern "C" fn should_terminate(_: &Object, _: Sel, _: *mut Object) -> usize {
+    extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: *mut AnyObject) -> usize {
         if !HAS_UNSAVED.load(Ordering::Relaxed) {
             return TERMINATE_NOW;
         }
@@ -59,7 +60,7 @@ mod macos {
     }
 
     /// Adds `applicationShouldTerminate:` to the class of the app delegate tao installs, which
-    /// does not implement it (tao 0.35). Left alone if the delegate ever answers it itself.
+    /// does not implement it (tao 0.38). Left alone if the delegate ever answers it itself.
     pub fn install(app: &AppHandle) {
         if APP.set(app.clone()).is_err() {
             return;
@@ -68,31 +69,32 @@ mod macos {
         // SAFETY: called on the main thread during setup, after tao set the app delegate. The
         // method's signature matches its type encoding: `NSUInteger (id self, SEL, id sender)`.
         unsafe {
-            let ns_app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
-            let delegate: *mut Object = msg_send![ns_app, delegate];
+            let ns_app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let delegate: *mut AnyObject = msg_send![ns_app, delegate];
             if delegate.is_null() {
                 log::warn!("LUT Studio quit guard: no app delegate");
                 return;
             }
-            let answers: BOOL = msg_send![delegate, respondsToSelector: selector];
-            if answers == YES {
+            let answers: bool = msg_send![delegate, respondsToSelector: selector];
+            if answers {
                 log::warn!(
                     "LUT Studio quit guard: the app delegate already answers applicationShouldTerminate:"
                 );
                 return;
             }
-            let class = object_getClass(delegate) as *mut Class;
-            let imp: extern "C" fn(&Object, Sel, *mut Object) -> usize = should_terminate;
+            let class = object_getClass(delegate).cast_mut();
+            let imp: extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> usize =
+                should_terminate;
             let added = class_addMethod(
                 class,
                 selector,
                 std::mem::transmute::<
-                    extern "C" fn(&Object, Sel, *mut Object) -> usize,
-                    objc::runtime::Imp,
+                    extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> usize,
+                    Imp,
                 >(imp),
                 c"Q@:@".as_ptr(),
             );
-            if added == NO {
+            if added.is_false() {
                 log::warn!("LUT Studio quit guard: could not add applicationShouldTerminate:");
             }
         }
