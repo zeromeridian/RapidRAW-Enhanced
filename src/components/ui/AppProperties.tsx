@@ -560,6 +560,8 @@ export interface AppSettings {
   enableFolderImageCounts?: boolean;
   /** Folder and album counts stay shown, not only while the sidebar is hovered. */
   alwaysShowFolderImageCounts?: boolean;
+  /** With several libraries, a launch asks which one to open. */
+  askForLibraryAtLaunch?: boolean;
   hideEmptyFolders?: boolean;
   /** The start screen asks GitHub for the latest release; off makes no request. Default on. */
   checkForUpdates?: boolean;

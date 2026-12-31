@@ -1644,6 +1644,13 @@ details are in `RELEASE_NOTES.MD`.
   Again, Open Another, Restore from Backup) and is never replaced or saved
   over. A note appears when a folder is in two libraries, and on network
   drives when making a library.
+- Libraries that share photos stay in step (`2.57.0`): renames, moves and
+  deletions made in one are followed by the others' folders, pins, albums,
+  stacks, Previous Import, duplicate results and publish records when they
+  open. Opening another library reads the shared folders' changed ratings
+  and keywords again in the background. Settings → Library can ask which
+  library to open at launch (off by default; not when a photo is opened
+  from another app).
 - Automatically preserves settings, catalogs, and cached thumbnails from the
   previous application identifier without blocking the UI on large caches.
 - Downloaded AI models live outside the user-data folder (default: a sibling

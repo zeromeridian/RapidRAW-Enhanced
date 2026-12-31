@@ -28,6 +28,7 @@ use crate::file_management::{
 };
 use crate::formats::{is_raw_file, is_supported_image_file};
 use crate::naming::{NamingSource, Template, TemplateError, file_stem_from_rendered};
+use crate::path_changes::PathChange;
 
 /// Why a photo cannot take its new name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -530,7 +531,7 @@ fn rename_files_blocking(
     })?;
 
     let renames = path_map(&plan.renamed);
-    sync_album_path_changes(app_handle, Some(&renames), None, None);
+    sync_album_path_changes(app_handle, PathChange::renamed(renames.clone()));
     crate::keyword_index::follow_renames(app_handle, &renames);
     if let Err(error) = crate::library_catalog::follow_thumbnail_renames(app_handle, &renames) {
         log::warn!("Could not update the thumbnail index after a rename: {error}");

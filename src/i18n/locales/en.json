@@ -1734,8 +1734,13 @@
   },
   "libraries": {
     "alreadyOpen": "This library is already open.",
+    "askAtLaunch": "Ask which library to open at launch",
+    "askAtLaunchDesc": "With this off, ThisIsRAW opens the library you used last. It does not ask when you open a photo from another app.",
     "chooser": {
+      "chooseMessage": "Press Return for the library you used last.",
+      "chooseTitle": "Which library do you want to open?",
       "known": "Your libraries",
+      "lastUsed": "Last used",
       "message": "Its folder may be on a drive that is not connected. Nothing was changed. Connect the drive and try again, or open another library.",
       "openAnother": "Open Another…",
       "restore": "Restore from Backup…",
@@ -1760,7 +1765,7 @@
     "remove": "Remove from List (keeps its files)",
     "rename": "Rename",
     "renameTitle": "Rename Library",
-    "sharedFolder": "Photos in this folder are also in the library {{libraries}}. Their edits, ratings and keywords are the same in both. If you rename or move them here, they drop out of the other library's albums and stacks.",
+    "sharedFolder": "Photos in this folder are also in the library {{libraries}}. Their edits, ratings and keywords are the same in both. If you rename, move or delete them here, the other library follows when you open it.",
     "sharesFolders": "Has folders in common with {{libraries}}",
     "title": "Libraries",
     "unavailable": "Not available: its drive may not be connected"

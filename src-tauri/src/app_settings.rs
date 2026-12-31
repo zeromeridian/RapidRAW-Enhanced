@@ -940,6 +940,9 @@ pub struct AppSettings {
     /// Folder and album photo counts stay shown, not only while the sidebar is hovered.
     #[serde(default)]
     pub always_show_folder_image_counts: Option<bool>,
+    /// With several libraries, a launch asks which one to open (`library::known`).
+    #[serde(default)]
+    pub ask_for_library_at_launch: Option<bool>,
     #[serde(default)]
     pub hide_empty_folders: Option<bool>,
     /// The start screen asks GitHub for the latest release (off: no request is made).
@@ -1297,6 +1300,7 @@ impl Default for AppSettings {
             high_res_zoom_multiplier: Some(1.0),
             enable_folder_image_counts: Some(false),
             always_show_folder_image_counts: Some(false),
+            ask_for_library_at_launch: Some(false),
             hide_empty_folders: Some(false),
             check_for_updates: Some(true),
             display_edit_icon: Some(true),

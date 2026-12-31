@@ -28,10 +28,14 @@ pub struct KnownLibrary {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Libraries {
     libraries: Vec<KnownLibrary>,
     /// Why the library named in the list could not be opened at launch.
     error: Option<String>,
+    /// The user wants to choose the library at launch, and this launch is not one the app made
+    /// itself or to show a photo.
+    choose_at_launch: bool,
 }
 
 /// Work that would be lost if the app ended now. The Library's background tasks
@@ -85,6 +89,7 @@ fn read_list(data_dir: &Path) -> Vec<LibraryEntry> {
                 name: library.name(),
                 id: library.id,
                 folder: None,
+                needs_rescan: false,
             })
             .into_iter()
             .collect(),
@@ -210,6 +215,7 @@ pub fn add(data_dir: &Path, folder: &Path) -> Result<String, String> {
             id: id.clone(),
             name: library.name(),
             folder: Some(folder.to_path_buf()),
+            needs_rescan: false,
         });
         Ok(id)
     })
@@ -223,7 +229,7 @@ pub fn switch_to(data_dir: &Path, id: &str) -> Result<(), String> {
             .iter()
             .position(|entry| entry.id == id)
             .ok_or("This library is no longer in the list")?;
-        let entry = list.libraries.remove(index);
+        let mut entry = list.libraries.remove(index);
         let library = entry.open(data_dir)?;
         let file: LibraryFile = read_versioned(&library.folder.join(LIBRARY_FILE))?;
         let catalog = file
@@ -236,6 +242,7 @@ pub fn switch_to(data_dir: &Path, id: &str) -> Result<(), String> {
                 .filter(|directory| !directory.is_empty())
                 .map_or(library.folder(), Path::new),
         )?;
+        entry.needs_rescan |= list.current != id;
         list.current.clone_from(&entry.id);
         list.libraries.insert(0, entry);
         Ok(())
@@ -271,6 +278,69 @@ fn remove(data_dir: &Path, id: &str) -> Result<(), String> {
         }
         list.libraries
             .retain(|entry| entry.id != id || entry.folder.is_none());
+        Ok(())
+    })
+}
+
+/// The ids of the known libraries.
+pub fn ids(data_dir: &Path) -> Vec<String> {
+    read_list(data_dir)
+        .into_iter()
+        .map(|entry| entry.id)
+        .collect()
+}
+
+/// The folders the open library has in common with others, when another one was open since they
+/// were last read (`LibraryEntry::needs_rescan`). A library that cannot be reached is left out.
+pub fn folders_to_rescan(app_handle: &AppHandle) -> Result<Vec<PathBuf>, String> {
+    Ok(shared_folders_to_rescan(
+        &data_dir(app_handle)?,
+        current(app_handle)?.id(),
+    ))
+}
+
+fn shared_folders_to_rescan(data_dir: &Path, open_id: &str) -> Vec<PathBuf> {
+    let (open, others): (Vec<_>, Vec<_>) = read_list(data_dir)
+        .into_iter()
+        .partition(|entry| entry.id == open_id);
+    let Some(open) = open.first().filter(|entry| entry.needs_rescan) else {
+        return Vec::new();
+    };
+    let roots = root_folders(&open.folder(data_dir));
+    let other_roots: Vec<PathBuf> = others
+        .iter()
+        .flat_map(|entry| root_folders(&entry.folder(data_dir)))
+        .collect();
+    let mut shared: Vec<PathBuf> = roots
+        .iter()
+        .flat_map(|root| {
+            // The part both hold is the inner one of the two folders.
+            other_roots.iter().filter_map(move |other| {
+                if root.starts_with(other) {
+                    Some(root.clone())
+                } else {
+                    other.starts_with(root).then(|| other.clone())
+                }
+            })
+        })
+        .collect();
+    shared.sort();
+    // An outer folder comes before those in it and covers them.
+    shared.dedup_by(|inner, outer| inner.starts_with(&*outer));
+    shared
+}
+
+/// The open library's shared folders were read again.
+pub fn note_rescanned(app_handle: &AppHandle) -> Result<(), String> {
+    let open = current(app_handle)?;
+    set_rescanned(&data_dir(app_handle)?, open.id())
+}
+
+fn set_rescanned(data_dir: &Path, id: &str) -> Result<(), String> {
+    change_list(data_dir, |list| {
+        if let Some(entry) = list.libraries.iter_mut().find(|entry| entry.id == id) {
+            entry.needs_rescan = false;
+        }
         Ok(())
     })
 }
@@ -324,9 +394,20 @@ pub async fn get_libraries(app_handle: AppHandle) -> Result<Libraries, String> {
     run_blocking(move || {
         let open = current(&app_handle);
         let open_id = open.as_ref().ok().map(|library| library.id());
+        let libraries = known_libraries(&data_dir(&app_handle)?, open_id);
+        let state = app_handle.state::<AppState>();
+        let choose_at_launch = open.is_ok()
+            && libraries.len() > 1
+            && crate::app_settings::settings_snapshot(&app_handle)?
+                .ask_for_library_at_launch
+                .unwrap_or(false)
+            && !crate::launch_request::was_started_again()
+            && state.initial_file_path.lock().unwrap().is_none()
+            && state.pending_edit_session.lock().unwrap().is_none();
         Ok(Libraries {
-            libraries: known_libraries(&data_dir(&app_handle)?, open_id),
+            libraries,
             error: open.err(),
+            choose_at_launch,
         })
     })
     .await
@@ -484,6 +565,37 @@ mod tests {
 
         switch_to(setup.data(), &first).unwrap();
         assert_eq!(open(setup.data()).unwrap().id, first);
+    }
+
+    #[test]
+    fn the_inner_shared_folders_are_read_again_once_another_library_was_open() {
+        let setup = Setup::new();
+        let first = open(setup.data()).unwrap().id;
+        let (id, _) = setup.make(
+            "Weddings",
+            json!({ "rootFolders": ["/photos", "/photos/2024/May", "/own"] }),
+        );
+        setup.make(
+            "Travel",
+            json!({ "rootFolders": ["/photos/2024", "/photos 2", "/other"] }),
+        );
+        assert!(shared_folders_to_rescan(setup.data(), &id).is_empty());
+
+        switch_to(setup.data(), &id).unwrap();
+        let shared = [PathBuf::from("/photos/2024")];
+        assert_eq!(shared_folders_to_rescan(setup.data(), &id), shared);
+        // Quit before they were read, and opened again: still to do.
+        switch_to(setup.data(), &id).unwrap();
+        assert_eq!(shared_folders_to_rescan(setup.data(), &id), shared);
+
+        set_rescanned(setup.data(), &id).unwrap();
+        assert!(shared_folders_to_rescan(setup.data(), &id).is_empty());
+        switch_to(setup.data(), &id).unwrap();
+        assert!(shared_folders_to_rescan(setup.data(), &id).is_empty());
+
+        switch_to(setup.data(), &first).unwrap();
+        switch_to(setup.data(), &id).unwrap();
+        assert_eq!(shared_folders_to_rescan(setup.data(), &id), shared);
     }
 
     #[test]

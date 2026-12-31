@@ -8,8 +8,9 @@
 //! what a save would then write is not what the user had.
 //!
 //! `known` keeps the list and switches: it names another library in the list, and the app starts
-//! again.
+//! again. `changes` lets a library follow the renames and moves made while it was closed.
 
+pub mod changes;
 pub mod known;
 
 use std::fs;
@@ -65,6 +66,10 @@ struct LibraryEntry {
     /// `None` for the first library, which lives in the data folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     folder: Option<PathBuf>,
+    /// Another library was open since its index was up to date, so the photos both hold may have
+    /// other ratings and keywords by now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    needs_rescan: bool,
 }
 
 impl LibraryEntry {
@@ -269,6 +274,7 @@ fn open_first(data_dir: &Path) -> Result<Library, String> {
                 id: library.id.clone(),
                 name: library.name(),
                 folder: None,
+                needs_rescan: false,
             }],
         },
     )?;

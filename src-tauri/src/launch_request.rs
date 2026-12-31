@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use tauri::Emitter;
 
 static PROCESS_EXIT_CODE: AtomicI32 = AtomicI32::new(0);
@@ -28,10 +28,27 @@ pub fn resolve_exit_code(requested: Option<i32>, recorded: i32) -> i32 {
 static START_ENVIRONMENT: std::sync::OnceLock<Vec<(std::ffi::OsString, std::ffi::OsString)>> =
     std::sync::OnceLock::new();
 
-/// Keeps the environment for `start_again`; called before anything changes it.
+/// Set for a process `start_again` starts.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const STARTED_AGAIN_VARIABLE: &str = "THIS_IS_RAW_STARTED_AGAIN";
+static STARTED_AGAIN: AtomicBool = AtomicBool::new(false);
+
+/// Keeps the environment for `start_again`; called before anything changes it, and before any
+/// other thread exists.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn remember_start_environment() {
+    if std::env::var_os(STARTED_AGAIN_VARIABLE).is_some() {
+        STARTED_AGAIN.store(true, Ordering::Relaxed);
+        // Programs started from here must not hand it on to a later ThisIsRAW.
+        // SAFETY: no other thread exists yet that could read the environment.
+        unsafe { std::env::remove_var(STARTED_AGAIN_VARIABLE) };
+    }
     START_ENVIRONMENT.get_or_init(|| std::env::vars_os().collect());
+}
+
+/// Whether ThisIsRAW started itself (to open another library, say), not the user.
+pub fn was_started_again() -> bool {
+    STARTED_AGAIN.load(Ordering::Relaxed)
 }
 
 /// Starts ThisIsRAW anew; the caller then ends this process. Tauri's own restart waits for
@@ -48,7 +65,7 @@ pub fn start_again(app_handle: &tauri::AppHandle) {
         if let Some(environment) = START_ENVIRONMENT.get() {
             command.env_clear().envs(environment.iter().cloned());
         }
-        command.spawn()
+        command.env(STARTED_AGAIN_VARIABLE, "1").spawn()
     });
     if let Err(error) = started {
         log::error!("ThisIsRAW could not be started again: {error}");

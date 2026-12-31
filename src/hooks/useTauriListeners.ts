@@ -268,10 +268,14 @@ export function useTauriListeners({
         }
       }),
       listen('open-with-file', (event: any) => {
-        if (isEffectActive) useProcessStore.getState().setProcess({ initialFileToOpen: event.payload as string });
+        if (!isEffectActive) return;
+        useUIStore.getState().setUI({ isChoosingLibrary: false });
+        useProcessStore.getState().setProcess({ initialFileToOpen: event.payload as string });
       }),
       listen('external-edit-session', (event: any) => {
-        if (isEffectActive) useProcessStore.getState().setProcess({ externalEditSession: event.payload });
+        if (!isEffectActive) return;
+        useUIStore.getState().setUI({ isChoosingLibrary: false });
+        useProcessStore.getState().setProcess({ externalEditSession: event.payload });
       }),
       listen('thumbnail-progress', (event: any) => {
         if (isEffectActive)

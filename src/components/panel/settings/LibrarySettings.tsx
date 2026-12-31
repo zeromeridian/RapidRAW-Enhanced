@@ -70,6 +70,19 @@ export default function LibrarySettings({ query }: SettingsPageProps) {
               stacked: true,
               control: <LibraryList />,
             },
+            osPlatform !== 'android' && {
+              id: 'ask-for-library',
+              label: t('libraries.askAtLaunch'),
+              description: t('libraries.askAtLaunchDesc'),
+              control: (
+                <SettingSwitch
+                  checked={appSettings?.askForLibraryAtLaunch ?? false}
+                  id="ask-for-library-toggle"
+                  label={t('libraries.askAtLaunch')}
+                  onChange={(checked) => updateSetting('askForLibraryAtLaunch', checked)}
+                />
+              ),
+            },
           ],
         },
         {

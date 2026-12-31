@@ -288,6 +288,8 @@ interface UIState {
   newLibraryRequest: NewLibraryRequest | null;
   /** Why the library could not be opened at launch; `LibraryChooser` covers the app meanwhile. */
   libraryProblem: string | null;
+  /** This launch asks which library to open, with `LibraryChooser` too. */
+  isChoosingLibrary: boolean;
 
   // Complex Modal States
   confirmModalState: ConfirmModalState;
@@ -346,6 +348,7 @@ export const isModalOpen = (ui: UIState) =>
   ui.isFindDuplicatesModalOpen ||
   ui.newLibraryRequest !== null ||
   ui.libraryProblem !== null ||
+  ui.isChoosingLibrary ||
   ui.confirmModalState.isOpen ||
   ui.mergeModalState.isOpen ||
   ui.cullingModalState.isOpen ||
@@ -430,6 +433,7 @@ export const useUIStore = create<UIState>((set, get) => ({
 
   newLibraryRequest: null,
   libraryProblem: null,
+  isChoosingLibrary: false,
 
   confirmModalState: { isOpen: false },
   mergeModalState: CLOSED_MERGE_MODAL_STATE,

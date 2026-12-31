@@ -85,6 +85,7 @@ mod naming;
 mod negative_conversion;
 mod noise_reduction;
 mod optical_flow;
+mod path_changes;
 mod photo_import;
 mod preset_converter;
 mod preset_file;
@@ -2485,6 +2486,9 @@ fn frontend_ready(
 
     #[cfg(not(target_os = "android"))]
     {
+        if is_first_run {
+            keyword_index::rescan_shared_folders(&app_handle);
+        }
         let saved_state = is_first_run
             .then(|| read_window_state(&app_handle))
             .flatten();
@@ -2650,6 +2654,12 @@ pub fn run() {
         .setup(move |app| {
             if let Err(error) = identifier_migration::migrate_from_previous_identifier(app.handle()) {
                 eprintln!("Application identifier data migration will be retried: {error}");
+            }
+            // Before the settings and albums are read. A headless export may run beside the app.
+            if !is_headless
+                && let Err(error) = library::changes::follow_noted(app.handle())
+            {
+                eprintln!("The library could not follow earlier renames and moves yet: {error}");
             }
             models_location::migrate_legacy_models_dir(app.handle());
             let state = app.state::<AppState>();

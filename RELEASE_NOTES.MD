@@ -5,6 +5,20 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.57.0-dev-libraries — 2026-12-30
+
+### Library
+
+- Photos and folders you rename, move or delete in one library are now
+  followed by your other libraries: their folders, pinned folders, albums,
+  stacks and publish records are brought up to date when you open them,
+  also when their drive was not connected at the time.
+- When you open another library, the folders it shares with your other
+  libraries are read again in the background, so ratings and keywords
+  changed there show in its smart albums and Keyword List.
+- Settings → Library → Ask which library to open at launch. Without it,
+  ThisIsRAW opens the library you used last, as before.
+
 ## 2.56.0-dev-libraries — 2026-12-30
 
 ### Library

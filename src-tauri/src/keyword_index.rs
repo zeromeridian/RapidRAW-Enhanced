@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -32,6 +32,7 @@ use crate::file_management::{
 use crate::formats::{is_raw_file, is_supported_image_file};
 use crate::image_preload::set_current_thread_background;
 use crate::image_processing::{is_image_edited, resolve_tonemapper_override};
+use crate::library;
 use crate::library_catalog::{self, KeywordIndexEntry};
 use crate::tagging::{KEYWORD_PATH_SEPARATOR, USER_TAG_PREFIX, is_ai_tag};
 
@@ -73,6 +74,9 @@ const RULE_EXIF_KEYS: [&str; 18] = [
 static SCAN: Mutex<ScanQueue> = Mutex::new(ScanQueue::new());
 /// Bumped by every cancel; a scan that started before it stops after the photos it is at.
 static SCAN_GENERATION: AtomicUsize = AtomicUsize::new(0);
+/// The folders shared with other libraries are queued (`rescan_shared_folders`): once the scan has
+/// nothing left, they are up to date.
+static SHARED_FOLDERS_QUEUED: AtomicBool = AtomicBool::new(false);
 static WRITTEN_SIDECARS: OnceLock<mpsc::Sender<PathBuf>> = OnceLock::new();
 
 /// What smart albums read of a photo, in the shape of the Library's `ImageFile`, and the name it
@@ -485,14 +489,22 @@ fn request_scan(app_handle: &AppHandle, scopes: Vec<ScanScope>) {
     let app_handle = app_handle.clone();
     thread::spawn(move || {
         set_current_thread_background(true);
+        let mut is_complete = true;
         while let Some((scopes, generation)) = take_next_scan(&app_handle) {
             let is_current = || SCAN_GENERATION.load(Ordering::SeqCst) == generation;
             if let Err(error) = scan_scopes(&app_handle, &scopes, is_current) {
                 log::warn!("Keyword index scan failed: {error}");
+                is_complete = false;
             }
             let _ = app_handle.emit(KEYWORD_INDEX_UPDATED_EVENT, ());
         }
         let _ = app_handle.emit(KEYWORD_INDEX_UPDATED_EVENT, ());
+        if is_complete
+            && SCAN.lock().unwrap().cancelled.is_empty()
+            && SHARED_FOLDERS_QUEUED.swap(false, Ordering::SeqCst)
+        {
+            note_shared_folders_scanned(&app_handle);
+        }
     });
 }
 
@@ -568,6 +580,60 @@ pub fn refresh_keyword_index(
         .collect();
     request_scan(&app_handle, scopes);
     Ok(())
+}
+
+/// Reads the folders this library has in common with others again, when another one was open in
+/// the meantime (Plan item 171): what was rated or tagged there is not in this library's index.
+/// Only changed sidecars are read, and only in roots scanned before; the others are read whole
+/// once something needs them (`refresh_keyword_index`). Runs off the caller's thread, as another
+/// library's drive may answer slowly.
+pub fn rescan_shared_folders(app_handle: &AppHandle) {
+    let app_handle = app_handle.clone();
+    thread::spawn(move || {
+        if let Err(error) = queue_shared_folders(&app_handle) {
+            log::warn!("Could not read the folders shared with other libraries again: {error}");
+        }
+    });
+}
+
+fn queue_shared_folders(app_handle: &AppHandle) -> Result<(), String> {
+    let shared = library::known::folders_to_rescan(app_handle)?;
+    if shared.is_empty() {
+        return library::known::note_rescanned(app_handle);
+    }
+    let indexed = library_catalog::keyword_indexed_roots(app_handle)?;
+    let settings = crate::app_settings::load_settings(app_handle.clone())?;
+    let indexed_roots: Vec<PathBuf> = library_roots(&settings)
+        .into_iter()
+        .filter(|root| indexed.contains(&library_catalog::catalog_path_key(root)))
+        .collect();
+    let folders: Vec<PathBuf> = shared
+        .into_iter()
+        .filter(|folder| indexed_roots.iter().any(|root| folder.starts_with(root)))
+        .collect();
+    // A folder on a drive that is not connected waits for a later launch.
+    let is_all_there = folders.iter().all(|folder| folder.is_dir());
+    if folders.is_empty() {
+        return library::known::note_rescanned(app_handle);
+    }
+    let scopes = folders
+        .into_iter()
+        .map(|folder| ScanScope {
+            folder,
+            recursive: true,
+            is_library_root: false,
+        })
+        .collect();
+    // Set after queueing: a scan that ended in between would count as this one.
+    request_scan(app_handle, scopes);
+    SHARED_FOLDERS_QUEUED.store(is_all_there, Ordering::SeqCst);
+    Ok(())
+}
+
+fn note_shared_folders_scanned(app_handle: &AppHandle) {
+    if let Err(error) = library::known::note_rescanned(app_handle) {
+        log::warn!("The next launch reads the shared folders again: {error}");
+    }
 }
 
 /// Re-reads the keywords of an opened folder inside the library (with its subfolders when it

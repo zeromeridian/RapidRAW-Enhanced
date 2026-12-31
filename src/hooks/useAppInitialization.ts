@@ -170,6 +170,7 @@ export const useAppInitialization = ({
     const notifyReady = () =>
       invoke('frontend_ready')
         .then((launch: any) => {
+          if (launch?.editSession || launch?.openWithFile) setUI({ isChoosingLibrary: false });
           if (launch?.editSession) {
             useProcessStore.getState().setProcess({ externalEditSession: launch.editSession });
           } else if (launch?.openWithFile) {
@@ -304,16 +305,20 @@ export const useAppInitialization = ({
           });
         }
 
+        const libraryChoice = refreshLibraries()
+          .then(({ chooseAtLaunch }) => setUI({ isChoosingLibrary: chooseAtLaunch }))
+          .catch((err) => console.error('Failed to read the list of libraries:', err));
+        // The window shows once the app is ready: with the question already there, if it asks.
+        if (settings.askForLibraryAtLaunch) await libraryChoice;
         notifyReady();
-        refreshLibraries().catch((err) => console.error('Failed to read the list of libraries:', err));
       })
       .catch((err) => {
         console.error('Failed to load settings:', err);
         // A library that cannot be opened shows its chooser (`LibraryChooser`).
         refreshLibraries()
           .catch(() => null)
-          .then((libraryProblem) => {
-            if (libraryProblem) setUI({ libraryProblem });
+          .then((launch) => {
+            if (launch?.error) setUI({ libraryProblem: launch.error });
             else toast.error(i18n.t('settings.loadFailed', { error: String(err) }), { autoClose: false });
           })
           .finally(notifyReady);

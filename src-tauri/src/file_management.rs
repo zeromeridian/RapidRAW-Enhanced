@@ -47,6 +47,7 @@ use crate::image_processing::{
 use crate::lens_correction::LensCorrectionVersion;
 use crate::mask_generation::MaskDefinition;
 use crate::naming::{self, NamingSource};
+use crate::path_changes::{PathChange, moved_by};
 use crate::preset_converter;
 use crate::tagging::{
     COLOR_TAG_PREFIX, FLAG_TAG_PREFIX, USER_TAG_PREFIX, XmpKeywordOrigin, XmpKeywords,
@@ -3720,192 +3721,57 @@ pub fn add_to_album(
     Ok(())
 }
 
-pub(crate) fn sync_album_path_changes(
-    app_handle: &AppHandle,
-    renames: Option<&HashMap<String, String>>,
-    deletions: Option<&HashSet<String>>,
-    folder_rename: Option<(&str, &str)>,
-) {
-    let Ok(albums_path) = get_albums_path(app_handle) else {
-        return;
-    };
-    let guard = lock_albums();
-    if let Ok(mut tree) = read_albums(&albums_path) {
-        let mut changed = false;
-
-        fn process_nodes(
-            nodes: &mut [AlbumItem],
-            renames: Option<&HashMap<String, String>>,
-            deletions: Option<&HashSet<String>>,
-            folder_rename: Option<(&str, &str)>,
-            changed: &mut bool,
-        ) {
-            for node in nodes.iter_mut() {
-                match node {
-                    AlbumItem::Album { images, .. } => {
-                        *changed |= follow_path_changes(images, renames, deletions, folder_rename);
-                    }
-                    AlbumItem::Group { children, .. } => {
-                        process_nodes(children, renames, deletions, folder_rename, changed);
-                    }
-                }
-            }
-        }
-
-        process_nodes(&mut tree, renames, deletions, folder_rename, &mut changed);
-
-        if changed {
-            let _ = write_albums(&albums_path, tree);
-        }
+/// Keeps the open library's albums, and what is kept beside them, in step with a change just made
+/// on disk; the other libraries follow it when they open.
+pub(crate) fn sync_album_path_changes(app_handle: &AppHandle, change: PathChange) {
+    crate::library::changes::note(app_handle, &change);
+    if let Err(error) = follow_path_changes(app_handle, &[change]) {
+        log::warn!("Could not update the albums: {error}");
     }
-    crate::previous_import::follow_path_changes(app_handle, |images| {
-        follow_path_changes(images, renames, deletions, folder_rename)
+}
+
+/// Moves the open library's album photos, its Previous Import, duplicate results and publish
+/// records along with `changes` and drops the deleted photos; an error when the albums could not
+/// follow.
+pub(crate) fn follow_path_changes(
+    app_handle: &AppHandle,
+    changes: &[PathChange],
+) -> Result<(), String> {
+    fn follow_in_albums(
+        items: &mut [AlbumItem],
+        follow: &impl Fn(&mut Vec<String>) -> bool,
+    ) -> bool {
+        items.iter_mut().fold(false, |changed, item| {
+            let follows = match item {
+                AlbumItem::Album { images, .. } => follow(images),
+                AlbumItem::Group { children, .. } => follow_in_albums(children, follow),
+            };
+            changed | follows
+        })
+    }
+
+    let follow = |photos: &mut Vec<String>| {
+        changes
+            .iter()
+            .fold(false, |changed, change| changed | change.follow(photos))
+    };
+    let albums_path = get_albums_path(app_handle)?;
+    let guard = lock_albums();
+    let followed = read_albums(&albums_path).and_then(|mut tree| {
+        if follow_in_albums(&mut tree, &follow) {
+            write_albums(&albums_path, tree)
+        } else {
+            Ok(())
+        }
     });
-    crate::duplicate_finder::follow_path_changes(app_handle, |images| {
-        follow_path_changes(images, renames, deletions, folder_rename)
-    });
+    crate::previous_import::follow_path_changes(app_handle, follow);
+    crate::duplicate_finder::follow_path_changes(app_handle, follow);
     drop(guard);
     // The publish records follow the same moves, after the album file is free.
-    if renames.is_some() || folder_rename.is_some() {
-        crate::album_publish::follow_moved_photos(app_handle, |path| {
-            moved_album_path(path, renames, folder_rename)
-        });
+    if changes.iter().any(PathChange::is_move) {
+        crate::album_publish::follow_moved_photos(app_handle, |path| moved_by(changes, path));
     }
-}
-
-/// Moves an album's photos along with renames and drops the deleted ones (a
-/// deleted folder takes its photos, a deleted original its virtual copies);
-/// true when anything changed.
-fn follow_path_changes(
-    images: &mut Vec<String>,
-    renames: Option<&HashMap<String, String>>,
-    deletions: Option<&HashSet<String>>,
-    folder_rename: Option<(&str, &str)>,
-) -> bool {
-    let mut changed = false;
-    let is_deleted = |path: &str| {
-        deletions.is_some_and(|deleted| {
-            deleted.contains(path)
-                || deleted.iter().any(|deleted_path| {
-                    Path::new(path).starts_with(deleted_path)
-                        || path
-                            .rsplit_once("?vc=")
-                            .is_some_and(|(base_path, _)| base_path == deleted_path)
-                })
-        })
-    };
-    let followed = images
-        .drain(..)
-        .filter_map(|image| {
-            let current = match moved_album_path(&image, renames, folder_rename) {
-                Some(moved) => {
-                    changed = true;
-                    moved
-                }
-                None => image,
-            };
-            if is_deleted(&current) {
-                changed = true;
-                None
-            } else {
-                Some(current)
-            }
-        })
-        .collect();
-    *images = followed;
-    changed
-}
-
-/// Where an album photo is after a folder rename and file renames (a virtual
-/// copy follows its original); `None` when it did not move.
-fn moved_album_path(
-    path: &str,
-    renames: Option<&HashMap<String, String>>,
-    folder_rename: Option<(&str, &str)>,
-) -> Option<String> {
-    let mut current = Cow::Borrowed(path);
-    if let Some((old_folder, new_folder)) = folder_rename
-        && let Ok(stripped) = Path::new(path).strip_prefix(old_folder)
-    {
-        current = Cow::Owned(
-            Path::new(new_folder)
-                .join(stripped)
-                .to_string_lossy()
-                .into_owned(),
-        );
-    }
-    if let Some(renames) = renames {
-        if let Some(new_path) = renames.get(current.as_ref()) {
-            current = Cow::Owned(new_path.clone());
-        } else if let Some((base_path, vc_id)) = current.rsplit_once("?vc=")
-            && let Some(new_base) = renames.get(base_path)
-        {
-            current = Cow::Owned(format!("{new_base}?vc={vc_id}"));
-        }
-    }
-    match current {
-        Cow::Owned(moved) => Some(moved),
-        Cow::Borrowed(_) => None,
-    }
-}
-
-#[cfg(test)]
-mod moved_album_path_tests {
-    use super::*;
-
-    /// `folder` joined with `name` as the platform writes it.
-    fn joined(folder: &str, name: &str) -> String {
-        Path::new(folder).join(name).to_string_lossy().into_owned()
-    }
-
-    #[test]
-    fn album_photos_follow_folder_and_file_renames_with_their_virtual_copies() {
-        let renamed = joined("/new", "b.arw");
-        let renames = HashMap::from([(joined("/new", "a.arw"), renamed.clone())]);
-        let folder = Some(("/old", "/new"));
-        assert_eq!(
-            moved_album_path("/old/a.arw", Some(&renames), folder),
-            Some(renamed.clone())
-        );
-        assert_eq!(
-            moved_album_path("/old/a.arw?vc=7f", Some(&renames), folder),
-            Some(format!("{renamed}?vc=7f"))
-        );
-        assert_eq!(
-            moved_album_path("/old/c.arw", None, folder),
-            Some(joined("/new", "c.arw"))
-        );
-        assert_eq!(
-            moved_album_path("/other/a.arw", Some(&renames), folder),
-            None
-        );
-    }
-
-    #[test]
-    fn album_photos_follow_renames_and_leave_with_their_deleted_file_or_folder() {
-        let renames = HashMap::from([(joined("/a", "1.arw"), joined("/a", "one.arw"))]);
-        let deletions = HashSet::from([joined("/a", "2.arw"), "/gone".to_owned()]);
-        let mut images = vec![
-            joined("/a", "1.arw"),
-            joined("/a", "2.arw"),
-            format!("{}?vc=7f", joined("/a", "2.arw")),
-            joined("/gone", "3.arw"),
-            joined("/a", "4.arw"),
-        ];
-        assert!(follow_path_changes(
-            &mut images,
-            Some(&renames),
-            Some(&deletions),
-            None
-        ));
-        assert_eq!(images, [joined("/a", "one.arw"), joined("/a", "4.arw")]);
-        assert!(!follow_path_changes(
-            &mut images,
-            Some(&renames),
-            Some(&deletions),
-            None
-        ));
-    }
+    followed
 }
 
 // Runs off the main thread, like `list_images_in_dir`: reading every photo's metadata would
@@ -6282,7 +6148,10 @@ fn rename_folder_blocking(
         fs::rename(p, &new_path).map_err(|e| e.to_string())?;
 
         let new_folder_str = new_path.to_string_lossy().into_owned();
-        sync_album_path_changes(&app_handle, None, None, Some((&path, &new_folder_str)));
+        sync_album_path_changes(
+            &app_handle,
+            PathChange::folder_moved(&path, &new_folder_str),
+        );
 
         Ok(())
     } else {
@@ -6436,9 +6305,7 @@ fn move_folders_blocking(
         fs::remove_dir_all(&source).map_err(|error| error.to_string())?;
         sync_album_path_changes(
             app_handle,
-            None,
-            None,
-            Some((&source.to_string_lossy(), &target.to_string_lossy())),
+            PathChange::folder_moved(&source.to_string_lossy(), &target.to_string_lossy()),
         );
     }
     Ok(())
@@ -6759,7 +6626,7 @@ fn move_files_blocking(
     let renames = crate::sidecar_store::with_stem_locks(&names, || {
         move_images_with_sidecars(&unique_source_images, dest_path)
     })?;
-    sync_album_path_changes(app_handle, Some(&renames), None, None);
+    sync_album_path_changes(app_handle, PathChange::renamed(renames));
     Ok(())
 }
 
@@ -8891,8 +8758,8 @@ fn sort_out_deletions(
     let (kept, deleted): (Vec<String>, Vec<String>) =
         paths.into_iter().partition(|path| still_on_disk(path));
     if !deleted.is_empty() {
-        let deletions: HashSet<String> = deleted.into_iter().collect();
-        sync_album_path_changes(app_handle, None, Some(&deletions), None);
+        let deletions = deleted.into_iter().collect();
+        sync_album_path_changes(app_handle, PathChange::deleted(deletions));
     }
     if permanently && !kept.is_empty() {
         return Err(format!("{} could not be deleted", kept.len()));

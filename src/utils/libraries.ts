@@ -13,11 +13,20 @@ import { relaunchApp } from './relaunch';
  * old library stays in memory.
  */
 
-/** Reads the list again. Returns why the current library could not be opened at launch, or `null`. */
-export const refreshLibraries = async (): Promise<string | null> => {
-  const { libraries, error } = await invoke<{ libraries: KnownLibrary[]; error: string | null }>(Invokes.GetLibraries);
+/** `library::known::Libraries` */
+interface Libraries {
+  libraries: KnownLibrary[];
+  /** Why the current library could not be opened at launch. */
+  error: string | null;
+  /** This launch should ask which library to open. */
+  chooseAtLaunch: boolean;
+}
+
+/** Reads the list again. */
+export const refreshLibraries = async (): Promise<Omit<Libraries, 'libraries'>> => {
+  const { libraries, ...launch } = await invoke<Libraries>(Invokes.GetLibraries);
   useLibrariesStore.setState({ libraries });
-  return error;
+  return launch;
 };
 
 /** Opens the library whose id `getId` returns, once the app is ready to start again. */
