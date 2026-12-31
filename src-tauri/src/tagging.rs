@@ -1285,7 +1285,6 @@ mod clip_tests {
             // SAFETY: set once, before any thread of this test reads the environment.
             unsafe { std::env::set_var("ORT_DYLIB_PATH", library) };
         }
-        crate::ai_processing::init_onnx_runtime("AI-Tagging");
         let clip_models = ClipModels::load(
             &models_dir.join("clip_model.onnx"),
             &models_dir.join("clip_tokenizer.json"),

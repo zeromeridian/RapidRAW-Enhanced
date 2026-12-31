@@ -68,8 +68,8 @@ lsdetect = "0.3.0"
 # ONNX Runtime is loaded explicitly from the application resources at runtime.
 # Keep ort's default download/copy features disabled so ort-sys cannot select and
 # link a build-machine installation into the executable.
-ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "ndarray", "load-dynamic"] }
-ndarray = "0.16"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "load-dynamic", "api-22"] }
+ndarray = "0.17"
 futures-util = "0.3"
 tauri-plugin-process = "2.4.0"
 tauri-plugin-os = "2.4.0"
@@ -145,6 +145,7 @@ windows-native-keyring-store = "1"
 windows = { version = "0.62", features = ["Win32_System_Threading", "Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_Storage_FileSystem"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["coreml"] }
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
 # HEIF decoding through ImageIO (src/heif/image_io.rs); CGEvent*: the held Shift key (src/modifier_keys.rs).
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData"] }

@@ -108,42 +108,45 @@ fn main() {
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
 
+    // Apple Silicon and Linux use 1.25.1, the first with the WebGPU plugin AI Object Removal
+    // needs. The Windows files are the DirectML builds (1.24.4), which load DirectML.dll only when
+    // asked for it, so they run on the CPU without it. 1.23.2 is the last version for Intel Macs.
     let (download_filename, lib_name, expected_hash) =
         match (target_os.as_str(), target_arch.as_str()) {
             ("windows", "x86_64") => (
-                "onnxruntime-windows-x86_64.dll",
+                "onnxruntime-directml-windows-x86_64.dll",
                 "onnxruntime.dll",
-                "579b636403983254346a5c1d80bd28f1519cd1e284cd204f8d4ff41f8d711559",
+                "e7eedec6a6f26dc39dc948276a75ef6d2bee3fff944d874ceed0bbd3b97bff40",
             ),
             ("windows", "aarch64") => (
-                "onnxruntime-windows-aarch64.dll",
+                "onnxruntime-directml-windows-aarch64.dll",
                 "onnxruntime.dll",
-                "79281671a386ed1baab9dbdbb09fe55f99577011472e9526cf9d0b468bb6bcc7",
+                "939fa0be435d253eadd9e394ee94ad6b6ac1878c83b64118bb4bda669eb0e28c",
             ),
             ("linux", "x86_64") => (
-                "libonnxruntime-linux-x86_64.so",
+                "libonnxruntime-1.25.1-linux-x86_64.so",
                 "libonnxruntime.so",
-                "3da6146e14e7b8aaec625dde11d6114c7457c87a5f93d744897da8781e35c673",
+                "7a7c63fec274e9577477a0158a03a205e3ed9320b032a2df2b2a01b6ae1d3b94",
             ),
             ("linux", "aarch64") => (
-                "libonnxruntime-linux-aarch64.so",
+                "libonnxruntime-1.25.1-linux-aarch64.so",
                 "libonnxruntime.so",
-                "0afd69a0ae38c5099fd0e8604dda398ac43dee67cd9c6394b5142b19e82528de",
+                "e34095ad2791f1f05ed17324ede7873b4fdb4c136b3ba3f1dd5093d2e76d4192",
             ),
             ("macos", "x86_64") => (
                 "libonnxruntime-macos-x86_64.dylib",
                 "libonnxruntime.dylib",
-                "283e595e61cf65df7a6b1d59a1616cbd35c8b6399dd90d799d99b71a3ff83160",
+                "8c9c78de65ea3786f987c0d980e9c1b13a3a5fbc6b3e2965ba05b450e6e4c054",
             ),
             ("macos", "aarch64") => (
-                "libonnxruntime-macos-aarch64.dylib",
+                "libonnxruntime-1.25.1-macos-aarch64.dylib",
                 "libonnxruntime.dylib",
-                "2b885992d3d6fa4130d39ec84a80d7504ff52750027c547bb22c86165f19406a",
+                "8fb965cb044a02621f3f2980df40ca583e3e15f0bdbac0fa9e89b3300ef8a670",
             ),
             ("android", "aarch64") => (
                 "libonnxruntime-android-arm64-v8a.so",
                 "libonnxruntime.so",
-                "999ecfdb5b5a13e4097487773b6d71ce8a075408a237daab072e8f5e817bd78e",
+                "7f2f5c400f70a70bc4dce907752c48e2691de5e70d4c08cff45639e0e98f480e",
             ),
             _ => panic!("Unsupported target: {}-{}", target_os, target_arch),
         };
@@ -188,7 +191,7 @@ fn main() {
             target_os, target_arch
         );
         let base_url =
-            "https://huggingface.co/CyberTimon/RapidRAW-Models/resolve/main/onnxruntimes-v1.22.0/";
+            "https://huggingface.co/CyberTimon/RapidRAW-Models/resolve/main/onnxruntimes-v1.24.4/";
         let download_url = format!("{}{}?download=true", base_url, download_filename);
         println!("cargo:warning=URL: {}", download_url);
 

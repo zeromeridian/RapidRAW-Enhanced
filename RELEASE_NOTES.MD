@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.58.3-dev-retouch — 2026-12-31
+
+### System
+
+- ThisIsRAW now needs macOS 14 (Sonoma) or later.
+- The library that runs the AI tools (masks, depth, AI Denoise, Super
+  Resolution, tagging, object removal) was updated. Results should look
+  the same as before.
+
 ## 2.58.2-dev-sidecar-cleanup — 2026-12-31
 
 ### Library

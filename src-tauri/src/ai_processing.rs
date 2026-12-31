@@ -12,12 +12,16 @@ use image::{
     RgbaImage,
 };
 use ndarray::{Array, Array4, ArrayViewD, IxDyn, s};
-use ort::editor::{Graph, Model, Node, ONNX_DOMAIN, Opset, Outlet};
-use ort::execution_providers::{CPUExecutionProvider, ExecutionProviderDispatch};
+use once_cell::sync::OnceCell;
+use ort::editor::{Graph, Model, Node, ONNX_DOMAIN, Opset};
+use ort::environment::Environment;
+use ort::ep::{CPU, ExecutionProviderDispatch};
 use ort::memory::Allocator;
-use ort::session::{Output, Session};
-use ort::tensor::{Shape, SymbolicDimensions, TensorElementType};
-use ort::value::{Tensor, TensorRef, ValueType};
+use ort::session::builder::AutoDevicePolicy;
+use ort::session::{OutputSelector, RunOptions, Session};
+use ort::value::{
+    Outlet, Shape, SymbolicDimensions, Tensor, TensorElementType, TensorRef, ValueType,
+};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -505,28 +509,28 @@ enum SessionKind {
     Background,
 }
 
-/// Sets up ONNX Runtime's process-wide environment; the first call wins, later ones change
-/// nothing. Telemetry is off: Microsoft's Windows builds of ONNX Runtime otherwise send usage
-/// data (other builds send none).
-pub(crate) fn init_onnx_runtime(name: &str) {
-    let _ = ort::init().with_name(name).with_telemetry(false).commit();
+/// ONNX Runtime's process-wide environment, set up by the first session. Telemetry is off:
+/// Microsoft's Windows builds of ONNX Runtime otherwise send usage data (other builds send none).
+fn environment() -> ort::Result<&'static Environment> {
+    static ENVIRONMENT: OnceCell<Environment> = OnceCell::new();
+    ENVIRONMENT.get_or_try_init(|| ort::init().with_name("AI").with_telemetry(false).build())
 }
 
 #[cfg(target_os = "macos")]
 fn gpu_execution_provider() -> Option<ExecutionProviderDispatch> {
-    use ort::execution_providers::coreml::{CoreMLComputeUnits, CoreMLModelFormat};
+    use ort::ep::coreml::{ComputeUnits, ModelFormat};
 
     Some(
-        ort::execution_providers::CoreMLExecutionProvider::default()
-            .with_model_format(CoreMLModelFormat::MLProgram)
-            .with_compute_units(CoreMLComputeUnits::All)
+        ort::ep::CoreML::default()
+            .with_model_format(ModelFormat::MLProgram)
+            .with_compute_units(ComputeUnits::All)
             .build()
             .error_on_failure(),
     )
 }
 
-// DirectML on Windows needs a DirectML build of ONNX Runtime plus DirectML.dll,
-// which ThisIsRAW does not ship yet; Windows and Linux run AI models on the CPU.
+// DirectML on Windows also needs DirectML.dll, which ThisIsRAW does not ship yet; Windows and
+// Linux run AI models on the CPU.
 #[cfg(not(target_os = "macos"))]
 fn gpu_execution_provider() -> Option<ExecutionProviderDispatch> {
     None
@@ -537,7 +541,9 @@ fn gpu_allowed_on_platform() -> bool {
     !cfg!(target_os = "macos")
 }
 
-type GpuModelPatch = fn() -> ort::Result<(Model, Vec<Output>)>;
+/// A change to a model's graph. The session still lists the outputs from before it, so runs name
+/// the output they want ([`TileParams::output`]).
+type ModelPatch = fn() -> ort::Result<Model>;
 
 fn i64_initializer(values: &[i64]) -> ort::Result<Tensor<i64>> {
     let mut tensor = Tensor::<i64>::new(&Allocator::default(), [values.len()])?;
@@ -545,7 +551,10 @@ fn i64_initializer(values: &[i64]) -> ort::Result<Tensor<i64>> {
     Ok(tensor)
 }
 
-fn denoise_crop_as_slice() -> ort::Result<(Model, Vec<Output>)> {
+const DENOISE_OUTPUT: &str = "denoised";
+
+/// Swaps the denoise model's last crop, which CoreML does not support, for the same slice.
+fn denoise_crop_as_slice() -> ort::Result<Model> {
     let output_type = ValueType::Tensor {
         ty: TensorElementType::Float32,
         shape: Shape::new([1, 3, -1, -1]),
@@ -561,36 +570,32 @@ fn denoise_crop_as_slice() -> ort::Result<(Model, Vec<Output>)> {
         ONNX_DOMAIN,
         "crop_slice",
         ["conv2d_9", "crop_starts", "crop_ends", "crop_axes"],
-        ["denoised"],
+        [DENOISE_OUTPUT],
         [],
     )?)?;
-    graph.set_outputs([Outlet::new("denoised", &output_type)?])?;
+    graph.set_outputs([Outlet::new(DENOISE_OUTPUT, output_type)])?;
 
     let mut model = Model::new([Opset::new(ONNX_DOMAIN, 18)?])?;
-    model.add_graph(graph)?;
-    Ok((
-        model,
-        vec![Output {
-            name: "denoised".to_string(),
-            output_type,
-        }],
-    ))
+    model.set_graph(graph)?;
+    Ok(model)
 }
 
 fn create_session(
     model_path: &Path,
     kind: SessionKind,
     gpu_provider: Option<ExecutionProviderDispatch>,
-    gpu_patch: Option<GpuModelPatch>,
+    patch: Option<ModelPatch>,
     fixed_dims: &[(&str, i64)],
-) -> Result<Session> {
+) -> ort::Result<Session> {
     let use_gpu = gpu_provider.is_some();
-    let cpu_provider = CPUExecutionProvider::default()
+    let cpu_provider = CPU::default()
         .with_arena_allocator(kind != SessionKind::OneShot)
         .build();
     let providers: Vec<_> = gpu_provider.into_iter().chain([cpu_provider]).collect();
 
-    let mut builder = Session::builder()?;
+    // `ort` otherwise lets ONNX Runtime pick the processor, which would override the choice here.
+    let mut builder =
+        Session::builder(environment()?)?.with_auto_device(AutoDevicePolicy::PreferCPU)?;
     if use_gpu || kind == SessionKind::OneShot {
         builder = builder.with_memory_pattern(false)?;
     }
@@ -600,17 +605,15 @@ fn create_session(
     for &(name, size) in fixed_dims {
         builder = builder.with_dimension_override(name, size)?;
     }
-    let builder = builder.with_execution_providers(providers)?;
-    match gpu_patch {
+    let mut builder = builder.with_execution_providers(providers)?;
+    match patch {
         Some(patch) => {
-            let (model, outputs) = patch()?;
+            let model = patch()?;
             let mut session = builder.edit_from_file(model_path)?;
             session.apply_model(&model)?;
-            let mut session = session.into_session()?;
-            session.outputs = outputs;
-            Ok(session)
+            session.into_session()
         }
-        None => Ok(builder.commit_from_file(model_path)?),
+        None => builder.commit_from_file(model_path),
     }
 }
 
@@ -618,9 +621,9 @@ fn build_session(
     model_path: &Path,
     kind: SessionKind,
     use_gpu: bool,
-    gpu_patch: Option<GpuModelPatch>,
+    patch: Option<ModelPatch>,
 ) -> Result<Session> {
-    build_session_with_dims(model_path, kind, use_gpu, gpu_patch, &[])
+    build_session_with_dims(model_path, kind, use_gpu, patch, &[])
 }
 
 /// Like `build_session`, with symbolic input dimensions fixed to the given sizes.
@@ -628,14 +631,14 @@ fn build_session_with_dims(
     model_path: &Path,
     kind: SessionKind,
     use_gpu: bool,
-    gpu_patch: Option<GpuModelPatch>,
+    patch: Option<ModelPatch>,
     fixed_dims: &[(&str, i64)],
 ) -> Result<Session> {
     if use_gpu
         && GPU_STATUS.load(Ordering::Acquire) < GPU_FAILED
         && let Some(gpu_provider) = gpu_execution_provider()
     {
-        match create_session(model_path, kind, Some(gpu_provider), gpu_patch, fixed_dims) {
+        match create_session(model_path, kind, Some(gpu_provider), patch, fixed_dims) {
             Ok(session) => {
                 let _ = GPU_STATUS.compare_exchange(
                     GPU_IDLE,
@@ -652,7 +655,7 @@ fn build_session_with_dims(
             ),
         }
     }
-    create_session(model_path, kind, None, None, fixed_dims)
+    Ok(create_session(model_path, kind, None, patch, fixed_dims)?)
 }
 
 pub fn gpu_acceleration_enabled(app_handle: &tauri::AppHandle) -> bool {
@@ -1251,7 +1254,6 @@ pub async fn get_or_init_ai_models(
     let models = match cached_ai_state(ai_state_mutex, |state| state.models.clone()) {
         Some(models) => models,
         None => {
-            init_onnx_runtime("AI");
             crate::register_exit_handler();
 
             let models = Arc::new(AiModels::new(
@@ -1300,7 +1302,6 @@ pub async fn get_or_init_denoise_model(
     let models_dir = get_models_dir(app_handle)?;
     download_and_verify_model(app_handle, &models_dir, &DENOISE_ASSET).await?;
 
-    init_onnx_runtime("AI-Denoise");
     let model_path = models_dir.join(DENOISE_FILENAME);
     let session = build_session(
         &model_path,
@@ -1343,7 +1344,6 @@ pub async fn get_or_init_upscale_model(
     let models_dir = get_models_dir(app_handle)?;
     download_and_verify_model(app_handle, &models_dir, &UPSCALE_ASSET).await?;
 
-    init_onnx_runtime("AI-Upscale");
     let tile = UPSCALE_TILE.cs as i64;
     let session = build_session_with_dims(
         &models_dir.join(UPSCALE_FILENAME),
@@ -1386,7 +1386,6 @@ pub async fn get_or_init_clip_models(
     download_and_verify_model(app_handle, &models_dir, &CLIP_TOKENIZER_ASSET).await?;
     let clip_tokenizer_path = models_dir.join(CLIP_TOKENIZER_FILENAME);
 
-    init_onnx_runtime("AI-Tagging");
     let clip_models = Arc::new(ClipModels::load(
         &models_dir.join(CLIP_MODEL_FILENAME),
         &clip_tokenizer_path,
@@ -1422,7 +1421,6 @@ pub async fn get_or_init_lama_model(
     let models_dir = get_models_dir(app_handle)?;
     download_and_verify_model(app_handle, &models_dir, &LAMA_ASSET).await?;
 
-    init_onnx_runtime("AI-Inpainting");
     let model_path = models_dir.join(LAMA_FILENAME);
     let session = build_session(&model_path, SessionKind::OneShot, false, None)?;
     let lama_model = Arc::new(Mutex::new(session));
@@ -1458,7 +1456,6 @@ pub async fn get_or_init_normal_model(
     let models_dir = get_models_dir(app_handle)?;
     download_and_verify_model(app_handle, &models_dir, &NORMAL_ASSET).await?;
 
-    init_onnx_runtime("AI-Normal");
     let model_path = models_dir.join(NORMAL_FILENAME);
     let session = build_session(
         &model_path,
@@ -1484,22 +1481,25 @@ struct TileParams {
     cs: usize,
     margin: usize,
     overlap: usize,
+    /// The model output that holds the finished tile.
+    output: &'static str,
 }
 
 const TILE_FASTER: TileParams = TileParams {
     cs: 504,
     margin: 8,
     overlap: 32,
+    output: DENOISE_OUTPUT,
 };
 const TILE_BALANCED: TileParams = TileParams {
-    cs: 504,
     margin: 12,
     overlap: 64,
+    ..TILE_FASTER
 };
 const TILE_HIGHER_QUALITY: TileParams = TileParams {
-    cs: 504,
     margin: 16,
     overlap: 128,
+    ..TILE_FASTER
 };
 
 fn select_tile_params(quality_0_1: f32) -> TileParams {
@@ -1517,6 +1517,7 @@ const UPSCALE_TILE: TileParams = TileParams {
     cs: 544,
     margin: 16,
     overlap: 16,
+    output: "output",
 };
 
 #[inline]
@@ -1607,6 +1608,7 @@ fn run_tiled(
         cs: params.cs * s,
         margin: params.margin * s,
         overlap: params.overlap * s,
+        ..params
     });
     let xs = tile_origins(width, params);
     let ys = tile_origins(height, params);
@@ -1630,8 +1632,11 @@ fn run_tiled(
                 let tile = (|| -> Result<Array4<f32>> {
                     let crop = extract_tile_mirror(img, x0, y0, params.cs);
                     let t_input = Tensor::from_array(crop)?;
+                    let run_options = RunOptions::new()?
+                        .with_outputs(OutputSelector::no_default().with(params.output));
                     let mut sess = session.lock().unwrap();
-                    let outputs = gpu_inference(sess.run(ort::inputs![t_input]))?;
+                    let outputs =
+                        gpu_inference(sess.run_with_options(ort::inputs![t_input], &run_options))?;
                     let tile = outputs[0]
                         .try_extract_array::<f32>()?
                         .as_standard_layout()
@@ -3227,6 +3232,106 @@ mod tests {
         sliding_min_max, smooth_lama_chroma, snap_depth_edges, window_min_max,
     };
     use image::{DynamicImage, GrayImage, RgbImage};
+
+    /// Runs every AI model on `THISISRAW_AI_PHOTO` with the models in `THISISRAW_MODELS_DIR`. The
+    /// first run records the results in `THISISRAW_AI_RESULTS`; later runs, with another ONNX
+    /// Runtime (`ORT_DYLIB_PATH`) or on another processor, print how far they are from those.
+    #[test]
+    #[ignore = "needs the AI models and a photo"]
+    fn models_match_the_recorded_results() {
+        use super::*;
+        let path = |name: &str| PathBuf::from(std::env::var_os(name).unwrap());
+        let (dir, results) = (path("THISISRAW_MODELS_DIR"), path("THISISRAW_AI_RESULTS"));
+        let use_gpu = std::env::var_os("THISISRAW_AI_CPU").is_none();
+        let photo = image::open(path("THISISRAW_AI_PHOTO")).unwrap().resize(
+            1200,
+            1200,
+            FilterType::Triangle,
+        );
+        let small = photo.crop_imm(300, 200, 520, 520).to_rgb32f();
+        let (w, h) = photo.dimensions();
+        let idle = AtomicBool::new(false);
+        let models = AiModels::new(dir.clone(), use_gpu);
+        let grey = |mask: GrayImage| mask.iter().map(|v| *v as f32 / 255.0).collect::<Vec<f32>>();
+
+        let check = |name: &str, run: &dyn Fn() -> Result<Vec<f32>>| {
+            let start = std::time::Instant::now();
+            let output = run().unwrap_or_else(|e| panic!("{name}: {e}"));
+            let seconds = start.elapsed().as_secs_f32();
+            let file = results.join(format!("{name}.f32"));
+            let Ok(recorded) = fs::read(&file) else {
+                fs::write(&file, bytemuck::cast_slice::<f32, u8>(&output)).unwrap();
+                println!("{name}: recorded, {seconds:.2} s");
+                return;
+            };
+            let recorded: Vec<f32> = bytemuck::pod_collect_to_vec(&recorded);
+            assert_eq!(recorded.len(), output.len(), "{name}");
+            let differences = recorded.iter().zip(&output).map(|(a, b)| (a - b).abs());
+            let worst = differences.clone().fold(0.0, f32::max);
+            let mean = differences.sum::<f32>() / output.len() as f32;
+            println!("{name}: worst {worst:.5}, mean {mean:.7}, {seconds:.2} s");
+        };
+        let session = |name: &str, gpu: bool, patch: Option<ModelPatch>, dims: &[(&str, i64)]| {
+            let path = dir.join(name);
+            build_session_with_dims(&path, SessionKind::Persistent, use_gpu && gpu, patch, dims)
+                .map(Mutex::new)
+        };
+
+        check("subject", &|| {
+            let embeddings = generate_image_embeddings(&photo, &*models.sam_encoder()?)?;
+            let (x, y) = (w as f64, h as f64);
+            let corners = [(0.3, 0.3), (0.7, 0.3), (0.7, 0.7), (0.3, 0.7)];
+            let corners = corners.map(|(u, v)| (u * x, v * y));
+            let decoder = models.sam_decoder()?;
+            run_sam_decoder(&decoder, None, &embeddings, corners, Some(&photo)).map(grey)
+        });
+        check("foreground", &|| {
+            run_birefnet_model(&photo, &*models.birefnet()?).map(grey)
+        });
+        check("sky", &|| {
+            let features = run_esam3_image_encoder(&photo, &*models.esam3_image_encoder()?)?;
+            let prompt = models.esam3_sky_prompt()?;
+            let decoder = models.esam3_decoder()?;
+            run_esam3_queries(&decoder, &features, &prompt, |scores, _, masks| {
+                scores.into_iter().chain(masks.iter().copied()).collect()
+            })
+        });
+        check("text", &|| {
+            Ok(models
+                .esam3_text_prompt("tree")?
+                .features
+                .iter()
+                .copied()
+                .collect())
+        });
+        check("depth", &|| {
+            run_depth_anything_model(&photo, &*models.depth_anything()?).map(grey)
+        });
+        check("normal", &|| {
+            let session = session(NORMAL_FILENAME, gpu_allowed_on_platform(), None, &[])?;
+            let normal = run_normal_model(&photo, &session)?;
+            Ok(normal.iter().map(|v| *v as f32 / 255.0).collect())
+        });
+        check("denoise", &|| {
+            let session = session(DENOISE_FILENAME, true, Some(denoise_crop_as_slice), &[])?;
+            Ok(run_ai_denoise(&small, 0.5, &session, &|_| {}, &idle)?
+                .into_rgb32f()
+                .into_raw())
+        });
+        check("upscale", &|| {
+            let dims = UPSCALE_SPATIAL_DIMS.map(|dim| (dim, UPSCALE_TILE.cs as i64));
+            let session = session(UPSCALE_FILENAME, true, None, &dims)?;
+            Ok(run_ai_upscale(&small, &session, 2, &|_| {}, &idle)?.into_raw())
+        });
+        check("inpaint", &|| {
+            let mask = GrayImage::from_fn(w, h, |x, y| {
+                Luma([255 * (x.abs_diff(w / 2) < 60 && y.abs_diff(h / 2) < 60) as u8])
+            });
+            let session = session(LAMA_FILENAME, false, None, &[])?;
+            let filled = run_lama_inpainting(&photo, &mask, &session)?;
+            Ok(filled.iter().map(|v| *v as f32 / 255.0).collect())
+        });
+    }
 
     #[test]
     fn lama_chroma_noise_averages_out_while_luma_stays() {

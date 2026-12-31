@@ -40,6 +40,8 @@ suffix, such as `1.0.3-develop` or `1.0.3-feature-masks`.
 
 ## Installing on macOS
 
+ThisIsRAW needs macOS 14 (Sonoma) or later.
+
 The macOS release is not signed with an Apple Developer ID or notarized by
 Apple, so macOS blocks it the first time it is opened with a message that it
 "cannot verify" ThisIsRAW or that the app "is damaged". To open it anyway:

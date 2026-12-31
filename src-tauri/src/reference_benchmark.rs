@@ -120,7 +120,6 @@ impl AiTimer {
             // SAFETY: set once, before any thread of this test reads the environment.
             unsafe { std::env::set_var("ORT_DYLIB_PATH", library) };
         }
-        crate::ai_processing::init_onnx_runtime("AI");
         Some(Self {
             models: crate::ai_processing::AiModels::new(dir, settings.ai_gpu_acceleration),
         })
