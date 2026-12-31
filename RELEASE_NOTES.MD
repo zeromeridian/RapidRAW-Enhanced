@@ -5,6 +5,27 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.57.4-fix-rename-pairs — 2026-12-31
+
+### Library
+
+- A RAW and a JPEG or HEIF that were a pair before, were renamed apart and
+  are renamed back to one name are no longer refused because the JPEG has
+  two XMP files. The XMP ThisIsRAW reads is kept; the unused one goes to
+  the Trash.
+- Renaming a pair apart now gives the JPEG or HEIF a normal XMP file again
+  (`IMG_1.xmp` instead of `IMG_1.JPG.xmp`), so no second one is made later.
+
+## 2.57.3-fix-rename-pairs — 2026-12-31
+
+### Library
+
+- A RAW and a JPEG or HEIF with different names can now be renamed to the
+  same name, one after the other or together. Before, the second one was
+  refused when both had an XMP file. The RAW's XMP takes the shared name
+  (`IMG_1.xmp`) and the other photo's is kept beside it as its own
+  (`IMG_1.JPG.xmp`).
+
 ## 2.57.2-dev-tauri-update — 2026-12-31
 
 ### General

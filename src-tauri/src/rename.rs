@@ -13,7 +13,11 @@
 //! partner gets a copy of the shared XMP and the partner keeps the original;
 //! when every file sharing it is renamed, it moves. Where a RAW shares it, it
 //! belongs to the RAW alone (owner, 2026-12-15, Plan item 141): it stays or
-//! moves with the RAW, and a JPEG renamed away gets no copy.
+//! moves with the RAW, and a JPEG renamed away gets no copy. A rename that
+//! brings a RAW and a JPEG together gives the RAW the stem XMP, and the JPEG's
+//! becomes its own `IMG_1.JPG.xmp`; a rename that separates them turns that
+//! back into the JPEG's stem XMP. A JPEG that has both reads its stem XMP, so
+//! that one is kept when it joins a RAW and the other goes to the Trash.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -23,8 +27,8 @@ use serde::Serialize;
 use tauri::AppHandle;
 
 use crate::file_management::{
-    original_file_name, parse_sidecar_filename, parse_virtual_path, remember_original_file_name,
-    sync_album_path_changes,
+    move_to_trash, original_file_name, parse_sidecar_filename, parse_virtual_path,
+    remember_original_file_name, sync_album_path_changes,
 };
 use crate::formats::{is_raw_file, is_supported_image_file};
 use crate::naming::{NamingSource, Template, TemplateError, file_stem_from_rendered};
@@ -80,6 +84,8 @@ struct RenamePlan {
     /// Shared stem XMPs copied for files renamed away from a partner; `from`
     /// is where the XMP is once the moves are done.
     copies: Vec<FileOperation>,
+    /// XMPs no photo reads any more, where the moves put them, for the Trash.
+    replaced: Vec<PathBuf>,
     /// Old → new path of every renamed photo.
     renamed: Vec<(PathBuf, PathBuf)>,
 }
@@ -214,10 +220,28 @@ fn plan_rename(paths: &[String], template: &str, texts: &[String]) -> Result<Ren
             .or_insert_with(|| FolderListing::read(parent(source)));
     }
 
+    // Every `dir/stem` that has a RAW once the batch is done, and how many
+    // images each has.
+    let mut raw_stems: HashSet<PathBuf> = HashSet::new();
+    let mut stem_counts: HashMap<PathBuf, usize> = HashMap::new();
+    for image in listings
+        .values()
+        .flat_map(|listing| listing.images_by_stem.values().flatten())
+        .map(|image| final_path(image, &renaming))
+    {
+        let stem = image.with_extension("");
+        *stem_counts.entry(stem.clone()).or_default() += 1;
+        if is_raw_file(image) {
+            raw_stems.insert(stem);
+        }
+    }
+
     let mut moves = Vec::new();
     let mut copies = Vec::new();
     let mut renamed = Vec::new();
+    let mut own_xmps_done = HashSet::new();
     let mut shared_xmps_done = HashSet::new();
+    let mut replaced_xmps: Vec<(PathBuf, usize)> = Vec::new();
     for (index, (source, target)) in sources.iter().zip(&targets).enumerate() {
         if items[index].unchanged {
             continue;
@@ -243,24 +267,78 @@ fn plan_rename(paths: &[String], template: &str, texts: &[String]) -> Result<Ren
             });
         }
 
-        if let Some(xmp) = existing_xmp(dir, &source_name) {
-            moves.push(FileOperation {
-                to: xmp_like(&xmp, &target_name),
-                from: xmp,
-                photo: index,
-            });
+        // A photo no longer beside a RAW takes its own XMP back as its stem
+        // XMP, also when it is the RAW that leaves.
+        let namesakes = listing
+            .images_by_stem
+            .get(&file_stem(source))
+            .map_or(&[][..], Vec::as_slice);
+        let had_raw = namesakes.iter().any(is_raw_file);
+        let left_behind = namesakes
+            .iter()
+            .filter(|image| is_raw_file(source) && !renaming.contains_key(image.as_path()));
+        for image in std::iter::once(source).chain(left_behind) {
+            let Some(xmp) = existing_xmp(dir, &file_name(image)) else {
+                continue;
+            };
+            let new_path = final_path(image, &renaming);
+            let separated = had_raw
+                && !is_raw_file(image)
+                && stem_counts.get(&new_path.with_extension("")) == Some(&1);
+            let to = if separated {
+                xmp_like(&xmp, &file_stem(new_path))
+            } else {
+                xmp_like(&xmp, &file_name(new_path))
+            };
+            if to != xmp && own_xmps_done.insert(xmp.clone()) {
+                moves.push(FileOperation {
+                    from: xmp,
+                    to,
+                    photo: index,
+                });
+            }
         }
 
-        let stem = file_stem(source);
-        if let Some(shared) = existing_xmp(dir, &stem)
-            && shared_xmps_done.insert(lower(&shared))
-        {
-            let sharers = listing
-                .images_by_stem
-                .get(&stem)
-                .map_or(&[][..], Vec::as_slice);
-            plan_shared_xmp(&shared, &stem, sharers, &renaming, &mut moves, &mut copies);
+        // A RAW also takes over the XMP name of the photos it joins.
+        let joined = is_raw_file(target).then(|| file_stem(target));
+        for stem in [Some(file_stem(source)), joined].into_iter().flatten() {
+            if let Some(sharers) = listing.images_by_stem.get(&stem)
+                && let Some(shared) = existing_xmp(dir, &stem)
+                && shared_xmps_done.insert(lower(&shared))
+            {
+                let (moved, copied) =
+                    plan_shared_xmp(&shared, index, sharers, &renaming, &raw_stems);
+                // The stem XMP is the one a photo reads, so it replaces the
+                // photo's `IMG_1.JPG.xmp` when it takes that name.
+                for sharer in sharers {
+                    let own_name = file_name(final_path(sharer, &renaming));
+                    if moved
+                        .iter()
+                        .chain(&copied)
+                        .any(|op| file_stem(&op.to) == own_name)
+                        && let Some(own) = existing_xmp(dir, &file_name(sharer))
+                    {
+                        replaced_xmps.push((own, index));
+                    }
+                }
+                moves.extend(moved);
+                copies.extend(copied);
+            }
         }
+    }
+    // Replaced XMPs move aside with the rest, so a failure puts them back too;
+    // where there is no Trash they stay under that name.
+    moves.retain(|op| !replaced_xmps.iter().any(|(xmp, _)| *xmp == op.from));
+    let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let mut replaced = Vec::with_capacity(replaced_xmps.len());
+    for (xmp, photo) in replaced_xmps {
+        let aside = xmp_like(&xmp, &format!("{}.unused-{timestamp}", file_stem(&xmp)));
+        replaced.push(aside.clone());
+        moves.push(FileOperation {
+            from: xmp,
+            to: aside,
+            photo,
+        });
     }
 
     // A name is taken when a file that is not moving away has it, or when
@@ -296,11 +374,11 @@ fn plan_rename(paths: &[String], template: &str, texts: &[String]) -> Result<Ren
     // would take over another photo's edits.
     for &(photo, target) in renaming.values() {
         let target_name = file_name(target);
-        let target_stem = file_stem(target);
+        // The stem XMP of a RAW the photo joins is the RAW's and may stay.
         let taken = [
             format!("{target_name}.tirdata"),
             format!("{target_name}.xmp"),
-            format!("{target_stem}.xmp"),
+            format!("{}.xmp", xmp_name(target, &raw_stems)),
         ]
         .iter()
         .any(|name| staying.contains(&lower(&parent(target).join(name))));
@@ -318,64 +396,76 @@ fn plan_rename(paths: &[String], template: &str, texts: &[String]) -> Result<Ren
         },
         moves,
         copies,
+        replaced,
         renamed,
     })
 }
 
-/// Moves or copies the stem XMP `shared` (`dir/stem.xmp`) for the images
-/// sharing it (`sharers`), renamed or not. Where a RAW is among them, only
-/// RAWs own it (`sidecar_store::owns_stem_xmp`): a JPEG renamed alone leaves
-/// it behind, and a RAW renamed alone takes it along.
+/// Where `image` is once the batch is done.
+fn final_path<'a>(image: &'a Path, renaming: &HashMap<&Path, (usize, &'a Path)>) -> &'a Path {
+    renaming.get(image).map_or(image, |&(_, target)| target)
+}
+
+/// The name, without `.xmp`, of the XMP the photo `image` (its final path)
+/// owns: its stem, or its whole file name beside a RAW of that stem (one of
+/// `raw_stems`), which owns the stem XMP (`sidecar_store::owns_stem_xmp`).
+fn xmp_name(image: &Path, raw_stems: &HashSet<PathBuf>) -> String {
+    if is_raw_file(image) || !raw_stems.contains(&image.with_extension("")) {
+        file_stem(image)
+    } else {
+        file_name(image)
+    }
+}
+
+/// The move and the copies of the stem XMP `shared` (`dir/stem.xmp`) for the
+/// images sharing it (`sharers`), renamed or not; `photo` is the renamed photo
+/// that touches it. Where a RAW is among them, only RAWs own it
+/// (`sidecar_store::owns_stem_xmp`): a JPEG renamed alone leaves it behind,
+/// and a RAW renamed alone takes it along. A photo that ends up beside a RAW
+/// takes it as its own XMP (`xmp_name`).
 fn plan_shared_xmp(
     shared: &Path,
-    stem: &str,
+    photo: usize,
     sharers: &[PathBuf],
     renaming: &HashMap<&Path, (usize, &Path)>,
-    moves: &mut Vec<FileOperation>,
-    copies: &mut Vec<FileOperation>,
-) {
+    raw_stems: &HashSet<PathBuf>,
+) -> (Option<FileOperation>, Vec<FileOperation>) {
     let has_raw = sharers.iter().any(is_raw_file);
     let owners = sharers
         .iter()
         .filter(|sharer| !has_raw || is_raw_file(sharer));
-    // The original stays when an owner keeps the stem; every new stem an
-    // owner takes, with the photo that takes it there.
+    // The original stays when an owner keeps its name; every new name an
+    // owner needs, with the photo that needs it.
     let mut kept = false;
-    let mut new_stems: Vec<(String, usize)> = Vec::new();
+    let mut new_names: Vec<(String, usize)> = Vec::new();
     for sharer in owners {
-        match renaming.get(sharer.as_path()) {
-            Some(&(photo, target)) if file_stem(target) != stem => {
-                let new_stem = file_stem(target);
-                if !new_stems.iter().any(|(existing, _)| *existing == new_stem) {
-                    new_stems.push((new_stem, photo));
-                }
-            }
-            _ => kept = true,
+        let new_name = xmp_name(final_path(sharer, renaming), raw_stems);
+        if new_name == file_stem(sharer) {
+            kept = true;
+        } else if !new_names.iter().any(|(existing, _)| *existing == new_name) {
+            let photo = renaming
+                .get(sharer.as_path())
+                .map_or(photo, |&(renamed, _)| renamed);
+            new_names.push((new_name, photo));
         }
     }
 
-    let mut new_stems = new_stems.into_iter();
-    let after_moves = if kept {
-        shared.to_path_buf()
-    } else {
-        let Some((first, photo)) = new_stems.next() else {
-            return;
-        };
-        let to = xmp_like(shared, &first);
-        moves.push(FileOperation {
-            from: shared.to_path_buf(),
-            to: to.clone(),
-            photo,
-        });
-        to
-    };
-    for (new_stem, photo) in new_stems {
-        copies.push(FileOperation {
+    let mut operations = new_names.into_iter().map(|(name, photo)| FileOperation {
+        from: shared.to_path_buf(),
+        to: xmp_like(shared, &name),
+        photo,
+    });
+    let moved = if kept { None } else { operations.next() };
+    let after_moves = moved
+        .as_ref()
+        .map_or_else(|| shared.to_path_buf(), |op| op.to.clone());
+    let copies = operations
+        .map(|op| FileOperation {
             from: after_moves.clone(),
-            to: xmp_like(shared, &new_stem),
-            photo,
-        });
-    }
+            ..op
+        })
+        .collect();
+    (moved, copies)
 }
 
 /// A name no file has, beside `path`, for the first step of its move.
@@ -529,6 +619,9 @@ fn rename_files_blocking(
         apply_plan(&plan)?;
         Ok::<_, String>(plan)
     })?;
+    if !plan.replaced.is_empty() {
+        move_to_trash(&plan.replaced);
+    }
 
     let renames = path_map(&plan.renamed);
     sync_album_path_changes(app_handle, PathChange::renamed(renames.clone()));
@@ -688,6 +781,157 @@ mod tests {
             names(&folder),
             ["beach_1.CR3", "beach_1.xmp", "beach_2.JPG"]
         );
+    }
+
+    #[test]
+    fn any_raw_and_a_jpeg_or_heif_can_become_a_pair_in_any_order() {
+        let partners = ["JPG", "jpeg", "HIF", "heic", "heif"];
+        let raws = crate::formats::RAW_EXTENSIONS
+            .iter()
+            .flat_map(|(extension, _)| [extension.to_string(), extension.to_uppercase()]);
+        for (raw, partner) in raws.flat_map(|raw| partners.map(|partner| (raw.clone(), partner))) {
+            let raw_file = format!("IMG_1-a.{raw}");
+            let partner_file = format!("IMG_1-b.{partner}");
+            let (raw_file, partner_file) = (raw_file.as_str(), partner_file.as_str());
+            for steps in [
+                &[&[raw_file][..], &[partner_file]][..],
+                &[&[partner_file], &[raw_file]],
+                &[&[partner_file, raw_file]],
+            ] {
+                let folder = folder_with(&[
+                    raw_file,
+                    &format!("{raw_file}.tirdata"),
+                    "IMG_1-a.xmp",
+                    partner_file,
+                    &format!("{partner_file}.tirdata"),
+                    "IMG_1-b.xmp",
+                ]);
+                for files in steps {
+                    rename(&folder, files, "IMG_1");
+                }
+
+                let partner_xmp = format!("IMG_1.{partner}.xmp");
+                let mut expected = [
+                    format!("IMG_1.{raw}"),
+                    format!("IMG_1.{raw}.tirdata"),
+                    "IMG_1.xmp".to_string(),
+                    format!("IMG_1.{partner}"),
+                    format!("IMG_1.{partner}.tirdata"),
+                    partner_xmp.clone(),
+                ];
+                expected.sort();
+                assert_eq!(names(&folder), expected, "{steps:?}");
+                assert_eq!(content(&folder, "IMG_1.xmp"), "IMG_1-a.xmp");
+                assert_eq!(content(&folder, &partner_xmp), "IMG_1-b.xmp");
+                assert_eq!(
+                    crate::file_management::resolve_xmp_path(
+                        &folder.path().join(format!("IMG_1.{partner}"))
+                    ),
+                    Some(folder.path().join(&partner_xmp))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_raw_without_an_xmp_does_not_take_over_the_one_of_photos_it_joins() {
+        let folder = folder_with(&["a.ORF", "b.JPG", "b.TIF", "b.xmp"]);
+        rename(&folder, &["a.ORF"], "b");
+        assert_eq!(
+            names(&folder),
+            ["b.JPG", "b.JPG.xmp", "b.ORF", "b.TIF", "b.TIF.xmp"]
+        );
+        assert_eq!(content(&folder, "b.JPG.xmp"), "b.xmp");
+        assert_eq!(content(&folder, "b.TIF.xmp"), "b.xmp");
+    }
+
+    #[test]
+    fn a_raw_can_take_a_name_another_photo_gives_up_in_another_case() {
+        let folder = folder_with(&["1.ORF", "X2.JPG", "X2.xmp"]);
+        rename(&folder, &["1.ORF", "X2.JPG"], "x{seq:start=2}");
+        assert_eq!(names(&folder), ["x2.ORF", "x3.JPG", "x3.xmp"]);
+        assert_eq!(content(&folder, "x3.xmp"), "X2.xmp");
+    }
+
+    #[test]
+    fn xmps_without_a_clear_owner_still_clash() {
+        let clash = |existing: &[&str], file: &str| {
+            plan(&folder_with(existing), &[file], "b").preview.items[0].clash
+        };
+        let sidecar = Some(RenameClash::ExistingSidecar);
+        // Left behind by a deleted photo.
+        assert_eq!(clash(&["a.ORF", "b.xmp"], "a.ORF"), sidecar);
+        assert_eq!(clash(&["a.JPG", "b.ORF", "b.JPG.xmp"], "a.JPG"), sidecar);
+        // Two RAWs, two other photos.
+        assert_eq!(clash(&["a.ORF", "b.DNG", "b.xmp"], "a.ORF"), sidecar);
+        assert_eq!(clash(&["a.JPG", "b.TIF", "b.xmp"], "a.JPG"), sidecar);
+    }
+
+    #[test]
+    fn a_photo_with_two_xmps_joins_a_raw_with_the_one_it_reads() {
+        for steps in [
+            &[&["a.ORF"][..], &["b.JPG"]][..],
+            &[&["b.JPG"], &["a.ORF"]],
+            &[&["b.JPG", "a.ORF"]],
+        ] {
+            let folder = folder_with(&["a.ORF", "a.xmp", "b.JPG", "b.xmp", "b.JPG.xmp"]);
+            let mut replaced = Vec::new();
+            for files in steps {
+                let plan = plan(&folder, files, "c");
+                assert_eq!(plan.preview.clash_count, 0, "{:?}", plan.preview.items);
+                apply_plan(&plan).unwrap();
+                replaced.extend(plan.replaced);
+            }
+            let [unused] = replaced.as_slice() else {
+                panic!("{steps:?}: {replaced:?}");
+            };
+            assert_eq!(fs::read_to_string(unused).unwrap(), "b.JPG.xmp");
+            fs::remove_file(unused).unwrap();
+            assert_eq!(names(&folder), ["c.JPG", "c.JPG.xmp", "c.ORF", "c.xmp"]);
+            assert_eq!(content(&folder, "c.JPG.xmp"), "b.xmp");
+            assert_eq!(content(&folder, "c.xmp"), "a.xmp");
+        }
+    }
+
+    #[test]
+    fn separating_a_pair_gives_each_photo_its_stem_xmp() {
+        let pair = ["a.JPG", "a.JPG.xmp", "a.ORF", "a.xmp"];
+        let folder = folder_with(&pair);
+        rename(&folder, &["a.JPG"], "b");
+        assert_eq!(names(&folder), ["a.ORF", "a.xmp", "b.JPG", "b.xmp"]);
+        assert_eq!(content(&folder, "b.xmp"), "a.JPG.xmp");
+        // And back into the same pair.
+        rename(&folder, &["b.JPG"], "a");
+        assert_eq!(names(&folder), pair);
+        assert_eq!(content(&folder, "a.JPG.xmp"), "a.JPG.xmp");
+
+        let folder = folder_with(&pair);
+        rename(&folder, &["a.ORF"], "b");
+        assert_eq!(names(&folder), ["a.JPG", "a.xmp", "b.ORF", "b.xmp"]);
+        assert_eq!(content(&folder, "a.xmp"), "a.JPG.xmp");
+        assert_eq!(content(&folder, "b.xmp"), "a.xmp");
+
+        // Two photos leaving together cannot both have the stem XMP.
+        let folder = folder_with(&["a.HIF", "a.HIF.xmp", "a.JPG", "a.JPG.xmp", "a.ORF"]);
+        rename(&folder, &["a.HIF", "a.JPG"], "b");
+        assert_eq!(
+            names(&folder),
+            ["a.ORF", "b.HIF", "b.HIF.xmp", "b.JPG", "b.JPG.xmp"]
+        );
+    }
+
+    #[test]
+    fn a_failed_pairing_puts_every_xmp_back() {
+        let before = ["a.ORF", "a.xmp", "b.JPG", "b.JPG.xmp", "b.xmp"];
+        let folder = folder_with(&before);
+        let mut failing = plan(&folder, &["a.ORF"], "b");
+        let last = failing.moves.len() - 1;
+        failing.moves[last].to = folder.path().join("missing").join("unused.xmp");
+        assert!(apply_plan(&failing).is_err());
+        assert_eq!(names(&folder), before);
+        for name in before {
+            assert_eq!(content(&folder, name), name);
+        }
     }
 
     #[test]

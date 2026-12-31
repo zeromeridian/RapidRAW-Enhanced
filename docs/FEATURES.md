@@ -432,8 +432,10 @@ details are in `RELEASE_NOTES.MD`.
   renames and name chains; `.tirdata`, virtual-copy sidecars and both XMP
   naming styles move with the photo. The shared stem XMP of a RAW+JPEG
   pair stays or moves with the RAW; for other photos sharing a name, a
-  partner left behind keeps it and the renamed file gets a copy. Albums, keyword
-  index, thumbnails and external-edit sessions follow the new name.
+  partner left behind keeps it and the renamed file gets a copy. A RAW and
+  another photo renamed to one name become a pair: the RAW's XMP takes the
+  stem name, the other's becomes `IMG_1.JPG.xmp` (an unused second XMP goes
+  to the Trash); renamed apart, it gets its stem XMP back. Albums, keyword index, thumbnails and external-edit sessions follow the new name.
 - Lightroom-style Rename dialog for one or many photos (F2, rebindable, or
   Library → Rename Photos…): grouped token
   chips, live preview of the first and last name, inline template errors,

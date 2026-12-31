@@ -8668,7 +8668,7 @@ fn delete_permanently(files: &[PathBuf]) {
 
 /// Moves `files` to the system Trash; files it does not take stay where they are.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn move_to_trash(files: &[PathBuf]) {
+pub(crate) fn move_to_trash(files: &[PathBuf]) {
     if let Err(error) = trash::delete_all(files) {
         log::warn!("Failed to move files to the Trash: {error}");
     }
@@ -8676,7 +8676,7 @@ fn move_to_trash(files: &[PathBuf]) {
 
 /// Moves `files` to the Recycle Bin; files it cannot take stay where they are.
 #[cfg(target_os = "windows")]
-fn move_to_trash(files: &[PathBuf]) {
+pub(crate) fn move_to_trash(files: &[PathBuf]) {
     let recyclable: Vec<&PathBuf> = files.iter().filter(|file| has_recycle_bin(file)).collect();
     if !recyclable.is_empty()
         && let Err(error) = trash::delete_all(recyclable)
@@ -8687,7 +8687,7 @@ fn move_to_trash(files: &[PathBuf]) {
 
 /// Without a Trash, deleting is for good.
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-fn move_to_trash(files: &[PathBuf]) {
+pub(crate) fn move_to_trash(files: &[PathBuf]) {
     delete_permanently(files);
 }
 
