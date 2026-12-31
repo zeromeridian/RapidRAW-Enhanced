@@ -11,6 +11,7 @@ import CopyPasteSettingsModal from './CopyPasteSettingsModal';
 import LabelSetsModal from './LabelSetsModal';
 import MapLabelsModal from './MapLabelsModal';
 import FindDuplicatesModal from './FindDuplicatesModal';
+import SidecarCleanupModal from './SidecarCleanupModal';
 import MergeModal from './MergeModal';
 import NegativeConversionModal from './NegativeConversionModal';
 import DenoiseModal from './DenoiseModal';
@@ -76,6 +77,7 @@ export default function AppModals(props: AppModalsProps) {
     isLabelSetsModalOpen,
     isMapLabelsModalOpen,
     isFindDuplicatesModalOpen,
+    isSidecarCleanupModalOpen,
     folderActionTarget,
     renameTargetPaths,
     importSourcePaths,
@@ -106,6 +108,7 @@ export default function AppModals(props: AppModalsProps) {
       isLabelSetsModalOpen: state.isLabelSetsModalOpen,
       isMapLabelsModalOpen: state.isMapLabelsModalOpen,
       isFindDuplicatesModalOpen: state.isFindDuplicatesModalOpen,
+      isSidecarCleanupModalOpen: state.isSidecarCleanupModalOpen,
       folderActionTarget: state.folderActionTarget,
       renameTargetPaths: state.renameTargetPaths,
       importSourcePaths: state.importSourcePaths,
@@ -212,6 +215,10 @@ export default function AppModals(props: AppModalsProps) {
       <FindDuplicatesModal
         isOpen={isFindDuplicatesModalOpen}
         onClose={() => setUI({ isFindDuplicatesModalOpen: false })}
+      />
+      <SidecarCleanupModal
+        isOpen={isSidecarCleanupModalOpen}
+        onClose={() => setUI({ isSidecarCleanupModalOpen: false })}
       />
       <MergeModal
         loadingImageUrl={

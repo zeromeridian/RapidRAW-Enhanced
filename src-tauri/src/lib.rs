@@ -103,6 +103,7 @@ mod rename;
 mod render_source;
 mod settings_backup;
 mod sftp;
+mod sidecar_cleanup;
 mod sidecar_store;
 mod smart_albums;
 mod tagging;
@@ -2993,6 +2994,7 @@ pub fn run() {
             preset_batch_task_token: Arc::new(Mutex::new(None)),
             import_task_token: Arc::new(Mutex::new(None)),
             duplicate_task_token: Arc::new(Mutex::new(None)),
+            sidecar_scan_token: Arc::new(Mutex::new(None)),
             import_scan_generation: AtomicUsize::new(0),
             merge_session: Arc::new(Mutex::new(None)),
             merge_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -3280,6 +3282,9 @@ pub fn run() {
             duplicate_finder::marks::get_duplicate_marks,
             duplicate_finder::decide_duplicates,
             duplicate_finder::marks::clear_duplicate_marks,
+            sidecar_cleanup::scan_unused_sidecars,
+            sidecar_cleanup::cancel_sidecar_scan,
+            sidecar_cleanup::clean_up_sidecars,
             previous_import::get_previous_import,
             file_management::create_virtual_copy,
             file_management::get_albums,

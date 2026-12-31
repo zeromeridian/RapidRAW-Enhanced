@@ -20,6 +20,7 @@ export type MenuCommand =
   | 'about'
   | 'backUpSettings'
   | 'blendPad'
+  | 'cleanUpSidecars'
   | 'deleteRejected'
   | 'displayCull'
   | 'displayList'
@@ -295,6 +296,8 @@ export const MENU_BAR: MenuDefinition[] = [
       SEPARATOR,
       command('findDuplicates', 'menuBar.items.findDuplicates'),
       command('rejectDuplicates', 'menuBar.items.rejectDuplicates'),
+      SEPARATOR,
+      command('cleanUpSidecars', 'menuBar.items.cleanUpSidecars'),
     ],
   },
   {

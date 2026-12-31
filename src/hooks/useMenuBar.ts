@@ -280,6 +280,10 @@ export function useMenuBar({
       canRun: () => true,
       run: () => useUIStore.getState().setUI({ isMapLabelsModalOpen: true }),
     },
+    cleanUpSidecars: {
+      canRun: () => useLibraryStore.getState().rootPaths.length > 0,
+      run: () => useUIStore.getState().setUI({ isSidecarCleanupModalOpen: true }),
+    },
     findDuplicates: {
       canRun: () => true,
       run: () => useUIStore.getState().setUI({ isFindDuplicatesModalOpen: true }),

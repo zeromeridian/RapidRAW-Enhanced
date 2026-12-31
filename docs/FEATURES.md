@@ -507,6 +507,13 @@ details are in `RELEASE_NOTES.MD`.
   with another set offers to switch (Switch, Not Now, Don't Ask Again
   for This Set). Settings → Keyboard offers Lightroom Classic's label
   keys (6–9) as a preset.
+- Sidecar clean-up (`2.58.0`): Library → Clean Up Sidecars… scans the open
+  folder with its subfolders, or the whole Library, for sidecars no photo
+  uses and lists them by reason: redundant XMPs (ticked), and, unticked,
+  sidecars whose photo is gone, kept copies of damaged sidecars and
+  RapidRAW's `.rrdata` beside a `.tirdata`. The ticked files go to the
+  Trash or a chosen folder, each checked again first; darktable and
+  digiKam XMPs and Lightroom presets are left alone.
 - Duplicate finder (`2.40.0`): Library → Find Duplicates… groups photos
   with the same image data (metadata aside; a fingerprint confirmed by
   hashing all of the image data) and the same shot saved as different

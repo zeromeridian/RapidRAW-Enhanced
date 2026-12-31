@@ -272,6 +272,8 @@ interface UIState {
   isMapLabelsModalOpen: boolean;
   /** Library → Find Duplicates… (Plan item 151). */
   isFindDuplicatesModalOpen: boolean;
+  /** Library → Clean Up Sidecars… (Plan item 180). */
+  isSidecarCleanupModalOpen: boolean;
   importTargetFolder: string | null;
   importSourcePaths: Array<string>;
   folderActionTarget: string | null;
@@ -346,6 +348,7 @@ export const isModalOpen = (ui: UIState) =>
   ui.isLabelSetsModalOpen ||
   ui.isMapLabelsModalOpen ||
   ui.isFindDuplicatesModalOpen ||
+  ui.isSidecarCleanupModalOpen ||
   ui.newLibraryRequest !== null ||
   ui.libraryProblem !== null ||
   ui.isChoosingLibrary ||
@@ -421,6 +424,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   isLabelSetsModalOpen: false,
   isMapLabelsModalOpen: false,
   isFindDuplicatesModalOpen: false,
+  isSidecarCleanupModalOpen: false,
   importTargetFolder: null,
   importSourcePaths: [],
   folderActionTarget: null,

@@ -35,6 +35,10 @@ use crate::image_processing::ImageMetadata;
 /// a setting: the frontend saves the settings it loaded, which would drop a flag set meanwhile.
 const REPAIR_MARKER: &str = "shared-xmp-repair.done";
 
+/// What the name of a kept copy of an unreadable `.tirdata` holds before its time
+/// (`keep_unreadable_copy`).
+pub(crate) const UNREADABLE_COPY_MARK: &str = ".tirdata.unreadable-";
+
 /// The registry drops locks nobody holds once it has this many entries.
 const PRUNE_THRESHOLD: usize = 256;
 

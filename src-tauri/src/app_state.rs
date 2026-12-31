@@ -396,6 +396,8 @@ pub struct AppState {
     pub import_task_token: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     /// The running duplicate search's cancel flag (`duplicate_finder::find_duplicates`).
     pub duplicate_task_token: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    /// The running sidecar scan's cancel flag (`sidecar_cleanup::scan_unused_sidecars`).
+    pub sidecar_scan_token: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     /// Bumped by every Import source listing; older listings stop (`photo_import::scan_import_source`).
     pub import_scan_generation: AtomicUsize,
     /// The open Photo Merge dialog's session (`merge::start_merge`), replaced by the next.

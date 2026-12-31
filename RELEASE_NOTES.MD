@@ -5,6 +5,22 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.58.0-dev-sidecar-cleanup — 2026-12-31
+
+### Library
+
+- Library → Clean Up Sidecars… finds sidecar files no photo uses, in the
+  open folder with its subfolders or in the whole Library, and lists them
+  before anything happens. The files you tick go to the Trash, or to a
+  folder you choose with their subfolders kept; nothing is deleted for
+  good.
+- Only XMP files that a photo certainly doesn't read are ticked from the
+  start. Sidecars whose photo is gone, backup copies of damaged sidecars
+  and RapidRAW's files are listed separately and left unticked, because
+  they may still hold edits.
+- XMP files of darktable and digiKam and Lightroom presets are never
+  listed.
+
 ## 2.57.4-fix-rename-pairs — 2026-12-31
 
 ### Library

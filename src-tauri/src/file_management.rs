@@ -3868,7 +3868,7 @@ const CACHEDIR_TAG_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806b
 
 /// Folders the Library never shows or lists: hidden ones, and caches marked with a
 /// `CACHEDIR.TAG` file, such as build output folders.
-fn is_skipped_dir(path: &Path) -> bool {
+pub(crate) fn is_skipped_dir(path: &Path) -> bool {
     if path
         .file_name()
         .is_some_and(|name| name.to_string_lossy().starts_with('.'))

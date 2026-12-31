@@ -164,6 +164,19 @@ fn xmp_like(like: &Path, name: &str) -> PathBuf {
     parent(like).join(format!("{name}.{extension}"))
 }
 
+/// What the name of an XMP set aside by a rename (`RenamePlan::replaced`) holds before its time.
+const UNUSED_XMP_MARK: &str = ".unused-";
+const UNUSED_XMP_TIME: &str = "%Y%m%d-%H%M%S";
+
+/// Whether `name` is that of an XMP a rename set aside and could not put in the Trash.
+pub(crate) fn is_unused_xmp_name(name: &str) -> bool {
+    name.rsplit_once('.')
+        .and_then(|(base, _)| base.rsplit_once(UNUSED_XMP_MARK))
+        .is_some_and(|(_, time)| {
+            chrono::NaiveDateTime::parse_from_str(time, UNUSED_XMP_TIME).is_ok()
+        })
+}
+
 /// The unique physical files behind `paths` (virtual copies share theirs), in
 /// order.
 fn physical_paths(paths: &[String]) -> Vec<PathBuf> {
@@ -329,10 +342,13 @@ fn plan_rename(paths: &[String], template: &str, texts: &[String]) -> Result<Ren
     // Replaced XMPs move aside with the rest, so a failure puts them back too;
     // where there is no Trash they stay under that name.
     moves.retain(|op| !replaced_xmps.iter().any(|(xmp, _)| *xmp == op.from));
-    let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let timestamp = chrono::Local::now().format(UNUSED_XMP_TIME);
     let mut replaced = Vec::with_capacity(replaced_xmps.len());
     for (xmp, photo) in replaced_xmps {
-        let aside = xmp_like(&xmp, &format!("{}.unused-{timestamp}", file_stem(&xmp)));
+        let aside = xmp_like(
+            &xmp,
+            &format!("{}{UNUSED_XMP_MARK}{timestamp}", file_stem(&xmp)),
+        );
         replaced.push(aside.clone());
         moves.push(FileOperation {
             from: xmp,

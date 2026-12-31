@@ -50,6 +50,10 @@ export function useAndroidBackHandler() {
         ui.setUI({ isFindDuplicatesModalOpen: false });
         return;
       }
+      if (ui.isSidecarCleanupModalOpen) {
+        ui.setUI({ isSidecarCleanupModalOpen: false });
+        return;
+      }
       if (ui.isCreateAlbumModalOpen) {
         ui.setUI({ isCreateAlbumModalOpen: false });
         return;

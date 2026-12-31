@@ -2227,6 +2227,56 @@
       "noResultsAiHint": " For a more comprehensive search, enable automatic tagging in Settings.",
       "noResultsDesc": "Could not find an image based on filename or keywords."
     },
+    "sidecarCleanup": {
+      "cancelScan": "Cancel Scan",
+      "chooseFolder": "Choose a Folder for the Sidecar Files",
+      "chosen_one": "{{count}} file ticked ({{size}})",
+      "chosen_other": "{{count}} files ticked ({{size}})",
+      "close": "Close",
+      "description": "Finds sidecar files no photo uses. Nothing is deleted for good: the files you tick go to the Trash or to a folder you choose. Files of darktable and digiKam and Lightroom presets are left alone.",
+      "kind": {
+        "keptCopy": {
+          "description": "ThisIsRAW kept these because it could not read the sidecar whole; they may hold older edits.",
+          "title_one": "Backup copy of a damaged sidecar ({{count}})",
+          "title_other": "Backup copies of damaged sidecars ({{count}})"
+        },
+        "photoGone": {
+          "description": "No photo with this name is in the folder. If you moved or renamed it elsewhere, this may be the only copy of its edits.",
+          "title_one": "Photo is gone ({{count}})",
+          "title_other": "Photos are gone ({{count}})"
+        },
+        "rapidRaw": {
+          "description": "The photo has its own ThisIsRAW sidecar. RapidRAW still uses these files if you open the photo there.",
+          "title_one": "RapidRAW sidecar ({{count}})",
+          "title_other": "RapidRAW sidecars ({{count}})"
+        },
+        "redundant": {
+          "description": "The photo is there and reads another XMP file. Safe to remove.",
+          "title_one": "Redundant ({{count}})",
+          "title_other": "Redundant ({{count}})"
+        }
+      },
+      "libraryHint": "Every folder of the Library, with its subfolders.",
+      "moveFailed": "The sidecar files could not be moved: {{error}}",
+      "moveToFolder": "Move to Folder…",
+      "moveToTrash": "Move to Trash",
+      "moved_one": "{{count}} sidecar file moved.",
+      "moved_other": "{{count}} sidecar files moved.",
+      "nothing": "No unused sidecar files found.",
+      "scan": "Scan",
+      "scanFailed": "The scan failed: {{error}}",
+      "scanning_one": "Scanning… {{count}} folder done",
+      "scanning_other": "Scanning… {{count}} folders done",
+      "scope": {
+        "folder": "Open Folder",
+        "library": "Library"
+      },
+      "stayed_one": "{{count}} file stayed where it was: it is in use by now, or could not be moved.",
+      "stayed_other": "{{count}} files stayed where they were: they are in use by now, or could not be moved.",
+      "title": "Clean Up Sidecars",
+      "unreadable_one": "{{count}} folder could not be read and was skipped.",
+      "unreadable_other": "{{count}} folders could not be read and were skipped."
+    },
     "sort": {
       "aperture": "Aperture",
       "dateModified": "Date Modified",
@@ -2897,6 +2947,7 @@
       "closeWindow": "Close Window",
       "collage": "Frame / Collage…",
       "colorLabelSet": "Color Label Set",
+      "cleanUpSidecars": "Clean Up Sidecars…",
       "convertNegative": "Convert Negative…",
       "copyFiles": "Copy Files",
       "copyImagePath": "Copy Image Path",
