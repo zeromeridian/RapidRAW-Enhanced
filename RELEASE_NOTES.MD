@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.63.1-dev-grid-cells — 2027-01-01
+
+### Library
+
+- View Options → Show EXIF (Off, On Hover, Always; before: Show Metadata)
+  hides or shows only the EXIF lines in the grid. The file type now stays
+  visible too, like the file name, rating, photo number and stack marks. The
+  T key and Library → Show EXIF on Thumbnails switch it as before.
+
 ## 2.63.0-dev-grid-cells — 2027-01-01
 
 ### Library and filmstrip

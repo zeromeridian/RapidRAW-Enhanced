@@ -289,8 +289,9 @@ details are in `RELEASE_NOTES.MD`.
   behind the selected ones; hover outlines it. A colour label colours the
   whole cell; on an active or selected photo it frames the photo instead.
   A rating shows as stars under the photo (display only). In the grid the
-  file name, file type and EXIF stand above the photo; with EXIF on hover
-  its lines keep their place. The filmstrip also dims every photo but the
+  file name, file type and EXIF stand above the photo; Show EXIF (View
+  Options, the Library menu or T: off, on hover, always) hides only the
+  EXIF lines, and on hover they keep their place. The filmstrip also dims every photo but the
   active one and draws the active one a little smaller.
 - Compact neutral file-type badges in Library grid and list metadata, using a
   shared `RAW` label for camera formats, `DNG` for DNG files (as the filters

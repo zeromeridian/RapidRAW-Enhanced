@@ -264,7 +264,7 @@ const ThumbnailComponent = ({
           <span className="min-w-0 truncate">{baseName}</span>
           <span className="flex shrink-0 items-center gap-1 text-[10px] font-semibold">
             {isVirtualCopy && <span data-tooltip={t('library.items.tooltipVirtualCopy')}>VC</span>}
-            {showsExif && <span>{fileTypeLabel}</span>}
+            <span>{fileTypeLabel}</span>
           </span>
         </div>
         {showsExif && (
