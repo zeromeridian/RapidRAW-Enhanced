@@ -3,6 +3,7 @@ import { Adjustments, CopyPasteSettings } from '../../utils/adjustments';
 import { ToneCurvePreset } from '../../utils/toneCurvePresets';
 import { KeywordSet } from '../../utils/keywords';
 import type { ColorLabelSet } from '../../utils/colorLabels';
+import type { InpaintMode } from '../../utils/inpaintMode';
 import type { MetadataField, MetadataPicks } from '../../utils/metadataFilter';
 import type { LibraryRuleSet } from '../../utils/libraryRules';
 import { ToolType } from '../panel/right/Masks';
@@ -205,6 +206,7 @@ export enum Invokes {
   ImportFiles = 'import_files',
   InvokeGenerativeReplace = 'invoke_generative_replace',
   InvokeGenerativeReplaseWithMaskDef = 'invoke_generative_replace_with_mask_def',
+  CancelGenerativeReplace = 'cancel_generative_replace',
   ListImagesInDir = 'list_images_in_dir',
   ListImagesRecursive = 'list_images_recursive',
   LoadCatalogFolder = 'load_catalog_folder',
@@ -499,6 +501,8 @@ export interface AppSettings {
   backupIncludeCatalog?: boolean;
   aiConnectorAddress?: string;
   aiGpuAcceleration?: boolean;
+  /** How AI edits fill their area, as chosen last; absent until a choice. */
+  aiInpaintMode?: InpaintMode;
   aiProvider?: string;
   decorations?: any;
   editorPreviewResolution?: number;

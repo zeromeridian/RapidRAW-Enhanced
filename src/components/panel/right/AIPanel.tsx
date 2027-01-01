@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import { invoke } from '@tauri-apps/api/core';
 import type { TFunction } from 'i18next';
 import {
   DndContext,
@@ -22,6 +23,7 @@ import {
   Eye,
   EyeOff,
   FileEdit,
+  ImageMinus,
   Loader2,
   Minus,
   Plus,
@@ -32,9 +34,11 @@ import {
   Send,
   FolderOpen,
   SquaresIntersect,
+  type LucideIcon,
 } from 'lucide-react';
 
 import CollapsibleSection from '../../ui/CollapsibleSection';
+import SegmentedSwitch from '../../ui/SegmentedSwitch';
 import Switch from '../../ui/Switch';
 import Slider from '../../ui/Slider';
 import Input from '../../ui/Input';
@@ -54,7 +58,14 @@ import {
   getSubMaskName,
 } from './Masks';
 import { Adjustments, AiPatch, withAdditiveBases } from '../../../utils/adjustments';
-import { BrushKind, BrushSettings, OPTION_SEPARATOR } from '../../ui/AppProperties';
+import { BrushKind, BrushSettings, Invokes, OPTION_SEPARATOR } from '../../ui/AppProperties';
+import {
+  canRemoveObjects,
+  getInpaintMode,
+  type InpaintMode,
+  saveInpaintMode,
+  supportsObjectRemoval,
+} from '../../../utils/inpaintMode';
 import { createSubMask } from '../../../utils/maskUtils';
 import { selectBrushTool, updateBrushSettings } from '../../../utils/brushSettings';
 import Text from '../../ui/Text';
@@ -102,6 +113,27 @@ const PLACEHOLDER_PATCH: AiPatch = {
   visible: true,
   patchData: null,
 };
+
+const INPAINT_MODES: InpaintMode[] = ['fast', 'object', 'generative'];
+
+/** Each mode's button, its description, and what it still needs where it cannot run. */
+const INPAINT_MODE_TEXTS = {
+  fast: {
+    button: 'editor.ai.settings.inpaintSelectionButton',
+    description: 'editor.ai.settings.fastInpaintDesc',
+    setup: 'editor.ai.settings.fastInpaintDesc',
+  },
+  object: {
+    button: 'editor.ai.settings.removeObjectButton',
+    description: 'editor.ai.settings.objectDesc',
+    setup: 'editor.ai.settings.objectSetup',
+  },
+  generative: {
+    button: 'editor.ai.settings.generateWithAiButton',
+    description: 'editor.ai.settings.generativeDesc',
+    setup: 'editor.ai.settings.generativeSetup',
+  },
+} as const;
 
 const SUB_MASK_CONFIG: any = {
   // Hard-edged at first, so the overlay shows exactly the area that gets filled (upstream `c50872f3`).
@@ -530,6 +562,12 @@ export default function AIPanel() {
     if (type === Mask.AiForeground) handleGenerateAiForegroundMask(subMask.id);
   };
 
+  /** A new edit to paint, with AI Object Removal chosen. */
+  const handleAddObjectRemoval = () => {
+    saveInpaintMode('object');
+    handleAddAiPatchContainer(Mask.Brush);
+  };
+
   const handleAddSubMask = (
     containerId: string,
     type: Mask,
@@ -584,6 +622,16 @@ export default function AIPanel() {
         },
       }));
 
+  /** Everything that starts a new edit. */
+  const buildNewEditMenu = () => [
+    ...buildToolMenu(null, AI_MANUAL_CLEANUP_TYPES),
+    { type: OPTION_SEPARATOR },
+    ...buildToolMenu(null, AI_GENERATIVE_CREATION_TYPES),
+    ...(supportsObjectRemoval()
+      ? [{ label: t('editor.ai.settings.removeObjectButton'), icon: ImageMinus, onClick: handleAddObjectRemoval }]
+      : []),
+  ];
+
   /** A strip or tile click adds to the selected edit (right-click: a new edit), else makes a new one. */
   const handleToolClick = (type: Mask, forceNewEdit: boolean = false) => {
     if (!forceNewEdit && activeContainer && !isStandalonePatch(activeContainer) && !isStandaloneType(type)) {
@@ -609,11 +657,7 @@ export default function AIPanel() {
     let options: any[];
 
     if (!targetContainerId) {
-      options = [
-        ...buildToolMenu(null, AI_MANUAL_CLEANUP_TYPES),
-        { type: OPTION_SEPARATOR },
-        ...buildToolMenu(null, AI_GENERATIVE_CREATION_TYPES),
-      ];
+      options = buildNewEditMenu();
     } else {
       options = buildToolMenu(targetContainerId, AI_SUB_MASK_COMPONENT_TYPES);
 
@@ -810,20 +854,6 @@ export default function AIPanel() {
       return;
     }
 
-    const manualSubMenu = AI_MANUAL_CLEANUP_TYPES.filter((maskType) => !maskType.disabled).map((maskType) => ({
-      label: formatMaskTypeName(maskType.type),
-      icon: maskType.icon,
-      onClick: () => handleAddAiPatchContainer(maskType.type),
-    }));
-
-    const genSubMenu = AI_GENERATIVE_CREATION_TYPES.filter((maskType) => !maskType.disabled).map((maskType) => ({
-      label: formatMaskTypeName(maskType.type),
-      icon: maskType.icon,
-      onClick: () => handleAddAiPatchContainer(maskType.type),
-    }));
-
-    const newEditSubMenu = [...manualSubMenu, { type: OPTION_SEPARATOR }, ...genSubMenu];
-
     showContextMenu(e.clientX, e.clientY, [
       {
         label: t('editor.ai.actions.pasteEdit'),
@@ -834,7 +864,7 @@ export default function AIPanel() {
       {
         label: t('editor.ai.addNewEdit'),
         icon: Plus,
-        submenu: newEditSubMenu,
+        submenu: buildNewEditMenu(),
       },
     ]);
   };
@@ -1066,6 +1096,15 @@ export default function AIPanel() {
                           onClick={() => handleAddAiPatchContainer(maskType.type)}
                         />
                       ))}
+                      {supportsObjectRemoval() && (
+                        <GridTile
+                          icon={ImageMinus}
+                          isDisabled={isGeneratingAi}
+                          label={t('editor.ai.settings.removeObjectButton')}
+                          onClick={handleAddObjectRemoval}
+                          tooltip={t('editor.ai.removeObjectTooltip')}
+                        />
+                      )}
                     </div>
                   </>
                 )}
@@ -1255,29 +1294,44 @@ function DraggableGridItem({ maskType, isGenerating, onClick }: any) {
     disabled: isGenerating,
   });
   return (
+    <div ref={setNodeRef} {...listeners} {...attributes} className={isDragging ? 'opacity-50' : ''}>
+      <GridTile
+        icon={maskType.icon}
+        isDisabled={maskType.disabled || isGenerating}
+        label={formatMaskTypeName(maskType.type)}
+        onClick={onClick}
+        tooltip={
+          maskType.disabled
+            ? t('editor.ai.comingSoon')
+            : t('editor.ai.createNewTooltip', { name: formatMaskTypeName(maskType.type) })
+        }
+      />
+    </div>
+  );
+}
+
+interface GridTileProps {
+  icon: LucideIcon;
+  isDisabled: boolean;
+  label: string;
+  onClick(): void;
+  tooltip: string;
+}
+
+/** A tile that starts a new edit. */
+function GridTile({ icon: Icon, isDisabled, label, onClick, tooltip }: GridTileProps) {
+  return (
     <motion.div
-      ref={setNodeRef}
-      {...listeners}
-      {...attributes}
-      onClick={onClick}
+      onClick={isDisabled ? undefined : onClick}
       className={`bg-surface text-text-primary rounded-lg p-2 compact:py-1.5 flex flex-col items-center justify-center gap-2 compact:gap-1 aspect-square compact:aspect-auto transition-colors
-            ${
-              maskType.disabled || isGenerating
-                ? 'opacity-50 cursor-not-allowed'
-                : 'hover:bg-card-active active:bg-accent/20'
-            }
-            ${isDragging ? 'opacity-50' : ''}`}
-      data-tooltip={
-        maskType.disabled
-          ? t('editor.ai.comingSoon')
-          : t('editor.ai.createNewTooltip', { name: formatMaskTypeName(maskType.type) })
-      }
+            ${isDisabled ? 'opacity-50 cursor-not-allowed' : 'hover:bg-card-active active:bg-accent/20'}`}
+      data-tooltip={tooltip}
       whileTap={{ scale: 0.98 }}
       transition={{ type: 'spring', stiffness: 400, damping: 17 }}
     >
-      <maskType.icon size={24} className="compact:size-5" />{' '}
+      <Icon size={24} className="compact:size-5" />
       <Text as="span" variant={TextVariants.small} color={TextColors.primary}>
-        {formatMaskTypeName(maskType.type)}
+        {label}
       </Text>
     </motion.div>
   );
@@ -1633,8 +1687,8 @@ function SettingsPanel({
   const isComponentMode = !!activeSubMask;
   const displayContainer = container || PLACEHOLDER_PATCH;
   const [prompt, setPrompt] = useState(displayContainer.prompt || '');
-  const [useFastInpaint, setUseFastInpaint] = useState(!isGenerativeAvailable);
-  const prevContainerId = useRef<string | null>(null);
+  const appSettings = useSettingsStore((s) => s.appSettings);
+  const [chosenMode, setChosenMode] = useState<{ patchId: string; mode: InpaintMode } | null>(null);
 
   useEffect(() => {
     if (container) setPrompt(container.prompt || '');
@@ -1647,18 +1701,22 @@ function SettingsPanel({
   const isStandalone =
     displayContainer?.subMasks?.length === 1 && [Mask.Clone, Mask.Heal].includes(displayContainer.subMasks[0].type);
 
-  useEffect(() => {
-    if (container) {
-      if (!isGenerativeAvailable) {
-        setUseFastInpaint(true);
-      } else if (container.id !== prevContainerId.current) {
-        setUseFastInpaint(isQuickErasePatch);
-        prevContainerId.current = container.id;
-      }
-    } else {
-      prevContainerId.current = null;
-    }
-  }, [isGenerativeAvailable, container, isQuickErasePatch]);
+  // A choice counts for its edit even where it cannot run, so the text below it can say what it needs.
+  const mode =
+    chosenMode && chosenMode.patchId === container?.id
+      ? chosenMode.mode
+      : getInpaintMode(appSettings, isGenerativeAvailable && !isQuickErasePatch);
+  const isModeUsable = { fast: true, object: canRemoveObjects(appSettings), generative: isGenerativeAvailable }[mode];
+  const isBusy = isGeneratingAi || displayContainer.isLoading;
+  const modeOptions = INPAINT_MODES.filter((option) => option !== 'object' || supportsObjectRemoval()).map(
+    (option) => ({ value: option, label: t(`editor.ai.settings.modes.${option}`), disabled: isBusy }),
+  );
+
+  const handleModeChange = (newMode: InpaintMode) => {
+    if (!container) return;
+    setChosenMode({ patchId: container.id, mode: newMode });
+    saveInpaintMode(newMode);
+  };
 
   const subMaskConfig = activeSubMask ? SUB_MASK_CONFIG[activeSubMask.type] || {} : {};
   const isAiMask =
@@ -1668,9 +1726,9 @@ function SettingsPanel({
       activeSubMask.type === Mask.AiSky);
 
   const handleGenerateClick = () => {
-    if (!container) return;
+    if (!container || !isModeUsable) return;
     updateContainer(container.id, { prompt });
-    onGenerativeReplace(container.id, prompt, useFastInpaint);
+    onGenerativeReplace(container.id, prompt, mode);
   };
 
   const handleToggleSection = (section: string) =>
@@ -1706,29 +1764,14 @@ function SettingsPanel({
               </Text>
             )}
 
-            <Text variant={TextVariants.small}>
-              {isQuickErasePatch
-                ? t('editor.ai.settings.quickEraseDesc')
-                : useFastInpaint
-                  ? t('editor.ai.settings.fastInpaintDesc')
-                  : t('editor.ai.settings.generativeDesc')}
-            </Text>
-
             <div>
-              <Switch
-                checked={useFastInpaint}
-                disabled={!isGenerativeAvailable}
-                label={t('editor.ai.settings.useBasicInpaint')}
-                onChange={setUseFastInpaint}
-                tooltip={
-                  !isGenerativeAvailable
-                    ? t('editor.ai.settings.basicInpaintTooltipDisabled')
-                    : t('editor.ai.settings.basicInpaintTooltipEnabled')
-                }
-              />
+              <SegmentedSwitch<InpaintMode> onChange={handleModeChange} options={modeOptions} value={mode} />
+              <Text variant={TextVariants.small} className="mt-2">
+                {t(INPAINT_MODE_TEXTS[mode][isModeUsable ? 'description' : 'setup'])}
+              </Text>
 
               <AnimatePresence>
-                {!useFastInpaint && (
+                {mode === 'generative' && isModeUsable && (
                   <motion.div
                     animate={{ opacity: 1, height: 'auto', marginTop: '0.75rem' }}
                     className="overflow-hidden"
@@ -1739,7 +1782,7 @@ function SettingsPanel({
                     <div className="flex items-center gap-2">
                       <Input
                         className="grow"
-                        disabled={isGeneratingAi || displayContainer.isLoading}
+                        disabled={isBusy}
                         onChange={(e: any) => {
                           setPrompt(e.target.value);
                         }}
@@ -1757,24 +1800,26 @@ function SettingsPanel({
               </AnimatePresence>
             </div>
 
-            <Button
-              className="w-full"
-              disabled={isGeneratingAi || displayContainer.isLoading || displayContainer.subMasks.length === 0}
-              onClick={handleGenerateClick}
-            >
-              {isGeneratingAi || displayContainer.isLoading ? (
-                <Loader2 size={16} className="animate-spin" />
-              ) : (
-                <Send size={16} />
+            <div className="flex gap-2">
+              <Button
+                className="grow"
+                disabled={isBusy || !isModeUsable || displayContainer.subMasks.length === 0}
+                onClick={handleGenerateClick}
+              >
+                {isBusy ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+                <span className="ml-2">
+                  {t(isBusy ? 'editor.ai.settings.generating' : INPAINT_MODE_TEXTS[mode].button)}
+                </span>
+              </Button>
+              {isGeneratingAi && (
+                <Button
+                  className="bg-surface text-text-primary"
+                  onClick={() => void invoke(Invokes.CancelGenerativeReplace)}
+                >
+                  {t('editor.ai.settings.cancelButton')}
+                </Button>
               )}
-              <span className="ml-2">
-                {isGeneratingAi || displayContainer.isLoading
-                  ? t('editor.ai.settings.generating')
-                  : useFastInpaint
-                    ? t('editor.ai.settings.inpaintSelectionButton')
-                    : t('editor.ai.settings.generateWithAiButton')}
-              </span>
-            </Button>
+            </div>
           </div>
         </CollapsibleSection>
       )}

@@ -881,6 +881,9 @@ pub struct AppSettings {
     pub thumbnail_size: Option<String>,
     pub thumbnail_aspect_ratio: Option<String>,
     pub ai_provider: Option<String>,
+    /// The way of filling AI edits chosen last (the interface's `InpaintMode`).
+    #[serde(default)]
+    pub ai_inpaint_mode: Option<String>,
     #[serde(default = "default_true")]
     pub ai_gpu_acceleration: bool,
     #[serde(default = "default_adjustment_visibility")]
@@ -1272,6 +1275,7 @@ impl Default for AppSettings {
             thumbnail_size: Some("medium".to_string()),
             thumbnail_aspect_ratio: Some("cover".to_string()),
             ai_provider: Some("cpu".to_string()),
+            ai_inpaint_mode: None,
             ai_gpu_acceleration: true,
             adjustment_visibility: default_adjustment_visibility(),
             adjustment_layout: AdjustmentLayout::default(),

@@ -82,25 +82,46 @@ fn move_file(source: &Path, target: &Path) -> io::Result<()> {
     fs::remove_file(source)
 }
 
-/// Moves the files named in `filenames` (or every file when `None`) from `source` to `target`.
-/// A file that cannot be moved is left behind and simply downloaded again where needed.
-fn move_model_files(source: &Path, target: &Path, filenames: Option<&[&str]>) {
+/// Moves the file `name`, which may lie in a subfolder, from `source` to `target`. A file that
+/// cannot be moved is left behind and simply downloaded again where needed.
+fn move_model_file(source: &Path, target: &Path, name: &Path) {
+    let (from, to) = (source.join(name), target.join(name));
+    let moved = match to.parent() {
+        Some(parent) => fs::create_dir_all(parent).and_then(|_| move_file(&from, &to)),
+        None => move_file(&from, &to),
+    };
+    if let Err(error) = moved {
+        log::warn!(
+            "Could not move AI model {} to {}: {}",
+            from.display(),
+            target.display(),
+            error
+        );
+    }
+}
+
+/// Moves the model files in `filenames` that `source` has to `target`.
+fn move_known_models(source: &Path, target: &Path, filenames: &[&str]) {
+    for name in filenames.iter().map(Path::new) {
+        if !source.join(name).is_file() {
+            continue;
+        }
+        move_model_file(source, target, name);
+        if let Some(subfolder) = name.parent().filter(|parent| *parent != Path::new("")) {
+            // Fails while the folder still holds a file.
+            let _ = fs::remove_dir(source.join(subfolder));
+        }
+    }
+}
+
+/// Moves every file directly in `source` to `target`.
+fn move_all_files(source: &Path, target: &Path) {
     let Ok(entries) = fs::read_dir(source) else {
         return;
     };
     for entry in entries.flatten() {
-        let name = entry.file_name();
-        let wanted = filenames.is_none_or(|names| names.iter().any(|known| name == *known));
-        if !wanted || !entry.file_type().is_ok_and(|file_type| file_type.is_file()) {
-            continue;
-        }
-        if let Err(error) = move_file(&entry.path(), &target.join(&name)) {
-            log::warn!(
-                "Could not move AI model {} to {}: {}",
-                entry.path().display(),
-                target.display(),
-                error
-            );
+        if entry.file_type().is_ok_and(|file_type| file_type.is_file()) {
+            move_model_file(source, target, Path::new(&entry.file_name()));
         }
     }
 }
@@ -133,7 +154,7 @@ pub fn migrate_legacy_models_dir(app_handle: &AppHandle) {
                 return;
             }
         };
-        move_model_files(&legacy, &target, None);
+        move_all_files(&legacy, &target);
         if let Err(error) = fs::remove_dir_all(&legacy) {
             log::warn!("Could not remove {}: {}", legacy.display(), error);
         }
@@ -173,6 +194,9 @@ pub async fn move_models_folder(
     state: State<'_, AppState>,
 ) -> Result<ModelsLocation, String> {
     let _models_lock = state.ai_init_lock.lock().await;
+    if state.inpaint_task_token.lock().unwrap().is_some() {
+        return Err("An AI edit is running. Try again when it has finished.".to_string());
+    }
     let default = default_models_dir(&app_handle)?;
     let chosen = match directory
         .as_deref()
@@ -202,11 +226,7 @@ pub async fn move_models_folder(
     if source != target && source.is_dir() {
         let (source, target) = (source.clone(), target.clone());
         tauri::async_runtime::spawn_blocking(move || {
-            move_model_files(
-                &source,
-                &target,
-                Some(crate::ai_processing::MODEL_FILENAMES),
-            )
+            move_known_models(&source, &target, crate::ai_processing::MODEL_FILENAMES)
         })
         .await
         .map_err(|error| error.to_string())?;
@@ -220,7 +240,7 @@ pub async fn move_models_folder(
 
 #[cfg(test)]
 mod tests {
-    use super::move_model_files;
+    use super::{move_all_files, move_known_models};
     use std::fs;
     use std::path::PathBuf;
 
@@ -242,12 +262,32 @@ mod tests {
         fs::write(source.join("lama_fp16.onnx"), b"model").unwrap();
         fs::write(source.join("notes.txt"), b"mine").unwrap();
 
-        move_model_files(&source, &target, Some(&["lama_fp16.onnx"]));
+        move_known_models(&source, &target, &["lama_fp16.onnx", "missing.onnx"]);
 
         assert_eq!(fs::read(target.join("lama_fp16.onnx")).unwrap(), b"model");
         assert!(!source.join("lama_fp16.onnx").exists());
         assert!(source.join("notes.txt").exists());
         assert!(!target.join("notes.txt").exists());
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    /// Models in a subfolder keep it, and it goes once it is empty.
+    #[test]
+    fn models_in_a_subfolder_move_with_it() {
+        let directory = scratch_dir("subfolder");
+        let (source, target) = (directory.join("source"), directory.join("target"));
+        let names = ["osor/a.onnx", "osor/a.onnx.data"];
+        fs::create_dir(source.join("osor")).unwrap();
+        for name in names {
+            fs::write(source.join(name), b"model").unwrap();
+        }
+
+        move_known_models(&source, &target, &names);
+
+        for name in names {
+            assert_eq!(fs::read(target.join(name)).unwrap(), b"model");
+        }
+        assert!(!source.join("osor").exists());
         let _ = fs::remove_dir_all(directory);
     }
 
@@ -259,7 +299,7 @@ mod tests {
         fs::write(source.join("a.onnx"), b"old").unwrap();
         fs::write(target.join("a.onnx"), b"new").unwrap();
 
-        move_model_files(&source, &target, None);
+        move_all_files(&source, &target);
 
         assert_eq!(fs::read(target.join("a.onnx")).unwrap(), b"new");
         assert!(!source.join("a.onnx").exists());

@@ -574,8 +574,6 @@
       "resetInpaintingTooltip": "Restablecer Inpainting",
       "settings": {
         "aiModelDownloading": "Descargando modelo de IA: ",
-        "basicInpaintTooltipDisabled": "Backend generativo no disponible o no configurado. Se requiere Inpainting básico.",
-        "basicInpaintTooltipEnabled": "El Inpainting básico es más rápido pero no generativo. Desmarca para usar IA Generativa con un prompt de texto.",
         "componentPropertiesTitle": "Propiedades de {{name}}",
         "downloading": "Descargando: ",
         "fastInpaintDesc": "Rellenar la selección basándose en los píxeles circundantes.",
@@ -587,9 +585,7 @@
         "invertComponent": "Invertir componente",
         "invertSelection": "Invertir selección",
         "placeholder": "ej., un campo de flores",
-        "quickEraseDesc": "Rellenar la selección para eliminar el objeto.",
-        "selectionPropertiesTitle": "Propiedades de la selección",
-        "useBasicInpaint": "Usar Inpainting básico"
+        "selectionPropertiesTitle": "Propiedades de la selección"
       }
     },
     "autoSync": {

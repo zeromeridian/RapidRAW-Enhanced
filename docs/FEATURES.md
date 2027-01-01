@@ -1312,6 +1312,20 @@ details are in `RELEASE_NOTES.MD`.
   component shows its own area on the photo (even with the overlay off). Each component's
   bitmap is cached on its own, so editing, moving or toggling one
   component does not redraw the others.
+- **AI edits** fill a painted or detected area in one of three ways, chosen
+  per edit and remembered. **Fast** fills on this computer in seconds and
+  takes the photo's own texture in large areas. **Object** (AI Object
+  Removal) removes a thing with its surroundings rebuilt by a larger model
+  (2.7 GB, downloaded at first use, with progress); running it again on the
+  same edit gives another version. **Generative** makes new content from a
+  prompt through a connected AI server. A running edit or its download can be
+  cancelled. The model leaves memory two minutes after the last use. Quick
+  Eraser uses Fast or Object, whichever was chosen last. A **Remove Object**
+  tile, also in the Add New Edit menu, starts a Brush edit with Object
+  chosen. Object is on Apple
+  Silicon Macs and Linux and needs GPU Acceleration; where the graphics
+  card can't run it, it uses the processor, which is much slower. It is not
+  shown on Windows and Intel Macs.
 - Clear green enabled styling and dimmed neutral styling for shared toggle
   switches throughout the application.
 - **Relight** in Light & Atmosphere adds point, spot, and directional lights to a photo

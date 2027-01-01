@@ -597,8 +597,6 @@
       "resetInpaintingTooltip": "Сбросить восстановление",
       "settings": {
         "aiModelDownloading": "Загрузка ИИ-модели: ",
-        "basicInpaintTooltipDisabled": "Генеративная платформа недоступна или не настроена. Требуется простое восстановление.",
-        "basicInpaintTooltipEnabled": "Простое восстановление работает быстрее, но оно не генеративное. Снимите флажок для использования текстовых промптов ИИ.",
         "componentPropertiesTitle": "Свойства {{name}}",
         "downloading": "Загрузка: ",
         "fastInpaintDesc": "Заполнить выделение на основе окружающих пикселей.",
@@ -610,9 +608,7 @@
         "invertComponent": "Инвертировать компонент",
         "invertSelection": "Инвертировать выделение",
         "placeholder": "например, поле цветов",
-        "quickEraseDesc": "Заполнить выделение, чтобы удалить объект.",
-        "selectionPropertiesTitle": "Свойства выделения",
-        "useBasicInpaint": "Использовать простое восстановление"
+        "selectionPropertiesTitle": "Свойства выделения"
       }
     },
     "autoSync": {

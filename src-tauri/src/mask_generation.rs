@@ -310,7 +310,7 @@ fn apply_edge(mask: &mut GrayImage, edge: f32) {
 
 /// A Gaussian blur of `sigma` approximated by three box blurs (Kovesi's widths), edges
 /// clamped, rounded: its cost does not grow with `sigma`.
-fn box_blur_mask(mask: &GrayImage, sigma: f32) -> GrayImage {
+pub(crate) fn box_blur_mask(mask: &GrayImage, sigma: f32) -> GrayImage {
     let (width, height) = mask.dimensions();
     let (w, h) = (width as usize, height as usize);
     if w == 0 || h == 0 {

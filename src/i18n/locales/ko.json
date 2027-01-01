@@ -549,8 +549,6 @@
       "resetInpaintingTooltip": "인페인팅 초기화",
       "settings": {
         "aiModelDownloading": "AI 모델 다운로드 중: ",
-        "basicInpaintTooltipDisabled": "생성형 백엔드를 사용할 수 없거나 구성되지 않았습니다. 기본 인페인팅이 필요합니다.",
-        "basicInpaintTooltipEnabled": "기본 인페인팅은 더 빠르지만 생성형은 아닙니다. 텍스트 프롬프트로 생성형 AI를 사용하려면 선택을 해제하세요.",
         "componentPropertiesTitle": "{{name}} 속성",
         "downloading": "다운로드 중: ",
         "fastInpaintDesc": "주변 픽셀을 기반으로 선택 영역을 채웁니다.",
@@ -562,9 +560,7 @@
         "invertComponent": "구성 요소 반전",
         "invertSelection": "선택 영역 반전",
         "placeholder": "예: 꽃밭",
-        "quickEraseDesc": "선택 영역을 채워 객체를 제거합니다.",
-        "selectionPropertiesTitle": "선택 영역 속성",
-        "useBasicInpaint": "기본 인페인팅 사용"
+        "selectionPropertiesTitle": "선택 영역 속성"
       }
     },
     "autoSync": {

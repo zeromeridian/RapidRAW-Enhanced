@@ -101,6 +101,7 @@ mod reference_renders;
 mod relight;
 mod rename;
 mod render_source;
+mod retouch;
 mod settings_backup;
 mod sftp;
 mod sidecar_cleanup;
@@ -2995,6 +2996,7 @@ pub fn run() {
             import_task_token: Arc::new(Mutex::new(None)),
             duplicate_task_token: Arc::new(Mutex::new(None)),
             sidecar_scan_token: Arc::new(Mutex::new(None)),
+            inpaint_task_token: Mutex::new(None),
             import_scan_generation: AtomicUsize::new(0),
             merge_session: Arc::new(Mutex::new(None)),
             merge_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -3134,6 +3136,7 @@ pub fn run() {
             background_activity::cancel_background_task,
             background_activity::restart_background_task,
             inpainting::invoke_generative_replace_with_mask_def,
+            inpainting::cancel_generative_replace,
             inpainting::generate_manual_cleanup_patch,
             denoising::apply_denoising,
             denoising::batch_denoise_images,

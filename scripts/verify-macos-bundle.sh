@@ -48,7 +48,13 @@ esac
 executable_path="$app_path/Contents/MacOS/ThisIsRAW"
 onnx_path="$app_path/Contents/Resources/resources/libonnxruntime.dylib"
 
-for required_path in "$app_path" "$executable_path" "$onnx_path"; do
+required_paths=("$app_path" "$executable_path" "$onnx_path")
+# AI Object Removal runs on the GPU through this library, on Apple Silicon only.
+if [[ -e "$executable_path" ]] && lipo -archs "$executable_path" | grep -q 'arm64'; then
+  required_paths+=("$app_path/Contents/Resources/resources/libonnxruntime_providers_webgpu.dylib")
+fi
+
+for required_path in "${required_paths[@]}"; do
   if [[ ! -e "$required_path" ]]; then
     echo "required bundle path is missing: $required_path" >&2
     exit 1

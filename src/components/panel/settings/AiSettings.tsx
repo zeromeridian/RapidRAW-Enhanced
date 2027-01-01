@@ -245,10 +245,15 @@ export default function AiSettings({ query }: SettingsPageProps) {
               details: featureList('cpu'),
             },
             aiProvider === 'cpu' &&
-              osPlatform === 'macos' && {
+              (osPlatform === 'macos' || osPlatform === 'linux') && {
                 id: 'ai-gpu-acceleration',
                 label: t('settings.processing.ai.cpu.gpuAcceleration'),
-                description: t('settings.processing.ai.cpu.gpuAccelerationDesc'),
+                // Linux runs only AI Object Removal on the graphics card.
+                description: t(
+                  osPlatform === 'linux'
+                    ? 'settings.processing.ai.cpu.gpuAccelerationObjectDesc'
+                    : 'settings.processing.ai.cpu.gpuAccelerationDesc',
+                ),
                 control: (
                   <SettingSwitch
                     checked={appSettings?.aiGpuAcceleration ?? true}

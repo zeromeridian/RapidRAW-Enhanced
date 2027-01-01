@@ -69,6 +69,53 @@ fn download_and_verify(
     }
 }
 
+/// A library of ONNX Runtime that ships with the app.
+struct OnnxLibrary {
+    download: &'static str,
+    name: &'static str,
+    sha256: &'static str,
+}
+
+impl OnnxLibrary {
+    /// Puts the library in `dest_dir`, downloading it unless the right one is there.
+    fn provide(&self, dest_dir: &Path) {
+        let dest_path = dest_dir.join(self.name);
+        if dest_path.exists() {
+            match verify_sha256(&dest_path, self.sha256) {
+                Ok(true) => {
+                    println!(
+                        "cargo:warning={} already exists and is valid. Skipping download.",
+                        self.name
+                    );
+                    return;
+                }
+                Ok(false) => {
+                    println!(
+                        "cargo:warning=File {:?} exists but has incorrect hash. Deleting and re-downloading.",
+                        dest_path
+                    );
+                    fs::remove_file(&dest_path).unwrap();
+                }
+                Err(e) => {
+                    println!(
+                        "cargo:warning=Could not verify file {:?}: {}. Re-downloading.",
+                        dest_path, e
+                    );
+                }
+            }
+        }
+
+        let download_url = format!(
+            "https://huggingface.co/CyberTimon/RapidRAW-Models/resolve/main/onnxruntimes-v1.24.4/{}?download=true",
+            self.download
+        );
+        println!("cargo:warning=Downloading {}", download_url);
+        if let Err(e) = download_and_verify(&download_url, &dest_path, self.sha256) {
+            panic!("Failed to download and verify {}: {}", self.name, e);
+        }
+    }
+}
+
 fn validate_macos_library(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let install_name_output = Command::new("otool").arg("-D").arg(path).output()?;
     if !install_name_output.status.success() {
@@ -111,45 +158,65 @@ fn main() {
     // Apple Silicon and Linux use 1.25.1, the first with the WebGPU plugin AI Object Removal
     // needs. The Windows files are the DirectML builds (1.24.4), which load DirectML.dll only when
     // asked for it, so they run on the CPU without it. 1.23.2 is the last version for Intel Macs.
-    let (download_filename, lib_name, expected_hash) =
-        match (target_os.as_str(), target_arch.as_str()) {
-            ("windows", "x86_64") => (
-                "onnxruntime-directml-windows-x86_64.dll",
-                "onnxruntime.dll",
-                "e7eedec6a6f26dc39dc948276a75ef6d2bee3fff944d874ceed0bbd3b97bff40",
-            ),
-            ("windows", "aarch64") => (
-                "onnxruntime-directml-windows-aarch64.dll",
-                "onnxruntime.dll",
-                "939fa0be435d253eadd9e394ee94ad6b6ac1878c83b64118bb4bda669eb0e28c",
-            ),
-            ("linux", "x86_64") => (
-                "libonnxruntime-1.25.1-linux-x86_64.so",
-                "libonnxruntime.so",
-                "7a7c63fec274e9577477a0158a03a205e3ed9320b032a2df2b2a01b6ae1d3b94",
-            ),
-            ("linux", "aarch64") => (
-                "libonnxruntime-1.25.1-linux-aarch64.so",
-                "libonnxruntime.so",
-                "e34095ad2791f1f05ed17324ede7873b4fdb4c136b3ba3f1dd5093d2e76d4192",
-            ),
-            ("macos", "x86_64") => (
-                "libonnxruntime-macos-x86_64.dylib",
-                "libonnxruntime.dylib",
-                "8c9c78de65ea3786f987c0d980e9c1b13a3a5fbc6b3e2965ba05b450e6e4c054",
-            ),
-            ("macos", "aarch64") => (
-                "libonnxruntime-1.25.1-macos-aarch64.dylib",
-                "libonnxruntime.dylib",
-                "8fb965cb044a02621f3f2980df40ca583e3e15f0bdbac0fa9e89b3300ef8a670",
-            ),
-            ("android", "aarch64") => (
-                "libonnxruntime-android-arm64-v8a.so",
-                "libonnxruntime.so",
-                "7f2f5c400f70a70bc4dce907752c48e2691de5e70d4c08cff45639e0e98f480e",
-            ),
-            _ => panic!("Unsupported target: {}-{}", target_os, target_arch),
-        };
+    let libraries: &[OnnxLibrary] = match (target_os.as_str(), target_arch.as_str()) {
+        ("windows", "x86_64") => &[OnnxLibrary {
+            download: "onnxruntime-directml-windows-x86_64.dll",
+            name: "onnxruntime.dll",
+            sha256: "e7eedec6a6f26dc39dc948276a75ef6d2bee3fff944d874ceed0bbd3b97bff40",
+        }],
+        ("windows", "aarch64") => &[OnnxLibrary {
+            download: "onnxruntime-directml-windows-aarch64.dll",
+            name: "onnxruntime.dll",
+            sha256: "939fa0be435d253eadd9e394ee94ad6b6ac1878c83b64118bb4bda669eb0e28c",
+        }],
+        ("linux", "x86_64") => &[
+            OnnxLibrary {
+                download: "libonnxruntime-1.25.1-linux-x86_64.so",
+                name: "libonnxruntime.so",
+                sha256: "7a7c63fec274e9577477a0158a03a205e3ed9320b032a2df2b2a01b6ae1d3b94",
+            },
+            OnnxLibrary {
+                download: "libonnxruntime-providers-webgpu-linux-x86_64.so",
+                name: "libonnxruntime_providers_webgpu.so",
+                sha256: "5b711b9dcececc2d08ffb33d3847df4c7d24804c2d1ff93aa26d2d11891c9916",
+            },
+        ],
+        ("linux", "aarch64") => &[
+            OnnxLibrary {
+                download: "libonnxruntime-1.25.1-linux-aarch64.so",
+                name: "libonnxruntime.so",
+                sha256: "e34095ad2791f1f05ed17324ede7873b4fdb4c136b3ba3f1dd5093d2e76d4192",
+            },
+            OnnxLibrary {
+                download: "libonnxruntime-providers-webgpu-linux-aarch64.so",
+                name: "libonnxruntime_providers_webgpu.so",
+                sha256: "f883094e682f385177cc1ff536005166d18dea8647daeb3d4ae0d030f0fce659",
+            },
+        ],
+        ("macos", "x86_64") => &[OnnxLibrary {
+            download: "libonnxruntime-macos-x86_64.dylib",
+            name: "libonnxruntime.dylib",
+            sha256: "8c9c78de65ea3786f987c0d980e9c1b13a3a5fbc6b3e2965ba05b450e6e4c054",
+        }],
+        ("macos", "aarch64") => &[
+            OnnxLibrary {
+                download: "libonnxruntime-1.25.1-macos-aarch64.dylib",
+                name: "libonnxruntime.dylib",
+                sha256: "8fb965cb044a02621f3f2980df40ca583e3e15f0bdbac0fa9e89b3300ef8a670",
+            },
+            OnnxLibrary {
+                download: "libonnxruntime-providers-webgpu-macos-aarch64.dylib",
+                name: "libonnxruntime_providers_webgpu.dylib",
+                sha256: "5a52ebaa356ccee1e3ce115793466839571ea906b4b37cbc68aef579f4464792",
+            },
+        ],
+        ("android", "aarch64") => &[OnnxLibrary {
+            download: "libonnxruntime-android-arm64-v8a.so",
+            name: "libonnxruntime.so",
+            sha256: "7f2f5c400f70a70bc4dce907752c48e2691de5e70d4c08cff45639e0e98f480e",
+        }],
+        _ => panic!("Unsupported target: {}-{}", target_os, target_arch),
+    };
 
     let dest_dir = if target_os == "android" {
         manifest_dir.join("libs").join("arm64-v8a")
@@ -158,57 +225,20 @@ fn main() {
     };
 
     fs::create_dir_all(&dest_dir).unwrap();
-    let dest_path = dest_dir.join(lib_name);
-
-    let mut is_valid = false;
-    if dest_path.exists() {
-        match verify_sha256(&dest_path, expected_hash) {
-            Ok(true) => {
-                println!(
-                    "cargo:warning=ONNX Runtime library already exists and is valid. Skipping download."
-                );
-                is_valid = true;
-            }
-            Ok(false) => {
-                println!(
-                    "cargo:warning=File {:?} exists but has incorrect hash. Deleting and re-downloading.",
-                    dest_path
-                );
-                fs::remove_file(&dest_path).unwrap();
-            }
-            Err(e) => {
-                println!(
-                    "cargo:warning=Could not verify file {:?}: {}. Re-downloading.",
-                    dest_path, e
-                );
-            }
+    for library in libraries {
+        library.provide(&dest_dir);
+        if target_os == "macos" {
+            validate_macos_library(&dest_dir.join(library.name))
+                .unwrap_or_else(|e| panic!("Failed to validate {} for macOS: {e}", library.name));
         }
-    }
-
-    if !is_valid {
-        println!(
-            "cargo:warning=Downloading ONNX Runtime library for {}-{}...",
-            target_os, target_arch
-        );
-        let base_url =
-            "https://huggingface.co/CyberTimon/RapidRAW-Models/resolve/main/onnxruntimes-v1.24.4/";
-        let download_url = format!("{}{}?download=true", base_url, download_filename);
-        println!("cargo:warning=URL: {}", download_url);
-
-        if let Err(e) = download_and_verify(&download_url, &dest_path, expected_hash) {
-            panic!("Failed to download and verify ONNX Runtime library: {}", e);
-        }
-    }
-
-    if target_os == "macos" {
-        validate_macos_library(&dest_path)
-            .unwrap_or_else(|e| panic!("Failed to validate ONNX Runtime for macOS: {e}"));
     }
 
     if target_os == "android" {
         let jni_libs_dir = manifest_dir.join("gen/android/app/src/main/jniLibs/arm64-v8a");
         fs::create_dir_all(&jni_libs_dir).unwrap();
-        fs::copy(&dest_path, jni_libs_dir.join(lib_name)).unwrap();
+        for library in libraries {
+            fs::copy(dest_dir.join(library.name), jni_libs_dir.join(library.name)).unwrap();
+        }
 
         println!("cargo:rustc-env=ORT_LIB_LOCATION={}", dest_dir.display());
         println!("cargo:rustc-env=ORT_STRATEGY=manual");

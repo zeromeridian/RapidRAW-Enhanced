@@ -8,8 +8,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::Result;
 use image::imageops::{self, FilterType};
 use image::{
-    DynamicImage, GenericImageView, GrayImage, ImageBuffer, Luma, Rgb32FImage, RgbImage, Rgba,
-    RgbaImage,
+    DynamicImage, GenericImageView, GrayImage, ImageBuffer, Luma, Rgb32FImage, RgbImage, RgbaImage,
 };
 use ndarray::{Array, Array4, ArrayViewD, IxDyn, s};
 use once_cell::sync::OnceCell;
@@ -17,7 +16,7 @@ use ort::editor::{Graph, Model, Node, ONNX_DOMAIN, Opset};
 use ort::environment::Environment;
 use ort::ep::{CPU, ExecutionProviderDispatch};
 use ort::memory::Allocator;
-use ort::session::builder::AutoDevicePolicy;
+use ort::session::builder::{AutoDevicePolicy, SessionBuilder};
 use ort::session::{OutputSelector, RunOptions, Session};
 use ort::value::{
     Outlet, Shape, SymbolicDimensions, Tensor, TensorElementType, TensorRef, ValueType,
@@ -28,6 +27,8 @@ use sha2::{Digest, Sha256};
 use tauri::Emitter;
 use tokenizers::Tokenizer;
 use tokio::sync::Mutex as TokioMutex;
+
+use crate::retouch::removal_models::{self, RemovalModels};
 
 const ENCODER_URL: &str = "https://huggingface.co/CyberTimon/RapidRAW-Models/resolve/main/sam_vit_b_01ec64_encoder.onnx?download=true";
 const DECODER_URL: &str = "https://huggingface.co/CyberTimon/RapidRAW-Models/resolve/main/sam_vit_b_01ec64_decoder.onnx?download=true";
@@ -155,11 +156,12 @@ const GPU_DISABLED: u8 = 3;
 
 static GPU_STATUS: AtomicU8 = AtomicU8::new(GPU_IDLE);
 
-struct ModelAsset {
-    filename: &'static str,
-    url: &'static str,
-    sha256: Option<&'static str>,
-    name: &'static str,
+pub(crate) struct ModelAsset {
+    /// Its path in the models folder, with `/` before a file in a subfolder.
+    pub filename: &'static str,
+    pub url: &'static str,
+    pub sha256: Option<&'static str>,
+    pub name: &'static str,
 }
 
 const SAM_ENCODER_ASSET: ModelAsset = ModelAsset {
@@ -271,6 +273,10 @@ pub const MODEL_FILENAMES: &[&str] = &[
     UPSCALE_FILENAME,
     LAMA_FILENAME,
     NORMAL_FILENAME,
+    removal_models::ENCODER_FILENAME,
+    removal_models::DECODER_FILENAME,
+    removal_models::UNET_FILENAME,
+    removal_models::UNET_DATA_FILENAME,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -511,9 +517,15 @@ enum SessionKind {
 
 /// ONNX Runtime's process-wide environment, set up by the first session. Telemetry is off:
 /// Microsoft's Windows builds of ONNX Runtime otherwise send usage data (other builds send none).
-fn environment() -> ort::Result<&'static Environment> {
+pub(crate) fn environment() -> ort::Result<&'static Environment> {
     static ENVIRONMENT: OnceCell<Environment> = OnceCell::new();
     ENVIRONMENT.get_or_try_init(|| ort::init().with_name("AI").with_telemetry(false).build())
+}
+
+/// Every session starts from this: `ort` otherwise lets ONNX Runtime pick the processor, which
+/// would override the caller's choice.
+pub(crate) fn session_builder() -> ort::Result<SessionBuilder> {
+    Ok(Session::builder(environment()?)?.with_auto_device(AutoDevicePolicy::PreferCPU)?)
 }
 
 #[cfg(target_os = "macos")]
@@ -593,9 +605,7 @@ fn create_session(
         .build();
     let providers: Vec<_> = gpu_provider.into_iter().chain([cpu_provider]).collect();
 
-    // `ort` otherwise lets ONNX Runtime pick the processor, which would override the choice here.
-    let mut builder =
-        Session::builder(environment()?)?.with_auto_device(AutoDevicePolicy::PreferCPU)?;
+    let mut builder = session_builder()?;
     if use_gpu || kind == SessionKind::OneShot {
         builder = builder.with_memory_pattern(false)?;
     }
@@ -666,7 +676,7 @@ pub fn gpu_acceleration_enabled(app_handle: &tauri::AppHandle) -> bool {
 }
 
 /// The error of a model run whose output holds NaN or infinite values.
-const INVALID_AI_OUTPUT: &str = "The AI model returned invalid values";
+pub(crate) const INVALID_AI_OUTPUT: &str = "The AI model returned invalid values";
 
 /// Marks GPU inference as failed so every session is rebuilt on the CPU.
 pub fn gpu_inference<T>(result: ort::Result<T>) -> Result<T> {
@@ -691,6 +701,7 @@ pub fn reset_ai_sessions(ai_state_mutex: &Mutex<Option<AiState>>) {
         ai_state.release_sessions();
     }
     GPU_STATUS.store(GPU_IDLE, Ordering::Release);
+    removal_models::allow_gpu_again();
 }
 
 pub struct ClipModels {
@@ -739,6 +750,9 @@ pub struct AiState {
     pub clip_models: Option<Arc<ClipModels>>,
     pub lama_model: Option<Arc<Mutex<Session>>>,
     pub normal_model: Option<Arc<Mutex<Session>>>,
+    /// The models folder once it holds AI Object Removal's files, checked by their hashes.
+    pub removal_models_dir: Option<PathBuf>,
+    pub removal_models: Option<Arc<Mutex<RemovalModels>>>,
     pub embeddings: Option<ImageEmbeddings>,
     pub esam3_features: Option<Arc<Esam3Features>>,
     pub depth_map: Option<CachedDepthMap>,
@@ -752,6 +766,8 @@ impl AiState {
         self.clip_models = None;
         self.lama_model = None;
         self.normal_model = None;
+        self.removal_models_dir = None;
+        self.removal_models = None;
     }
 }
 
@@ -1117,59 +1133,100 @@ pub fn fast_color_guided_filter(
     GrayImage::from_raw(hr_w as u32, hr_h as u32, final_mask_raw).unwrap()
 }
 
-fn get_models_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
+pub(crate) fn get_models_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     crate::models_location::models_dir(app_handle).map_err(anyhow::Error::msg)
 }
 
-fn persist_downloaded_asset(dest: &Path, bytes: &[u8]) -> Result<()> {
-    if bytes.is_empty() {
-        return Err(anyhow::anyhow!(
-            "Downloaded asset for {} was empty",
-            dest.display()
-        ));
+/// A download the interface shows. Dropping it, also when the task waiting for it is cancelled,
+/// ends that and removes an unfinished file.
+struct ModelDownload<'a> {
+    app_handle: &'a tauri::AppHandle,
+    name: &'static str,
+    unfinished: PathBuf,
+    percent: u64,
+}
+
+impl<'a> ModelDownload<'a> {
+    fn start(
+        app_handle: &'a tauri::AppHandle,
+        name: &'static str,
+        unfinished: PathBuf,
+    ) -> ModelDownload<'a> {
+        let _ = app_handle.emit("ai-model-download-start", name);
+        ModelDownload {
+            app_handle,
+            name,
+            unfinished,
+            percent: 0,
+        }
     }
 
-    let parent = dest.parent().ok_or_else(|| {
-        anyhow::anyhow!(
-            "Cannot determine parent directory for downloaded asset {}",
-            dest.display()
-        )
-    })?;
-    fs::create_dir_all(parent)?;
+    fn report(&mut self, received: u64, total: Option<u64>) {
+        let Some(percent) = (received * 100).checked_div(total.unwrap_or(0)) else {
+            return;
+        };
+        if percent != self.percent {
+            self.percent = percent;
+            let _ = self.app_handle.emit(
+                "ai-model-download-progress",
+                serde_json::json!({ "name": self.name, "percent": percent }),
+            );
+        }
+    }
+}
 
+impl Drop for ModelDownload<'_> {
+    fn drop(&mut self) {
+        // Gone already when the download succeeded.
+        let _ = fs::remove_file(&self.unfinished);
+        let _ = self.app_handle.emit("ai-model-download-finish", self.name);
+    }
+}
+
+/// Downloads `asset` to `dest` piece by piece (one is over 2 GB) and checks its hash.
+async fn download_model(
+    app_handle: &tauri::AppHandle,
+    asset: &ModelAsset,
+    dest: &Path,
+) -> Result<()> {
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
     let file_name = dest
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| anyhow::anyhow!("Invalid downloaded asset path {}", dest.display()))?;
-    let tmp_path = dest.with_file_name(format!(".{}.download", file_name));
+    let unfinished = dest.with_file_name(format!(".{}.download", file_name));
+    let mut download = ModelDownload::start(app_handle, asset.name, unfinished.clone());
 
-    {
-        let mut file = fs::File::create(&tmp_path)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-    }
-
-    fs::rename(&tmp_path, dest).or_else(|rename_error| -> std::io::Result<()> {
-        if dest.exists() {
-            fs::remove_file(dest)?;
-            fs::rename(&tmp_path, dest)?;
-            Ok(())
-        } else {
-            Err(rename_error)
-        }
-    })?;
-    Ok(())
-}
-
-async fn download_model(url: &str, dest: &Path) -> Result<()> {
     // A stalled server fails the download instead of hanging the AI feature waiting for it.
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(15))
         .read_timeout(std::time::Duration::from_secs(60))
         .build()?;
-    let response = client.get(url).send().await?.error_for_status()?;
-    let bytes = response.bytes().await?;
-    persist_downloaded_asset(dest, &bytes)
+    let mut response = client.get(asset.url).send().await?.error_for_status()?;
+    let total = response.content_length();
+    let mut file = fs::File::create(&unfinished)?;
+    let mut hasher = Sha256::new();
+    let mut received = 0;
+    while let Some(chunk) = response.chunk().await? {
+        file.write_all(&chunk)?;
+        hasher.update(&chunk);
+        received += chunk.len() as u64;
+        download.report(received, total);
+    }
+    file.sync_all()?;
+    drop(file);
+
+    anyhow::ensure!(received > 0, "The download of {} was empty", asset.name);
+    let hash = hex::encode(hasher.finalize());
+    anyhow::ensure!(
+        asset.sha256.is_none_or(|expected| hash == expected),
+        "Failed to verify model {} after download. Hash mismatch.",
+        asset.name
+    );
+    fs::rename(&unfinished, dest)?;
+    Ok(())
 }
 
 fn verify_sha256(path: &Path, expected_hash: &str) -> Result<bool> {
@@ -1178,7 +1235,7 @@ fn verify_sha256(path: &Path, expected_hash: &str) -> Result<bool> {
     }
     let mut file = fs::File::open(path)?;
     let mut hasher = Sha256::new();
-    let mut buffer = [0; 8192];
+    let mut buffer = vec![0; 1 << 20];
     loop {
         let n = file.read(&mut buffer)?;
         if n == 0 {
@@ -1191,14 +1248,18 @@ fn verify_sha256(path: &Path, expected_hash: &str) -> Result<bool> {
     Ok(hex_hash == expected_hash)
 }
 
-async fn download_and_verify_model(
+pub(crate) async fn download_and_verify_model(
     app_handle: &tauri::AppHandle,
     models_dir: &Path,
     asset: &ModelAsset,
 ) -> Result<()> {
     let dest_path = models_dir.join(asset.filename);
     let is_valid = match asset.sha256 {
-        Some(expected_hash) => verify_sha256(&dest_path, expected_hash)?,
+        Some(expected_hash) => {
+            let path = dest_path.clone();
+            tauri::async_runtime::spawn_blocking(move || verify_sha256(&path, expected_hash))
+                .await??
+        }
         None => dest_path.exists(),
     };
 
@@ -1207,19 +1268,7 @@ async fn download_and_verify_model(
             println!("Model {} has incorrect hash. Re-downloading.", asset.name);
             fs::remove_file(&dest_path)?;
         }
-        let _ = app_handle.emit("ai-model-download-start", asset.name);
-        let download_result = download_model(asset.url, &dest_path).await;
-        let _ = app_handle.emit("ai-model-download-finish", asset.name);
-        download_result?;
-
-        if let Some(expected_hash) = asset.sha256
-            && !verify_sha256(&dest_path, expected_hash)?
-        {
-            return Err(anyhow::anyhow!(
-                "Failed to verify model {} after download. Hash mismatch.",
-                asset.name
-            ));
-        }
+        download_model(app_handle, asset, &dest_path).await?;
     }
     Ok(())
 }
@@ -1751,183 +1800,6 @@ pub fn run_ai_upscale(
         on_progress,
         cancelled,
     )
-}
-
-/// Box radius of the chroma smoothing in LaMa's output, in inference pixels.
-const LAMA_CHROMA_RADIUS: usize = 4;
-/// Regularisation of the chroma smoothing: how much luma variance a box needs before its
-/// colour follows the luma detail instead of being averaged.
-const LAMA_CHROMA_EPSILON: f32 = 3e-4;
-
-/// Removes the colour noise LaMa leaves in erased areas: each channel's chroma (channel minus
-/// luma) is guided-filtered with the luma as guide, so colour follows real edges and tone
-/// while the speckle averages out; the luma itself is kept (upstream `4a02628a`).
-fn smooth_lama_chroma(image: &mut [[f32; 3]], w: usize, h: usize) {
-    let mean = |value: &dyn Fn(usize) -> f32| {
-        let plane: Vec<f32> = (0..w * h).map(value).collect();
-        box_mean(&plane, w, h, LAMA_CHROMA_RADIUS)
-    };
-    let luma: Vec<f32> = image.iter().map(|p| crate::ai_upscale::luma(p)).collect();
-    let mean_luma = mean(&|i| luma[i]);
-    let mean_square = mean(&|i| luma[i] * luma[i]);
-    for c in 0..3 {
-        let mean_chroma = mean(&|i| image[i][c] - luma[i]);
-        let mean_product = mean(&|i| (image[i][c] - luma[i]) * luma[i]);
-        let slope: Vec<f32> = (0..w * h)
-            .map(|i| {
-                let covariance = mean_product[i] - mean_chroma[i] * mean_luma[i];
-                let variance = mean_square[i] - mean_luma[i] * mean_luma[i];
-                covariance / (variance + LAMA_CHROMA_EPSILON)
-            })
-            .collect();
-        let offset = mean(&|i| mean_chroma[i] - slope[i] * mean_luma[i]);
-        let slope = mean(&|i| slope[i]);
-        for (i, p) in image.iter_mut().enumerate() {
-            p[c] = luma[i] + slope[i] * luma[i] + offset[i];
-        }
-    }
-}
-
-pub fn run_lama_inpainting(
-    image: &DynamicImage,
-    mask: &GrayImage,
-    lama_session: &Mutex<Session>,
-) -> Result<RgbaImage> {
-    let (w, h) = image.dimensions();
-
-    let (mut min_x, mut min_y) = (w, h);
-    let (mut max_x, mut max_y) = (0u32, 0u32);
-    let mut has_mask = false;
-
-    for (x, y, p) in mask.enumerate_pixels() {
-        if p[0] > 0 {
-            min_x = min_x.min(x);
-            min_y = min_y.min(y);
-            max_x = max_x.max(x);
-            max_y = max_y.max(y);
-            has_mask = true;
-        }
-    }
-
-    if !has_mask {
-        return Ok(image.to_rgba8());
-    }
-
-    let mask_w = max_x - min_x + 1;
-    let mask_h = max_y - min_y + 1;
-
-    let pad_x = 128.max((mask_w as f32 * 1.5) as u32);
-    let pad_y = 128.max((mask_h as f32 * 1.5) as u32);
-
-    let x0 = min_x.saturating_sub(pad_x);
-    let y0 = min_y.saturating_sub(pad_y);
-    let x1 = (max_x + pad_x).min(w.saturating_sub(1));
-    let y1 = (max_y + pad_y).min(h.saturating_sub(1));
-
-    let crop_w = x1 - x0 + 1;
-    let crop_h = y1 - y0 + 1;
-
-    let rgba = image.to_rgba8();
-
-    let cropped_img = imageops::crop_imm(&rgba, x0, y0, crop_w, crop_h).to_image();
-    let cropped_mask = imageops::crop_imm(mask, x0, y0, crop_w, crop_h).to_image();
-
-    let max_dim_limit: u32 = 768;
-    let needs_downscale = crop_w > max_dim_limit || crop_h > max_dim_limit;
-
-    let (fw, fh, inf_img, inf_mask) = if needs_downscale {
-        let scale = max_dim_limit as f32 / crop_w.max(crop_h) as f32;
-
-        let scaled_w = (crop_w as f32 * scale).round().max(1.0) as u32;
-        let scaled_h = (crop_h as f32 * scale).round().max(1.0) as u32;
-
-        (
-            scaled_w,
-            scaled_h,
-            imageops::resize(&cropped_img, scaled_w, scaled_h, FilterType::Lanczos3),
-            imageops::resize(&cropped_mask, scaled_w, scaled_h, FilterType::Triangle),
-        )
-    } else {
-        (crop_w, crop_h, cropped_img.clone(), cropped_mask.clone())
-    };
-
-    let align = 64u32;
-    let mut tensor_dim = fw.max(fh);
-    if tensor_dim % align != 0 {
-        tensor_dim += align - (tensor_dim % align);
-    }
-    let tensor_dim = tensor_dim.max(align) as usize;
-
-    let mut img_tensor = Array::<f32, _>::zeros((1, 3, tensor_dim, tensor_dim));
-    let mut msk_tensor = Array::<f32, _>::zeros((1, 1, tensor_dim, tensor_dim));
-
-    for y in 0..tensor_dim {
-        for x in 0..tensor_dim {
-            let sx = (x as u32).min(fw.saturating_sub(1));
-            let sy = (y as u32).min(fh.saturating_sub(1));
-
-            let p = inf_img.get_pixel(sx, sy);
-            let m = inf_mask.get_pixel(sx, sy)[0];
-
-            img_tensor[[0, 0, y, x]] = p[0] as f32 / 255.0;
-            img_tensor[[0, 1, y, x]] = p[1] as f32 / 255.0;
-            img_tensor[[0, 2, y, x]] = p[2] as f32 / 255.0;
-            msk_tensor[[0, 0, y, x]] = if m > 0 { 1.0 } else { 0.0 };
-        }
-    }
-
-    let t_img = Tensor::from_array(img_tensor.into_dyn().as_standard_layout().into_owned())?;
-    let t_msk = Tensor::from_array(msk_tensor.into_dyn().as_standard_layout().into_owned())?;
-
-    let output_tensor = {
-        let mut session = lama_session.lock().unwrap();
-        let outputs = session.run(ort::inputs!["image" => t_img, "mask" => t_msk])?;
-        outputs[0].try_extract_array::<f32>()?.to_owned()
-    };
-
-    let (iw, ih) = (fw as usize, fh as usize);
-    let mut inpainted: Vec<[f32; 3]> = (0..iw * ih)
-        .map(|i| {
-            let (x, y) = (i % iw, i / iw);
-            [0, 1, 2].map(|c| (output_tensor[[0, c, y, x]] / 255.0).clamp(0.0, 1.0))
-        })
-        .collect();
-    smooth_lama_chroma(&mut inpainted, iw, ih);
-
-    let mut result_inf = RgbaImage::new(fw, fh);
-    for (pixel, rgb) in result_inf.pixels_mut().zip(&inpainted) {
-        let [r, g, b] = rgb.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
-        *pixel = Rgba([r, g, b, 255]);
-    }
-
-    let result_crop = if needs_downscale {
-        imageops::resize(&result_inf, crop_w, crop_h, FilterType::Lanczos3)
-    } else {
-        result_inf
-    };
-
-    let mut final_image = image.to_rgba8();
-
-    for y in 0..crop_h {
-        for x in 0..crop_w {
-            let m = cropped_mask.get_pixel(x, y)[0];
-            if m > 0 {
-                let alpha = m as f32 / 255.0;
-                let p = result_crop.get_pixel(x, y);
-                let gx = x0 + x;
-                let gy = y0 + y;
-                let orig = final_image.get_pixel(gx, gy);
-
-                let r = (p[0] as f32 * alpha + orig[0] as f32 * (1.0 - alpha)) as u8;
-                let g = (p[1] as f32 * alpha + orig[1] as f32 * (1.0 - alpha)) as u8;
-                let b = (p[2] as f32 * alpha + orig[2] as f32 * (1.0 - alpha)) as u8;
-
-                final_image.put_pixel(gx, gy, Rgba([r, g, b, 255]));
-            }
-        }
-    }
-
-    Ok(final_image)
 }
 
 pub fn generate_image_embeddings(
@@ -3229,7 +3101,7 @@ mod tests {
     use super::{
         ESAM3_SKY_SCORE_THRESHOLD, ESAM3_TEXT_SCORE_THRESHOLD, clip_mask_to_box,
         fit_foreground_to_photo, hold_to_outline, sam_close_up_region, select_esam3_queries,
-        sliding_min_max, smooth_lama_chroma, snap_depth_edges, window_min_max,
+        sliding_min_max, snap_depth_edges, window_min_max,
     };
     use image::{DynamicImage, GrayImage, RgbImage};
 
@@ -3328,32 +3200,9 @@ mod tests {
                 Luma([255 * (x.abs_diff(w / 2) < 60 && y.abs_diff(h / 2) < 60) as u8])
             });
             let session = session(LAMA_FILENAME, false, None, &[])?;
-            let filled = run_lama_inpainting(&photo, &mask, &session)?;
+            let (filled, _) = crate::retouch::lama::run_lama_inpainting(&photo, &mask, &session)?;
             Ok(filled.iter().map(|v| *v as f32 / 255.0).collect())
         });
-    }
-
-    #[test]
-    fn lama_chroma_noise_averages_out_while_luma_stays() {
-        // Mid grey with a red/cyan speckle that leaves the luma unchanged, as LaMa's colour
-        // noise does in a flat erased area.
-        let (w, h) = (32, 32);
-        let mut image: Vec<[f32; 3]> = (0..w * h)
-            .map(|i| {
-                let d = if (i * 7919) % 3 == 0 { 0.08 } else { -0.04 };
-                let r = 0.5 + d;
-                let gb = 0.5 - d * 0.2126 / (0.7152 + 0.0722);
-                [r, gb, gb]
-            })
-            .collect();
-        let luma_before: Vec<f32> = image.iter().map(|p| crate::ai_upscale::luma(p)).collect();
-        smooth_lama_chroma(&mut image, w, h);
-        let centre = image[(h / 2) * w + w / 2];
-        let spread = centre.iter().fold(0.0f32, |m, v| m.max((v - 0.5).abs()));
-        assert!(spread < 0.01, "colour noise left: {centre:?}");
-        for (p, before) in image.iter().zip(&luma_before) {
-            assert!((crate::ai_upscale::luma(p) - before).abs() < 1e-3);
-        }
     }
 
     #[test]

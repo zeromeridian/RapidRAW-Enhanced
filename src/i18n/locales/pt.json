@@ -574,8 +574,6 @@
       "resetInpaintingTooltip": "Redefinir Preenchimento",
       "settings": {
         "aiModelDownloading": "Baixando Modelo de IA: ",
-        "basicInpaintTooltipDisabled": "Backend generativo não disponível ou não configurado. O preenchimento básico é necessário.",
-        "basicInpaintTooltipEnabled": "O preenchimento básico é mais rápido, mas não é generativo. Desmarque para usar IA Generativa com um prompt de texto.",
         "componentPropertiesTitle": "Propriedades de {{name}}",
         "downloading": "Baixando: ",
         "fastInpaintDesc": "Preencher seleção com base nos pixels ao redor.",
@@ -587,9 +585,7 @@
         "invertComponent": "Inverter Componente",
         "invertSelection": "Inverter Seleção",
         "placeholder": "ex.: um campo de flores",
-        "quickEraseDesc": "Preencher seleção para remover o objeto.",
-        "selectionPropertiesTitle": "Propriedades da Seleção",
-        "useBasicInpaint": "Usar preenchimento básico"
+        "selectionPropertiesTitle": "Propriedades da Seleção"
       }
     },
     "autoSync": {

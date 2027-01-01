@@ -343,6 +343,11 @@ export function useTauriListeners({
       listen('ai-model-download-start', (event: any) => {
         if (isEffectActive) useProcessStore.getState().setProcess({ aiModelDownloadStatus: event.payload });
       }),
+      listen<{ name: string; percent: number }>('ai-model-download-progress', (event) => {
+        if (!isEffectActive) return;
+        const { name, percent } = event.payload;
+        useProcessStore.getState().setProcess({ aiModelDownloadStatus: `${name} (${percent}%)` });
+      }),
       listen('ai-model-download-finish', () => {
         if (isEffectActive) useProcessStore.getState().setProcess({ aiModelDownloadStatus: null });
       }),

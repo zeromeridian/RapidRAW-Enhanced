@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from 'react';
+import i18n from 'i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'react-toastify';
 import { useEditorStore } from '../store/useEditorStore';
@@ -7,7 +8,12 @@ import { Adjustments, AiPatch, MaskContainer, Coord, pickWarpGeometry } from '..
 import { Mask, SubMask } from '../components/panel/right/Masks';
 import { Invokes } from '../components/ui/AppProperties';
 import { aiSubMasksToMake } from '../utils/maskUtils';
+import { canRemoveObjects, getQuickEraserMode, InpaintMode } from '../utils/inpaintMode';
+import { useSettingsStore } from '../store/useSettingsStore';
 import { useAuth } from '@clerk/react';
+
+/** What a filled AI edit is called; a generative one takes its prompt. */
+const MODE_PATCH_NAMES: Partial<Record<InpaintMode, string>> = { fast: 'Inpaint', object: 'Object Removal' };
 
 /** The mask or AI edit component `id`, whose other parameters a newly made bitmap keeps. */
 const findSubMask = (adjustments: Adjustments, id: string): SubMask | undefined =>
@@ -82,7 +88,7 @@ export function useAiMasking() {
   );
 
   const handleGenerativeReplace = useCallback(
-    async (patchId: string, prompt: string, useFastInpaint: boolean) => {
+    async (patchId: string, prompt: string, mode: InpaintMode) => {
       const { selectedImage, adjustments, isGeneratingAi, patchesSentToBackend } = useEditorStore.getState();
       if (!selectedImage?.path || isGeneratingAi) return;
 
@@ -100,13 +106,21 @@ export function useAiMasking() {
       setEditor({ isGeneratingAi: true });
 
       try {
-        const newPatchDataJson: any = await invoke(Invokes.InvokeGenerativeReplaseWithMaskDef, {
+        const newPatchDataJson = await invoke<string | null>(Invokes.InvokeGenerativeReplaseWithMaskDef, {
           currentAdjustments: adjustments,
           patchDefinition: patchDefinition,
           path: selectedImage.path,
-          useFastInpaint: useFastInpaint,
+          mode,
           token: token || null,
         });
+        // Cancelled: the edit stays as it was.
+        if (newPatchDataJson === null) {
+          setAdjustments((prev: Adjustments) => ({
+            ...prev,
+            aiPatches: prev.aiPatches.map((p: AiPatch) => (p.id === patchId ? { ...p, isLoading: false } : p)),
+          }));
+          return;
+        }
 
         const newPatchData = JSON.parse(newPatchDataJson);
         patchesSentToBackend.delete(patchId);
@@ -119,7 +133,7 @@ export function useAiMasking() {
                   ...p,
                   patchData: newPatchData,
                   isLoading: false,
-                  name: useFastInpaint ? 'Inpaint' : prompt && prompt.trim() ? prompt.trim() : p.name,
+                  name: MODE_PATCH_NAMES[mode] ?? (prompt.trim() || p.name),
                 }
               : p,
           ),
@@ -142,6 +156,12 @@ export function useAiMasking() {
     async (subMaskId: string | null, startPoint: Coord, endPoint: Coord) => {
       const { selectedImage, adjustments, isGeneratingAi, patchesSentToBackend } = useEditorStore.getState();
       if (!selectedImage?.path || isGeneratingAi) return;
+      const { appSettings } = useSettingsStore.getState();
+      const mode = getQuickEraserMode(appSettings);
+      if (mode === 'object' && !canRemoveObjects(appSettings)) {
+        toast.info(i18n.t('editor.ai.settings.objectSetup'));
+        return;
+      }
       const token = await getToken();
 
       const patchId = adjustments.aiPatches.find((p: AiPatch) =>
@@ -188,24 +208,25 @@ export function useAiMasking() {
         };
 
         const patchDefinitionForBackend = updatedAdjustmentsForBackend.aiPatches.find((p: AiPatch) => p.id === patchId);
-        const newPatchDataJson: any = await invoke(Invokes.InvokeGenerativeReplaseWithMaskDef, {
+        const newPatchDataJson = await invoke<string | null>(Invokes.InvokeGenerativeReplaseWithMaskDef, {
           currentAdjustments: updatedAdjustmentsForBackend,
           patchDefinition: { ...patchDefinitionForBackend, prompt: '' },
           path: selectedImage.path,
-          useFastInpaint: true,
+          mode,
           token: token || null,
         });
 
-        const newPatchData = JSON.parse(newPatchDataJson);
+        const newPatchData = newPatchDataJson === null ? null : JSON.parse(newPatchDataJson);
         patchesSentToBackend.delete(patchId);
 
+        // Cancelled: the found area stays, so the edit can still be filled from the panel.
         setAdjustments((prev: Partial<Adjustments>) => ({
           ...prev,
           aiPatches: prev.aiPatches?.map((p: AiPatch) =>
             p.id === patchId
               ? {
                   ...p,
-                  patchData: newPatchData,
+                  patchData: newPatchData ?? p.patchData,
                   isLoading: false,
                   subMasks: p.subMasks.map((sm: SubMask) =>
                     sm.id === subMaskId ? { ...sm, parameters: finalSubMaskParams } : sm,
@@ -214,7 +235,7 @@ export function useAiMasking() {
               : p,
           ),
         }));
-        setEditor({ activeAiPatchContainerId: null, activeAiSubMaskId: null });
+        if (newPatchData) setEditor({ activeAiPatchContainerId: null, activeAiSubMaskId: null });
       } catch (err: any) {
         toast.error(`Quick Erase Failed: ${err.message || String(err)}`);
         setAdjustments((prev: Partial<Adjustments>) => ({

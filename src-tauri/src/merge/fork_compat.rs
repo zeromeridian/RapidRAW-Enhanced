@@ -37,7 +37,7 @@ const SRGB_OFFSET: f32 = 0.055;
 const SRGB_SLOPE: f32 = 12.92;
 const SRGB_CUTOFF: f32 = 0.0031308;
 
-fn srgb_encode(linear: f32) -> f32 {
+pub fn srgb_encode(linear: f32) -> f32 {
     if linear <= SRGB_CUTOFF {
         linear.max(0.0) * SRGB_SLOPE
     } else {
@@ -45,7 +45,7 @@ fn srgb_encode(linear: f32) -> f32 {
     }
 }
 
-fn srgb_decode(encoded: f32) -> f32 {
+pub fn srgb_decode(encoded: f32) -> f32 {
     if encoded <= SRGB_CUTOFF * SRGB_SLOPE {
         encoded / SRGB_SLOPE
     } else {

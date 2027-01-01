@@ -549,8 +549,6 @@
       "resetInpaintingTooltip": "重置影像修復",
       "settings": {
         "aiModelDownloading": "AI 模型下載中：",
-        "basicInpaintTooltipDisabled": "生成式後端不可用或未配置。需要基礎影像修復。",
-        "basicInpaintTooltipEnabled": "基礎影像修復更快但不具備生成式能力。取消勾選以使用生成式 AI 並輸入文字提示。",
         "componentPropertiesTitle": "{{name}} 屬性",
         "downloading": "下載中：",
         "fastInpaintDesc": "基於周圍畫素填充選區。",
@@ -562,9 +560,7 @@
         "invertComponent": "反轉元件",
         "invertSelection": "反轉選區",
         "placeholder": "例如，一片花海",
-        "quickEraseDesc": "填充選區以移除物件。",
-        "selectionPropertiesTitle": "選區屬性",
-        "useBasicInpaint": "使用基礎影像修復"
+        "selectionPropertiesTitle": "選區屬性"
       }
     },
     "autoSync": {

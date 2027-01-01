@@ -398,6 +398,8 @@ pub struct AppState {
     pub duplicate_task_token: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     /// The running sidecar scan's cancel flag (`sidecar_cleanup::scan_unused_sidecars`).
     pub sidecar_scan_token: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    /// The running AI edit's cancel flag (`inpainting::invoke_generative_replace_with_mask_def`).
+    pub inpaint_task_token: Mutex<Option<Arc<AtomicBool>>>,
     /// Bumped by every Import source listing; older listings stop (`photo_import::scan_import_source`).
     pub import_scan_generation: AtomicUsize,
     /// The open Photo Merge dialog's session (`merge::start_merge`), replaced by the next.
@@ -587,6 +589,32 @@ pub fn cancel_task(slot: &Mutex<Option<Arc<AtomicBool>>>) -> bool {
         .unwrap()
         .as_ref()
         .is_some_and(|token| !token.swap(true, Ordering::SeqCst))
+}
+
+/// A task of `start_cancellable_task` that empties its slot when dropped.
+pub struct CancellableTask<'a> {
+    slot: &'a Mutex<Option<Arc<AtomicBool>>>,
+    pub token: Arc<AtomicBool>,
+}
+
+impl<'a> CancellableTask<'a> {
+    pub fn start(slot: &'a Mutex<Option<Arc<AtomicBool>>>, busy: &str) -> Result<Self, String> {
+        let token = start_cancellable_task(slot, busy)?;
+        Ok(Self { slot, token })
+    }
+
+    /// Resolves once `cancel_task` asked the task to stop.
+    pub async fn cancelled(&self) {
+        while !self.token.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+impl Drop for CancellableTask<'_> {
+    fn drop(&mut self) {
+        *self.slot.lock().unwrap() = None;
+    }
 }
 
 #[cfg(test)]

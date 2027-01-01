@@ -3632,6 +3632,8 @@ pub struct GpuContext {
     pub device: Arc<wgpu::Device>,
     pub queue: Arc<wgpu::Queue>,
     pub limits: wgpu::Limits,
+    /// Whether the graphics card calculates with 16-bit floats (AI Object Removal needs them).
+    pub has_half_precision: bool,
     pub display: Arc<std::sync::Mutex<Option<WgpuDisplay>>>,
     /// Built on first use and shared by every `GpuProcessor` of this context.
     pub pipelines: Arc<std::sync::OnceLock<Arc<crate::gpu_processing::GpuPipelines>>>,

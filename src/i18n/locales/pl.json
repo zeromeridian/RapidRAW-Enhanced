@@ -597,8 +597,6 @@
       "resetInpaintingTooltip": "Resetuj Inpainting",
       "settings": {
         "aiModelDownloading": "Pobieranie modelu AI: ",
-        "basicInpaintTooltipDisabled": "Generatywny backend jest niedostępny lub nieskonfigurowany. Wymagany jest podstawowy inpainting.",
-        "basicInpaintTooltipEnabled": "Podstawowy inpainting jest szybszy, ale nie generatywny. Odznacz, aby użyć Generatywnej AI za pomocą monitu tekstowego.",
         "componentPropertiesTitle": "Właściwości dla {{name}}",
         "downloading": "Pobieranie: ",
         "fastInpaintDesc": "Wypełnij zaznaczenie na podstawie otaczających pikseli.",
@@ -610,9 +608,7 @@
         "invertComponent": "Odwróć komponent",
         "invertSelection": "Odwróć zaznaczenie",
         "placeholder": "np. pole pełne kwiatów",
-        "quickEraseDesc": "Wypełnij zaznaczenie, aby usunąć obiekt.",
-        "selectionPropertiesTitle": "Właściwości zaznaczenia",
-        "useBasicInpaint": "Użyj podstawowego inpaintingu"
+        "selectionPropertiesTitle": "Właściwości zaznaczenia"
       }
     },
     "autoSync": {

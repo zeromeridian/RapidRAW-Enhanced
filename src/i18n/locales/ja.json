@@ -549,8 +549,6 @@
       "resetInpaintingTooltip": "インペインティングをリセット",
       "settings": {
         "aiModelDownloading": "AIモデルをダウンロード中: ",
-        "basicInpaintTooltipDisabled": "生成バックエンドが利用できないか、設定されていません。簡易インペインティングが必要です。",
-        "basicInpaintTooltipEnabled": "簡易インペインティングは高速ですが、非生成式です。テキストプロンプトによるAIを使用する場合はチェックを外してください。",
         "componentPropertiesTitle": "{{name}} のプロパティ",
         "downloading": "ダウンロード中: ",
         "fastInpaintDesc": "周囲のピクセルに基づいて選択範囲を塗りつぶします。",
@@ -562,9 +560,7 @@
         "invertComponent": "コンポーネントを反転",
         "invertSelection": "選択範囲を反転",
         "placeholder": "例: お花畑",
-        "quickEraseDesc": "選択範囲を塗りつぶしてオブジェクトを削除します。",
-        "selectionPropertiesTitle": "選択範囲のプロパティ",
-        "useBasicInpaint": "簡易インペインティングを使用"
+        "selectionPropertiesTitle": "選択範囲のプロパティ"
       }
     },
     "autoSync": {

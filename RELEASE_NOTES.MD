@@ -5,6 +5,38 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.59.1-dev-retouch — 2026-12-31
+
+### Develop
+
+- New Remove Object tile in Inpainting, also in the Add New Edit menu. Paint
+  over a person or thing, then click Remove Object.
+- Fixed: with GPU Acceleration turned off, an AI edit set to Object ran a
+  Fast fill without saying so. It now keeps Object selected and tells you to
+  turn on GPU Acceleration. Quick Eraser does the same.
+
+## 2.59.0-dev-retouch — 2026-12-31
+
+### Develop
+
+- New AI Object Removal: paint over a person or thing and it is removed with
+  its shadow and reflection. It runs on your own graphics card, on Apple
+  Silicon Macs and on Linux. The model (2.7 GB) is downloaded the first time
+  you use it, and 8 GB or more of graphics memory is recommended.
+- AI edits now have a choice of three ways to fill an area: Fast, Object and
+  Generative. The last choice is remembered, and Quick Eraser uses it too
+  (Fast or Object).
+- Run Object again on the same edit for a different result.
+- A running AI edit, or the download of its model, can be cancelled.
+- Fast keeps the photo's own texture when it fills a large area, instead of
+  a soft patch. It now fills slightly past the painted edge, so less of the
+  object's outline stays behind.
+
+### System
+
+- AI model downloads show their progress in percent.
+- Moving the AI models folder also moves models kept in subfolders.
+
 ## 2.58.3-dev-retouch — 2026-12-31
 
 ### System
