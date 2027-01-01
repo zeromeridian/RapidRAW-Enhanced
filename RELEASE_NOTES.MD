@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.62.1-fix-library-header-path — 2026-12-31
+
+### Library
+
+- The Library header shows the open folder from its library folder on
+  (`1.IMPORT/2026/2026-04`) instead of the full path, also when several
+  folders are shown together. Hover over it to see the full path.
+- A tooltip wider than the window wraps instead of being cut off.
+
 ## 2.62.0-dev-retouch — 2026-12-31
 
 ### Develop

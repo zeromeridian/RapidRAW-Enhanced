@@ -51,7 +51,7 @@ import MetadataFilterBar, { useMetadataFilterLabels } from './library/MetadataFi
 import PublishBar from './library/PublishBar';
 import { MetadataField, UNKNOWN_VALUE } from '../../utils/metadataFilter';
 import { getActiveFilterCriteria } from '../../utils/libraryFilters';
-import { KEYWORD_VIEW_PREFIX, isCollectionView } from '../../utils/libraryViews';
+import { KEYWORD_VIEW_PREFIX, isCollectionView, shownViewLabel } from '../../utils/libraryViews';
 
 export interface ColumnWidths {
   thumbnail: number;
@@ -210,6 +210,7 @@ export default function MainLibrary(props: MainLibraryProps) {
   );
   const toggleMetadataFilterBar = useUIStore((state) => state.toggleMetadataFilterBar);
   const collectionLeaveHandler = useUIStore((state) => state.collectionLeaveHandler);
+  const activeFolderPaths = useLibraryStore((state) => state.activeFolderPaths);
   const isKeywordView = !!props.currentFolderPath?.startsWith(KEYWORD_VIEW_PREFIX);
   const { fieldLabel, valueLabel } = useMetadataFilterLabels();
 
@@ -604,7 +605,7 @@ export default function MainLibrary(props: MainLibraryProps) {
               {props.currentFolderPath && !isKeywordView ? (
                 // The path takes the room it needs; the filter chips get what is left.
                 <Text className="min-w-0 truncate" data-tooltip={props.currentFolderPath}>
-                  {props.currentFolderPath}
+                  {shownViewLabel(props.currentFolderPath, activeFolderPaths, props.rootPaths)}
                 </Text>
               ) : (
                 <p className="text-sm invisible select-none pointer-events-none h-5 overflow-hidden"></p>

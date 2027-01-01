@@ -59,6 +59,21 @@ export const foldersViewLabel = (paths: string[]) => {
   return `${FOLDERS_VIEW_PREFIX}${names}${parent ? ` (${parent})` : ''}`;
 };
 
+/** `path` from its library root on, the root's own name included; unchanged when it lies in none of `rootPaths`. */
+export const pathFromRoot = (path: string, rootPaths: string[]) => {
+  const root = rootPaths
+    .filter((rootPath) => isPathWithin(path, rootPath))
+    .reduce((longest, rootPath) => (rootPath.length > longest.length ? rootPath : longest), '');
+  const separator = root.includes('/') ? '/' : '\\';
+  return path.slice(root.replace(/[\\/]+$/, '').lastIndexOf(separator) + 1);
+};
+
+/** The open view's name for the Library header, with every folder shown from its library root on. */
+export const shownViewLabel = (currentFolderPath: string, activeFolderPaths: string[], rootPaths: string[]) =>
+  activeFolderPaths.length > 0
+    ? foldersViewLabel(activeFolderPaths.map((path) => pathFromRoot(path, rootPaths)))
+    : pathFromRoot(currentFolderPath, rootPaths);
+
 /**
  * The folders selected after a click on `path`: Shift selects the range from the first selected folder (`shown` holds
  * the rows of each section of the tree, top to bottom), Cmd/Ctrl adds or removes it, a plain click selects it alone.

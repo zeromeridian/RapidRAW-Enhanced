@@ -179,12 +179,13 @@ export default function GlobalTooltip() {
           animate={{ opacity: 1, scale: 1, y: tooltip.isAbove ? -10 : 0, x: '-50%' }}
           exit={{ opacity: 0, scale: 0.9, x: '-50%' }}
           transition={{ duration: 0.15, ease: 'easeOut' }}
-          style={{ top: tooltip.y, left }}
+          // One line, unless it is wider than the window (a long path).
+          style={{ top: tooltip.y, left, maxWidth: `calc(100vw - ${2 * TOOLTIP_VIEWPORT_MARGIN}px)` }}
           className={clsx(
             'fixed z-100 pointer-events-none',
             'bg-surface/80 backdrop-blur-xs',
             'border border-text-secondary/10 shadow-xl rounded-md',
-            'px-2.5 py-1.5 whitespace-nowrap',
+            'px-2.5 py-1.5 w-max break-words',
             tooltip.isAbove && '-translate-y-full',
           )}
         >
