@@ -146,7 +146,8 @@ function SubMenu({ cancelCloseSubmenu, closeSubmenu, hideContextMenu, options, p
         <div
           className={clsx(
             'backdrop-blur-md rounded-lg shadow-xl',
-            !CustomComponent && 'bg-surface/95 p-2 min-w-56 w-max',
+            // A list taller than the window scrolls; its own submenus are portals, so they are not clipped.
+            !CustomComponent && 'bg-surface/95 p-2 min-w-56 w-max max-h-[calc(100vh-10px)] overflow-y-auto',
           )}
           role="menu"
           style={CustomComponent ? undefined : { maxWidth: MENU_MAX_WIDTH }}

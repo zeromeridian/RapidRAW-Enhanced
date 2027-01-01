@@ -132,8 +132,8 @@ details are in `RELEASE_NOTES.MD`.
   circles such as slider knobs and colour dots, and the macOS window
   corners, stay round.
 - **Menu bar** (Lightroom Classic style; native menus on macOS, the same
-  menus in the top bar on Windows and Linux, with Settings… in Edit, Exit
-  in File and About in Help there): File, Edit, Photo, View, Window and Help, plus
+  menus behind one ☰ button in the top bar on Windows and Linux, with
+  Settings… in Edit, Exit in File and About in Help there): File, Edit, Photo, View, Window and Help, plus
   Library and Metadata in Library and Develop and Tools in Develop. Entries
   run the same actions as the keys and the right-click menus (Open in,
   albums, smart albums and the open album's publishing, culling, virtual

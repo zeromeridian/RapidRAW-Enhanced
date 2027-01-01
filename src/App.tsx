@@ -676,7 +676,7 @@ function App() {
     photoCommands,
   });
 
-  const menuBar = useMenuBar({
+  const buildMenuOptions = useMenuBar({
     handleDeleteRejected,
     handleLibraryRefresh,
     libraryViewMode,
@@ -987,7 +987,7 @@ function App() {
             isFullScreen ? 'max-h-0 opacity-0 pointer-events-none' : 'max-h-[60px] opacity-100',
           )}
         >
-          {isTitleBarShown && <TitleBar menuBar={menuBar} />}
+          {isTitleBarShown && <TitleBar buildMenuOptions={buildMenuOptions} />}
         </div>
         <div
           className={clsx(

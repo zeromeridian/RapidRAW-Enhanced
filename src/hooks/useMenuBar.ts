@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from '@tauri-apps/api/menu';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -74,19 +74,10 @@ interface MenuBarProps {
 
 type NativeItem = MenuItem | CheckMenuItem | PredefinedMenuItem | Submenu;
 
-/** A menu of the Windows and Linux bar: its title and, built when it opens, its entries. */
-export interface InAppMenu {
-  id: string;
-  label: string;
-}
+/** Builds the Windows and Linux menus from the app's state when they open, each with its entries as a submenu. */
+export type BuildMenuOptions = () => Option[];
 
-export interface MenuBarModel {
-  /** Empty on macOS (native menus) and Android (no menus). */
-  menus: InAppMenu[];
-  buildMenuOptions(menuId: string): Option[];
-}
-
-/** The window items the Windows and Linux bar offers itself (`IN_APP_NATIVE_ITEMS`). */
+/** The window items the Windows and Linux menus offer themselves (`IN_APP_NATIVE_ITEMS`). */
 const IN_APP_WINDOW_ITEMS: Partial<Record<NativeMenuItem, { label: ParseKeys; run(): Promise<void> }>> = {
   CloseWindow: { label: 'menuBar.items.closeWindow', run: () => getCurrentWindow().close() },
   Fullscreen: {
@@ -191,7 +182,7 @@ const optionSignature = (option: Option) =>
 
 /**
  * The menu bar from the shared list (`utils/menuBar.ts`), rebuilt per view: native menus on macOS, and
- * on Windows and Linux the model for the title bar's own menus (`MenuBarMenus`).
+ * on Windows and Linux the menus of the title bar's button (`MenuButton`); null where there is no button.
  */
 export function useMenuBar({
   handleDeleteRejected,
@@ -201,7 +192,7 @@ export function useMenuBar({
   photoCommands,
   readXmpFromFolder,
   setLibraryViewMode,
-}: MenuBarProps): MenuBarModel {
+}: MenuBarProps): BuildMenuOptions | null {
   const { t, i18n } = useTranslation();
   const osPlatform = useSettingsStore((state) => state.osPlatform);
   const keybinds = useSettingsStore((state) => state.appSettings?.keybinds);
@@ -663,13 +654,6 @@ export function useMenuBar({
     };
   }, [osPlatform, view, keybinds, i18n.language, t, slotName]);
 
-  // Windows and Linux: the title bar's menus, their entries built from the app's state when one opens.
-  const hasInAppMenus = osPlatform === 'linux' || osPlatform === 'windows';
-  const inAppMenus = useMemo(
-    () => (hasInAppMenus ? menusForView(view, osPlatform) : []),
-    [hasInAppMenus, osPlatform, view],
-  );
-
   const toOption = (entry: MenuEntry): Option | null => {
     switch (entry.kind) {
       case 'separator':
@@ -706,8 +690,10 @@ export function useMenuBar({
   const toOptions = (entries: MenuEntry[]) =>
     entries.map(toOption).filter((option): option is Option => option !== null);
 
-  return {
-    menus: inAppMenus.map((menu) => ({ id: menu.id, label: t(menu.label as ParseKeys) })),
-    buildMenuOptions: (menuId) => toOptions(inAppMenus.find((menu) => menu.id === menuId)?.entries ?? []),
-  };
+  if (osPlatform !== 'linux' && osPlatform !== 'windows') return null;
+  return () =>
+    menusForView(view, osPlatform).map((menu) => ({
+      label: t(menu.label as ParseKeys),
+      submenu: toOptions(menu.entries),
+    }));
 }

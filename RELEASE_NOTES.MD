@@ -5,6 +5,15 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.62.2-dev-menu-button — 2027-01-01
+
+### Interface
+
+- On Linux and Windows the menus (File, Edit, Library and so on) open from one
+  ☰ button at the left of the top bar, which leaves more room for the filters
+  and panel switches.
+- A submenu taller than the window scrolls instead of being cut off.
+
 ## 2.62.1-fix-library-header-path — 2026-12-31
 
 ### Library

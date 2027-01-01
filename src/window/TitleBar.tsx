@@ -6,8 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { BackgroundActivityButton } from '../components/panel/BackgroundActivityButton';
 import { LibraryFilterControls } from '../components/panel/LibraryFilterControls';
 import { SidePanelToggles } from '../components/panel/SidePanelToggles';
-import type { MenuBarModel } from '../hooks/useMenuBar';
-import { MenuBarMenus } from './MenuBarMenus';
+import type { BuildMenuOptions } from '../hooks/useMenuBar';
+import { MenuButton } from './MenuButton';
 import { useLibrariesStore } from '../store/useLibrariesStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useUIStore } from '../store/useUIStore';
@@ -50,8 +50,8 @@ const RestoreDownIcon = ({ size = 14, className = '' }) => (
   </svg>
 );
 
-/** On Windows and Linux the app's menus take the place of its name (`useMenuBar`). */
-export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
+/** On Windows and Linux the button for the app's menus takes the place of its name (`useMenuBar`). */
+export default function TitleBar({ buildMenuOptions }: { buildMenuOptions: BuildMenuOptions | null }) {
   const { t } = useTranslation();
   // Named only once there is a second library to mix it up with (Plan item 171).
   const libraryName = useLibrariesStore(({ libraries }) =>
@@ -80,8 +80,8 @@ export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
     setWindowControlsWidth(windowControlsRef.current?.offsetWidth ?? 0);
   }, [osPlatform, showWindowControls]);
 
-  // The title area holds the menus and the module switch, whose labels change with the view, the language
-  // and the toolbar settings, so it is observed.
+  // The title area holds the library name and the module switch, which change with the open library, the
+  // language and the toolbar settings, so it is observed.
   useLayoutEffect(() => {
     const element = titleRef.current;
     if (!element) return;
@@ -211,8 +211,10 @@ export default function TitleBar({ menuBar }: { menuBar: MenuBarModel }) {
               />
             </div>
           )}
-          {menuBar.menus.length > 0 ? (
-            <MenuBarMenus menuBar={menuBar} />
+          {buildMenuOptions ? (
+            <div className="flex items-center h-full pl-2">
+              <MenuButton buildMenuOptions={buildMenuOptions} />
+            </div>
           ) : (
             <div
               data-tauri-drag-region
