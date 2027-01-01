@@ -1000,6 +1000,8 @@ fn process_preview_job(
     let fn_start = std::time::Instant::now();
     let _interactive = state.interactive_work.begin();
     let context = get_or_init_gpu_context(&state, app_handle)?;
+    // A Clone or Heal stroke being painted is drawn on the small preview, every frame anew.
+    let painted_repair = inpainting::take_painted_repair(&mut adjustments_json);
     hydrate_adjustments(&state, &mut adjustments_json);
     let adjustments_clone = adjustments_json;
 
@@ -1030,6 +1032,15 @@ fn process_preview_job(
         "performance" => (if has_roi { 1.8_f32 } else { 1.5_f32 }, 65_u8),
         _ => (1.4_f32, 75_u8),
     };
+    // A mask shape drag asks for a smaller frame still (`interactive_scale`), as Lightroom
+    // Classic does: it keeps up with the pointer, and the release renders it sharp again.
+    let divisor = interactive_divisor / interactive_scale.unwrap_or(1.0).clamp(0.1, 1.0);
+    // A painted repair changes the source itself, so that is made at the frame's size already.
+    let (preview_dim, divisor) = if painted_repair.is_some() && divisor > 1.0 {
+        ((preview_dim as f32 / divisor) as u32, 1.0)
+    } else {
+        (preview_dim, divisor)
+    };
 
     // The Before photo keeps its own source, so rendering it never replaces the edit's, which
     // the next edited frame, the colour probe and export reuse.
@@ -1038,7 +1049,7 @@ fn process_preview_job(
         DisplayLayer::Original => &state.cached_original_preview,
     };
     let mut cached_preview_lock = cached_preview.lock().unwrap();
-    let preview = match cached_preview_lock
+    let mut preview = match cached_preview_lock
         .as_ref()
         .filter(|c| c.transform_hash == new_transform_hash && c.preview_dim == preview_dim)
     {
@@ -1061,12 +1072,28 @@ fn process_preview_job(
     };
     drop(cached_preview_lock);
 
+    if let Some(painted) = painted_repair {
+        let scale = preview.image.width() as f32 / loaded_image.image.width().max(1) as f32;
+        if let Some(image) = inpainting::draw_painted_repair(
+            &preview.image,
+            scale,
+            &painted,
+            &adjustments_clone,
+            loaded_image.is_raw,
+        ) {
+            let mut hasher = DefaultHasher::new();
+            preview.id.hash(&mut hasher);
+            serde_json::to_string(&painted.sub_masks)
+                .unwrap_or_default()
+                .hash(&mut hasher);
+            preview.id = hasher.finish();
+            preview.image = Arc::new(image);
+        }
+    }
+
     let full_source = preview.render_source();
     let full_size = full_source.size();
     let (processing_source, jpeg_quality) = if is_interactive {
-        // A mask shape drag asks for a smaller frame still (`interactive_scale`), as Lightroom
-        // Classic does: it keeps up with the pointer, and the release renders it sharp again.
-        let divisor = interactive_divisor / interactive_scale.unwrap_or(1.0).clamp(0.1, 1.0);
         let source = if divisor > 1.0 {
             let target_size = (preview_dim as f32 / divisor) as u32;
             let (w, h) = full_size;

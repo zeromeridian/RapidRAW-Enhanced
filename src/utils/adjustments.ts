@@ -591,6 +591,8 @@ export const MAX_GUIDES_PER_ORIENTATION = 2;
 export interface AiPatch {
   id: string;
   isLoading: boolean;
+  /** Only in a live preview: the Clone or Heal edit whose stroke is being painted. */
+  isPainting?: boolean;
   invert: boolean;
   name: string;
   patchData: any | null;

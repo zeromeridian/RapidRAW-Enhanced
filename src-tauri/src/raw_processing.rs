@@ -563,9 +563,10 @@ pub fn get_fast_demosaic_scale_factor(
         let max_comp = (decoded_width as f32).max(decoded_height as f32);
         if max_orig > 0.0 {
             let ratio = max_comp / max_orig;
-            if ratio > 0.1 && ratio < 0.35 {
-                return 0.25;
-            } else if (0.35..0.75).contains(&ratio) {
+            // `Mosaic::bin` averages 3×3 blocks of X-Trans and 2×2 of Bayer.
+            if (0.1..0.4).contains(&ratio) {
+                return 1.0 / 3.0;
+            } else if (0.4..0.75).contains(&ratio) {
                 return 0.5;
             }
         }

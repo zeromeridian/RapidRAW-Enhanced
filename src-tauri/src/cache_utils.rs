@@ -224,6 +224,13 @@ pub fn calculate_transform_hash(adjustments: &serde_json::Value) -> u64 {
                     .unwrap_or("")
                     .len();
                 mask_len.hash(&mut hasher);
+
+                // Live Clone and Heal (`retouch::cleanup`).
+                for key in ["live", "sourceDx", "sourceDy"] {
+                    if let Some(value) = patch_data.get(key) {
+                        value.to_string().hash(&mut hasher);
+                    }
+                }
             } else {
                 let data_len = patch
                     .get("patchDataBase64")

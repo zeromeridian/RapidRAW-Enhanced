@@ -1330,6 +1330,13 @@ details are in `RELEASE_NOTES.MD`.
   Silicon Macs and Linux and needs GPU Acceleration; where the graphics
   card can't run it, it uses the processor, which is much slower. It is not
   shown on Windows and Intel Macs.
+- **Live Clone and Heal:** a repair copies from the photo as it is rendered,
+  so it follows AI Denoise, Super Resolution and the edits before it in the
+  list, and keeps a RAW file's highlight detail. Heal takes the source's
+  detail and the brightness and colour around the painted area. The repair
+  shows under the brush while painting. Repairs made
+  before `2.61.0` keep their stored pixels until they are painted on or get a
+  new source.
 - Clear green enabled styling and dimmed neutral styling for shared toggle
   switches throughout the application.
 - **Relight** in Light & Atmosphere adds point, spot, and directional lights to a photo

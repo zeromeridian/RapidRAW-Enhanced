@@ -38,7 +38,7 @@ use crate::dehaze::DehazeVersion;
 use crate::exif_processing;
 use crate::formats::{is_raw_file, is_supported_image_file};
 use crate::gpu_processing;
-use crate::image_loader;
+use crate::image_loader::{self, DecodedPhoto};
 use crate::image_processing::GpuContext;
 use crate::image_processing::{
     Crop, ImageMetadata, MONOCHROME_MIX_KEY, XmpStackMetadata, apply_coarse_rotation,
@@ -4654,7 +4654,7 @@ fn try_load_embedded_raw_preview(source_path: &Path, target_res: u32) -> Option<
 pub fn generate_thumbnail_data(
     path_str: &str,
     gpu_context: Option<&GpuContext>,
-    preloaded_image: Option<&DynamicImage>,
+    preloaded_image: Option<DecodedPhoto>,
     app_handle: &AppHandle,
 ) -> anyhow::Result<DynamicImage> {
     let settings = crate::app_settings::settings_snapshot(app_handle).unwrap_or_default();
@@ -4688,7 +4688,7 @@ fn read_thumbnail_metadata(path_str: &str, app_handle: &AppHandle) -> Option<Ima
 fn generate_thumbnail_data_with(
     path_str: &str,
     gpu_context: Option<&GpuContext>,
-    preloaded_image: Option<&DynamicImage>,
+    preloaded_image: Option<DecodedPhoto>,
     app_handle: &AppHandle,
     settings: &AppSettings,
     mut metadata: Option<ImageMetadata>,
@@ -4777,11 +4777,12 @@ fn generate_thumbnail_data_with(
         let base = if let Some(hit) = cached_base {
             hit
         } else {
-            let mut raw_scale_factor = 1.0f32;
+            let raw_scale_factor;
 
-            let composite_image = if let Some(img) = preloaded_image {
-                image_loader::prepare_base_image(
-                    img,
+            let composite_image = if let Some(photo) = preloaded_image {
+                raw_scale_factor = photo.scale;
+                image_loader::prepare_decoded_photo(
+                    photo,
                     &source_path_str,
                     &adjustments,
                     image_loader::BaseSize::Original,
@@ -4822,13 +4823,7 @@ fn generate_thumbnail_data_with(
                     None,
                 )?;
 
-                if is_raw {
-                    raw_scale_factor = crate::raw_processing::get_fast_demosaic_scale_factor(
-                        file_slice,
-                        img.width(),
-                        img.height(),
-                    );
-                }
+                raw_scale_factor = DecodedPhoto::fast(&img, &source_path_str, file_slice).scale;
                 img
             };
 
@@ -4965,9 +4960,9 @@ fn generate_thumbnail_data_with(
         }
     }
 
-    let mut final_image = if let Some(img) = preloaded_image {
-        image_loader::prepare_base_image(
-            img,
+    let mut final_image = if let Some(photo) = preloaded_image {
+        image_loader::prepare_decoded_photo(
+            photo,
             &source_path_str,
             &adjustments,
             image_loader::BaseSize::Original,
@@ -5082,7 +5077,7 @@ fn generate_single_thumbnail_and_cache(
     path_str: &str,
     thumb_cache_dir: &Path,
     gpu_context: Option<&GpuContext>,
-    preloaded_image: Option<&DynamicImage>,
+    preloaded_image: Option<DecodedPhoto>,
     force_regenerate: bool,
     app_handle: &AppHandle,
     settings: &AppSettings,
@@ -5107,7 +5102,7 @@ fn generate_single_thumbnail_and_cache_with(
     path_str: &str,
     thumb_cache_dir: &Path,
     gpu_context: Option<&GpuContext>,
-    preloaded_image: Option<&DynamicImage>,
+    preloaded_image: Option<DecodedPhoto>,
     force_regenerate: bool,
     app_handle: &AppHandle,
     settings: &AppSettings,
@@ -6801,7 +6796,7 @@ fn save_metadata_and_update_thumbnail_blocking(
             &path_clone,
             &thumb_cache_dir,
             gpu_context.as_ref(),
-            preloaded_image_option.as_deref(),
+            preloaded_image_option.as_deref().map(DecodedPhoto::full),
             true,
             &app_handle_clone,
             &settings,
@@ -7567,7 +7562,7 @@ pub async fn apply_auto_adjustments_to_paths(
             }
             DehazeVersion::start_unless_used(&mut metadata.adjustments);
             let auto_adjustments_json = auto_results_to_json(
-                &perform_auto_analysis(decoded.image),
+                &perform_auto_analysis(decoded.photo.image),
                 DehazeVersion::of(&metadata.adjustments),
             );
 
@@ -7623,28 +7618,16 @@ pub async fn apply_auto_straighten_to_paths(
                 decoded.settings,
             );
 
-            // The crop is in pixels of the full decode Develop works in; a fast RAW
-            // decode is smaller.
-            let (width, height) = decoded.image.dimensions();
-            let scale = if is_raw {
-                crate::raw_processing::get_fast_demosaic_scale_factor(decoded.bytes, width, height)
-            } else {
-                1.0
-            };
-            let full_size = (
-                (width as f32 / scale).round() as u32,
-                (height as f32 / scale).round() as u32,
-            );
-
             let analysis_adjustments = crate::lens_correction::with_lens_profile(
                 &decoded.source_path.to_string_lossy(),
                 &metadata.adjustments,
             )
             .into_owned();
+            // The crop is in pixels of the full decode Develop works in.
             crate::auto_straighten::straighten_adjustments(
-                decoded.image,
+                decoded.photo.image,
                 is_raw,
-                full_size,
+                decoded.photo.full_size(),
                 &analysis_adjustments,
                 &mut metadata.adjustments,
             )
@@ -7654,8 +7637,7 @@ pub async fn apply_auto_straighten_to_paths(
 
 /// A photo decoded once for a batch edit.
 struct DecodedForEdit<'a> {
-    image: &'a DynamicImage,
-    bytes: &'a [u8],
+    photo: DecodedPhoto<'a>,
     source_path: &'a Path,
     settings: &'a AppSettings,
 }
@@ -7698,7 +7680,7 @@ fn edit_decoded_paths(
         let edit_all = || {
             paths.par_iter().for_each(|path| {
                 // `Ok(None)`: unchanged, so its thumbnail stays.
-                let edited = (|| -> Result<Option<DynamicImage>, String> {
+                let edited = (|| -> Result<Option<(DynamicImage, f32)>, String> {
                     let (source_path, _) = parse_virtual_path(path);
                     let source_path_str = source_path.to_string_lossy().to_string();
 
@@ -7712,9 +7694,10 @@ fn edit_decoded_paths(
                     )
                     .map_err(|e| e.to_string())?;
 
+                    let photo = DecodedPhoto::fast(&image, &source_path_str, &file_bytes);
+                    let scale = photo.scale;
                     let decoded = DecodedForEdit {
-                        image: &image,
-                        bytes: &file_bytes,
+                        photo,
                         source_path: &source_path,
                         settings: &settings,
                     };
@@ -7733,7 +7716,7 @@ fn edit_decoded_paths(
                             Ok(true)
                         },
                     )?;
-                    Ok(updated.written.then_some(image))
+                    Ok(updated.written.then_some((image, scale)))
                 })();
 
                 let loaded_image = match edited {
@@ -7752,7 +7735,10 @@ fn edit_decoded_paths(
                     path,
                     &thumb_cache_dir,
                     gpu_context.as_ref(),
-                    loaded_image.as_ref(),
+                    loaded_image.as_ref().map(|(image, scale)| DecodedPhoto {
+                        image,
+                        scale: *scale,
+                    }),
                     true,
                     &app_handle,
                     &settings,

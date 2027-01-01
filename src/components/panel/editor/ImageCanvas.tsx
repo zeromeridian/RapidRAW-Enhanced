@@ -1340,7 +1340,6 @@ const ImageCanvas = memo(
     const currentLine = useRef<DrawnLine | null>(null);
     const previewBoxRef = useRef<{ start: Coord; end: Coord } | null>(null);
     const [previewBox, setPreviewBox] = useState<{ start: Coord; end: Coord } | null>(null);
-    const activeStrokeIndex = useRef<number | null>(null);
     const [isBrushStrokeActive, setIsBrushStrokeActive] = useState(false);
     const pendingStrokePreview = useRef<MaskContainer | AiPatch | null>(null);
     const strokePreviewFrame = useRef<number | null>(null);
@@ -1385,44 +1384,8 @@ const ImageCanvas = memo(
     const osPlatform = useOsPlatform();
     const modifierKey = osPlatform === 'macos' ? 'Cmd' : 'Ctrl';
 
-    const manualCleanupStateRef = useRef({
-      inFlight: false,
-      pending: false,
-      activeId: null as string | null,
-      sourceX: 0,
-      sourceY: 0,
-    });
-
-    const triggerManualCleanup = useCallback(
-      async (activeId: string, sourceX: number, sourceY: number) => {
-        if (!onManualCleanup) return;
-
-        if (manualCleanupStateRef.current.inFlight) {
-          manualCleanupStateRef.current.pending = true;
-          manualCleanupStateRef.current.activeId = activeId;
-          manualCleanupStateRef.current.sourceX = sourceX;
-          manualCleanupStateRef.current.sourceY = sourceY;
-          return;
-        }
-
-        manualCleanupStateRef.current.inFlight = true;
-        manualCleanupStateRef.current.pending = false;
-
-        try {
-          await onManualCleanup(activeId, sourceX, sourceY);
-        } finally {
-          manualCleanupStateRef.current.inFlight = false;
-          if (manualCleanupStateRef.current.pending && manualCleanupStateRef.current.activeId) {
-            triggerManualCleanup(
-              manualCleanupStateRef.current.activeId,
-              manualCleanupStateRef.current.sourceX,
-              manualCleanupStateRef.current.sourceY,
-            );
-          }
-        }
-      },
-      [onManualCleanup],
-    );
+    /** The last Clone or Heal repair, after the ones before it. */
+    const cleanupQueue = useRef<Promise<void>>(Promise.resolve());
 
     const paddingX = imageRenderSize.width * 0.5;
     const paddingY = imageRenderSize.height * 0.5;
@@ -1922,29 +1885,37 @@ const ImageCanvas = memo(
       strokeDensity,
     ]);
 
+    // Clone and Heal show the repair itself while they paint; without live previews, the stroke.
+    const showsLiveRepair = isManualCleanupActive && appSettings?.enableLivePreviews !== false;
+
     // Coalesces in-progress brush strokes to one preview per frame. In the Masks panel the
-    // stroke also renders the mask's adjustments live, through the interactive pipeline and
-    // `previewOverride`, so history and autosave only see the committed stroke.
+    // stroke also renders the mask's adjustments live, and Clone and Heal their repair, through
+    // the interactive pipeline and `previewOverride`, so history and autosave only see the
+    // committed stroke.
     const flushStrokePreview = useCallback(() => {
       strokePreviewFrame.current = null;
       const container = pendingStrokePreview.current;
       pendingStrokePreview.current = null;
       if (!container) return;
 
-      onLiveMaskPreview?.(container);
-      if (isMasking) {
-        const maskContainer = container as MaskContainer;
+      if (!showsLiveRepair) onLiveMaskPreview?.(container);
+      if (isMasking || showsLiveRepair) {
         isStrokeOverrideActive.current = true;
-        setEditor((state) => ({
+        setEditor(({ adjustments: current }) => ({
           isSliderDragging: true,
           isMaskBrushPainting: true,
-          previewOverride: {
-            ...state.adjustments,
-            masks: state.adjustments.masks.map((c: MaskContainer) => (c.id === maskContainer.id ? maskContainer : c)),
-          },
+          previewOverride: isMasking
+            ? {
+                ...current,
+                masks: current.masks.map((c) => (c.id === container.id ? (container as MaskContainer) : c)),
+              }
+            : {
+                ...current,
+                aiPatches: current.aiPatches.map((p) => (p.id === container.id ? (container as AiPatch) : p)),
+              },
         }));
       }
-    }, [onLiveMaskPreview, isMasking, setEditor]);
+    }, [onLiveMaskPreview, isMasking, showsLiveRepair, setEditor]);
 
     const scheduleStrokePreview = useCallback(
       (container: MaskContainer | AiPatch) => {
@@ -1970,6 +1941,60 @@ const ImageCanvas = memo(
     }, [setEditor]);
 
     useEffect(() => endStrokePreview, [endStrokePreview]);
+
+    /** Previews the active component with `line` (in framed-image pixels), which is not saved yet. */
+    const previewStroke = useCallback(
+      (line: DrawnLine) => {
+        if (!activeContainer || !activeSubMask) return;
+        const { parameters } = activeSubMask;
+        const previewSubMask = {
+          ...activeSubMask,
+          parameters: { ...parameters, ...smartStrokeParameters, lines: [...(parameters?.lines || []), line] },
+        };
+        scheduleStrokePreview({
+          ...activeContainer,
+          ...(isManualCleanupActive && { isPainting: true, patchData: null }),
+          subMasks: activeContainer.subMasks.map((sm: SubMask) => (sm.id === activeSubMask.id ? previewSubMask : sm)),
+        });
+      },
+      [activeContainer, activeSubMask, smartStrokeParameters, isManualCleanupActive, scheduleStrokePreview],
+    );
+
+    /** Adds `line` (in framed-image pixels) to the active component. */
+    const commitStroke = useCallback(
+      (line: DrawnLine) => {
+        const activeId = isMasking ? activeMaskId : activeAiSubMaskId;
+        const parameters = activeSubMask?.parameters;
+        updateSubMask(activeId, {
+          parameters: { ...parameters, ...smartStrokeParameters, lines: [...(parameters?.lines || []), line] },
+        });
+        if (!isManualCleanupActive || !activeId || !onManualCleanup || parameters?.sourceX === undefined) {
+          endStrokePreview();
+          return;
+        }
+        // The live picture stays until the saved repair is there, or the next stroke shows its own.
+        previewStroke(line);
+        const repair = cleanupQueue.current.then(() =>
+          onManualCleanup(activeId, parameters.sourceX, parameters.sourceY),
+        );
+        cleanupQueue.current = repair;
+        repair.finally(() => {
+          if (cleanupQueue.current === repair && !isDrawing.current) endStrokePreview();
+        });
+      },
+      [
+        isMasking,
+        activeMaskId,
+        activeAiSubMaskId,
+        activeSubMask,
+        smartStrokeParameters,
+        updateSubMask,
+        isManualCleanupActive,
+        onManualCleanup,
+        previewStroke,
+        endStrokePreview,
+      ],
+    );
 
     const brushCursorPreview = useMemo(() => {
       const radius = Math.max(0.1, brushStageSize / 2);
@@ -2375,16 +2400,7 @@ const ImageCanvas = memo(
             if (isRelightPainting) {
               commitRelightRemoveLine(imageSpaceLine);
             } else {
-              const activeId = isMasking ? activeMaskId : activeAiSubMaskId;
-              const existingLines = activeSubMask?.parameters?.lines || [];
-
-              updateSubMask(activeId, {
-                parameters: {
-                  ...activeSubMask?.parameters,
-                  ...smartStrokeParameters,
-                  lines: [...existingLines, imageSpaceLine],
-                },
-              });
+              commitStroke(imageSpaceLine);
             }
 
             lastBrushPoint.current = endImageSpace;
@@ -2394,12 +2410,7 @@ const ImageCanvas = memo(
           }
 
           isDrawing.current = true;
-          activeStrokeIndex.current = null;
           drawingStageRef.current = stage;
-
-          if (isManualCleanupActive) {
-            setIsMaskInteractionActive(true);
-          }
 
           const newLine: DrawnLine = {
             brushSize: isBrushActive && brushSettings?.size ? brushStageSize : 2,
@@ -2409,7 +2420,7 @@ const ImageCanvas = memo(
           currentLine.current = newLine;
           if (isRelightPainting) {
             setRelightStroke(newLine);
-          } else if (isBrushActive && isMasking) {
+          } else if (isBrushActive && (isMasking || (isManualCleanupActive && !showsLiveRepair))) {
             setIsBrushStrokeActive(true);
           }
         } else {
@@ -2434,8 +2445,9 @@ const ImageCanvas = memo(
         isInitialDrawing,
         isBrushActive,
         isManualCleanupActive,
+        showsLiveRepair,
         strokeSettings,
-        smartStrokeParameters,
+        commitStroke,
         isAiSubjectActive,
         isParametricActive,
         isDepthPickActive,
@@ -2579,50 +2591,10 @@ const ImageCanvas = memo(
           };
           currentLine.current = updatedLine;
 
-          const activeId = isMasking ? activeMaskId : activeAiSubMaskId;
-
           if (isRelightPainting) {
             setRelightStroke(updatedLine);
-          } else if (isManualCleanupActive && activeId) {
-            const imageSpaceLine = toImageSpaceLine(updatedLine);
-            const existingLines = activeSubMask?.parameters?.lines ? [...activeSubMask.parameters.lines] : [];
-
-            if (activeStrokeIndex.current !== null) {
-              existingLines[activeStrokeIndex.current] = imageSpaceLine;
-            } else {
-              activeStrokeIndex.current = existingLines.length;
-              existingLines.push(imageSpaceLine);
-            }
-
-            updateSubMask(activeId, {
-              parameters: {
-                ...activeSubMask?.parameters,
-                lines: existingLines,
-              },
-            });
-
-            const sourceX = activeSubMask?.parameters.sourceX;
-            const sourceY = activeSubMask?.parameters.sourceY;
-            if (sourceX !== undefined && sourceY !== undefined) {
-              triggerManualCleanup(activeId, sourceX, sourceY);
-            }
-          } else if (activeContainer && activeSubMask && isBrushActive) {
-            const existingLines = activeSubMask.parameters?.lines || [];
-            const previewSubMask = {
-              ...activeSubMask,
-              parameters: {
-                ...activeSubMask.parameters,
-                ...smartStrokeParameters,
-                lines: [...existingLines, toImageSpaceLine(updatedLine)],
-              },
-            };
-
-            scheduleStrokePreview({
-              ...activeContainer,
-              subMasks: activeContainer.subMasks.map((sm: SubMask) =>
-                sm.id === activeSubMask.id ? previewSubMask : sm,
-              ),
-            });
+          } else if (isBrushActive) {
+            previewStroke(toImageSpaceLine(updatedLine));
           }
           if (e.evt && e.evt.cancelable) e.evt.preventDefault();
         }
@@ -2639,8 +2611,6 @@ const ImageCanvas = memo(
         activeSubMask,
         isBrushActive,
         isRelightPainting,
-        isManualCleanupActive,
-        onManualCleanup,
         isAiSubjectActive,
         imageRenderSize,
         cropX,
@@ -2649,8 +2619,7 @@ const ImageCanvas = memo(
         isMasking,
         localInitialDrawParams,
         toImageSpaceLine,
-        smartStrokeParameters,
-        scheduleStrokePreview,
+        previewStroke,
         getCanvasPointer,
         updateCursorPreview,
       ],
@@ -2749,7 +2718,6 @@ const ImageCanvas = memo(
       }
 
       const { scale } = imageRenderSize;
-      const activeId = isMasking ? activeMaskId : activeAiSubMaskId;
 
       if (isBrushActive) {
         const imageSpaceLine = toImageSpaceLine(line);
@@ -2757,25 +2725,8 @@ const ImageCanvas = memo(
           commitRelightRemoveLine(imageSpaceLine);
           setRelightStroke(null);
         } else {
-          const existingLines = activeSubMask?.parameters?.lines ? [...activeSubMask.parameters.lines] : [];
-
-          if (activeStrokeIndex.current !== null) {
-            existingLines[activeStrokeIndex.current] = imageSpaceLine;
-          } else {
-            existingLines.push(imageSpaceLine);
-          }
-
-          updateSubMask(activeId, {
-            parameters: {
-              ...activeSubMask?.parameters,
-              ...smartStrokeParameters,
-              lines: existingLines,
-            },
-          });
-          endStrokePreview();
+          commitStroke(imageSpaceLine);
         }
-
-        activeStrokeIndex.current = null;
 
         const lastPoint = line.points[line.points.length - 1];
         if (lastPoint) {
@@ -2783,14 +2734,6 @@ const ImageCanvas = memo(
             x: lastPoint.x / scale + cropX,
             y: lastPoint.y / scale + cropY,
           };
-        }
-
-        if (isManualCleanupActive && activeId) {
-          const sourceX = activeSubMask?.parameters.sourceX;
-          const sourceY = activeSubMask?.parameters.sourceY;
-          if (sourceX !== undefined && sourceY !== undefined) {
-            triggerManualCleanup(activeId, sourceX, sourceY);
-          }
         }
       }
     }, [
@@ -2805,8 +2748,6 @@ const ImageCanvas = memo(
       isBrushActive,
       isRelightPainting,
       commitRelightRemoveLine,
-      isManualCleanupActive,
-      triggerManualCleanup,
       isMasking,
       onGenerateAiMask,
       onQuickErase,
@@ -2814,8 +2755,7 @@ const ImageCanvas = memo(
       effectiveImageDimensions,
       localInitialDrawParams,
       toImageSpaceLine,
-      smartStrokeParameters,
-      endStrokePreview,
+      commitStroke,
     ]);
 
     const handleMouseEnter = useCallback(() => {
@@ -3100,7 +3040,7 @@ const ImageCanvas = memo(
       showOriginal || (isSliderDragging && !isBrushStrokeActive && !isMaskShapeDragging) || isMaskInteractionActive
         ? 0
         : isCloneOrHealActive
-          ? hoveredMarkerId === currentActiveSubMaskId || isMaskControlHovered
+          ? hoveredMarkerId === currentActiveSubMaskId || isMaskControlHovered || isBrushStrokeActive
             ? 1
             : 0
           : isMaskControlHovered

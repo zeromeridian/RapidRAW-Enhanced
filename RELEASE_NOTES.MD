@@ -5,6 +5,45 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.61.2-dev-retouch — 2026-12-31
+
+### Develop
+
+- Clone and Heal show the repair under the brush while you paint, as smoothly
+  as the Brush in Masks shows its adjustments, closed loops included. When
+  you let go, the repair is made at full quality.
+- A straight line made with Shift-click in Clone or Heal is repaired at once.
+
+## 2.61.1-dev-retouch — 2026-12-31
+
+### Develop
+
+- Painting with Clone and Heal no longer lags: the stroke and the outline of
+  its source follow the pointer, and the repair is made when you let go.
+
+## 2.61.0-dev-retouch — 2026-12-31
+
+### Develop
+
+- Clone and Heal are live: they copy from the photo as it is now, so a repair
+  follows AI Denoise, Super Resolution and the edits before it in the list,
+  and keeps the full highlight detail of RAW files.
+- Heal blends large areas evenly and picks up less noise from around the
+  edge.
+- Clone and Heal edits you already have keep their look until you paint on
+  them or pick a new source. An older version of ThisIsRAW doesn't show the
+  new ones.
+- A new AI fill starts from the photo with the edits before it in the list,
+  no longer with the ones after it.
+
+### Library
+
+- Thumbnails of RAW files show Clone, Heal and AI edits in the right place.
+- Auto Straighten on several Fujifilm X-Trans RAW files sets the right crop.
+- Thumbnails of cropped Fujifilm X-Trans RAW files show the right part of the
+  photo, and so do those of cropped RAW files right after an automatic
+  adjustment of several photos.
+
 ## 2.60.0-dev-retouch — 2026-12-31
 
 ### Develop

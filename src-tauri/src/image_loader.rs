@@ -1,7 +1,7 @@
 use crate::Cursor;
 use crate::app_settings::{AppSettings, load_settings};
 use crate::app_state::{AppState, LoadedImage};
-use crate::cache_utils::{DecodeFingerprint, DecodeNotice, DecodedImage};
+use crate::cache_utils::{DecodeFingerprint, DecodeNotice, DecodedImage, has_ai_patches};
 use crate::capture_sharpening::Capture;
 use crate::colour_profile;
 use crate::exif_processing;
@@ -10,6 +10,7 @@ use crate::formats::{is_heif_file, is_raw_file};
 use crate::image_processing::ImageMetadata;
 use crate::image_processing::{apply_orientation, apply_srgb_to_linear, reduce_colour_noise};
 use crate::mask_generation::{MaskDefinition, SubMask, generate_mask_bitmap};
+use crate::retouch::cleanup::{Canvas, LiveRepair, PlacedRepair};
 use crate::white_balance::{CameraWhite, TemperatureTint};
 use anyhow::{Context, Result, anyhow};
 use base64::{Engine as _, engine::general_purpose};
@@ -80,9 +81,45 @@ pub fn load_and_composite(
     settings: &AppSettings,
     cancel_token: Option<(Arc<AtomicUsize>, usize)>,
 ) -> Result<DynamicImage> {
-    let base_image =
+    let decoded =
         load_base_image_from_bytes(base_image, path, use_fast_raw_dev, settings, cancel_token)?;
-    prepare_base_image(&base_image, path, adjustments, BaseSize::Original).map(Cow::into_owned)
+    let photo = if use_fast_raw_dev && has_ai_patches(adjustments) {
+        DecodedPhoto::fast(&decoded, path, base_image)
+    } else {
+        DecodedPhoto::full(&decoded)
+    };
+    prepare_decoded_photo(photo, path, adjustments, BaseSize::Original).map(Cow::into_owned)
+}
+
+/// A decoded photo with its size against the full decode, in whose pixels crops and AI patches
+/// are stored; a fast RAW decode is smaller.
+#[derive(Clone, Copy)]
+pub struct DecodedPhoto<'a> {
+    pub image: &'a DynamicImage,
+    pub scale: f32,
+}
+
+impl<'a> DecodedPhoto<'a> {
+    pub fn full(image: &'a DynamicImage) -> Self {
+        Self { image, scale: 1.0 }
+    }
+
+    /// The fast decode of the file `bytes` at `path`.
+    pub fn fast(image: &'a DynamicImage, path: &str, bytes: &[u8]) -> Self {
+        let (width, height) = image.dimensions();
+        let scale = if is_raw_file(path) {
+            crate::raw_processing::get_fast_demosaic_scale_factor(bytes, width, height)
+        } else {
+            1.0
+        };
+        Self { image, scale }
+    }
+
+    pub fn full_size(&self) -> (u32, u32) {
+        let (width, height) = self.image.dimensions();
+        let full = |side: u32| (side as f32 / self.scale).round() as u32;
+        (full(width), full(height))
+    }
 }
 
 /// Whether a prepared base may be the 2× AI Super Resolution result. Only the
@@ -105,11 +142,17 @@ pub fn prepare_base_image<'a>(
     adjustments: &Value,
     size: BaseSize,
 ) -> Result<Cow<'a, DynamicImage>> {
-    let has_patches = adjustments
-        .get("aiPatches")
-        .and_then(|v| v.as_array())
-        .is_some_and(|a| !a.is_empty());
+    prepare_decoded_photo(DecodedPhoto::full(base_image), path, adjustments, size)
+}
 
+/// `prepare_base_image` for a decode that may be smaller than the full one.
+pub fn prepare_decoded_photo<'a>(
+    photo: DecodedPhoto<'a>,
+    path: &str,
+    adjustments: &Value,
+    size: BaseSize,
+) -> Result<Cow<'a, DynamicImage>> {
+    let base_image = photo.image;
     let denoised = crate::ai_denoise::apply_ai_denoise(base_image, path, adjustments);
     let prepared = match size {
         BaseSize::Original => denoised,
@@ -119,13 +162,13 @@ pub fn prepare_base_image<'a>(
     };
     // Sharpens only the decoded size: a Super Resolution result came from a pre-sharpened input.
     let prepared = crate::capture_sharpening::apply(prepared, path);
-    if !has_patches {
+    if !has_ai_patches(adjustments) {
         return Ok(prepared);
     }
     // Patch masks are mapped back through the geometry, lens profile included.
     Ok(Cow::Owned(composite_patches_on_image(
         &prepared,
-        base_image.dimensions(),
+        photo.full_size(),
         &crate::lens_correction::with_lens_profile(path, adjustments),
     )?))
 }
@@ -537,9 +580,9 @@ pub fn load_image_with_orientation(
     Ok(DynamicImage::ImageRgb32F(oriented_image.to_rgb32f()))
 }
 
-/// Composites the visible AI patches. They are stored for the decoded photo
-/// (`canon_w` × `canon_h`); on a larger base (Super Resolution) they are
-/// enlarged by the whole-number ratio.
+/// Composites the visible AI patches. They are stored for the fully decoded photo
+/// (`canon_w` × `canon_h`); on a larger base (Super Resolution) or a smaller one (a fast RAW
+/// decode) they are scaled with it.
 pub fn composite_patches_on_image(
     base_image: &DynamicImage,
     (canon_w, canon_h): (u32, u32),
@@ -565,11 +608,13 @@ pub fn composite_patches_on_image(
             if !is_visible {
                 return false;
             }
-            patch_obj
-                .get("patchData")
-                .and_then(|data| data.get("color"))
-                .and_then(|color| color.as_str())
-                .is_some_and(|s| !s.is_empty())
+            patch_obj.get("patchData").is_some_and(|data| {
+                LiveRepair::from_patch_data(data).is_some()
+                    || data
+                        .get("color")
+                        .and_then(|color| color.as_str())
+                        .is_some_and(|s| !s.is_empty())
+            })
         })
         .collect();
 
@@ -578,15 +623,8 @@ pub fn composite_patches_on_image(
     }
 
     let (base_w, base_h) = base_image.dimensions();
-    let scale = (base_w / canon_w.max(1)).max(1);
-
-    struct DecodedPatch {
-        offset_x: Option<u32>,
-        offset_y: Option<u32>,
-        mask: image::GrayImage,
-        color: image::RgbImage,
-        is_srgb_encoded: bool,
-    }
+    let scale = base_w as f32 / canon_w.max(1) as f32;
+    let scaled = |value: u32| (value as f32 * scale).round() as u32;
 
     let decoded_patches: Result<Vec<DecodedPatch>> = visible_patches
         .par_iter()
@@ -669,6 +707,30 @@ pub fn composite_patches_on_image(
                 gen_mask
             };
 
+            let offset = match (offset_x, offset_y) {
+                (Some(x), Some(y)) => (scaled(x), scaled(y)),
+                _ => (0, 0),
+            };
+            let drawn_size = if is_cropped {
+                let (w, h) = mask_bitmap.dimensions();
+                (scaled(w).max(1), scaled(h).max(1))
+            } else {
+                (base_w, base_h)
+            };
+            let mask = if scale == 1.0 {
+                mask_bitmap
+            } else {
+                let (w, h) = drawn_size;
+                imageops::resize(&mask_bitmap, w, h, imageops::FilterType::Triangle)
+            };
+            if let Some(repair) = LiveRepair::from_patch_data(patch_data) {
+                return Ok(DecodedPatch {
+                    offset,
+                    mask,
+                    fill: PatchFill::Live(repair.scaled(scale)),
+                });
+            }
+
             let color_b64 = patch_data
                 .get("color")
                 .and_then(|v| v.as_str())
@@ -688,207 +750,132 @@ pub fn composite_patches_on_image(
                 color_image_u8
             };
 
-            let (mask_bitmap, final_color) = if scale == 1 {
-                (mask_bitmap, final_color)
+            let color = if scale == 1.0 {
+                final_color
             } else {
-                let (w, h) = mask_bitmap.dimensions();
-                let (sw, sh) = (w * scale, h * scale);
-                (
-                    imageops::resize(&mask_bitmap, sw, sh, imageops::FilterType::Triangle),
-                    imageops::resize(&final_color, sw, sh, imageops::FilterType::CatmullRom),
-                )
+                let (w, h) = drawn_size;
+                imageops::resize(&final_color, w, h, imageops::FilterType::CatmullRom)
             };
 
             Ok(DecodedPatch {
-                offset_x: offset_x.map(|v| v * scale),
-                offset_y: offset_y.map(|v| v * scale),
-                mask: mask_bitmap,
-                color: final_color,
-                is_srgb_encoded,
+                offset,
+                mask,
+                fill: PatchFill::Stored {
+                    color,
+                    is_srgb_encoded,
+                },
             })
         })
         .collect();
 
     let decoded_patches = decoded_patches?;
 
-    let mut composited_image = base_image.clone();
-    let lut = srgb_to_linear_lut();
+    Ok(with_patches(base_image, &decoded_patches))
+}
 
-    let get_color = |patch: &DecodedPatch, r: u8, g: u8, b: u8| -> (f32, f32, f32) {
-        if patch.is_srgb_encoded {
-            (lut[r as usize], lut[g as usize], lut[b as usize])
-        } else {
-            (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0)
-        }
+/// `photo` with `placed` drawn on it.
+pub fn draw_repair(photo: &DynamicImage, placed: PlacedRepair) -> DynamicImage {
+    let patch = DecodedPatch {
+        offset: placed.offset,
+        mask: placed.mask,
+        fill: PatchFill::Live(placed.repair),
     };
+    with_patches(photo, &[patch])
+}
 
-    match &mut composited_image {
-        DynamicImage::ImageRgb32F(img_buf) => {
-            for patch in decoded_patches {
-                if let (Some(ox), Some(oy)) = (patch.offset_x, patch.offset_y) {
-                    let max_x = (ox + patch.mask.width()).min(base_w);
-                    let max_y = (oy + patch.mask.height()).min(base_h);
-
-                    for y in oy..max_y {
-                        let py = y - oy;
-                        for x in ox..max_x {
-                            let px = x - ox;
-                            let mask_value = patch.mask.get_pixel(px, py)[0];
-                            if mask_value > 0 {
-                                let patch_pixel = patch.color.get_pixel(px, py);
-                                let (pr, pg, pb) = get_color(
-                                    &patch,
-                                    patch_pixel[0],
-                                    patch_pixel[1],
-                                    patch_pixel[2],
-                                );
-
-                                let alpha = mask_value as f32 / 255.0;
-                                let one_minus_alpha = 1.0 - alpha;
-
-                                let base_px = img_buf.get_pixel_mut(x, y);
-                                base_px[0] = pr * alpha + base_px[0] * one_minus_alpha;
-                                base_px[1] = pg * alpha + base_px[1] * one_minus_alpha;
-                                base_px[2] = pb * alpha + base_px[2] * one_minus_alpha;
-                            }
-                        }
-                    }
-                } else {
-                    img_buf
-                        .par_chunks_mut((base_w * 3) as usize)
-                        .enumerate()
-                        .for_each(|(y, row)| {
-                            for x in 0..base_w as usize {
-                                let mask_value = patch.mask.get_pixel(x as u32, y as u32)[0];
-                                if mask_value > 0 {
-                                    let patch_pixel = patch.color.get_pixel(x as u32, y as u32);
-                                    let (pr, pg, pb) = get_color(
-                                        &patch,
-                                        patch_pixel[0],
-                                        patch_pixel[1],
-                                        patch_pixel[2],
-                                    );
-
-                                    let alpha = mask_value as f32 / 255.0;
-                                    let one_minus_alpha = 1.0 - alpha;
-
-                                    row[x * 3] = pr * alpha + row[x * 3] * one_minus_alpha;
-                                    row[x * 3 + 1] = pg * alpha + row[x * 3 + 1] * one_minus_alpha;
-                                    row[x * 3 + 2] = pb * alpha + row[x * 3 + 2] * one_minus_alpha;
-                                }
-                            }
-                        });
-                }
-            }
-        }
-        DynamicImage::ImageRgba32F(img_buf) => {
-            for patch in decoded_patches {
-                if let (Some(ox), Some(oy)) = (patch.offset_x, patch.offset_y) {
-                    let max_x = (ox + patch.mask.width()).min(base_w);
-                    let max_y = (oy + patch.mask.height()).min(base_h);
-
-                    for y in oy..max_y {
-                        let py = y - oy;
-                        for x in ox..max_x {
-                            let px = x - ox;
-                            let mask_value = patch.mask.get_pixel(px, py)[0];
-                            if mask_value > 0 {
-                                let patch_pixel = patch.color.get_pixel(px, py);
-                                let (pr, pg, pb) = get_color(
-                                    &patch,
-                                    patch_pixel[0],
-                                    patch_pixel[1],
-                                    patch_pixel[2],
-                                );
-
-                                let alpha = mask_value as f32 / 255.0;
-                                let one_minus_alpha = 1.0 - alpha;
-
-                                let base_px = img_buf.get_pixel_mut(x, y);
-                                base_px[0] = pr * alpha + base_px[0] * one_minus_alpha;
-                                base_px[1] = pg * alpha + base_px[1] * one_minus_alpha;
-                                base_px[2] = pb * alpha + base_px[2] * one_minus_alpha;
-                            }
-                        }
-                    }
-                } else {
-                    img_buf
-                        .par_chunks_mut((base_w * 4) as usize)
-                        .enumerate()
-                        .for_each(|(y, row)| {
-                            for x in 0..base_w as usize {
-                                let mask_value = patch.mask.get_pixel(x as u32, y as u32)[0];
-                                if mask_value > 0 {
-                                    let patch_pixel = patch.color.get_pixel(x as u32, y as u32);
-                                    let (pr, pg, pb) = get_color(
-                                        &patch,
-                                        patch_pixel[0],
-                                        patch_pixel[1],
-                                        patch_pixel[2],
-                                    );
-
-                                    let alpha = mask_value as f32 / 255.0;
-                                    let one_minus_alpha = 1.0 - alpha;
-
-                                    row[x * 4] = pr * alpha + row[x * 4] * one_minus_alpha;
-                                    row[x * 4 + 1] = pg * alpha + row[x * 4 + 1] * one_minus_alpha;
-                                    row[x * 4 + 2] = pb * alpha + row[x * 4 + 2] * one_minus_alpha;
-                                }
-                            }
-                        });
-                }
-            }
+fn with_patches(photo: &DynamicImage, patches: &[DecodedPatch]) -> DynamicImage {
+    let size = photo.dimensions();
+    match photo {
+        DynamicImage::ImageRgb32F(image) => {
+            let mut image = image.clone();
+            draw_patches(&mut image, 3, size, patches);
+            DynamicImage::ImageRgb32F(image)
         }
         _ => {
-            let mut rgba32_img = composited_image.to_rgba32f();
-            for patch in decoded_patches {
-                if let (Some(ox), Some(oy)) = (patch.offset_x, patch.offset_y) {
-                    let max_x = (ox + patch.mask.width()).min(base_w);
-                    let max_y = (oy + patch.mask.height()).min(base_h);
-                    for y in oy..max_y {
-                        let py = y - oy;
-                        for x in ox..max_x {
-                            let px = x - ox;
-                            let mask_val = patch.mask.get_pixel(px, py)[0];
-                            if mask_val > 0 {
-                                let patch_px = patch.color.get_pixel(px, py);
-                                let (pr, pg, pb) =
-                                    get_color(&patch, patch_px[0], patch_px[1], patch_px[2]);
-
-                                let alpha = mask_val as f32 / 255.0;
-                                let one_minus_alpha = 1.0 - alpha;
-                                let base_px = rgba32_img.get_pixel_mut(x, y);
-                                base_px[0] = pr * alpha + base_px[0] * one_minus_alpha;
-                                base_px[1] = pg * alpha + base_px[1] * one_minus_alpha;
-                                base_px[2] = pb * alpha + base_px[2] * one_minus_alpha;
-                            }
-                        }
-                    }
-                } else {
-                    for y in 0..base_h {
-                        for x in 0..base_w {
-                            let mask_val = patch.mask.get_pixel(x, y)[0];
-                            if mask_val > 0 {
-                                let patch_px = patch.color.get_pixel(x, y);
-                                let (pr, pg, pb) =
-                                    get_color(&patch, patch_px[0], patch_px[1], patch_px[2]);
-
-                                let alpha = mask_val as f32 / 255.0;
-                                let one_minus_alpha = 1.0 - alpha;
-                                let base_px = rgba32_img.get_pixel_mut(x, y);
-                                base_px[0] = pr * alpha + base_px[0] * one_minus_alpha;
-                                base_px[1] = pg * alpha + base_px[1] * one_minus_alpha;
-                                base_px[2] = pb * alpha + base_px[2] * one_minus_alpha;
-                            }
-                        }
-                    }
-                }
-            }
-            composited_image = DynamicImage::ImageRgba32F(rgba32_img);
+            let mut image = photo.clone().into_rgba32f();
+            draw_patches(&mut image, 4, size, patches);
+            DynamicImage::ImageRgba32F(image)
         }
     }
+}
 
-    Ok(composited_image)
+/// What a patch shows in its painted area.
+enum PatchFill {
+    Stored {
+        color: image::RgbImage,
+        is_srgb_encoded: bool,
+    },
+    Live(LiveRepair),
+}
+
+struct DecodedPatch {
+    offset: (u32, u32),
+    mask: image::GrayImage,
+    fill: PatchFill,
+}
+
+/// Draws the patches in the order of the list; a live one copies from the photo with the
+/// patches before it.
+fn draw_patches(pixels: &mut [f32], channels: usize, size: (u32, u32), patches: &[DecodedPatch]) {
+    let lut = srgb_to_linear_lut();
+    for patch in patches {
+        match &patch.fill {
+            PatchFill::Stored {
+                color,
+                is_srgb_encoded,
+            } => blend_patch(pixels, channels, size, patch, |x, y| {
+                color.get_pixel(x, y).0.map(|value| match is_srgb_encoded {
+                    true => lut[value as usize],
+                    false => value as f32 / 255.0,
+                })
+            }),
+            PatchFill::Live(repair) => {
+                let canvas = Canvas {
+                    pixels,
+                    channels,
+                    size,
+                };
+                let repaired = repair.render(canvas, &patch.mask, patch.offset);
+                let width = patch.mask.width();
+                blend_patch(pixels, channels, size, patch, |x, y| {
+                    repaired[y as usize * width as usize + x as usize]
+                });
+            }
+        }
+    }
+}
+
+/// Mixes `color_at` (in the patch's pixels) into the photo by the patch's mask.
+fn blend_patch(
+    pixels: &mut [f32],
+    channels: usize,
+    (width, height): (u32, u32),
+    patch: &DecodedPatch,
+    color_at: impl Fn(u32, u32) -> [f32; 3] + Sync,
+) {
+    let (left, top) = patch.offset;
+    let columns = patch.mask.width().min(width.saturating_sub(left));
+    let rows = patch.mask.height().min(height.saturating_sub(top));
+    pixels
+        .par_chunks_mut(width as usize * channels)
+        .skip(top as usize)
+        .take(rows as usize)
+        .enumerate()
+        .for_each(|(y, row)| {
+            for x in 0..columns {
+                let mask_value = patch.mask.get_pixel(x, y as u32)[0];
+                if mask_value == 0 {
+                    continue;
+                }
+                let color = color_at(x, y as u32);
+                let alpha = mask_value as f32 / 255.0;
+                let one_minus_alpha = 1.0 - alpha;
+                let start = (left + x) as usize * channels;
+                for (base, color) in row[start..start + 3].iter_mut().zip(color) {
+                    *base = color * alpha + *base * one_minus_alpha;
+                }
+            }
+        });
 }
 
 #[tauri::command]
@@ -1088,6 +1075,185 @@ mod tests {
     use image::codecs::{jpeg::JpegEncoder, png::PngEncoder, tiff::TiffEncoder, webp::WebPEncoder};
     use image::{ExtendedColorType, ImageEncoder, Rgb, RgbImage};
     use moxcms::ColorProfile;
+
+    const PHOTO: (u32, u32) = (120, 80);
+
+    fn encoded(image: impl Into<DynamicImage>) -> String {
+        let mut png = Cursor::new(Vec::new());
+        image
+            .into()
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        general_purpose::STANDARD.encode(png.into_inner())
+    }
+
+    /// A photo whose red counts the columns and green the rows.
+    fn ramp_photo((width, height): (u32, u32)) -> DynamicImage {
+        DynamicImage::ImageRgb32F(image::ImageBuffer::from_fn(width, height, |x, y| {
+            Rgb([x as f32 / width as f32, y as f32 / height as f32, 1.5])
+        }))
+    }
+
+    /// A 20 × 10 patch at (30, 20).
+    fn patch(id: &str, data: Value) -> Value {
+        let mask = image::GrayImage::from_fn(20, 10, |x, _| image::Luma([(x * 13) as u8]));
+        let mut data = data;
+        data["mask"] = encoded(mask).into();
+        data["offsetX"] = 30.into();
+        data["offsetY"] = 20.into();
+        serde_json::json!({ "id": id, "visible": true, "patchData": data })
+    }
+
+    fn stored_patch(rgb: [u8; 3]) -> Value {
+        let color = encoded(RgbImage::from_pixel(20, 10, Rgb(rgb)));
+        patch(
+            "stored",
+            serde_json::json!({ "color": color, "isSrgbEncoded": true }),
+        )
+    }
+
+    fn live_patch(kind: &str, dx: i32, dy: i32) -> Value {
+        patch(
+            "live",
+            serde_json::json!({
+                "live": kind, "sourceDx": dx, "sourceDy": dy, "isLinear": true
+            }),
+        )
+    }
+
+    fn composite(base: &DynamicImage, patches: Value) -> image::Rgb32FImage {
+        let edit = serde_json::json!({ "aiPatches": patches });
+        composite_patches_on_image(base, PHOTO, &edit)
+            .unwrap()
+            .into_rgb32f()
+    }
+
+    #[test]
+    fn a_stored_patch_is_mixed_in_by_its_mask() {
+        let base = ramp_photo(PHOTO);
+        let drawn = composite(&base, serde_json::json!([stored_patch([200, 100, 50])]));
+        let photo = base.to_rgb32f();
+        let lut = srgb_to_linear_lut();
+        for (x, y, pixel) in drawn.enumerate_pixels() {
+            let before = photo.get_pixel(x, y);
+            let inside = (30..50).contains(&x) && (20..30).contains(&y);
+            let alpha = if inside {
+                (x - 30) as f32 * 13.0 / 255.0
+            } else {
+                0.0
+            };
+            for (c, value) in [200usize, 100, 50].into_iter().enumerate() {
+                let expected = lut[value] * alpha + before[c] * (1.0 - alpha);
+                assert_eq!(pixel[c], expected, "{x},{y}");
+            }
+        }
+        let with_alpha = DynamicImage::ImageRgba32F(base.to_rgba32f());
+        let patches = serde_json::json!([stored_patch([200, 100, 50])]);
+        assert_eq!(composite(&with_alpha, patches), drawn);
+    }
+
+    #[test]
+    fn a_live_clone_follows_the_photo_and_the_patches_before_it() {
+        let base = ramp_photo(PHOTO);
+        // The last column of the mask is almost opaque (247 of 255).
+        let mix = |photo: &image::Rgb32FImage, source: (u32, u32)| {
+            let alpha = 247.0 / 255.0;
+            photo.get_pixel(source.0, source.1)[0] * alpha
+                + photo.get_pixel(49, 25)[0] * (1.0 - alpha)
+        };
+        let clone = live_patch("clone", 40, 30);
+        let drawn = composite(&base, serde_json::json!([clone]));
+        assert_eq!(drawn.get_pixel(49, 25)[0], mix(&base.to_rgb32f(), (89, 55)));
+        assert_eq!(drawn.get_pixel(49, 25)[2], 1.5);
+
+        let onto = {
+            let mut first = stored_patch([255, 255, 255]);
+            first["patchData"]["offsetX"] = 70.into();
+            first["patchData"]["offsetY"] = 50.into();
+            first
+        };
+        let before = composite(&base, serde_json::json!([onto]));
+        let drawn = composite(&base, serde_json::json!([onto, clone]));
+        assert_eq!(drawn.get_pixel(49, 25)[0], mix(&before, (89, 55)));
+        let drawn = composite(&base, serde_json::json!([clone, onto]));
+        assert_eq!(drawn.get_pixel(49, 25)[0], mix(&base.to_rgb32f(), (89, 55)));
+    }
+
+    /// Thumbnails composite on a smaller decode, Super Resolution on a larger one.
+    #[test]
+    fn patches_keep_their_place_on_a_smaller_and_a_larger_photo() {
+        for (size, scale) in [((60, 40), 0.5), ((40, 26), 1.0 / 3.0), ((240, 160), 2.0)] {
+            let base = ramp_photo(size);
+            let at = |v: f32| (v * scale) as u32;
+            for edit in [stored_patch([255, 0, 0]), live_patch("clone", 40, 30)] {
+                let drawn = composite(&base, serde_json::json!([edit]));
+                let change = |x: u32, y: u32| {
+                    (drawn.get_pixel(x, y)[0] - base.to_rgb32f().get_pixel(x, y)[0]).abs()
+                };
+                assert!(change(at(47.0), at(25.0)) > 0.2, "{size:?}");
+                assert_eq!(change(at(57.0), at(25.0)), 0.0);
+                assert_eq!(change(at(47.0), at(34.0)), 0.0);
+            }
+            let drawn = composite(&base, serde_json::json!([live_patch("clone", 40, 30)]));
+            let green = drawn.get_pixel(at(48.0), at(25.0))[1];
+            assert!((green - 55.0 / 80.0).abs() < 0.06, "{size:?}: {green}");
+        }
+    }
+
+    /// Heals a soft round spot on the RAW `THISISRAW_HEAL_PHOTO`, in the full decode and the one
+    /// of thumbnails, and writes the surroundings before and after as PNG into
+    /// `THISISRAW_HEAL_RESULTS`. `THISISRAW_HEAL_AREA` is `x,y,radius,dx,dy` in pixels.
+    #[test]
+    #[ignore = "needs a RAW photo"]
+    fn heals_a_raw_photo_alike_at_full_size_and_for_thumbnails() {
+        let path = |name: &str| std::path::PathBuf::from(std::env::var_os(name).unwrap());
+        let (photo, results) = (path("THISISRAW_HEAL_PHOTO"), path("THISISRAW_HEAL_RESULTS"));
+        let area: Vec<i32> = std::env::var("THISISRAW_HEAL_AREA")
+            .unwrap()
+            .split(',')
+            .map(|n| n.parse().unwrap())
+            .collect();
+        let [x, y, radius, dx, dy] = area[..] else {
+            panic!("x,y,radius,dx,dy")
+        };
+        let side = radius as u32 * 2 + 1;
+        let mask = image::GrayImage::from_fn(side, side, |px, py| {
+            let distance = (px as f32 - radius as f32).hypot(py as f32 - radius as f32);
+            let soft = (radius as f32 - distance) / (radius as f32 * 0.2);
+            image::Luma([(soft.clamp(0.0, 1.0) * 255.0) as u8])
+        });
+        let edit = serde_json::json!({ "aiPatches": [{ "id": "heal", "patchData": {
+            "live": "heal", "sourceDx": dx, "sourceDy": dy, "isLinear": true,
+            "mask": encoded(mask), "offsetX": x - radius, "offsetY": y - radius,
+        } }] });
+
+        let bytes = fs::read(&photo).unwrap();
+        let name = photo.file_stem().unwrap().to_string_lossy();
+        let mut full_width = 0;
+        for (decode, is_fast) in [("full", false), ("thumbnail", true)] {
+            for (state, edit) in [("before", &Value::Null), ("after", &edit)] {
+                let image = load_and_composite(
+                    &bytes,
+                    &photo.to_string_lossy(),
+                    edit,
+                    is_fast,
+                    &AppSettings::default(),
+                    None,
+                )
+                .unwrap();
+                full_width = full_width.max(image.width());
+                let scale = image.width() as f32 / full_width as f32;
+                let at = |v: i32| (v as f32 * scale).max(0.0) as u32;
+                let side = at(radius * 8);
+                let crop = image.crop_imm(at(x - radius * 4), at(y - radius * 4), side, side);
+                crate::image_processing::apply_linear_to_srgb(crop)
+                    .resize_exact(700, 700, imageops::FilterType::Triangle)
+                    .to_rgb8()
+                    .save(results.join(format!("{name}-{decode}-{state}.png")))
+                    .unwrap();
+            }
+        }
+    }
 
     const COLOUR: [u8; 3] = [153, 102, 77];
     const FORMATS: [&str; 4] = ["jpeg", "png", "tiff", "webp"];

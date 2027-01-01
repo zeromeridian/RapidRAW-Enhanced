@@ -1,8 +1,9 @@
 //! Filling a painted area with new content: the fast fill (LaMa) and AI Object Removal
-//! (OSOR-SDXL), after upstream's `retouch/` (`RETOUCH_PLAN.md`). `inpainting.rs` holds the
-//! commands.
+//! (OSOR-SDXL), after upstream's `retouch/` (`RETOUCH_PLAN.md`), and live Clone and Heal.
+//! `inpainting.rs` holds the commands.
 
 pub mod area;
+pub mod cleanup;
 pub mod lama;
 mod membrane;
 mod noise;

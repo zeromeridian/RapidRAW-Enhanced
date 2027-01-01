@@ -11,19 +11,27 @@ use serde_json::Value;
 use crate::ai_connector;
 use crate::ai_processing;
 use crate::app_settings::load_settings;
-use crate::app_state::{AppState, CancellableTask, cancel_task};
-use crate::image_loader::{BaseSize, prepare_base_image};
+use crate::app_state::{AppState, CancellableTask, LoadedImage, cancel_task};
+use crate::image_loader::{BaseSize, draw_repair, prepare_base_image};
 use crate::image_processing::apply_linear_to_srgb;
 use crate::mask_generation::{
-    AiPatchDefinition, MaskDefinition, generate_mask_bitmap, resolve_warped_image_for_masks,
+    AiPatchDefinition, MaskDefinition, MaskPhoto, generate_mask_bitmap,
+    resolve_warped_image_for_masks,
 };
 use crate::retouch::GeneratedPatch;
 use crate::retouch::area::{calculate_mask_bounds, generation_masks};
+use crate::retouch::cleanup::{LiveRepair, PlacedRepair, RepairKind};
 use crate::retouch::lama::run_lama_inpainting;
 use crate::retouch::object_removal::{RemovalWindow, Stop};
 use crate::retouch::removal_models::{self, ModelsInUse};
 
-/// The image a patch samples from (AI denoise, then every other patch) in sRGB, and whether it was raw.
+fn opened_image(state: &AppState) -> Result<LoadedImage, String> {
+    let opened = state.original_image.lock().unwrap().clone();
+    opened.ok_or_else(|| "No original image loaded".to_string())
+}
+
+/// The image a patch samples from (AI denoise, then the patches before it) in sRGB, and whether
+/// it was raw.
 fn prepare_source_image(
     state: &AppState,
     current_adjustments: &Value,
@@ -33,16 +41,14 @@ fn prepare_source_image(
     if let Some(patches) = source_image_adjustments
         .get_mut("aiPatches")
         .and_then(|v| v.as_array_mut())
+        && let Some(position) = patches
+            .iter()
+            .position(|p| p.get("id").and_then(|id| id.as_str()) == Some(patch_id))
     {
-        patches.retain(|p| p.get("id").and_then(|id| id.as_str()) != Some(patch_id));
+        patches.truncate(position);
     }
 
-    let loaded_image = state
-        .original_image
-        .lock()
-        .unwrap()
-        .clone()
-        .ok_or("No original image loaded")?;
+    let loaded_image = opened_image(state)?;
 
     // Patches are stored for the decoded photo, so they sample its size even
     // when Super Resolution is on.
@@ -76,14 +82,8 @@ fn oriented_size((width, height): (u32, u32), current_adjustments: &Value) -> (u
     }
 }
 
-/// The patch's painted area on the decoded photo of `size`.
-fn patch_mask(
-    state: &tauri::State<'_, AppState>,
-    patch_definition: &AiPatchDefinition,
-    current_adjustments: &Value,
-    size: (u32, u32),
-) -> Result<GrayImage, String> {
-    let mask_definition = MaskDefinition {
+fn mask_definition(patch_definition: &AiPatchDefinition) -> MaskDefinition {
+    MaskDefinition {
         id: patch_definition.id.clone(),
         name: patch_definition.name.clone(),
         visible: patch_definition.visible,
@@ -92,28 +92,84 @@ fn patch_mask(
         blend_mode: String::new(),
         adjustments: Value::Null,
         sub_masks: patch_definition.sub_masks.clone(),
-    };
-    let warped_image = resolve_warped_image_for_masks(
-        state,
-        current_adjustments,
-        std::slice::from_ref(&mask_definition),
-    );
+    }
+}
+
+/// A patch's painted area on the photo before its geometry, `size` large and `scale` times the
+/// decoded photo. `photo` is what colour and luminance masks sample.
+fn patch_mask(
+    mask_definition: &MaskDefinition,
+    current_adjustments: &Value,
+    size: (u32, u32),
+    scale: f32,
+    photo: Option<&MaskPhoto>,
+) -> Result<GrayImage, String> {
     let (width, height) = oriented_size(size, current_adjustments);
-    let mask = generate_mask_bitmap(
-        &mask_definition,
-        width,
-        height,
-        1.0,
-        (0.0, 0.0),
-        warped_image.as_ref(),
-    )
-    .ok_or("Failed to generate the mask of this edit")?;
+    let mask = generate_mask_bitmap(mask_definition, width, height, scale, (0.0, 0.0), photo)
+        .ok_or("Failed to generate the mask of this edit")?;
     Ok(crate::image_processing::inverse_transform_mask(
         mask,
         current_adjustments,
     ))
 }
 
+/// A Clone or Heal edit's area and source on the photo before its geometry, `size` large and
+/// `scale` times the decoded photo. `source_point` is in the decoded photo's pixels, turned
+/// and straightened as the edit shows it, like the strokes.
+fn cleanup_repair(
+    patch_definition: &AiPatchDefinition,
+    current_adjustments: &Value,
+    (size, scale): ((u32, u32), f32),
+    source_point: (f64, f64),
+    is_linear: bool,
+) -> Result<PlacedRepair, String> {
+    let mask = patch_mask(
+        &mask_definition(patch_definition),
+        current_adjustments,
+        size,
+        scale,
+        None,
+    )?;
+    let (min_x, max_x, min_y, max_y) = calculate_mask_bounds(&mask)?;
+
+    let (width, height) = oriented_size(size, current_adjustments);
+    let (source_x, source_y) = crate::image_processing::inverse_transform_point(
+        source_point.0 * scale as f64,
+        source_point.1 * scale as f64,
+        width as f64,
+        height as f64,
+        current_adjustments,
+    );
+    let to_source =
+        |source: f64, min: usize, max: usize| (source - (min + max) as f64 / 2.0).round() as i32;
+
+    let is_heal = patch_definition
+        .sub_masks
+        .iter()
+        .any(|sub_mask| sub_mask.mask_type.eq_ignore_ascii_case("heal"))
+        || patch_definition.name.to_lowercase().contains("heal");
+    let repair = LiveRepair {
+        kind: if is_heal {
+            RepairKind::Heal
+        } else {
+            RepairKind::Clone
+        },
+        source_dx: to_source(source_x, min_x, max_x),
+        source_dy: to_source(source_y, min_y, max_y),
+        is_linear,
+    };
+
+    let offset = (min_x as u32, min_y as u32);
+    let (crop_w, crop_h) = ((max_x - min_x + 1) as u32, (max_y - min_y + 1) as u32);
+    Ok(PlacedRepair {
+        repair,
+        mask: image::imageops::crop_imm(&mask, offset.0, offset.1, crop_w, crop_h).to_image(),
+        offset,
+    })
+}
+
+/// A Clone or Heal edit's `patchData`: its area and its source, drawn live by
+/// `image_loader::composite_patches_on_image`.
 #[tauri::command]
 pub async fn generate_manual_cleanup_patch(
     patch_definition: AiPatchDefinition,
@@ -121,203 +177,63 @@ pub async fn generate_manual_cleanup_patch(
     source_point: (f64, f64),
     state: tauri::State<'_, AppState>,
 ) -> Result<String, String> {
-    if let Some(path) = crate::adjustment_utils::editor_image_path(&state) {
-        crate::lens_correction::insert_lens_profile(&path, &mut current_adjustments);
-    }
-    let (source_image, is_raw) =
-        prepare_source_image(&state, &current_adjustments, &patch_definition.id)?;
-
-    let (img_w, img_h) = source_image.dimensions();
-    let (trans_w, trans_h) = oriented_size((img_w, img_h), &current_adjustments);
-    let mask_bitmap = patch_mask(
-        &state,
+    let loaded_image = opened_image(&state)?;
+    crate::lens_correction::insert_lens_profile(&loaded_image.path, &mut current_adjustments);
+    let PlacedRepair {
+        repair,
+        mask,
+        offset,
+    } = cleanup_repair(
         &patch_definition,
         &current_adjustments,
-        (img_w, img_h),
+        (loaded_image.image.dimensions(), 1.0),
+        source_point,
+        loaded_image.is_raw,
     )?;
 
-    let (min_x, max_x, min_y, max_y) = calculate_mask_bounds(&mask_bitmap)?;
-    let center_x = (min_x + max_x) as f64 / 2.0;
-    let center_y = (min_y + max_y) as f64 / 2.0;
+    let mut patch_data = serde_json::to_value(repair).map_err(|e| e.to_string())?;
+    patch_data["mask"] = encode_mask(&mask)?.into();
+    patch_data["offsetX"] = offset.0.into();
+    patch_data["offsetY"] = offset.1.into();
+    patch_data["width"] = mask.width().into();
+    patch_data["height"] = mask.height().into();
+    Ok(patch_data.to_string())
+}
 
-    let source_point_untransformed = crate::image_processing::inverse_transform_point(
-        source_point.0,
-        source_point.1,
-        trans_w as f64,
-        trans_h as f64,
-        &current_adjustments,
-    );
+/// Takes the Clone or Heal edit whose stroke is being painted (`isPainting`) out of the edit.
+pub fn take_painted_repair(adjustments: &mut Value) -> Option<AiPatchDefinition> {
+    let patches = adjustments.get_mut("aiPatches")?.as_array_mut()?;
+    let position = patches
+        .iter()
+        .position(|patch| patch["isPainting"].as_bool() == Some(true))?;
+    serde_json::from_value(patches.remove(position)).ok()
+}
 
-    let offset_x = (source_point_untransformed.0 - center_x).round() as i32;
-    let offset_y = (source_point_untransformed.1 - center_y).round() as i32;
+/// `preview`, the photo before its geometry shrunk to `scale` times its decoded size, with the
+/// repair being painted on top; `None` while it has no source or area. `adjustments` carries
+/// the lens profile.
+pub fn draw_painted_repair(
+    preview: &DynamicImage,
+    scale: f32,
+    painted: &AiPatchDefinition,
+    adjustments: &Value,
+    is_linear: bool,
+) -> Option<DynamicImage> {
+    let source_point = painted.sub_masks.iter().find_map(|sub_mask| {
+        let at = |key: &str| sub_mask.parameters.get(key)?.as_f64();
+        Some((at("sourceX")?, at("sourceY")?))
+    })?;
+    let size = (preview.dimensions(), scale);
+    let repair = cleanup_repair(painted, adjustments, size, source_point, is_linear).ok()?;
+    Some(draw_repair(preview, repair))
+}
 
-    let min_x_u32 = min_x as u32;
-    let min_y_u32 = min_y as u32;
-    let crop_w = (max_x - min_x + 1) as u32;
-    let crop_h = (max_y - min_y + 1) as u32;
-
-    let sub_masks_val = serde_json::to_value(&patch_definition.sub_masks).unwrap_or(Value::Null);
-    let mut is_heal = false;
-    if let Some(arr) = sub_masks_val.as_array() {
-        for sm in arr {
-            if let Some(t) = sm.get("type").and_then(|v| v.as_str())
-                && t.eq_ignore_ascii_case("heal")
-            {
-                is_heal = true;
-                break;
-            }
-        }
-    }
-    if !is_heal && patch_definition.name.to_lowercase().contains("heal") {
-        is_heal = true;
-    }
-
-    let mut color_image = RgbImage::new(crop_w, crop_h);
-
-    if !is_heal {
-        for y in min_y..=max_y {
-            for x in min_x..=max_x {
-                let px_x = x as u32;
-                let px_y = y as u32;
-                if mask_bitmap.get_pixel(px_x, px_y)[0] > 0 {
-                    let src_x = (px_x as i32 + offset_x).clamp(0, img_w as i32 - 1) as u32;
-                    let src_y = (px_y as i32 + offset_y).clamp(0, img_h as i32 - 1) as u32;
-                    let src_px = source_image.get_pixel(src_x, src_y);
-
-                    let dest_x = px_x - min_x_u32;
-                    let dest_y = px_y - min_y_u32;
-                    color_image.put_pixel(dest_x, dest_y, Rgb([src_px[0], src_px[1], src_px[2]]));
-                }
-            }
-        }
-    } else {
-        let bw = max_x - min_x + 3;
-        let bh = max_y - min_y + 3;
-
-        let mut v_r = vec![0.0f32; bw * bh];
-        let mut v_g = vec![0.0f32; bw * bh];
-        let mut v_b = vec![0.0f32; bw * bh];
-
-        let mut region = vec![0u8; bw * bh];
-
-        for y in 0..bh {
-            for x in 0..bw {
-                let img_x = min_x as i32 + x as i32 - 1;
-                let img_y = min_y as i32 + y as i32 - 1;
-
-                if img_x >= 0
-                    && img_x < img_w as i32
-                    && img_y >= 0
-                    && img_y < img_h as i32
-                    && mask_bitmap.get_pixel(img_x as u32, img_y as u32)[0] > 0
-                {
-                    region[y * bw + x] = 1;
-                }
-            }
-        }
-
-        let mut omega_coords = Vec::with_capacity(bw * bh);
-
-        for y in 1..(bh - 1) {
-            for x in 1..(bw - 1) {
-                if region[y * bw + x] == 0 {
-                    if region[(y - 1) * bw + x] == 1
-                        || region[(y + 1) * bw + x] == 1
-                        || region[y * bw + x - 1] == 1
-                        || region[y * bw + x + 1] == 1
-                    {
-                        region[y * bw + x] = 2;
-
-                        let img_x = (min_x as i32 + x as i32 - 1) as u32;
-                        let img_y = (min_y as i32 + y as i32 - 1) as u32;
-
-                        let src_x = (img_x as i32 + offset_x).clamp(0, img_w as i32 - 1) as u32;
-                        let src_y = (img_y as i32 + offset_y).clamp(0, img_h as i32 - 1) as u32;
-
-                        let dest_px = source_image.get_pixel(img_x, img_y);
-                        let src_px = source_image.get_pixel(src_x, src_y);
-
-                        v_r[y * bw + x] = dest_px[0] as f32 - src_px[0] as f32;
-                        v_g[y * bw + x] = dest_px[1] as f32 - src_px[1] as f32;
-                        v_b[y * bw + x] = dest_px[2] as f32 - src_px[2] as f32;
-                    }
-                } else if region[y * bw + x] == 1 {
-                    omega_coords.push((x, y));
-                }
-            }
-        }
-
-        let omega = 1.6f32;
-        let iterations = 400;
-
-        for _ in 0..iterations {
-            for &(x, y) in &omega_coords {
-                let idx = y * bw + x;
-                let sum_r = v_r[idx - bw] + v_r[idx + bw] + v_r[idx - 1] + v_r[idx + 1];
-                let sum_g = v_g[idx - bw] + v_g[idx + bw] + v_g[idx - 1] + v_g[idx + 1];
-                let sum_b = v_b[idx - bw] + v_b[idx + bw] + v_b[idx - 1] + v_b[idx + 1];
-
-                v_r[idx] = (1.0 - omega) * v_r[idx] + omega * 0.25 * sum_r;
-                v_g[idx] = (1.0 - omega) * v_g[idx] + omega * 0.25 * sum_g;
-                v_b[idx] = (1.0 - omega) * v_b[idx] + omega * 0.25 * sum_b;
-            }
-        }
-        for &(x, y) in &omega_coords {
-            let img_x = (min_x as i32 + x as i32 - 1) as u32;
-            let img_y = (min_y as i32 + y as i32 - 1) as u32;
-
-            let src_x = (img_x as i32 + offset_x).clamp(0, img_w as i32 - 1) as u32;
-            let src_y = (img_y as i32 + offset_y).clamp(0, img_h as i32 - 1) as u32;
-            let src_px = source_image.get_pixel(src_x, src_y);
-
-            let idx = y * bw + x;
-            let out_r = (src_px[0] as f32 + v_r[idx]).clamp(0.0, 255.0) as u8;
-            let out_g = (src_px[1] as f32 + v_g[idx]).clamp(0.0, 255.0) as u8;
-            let out_b = (src_px[2] as f32 + v_b[idx]).clamp(0.0, 255.0) as u8;
-
-            let out_x = img_x as i32 - min_x as i32;
-            let out_y = img_y as i32 - min_y as i32;
-            if out_x >= 0 && out_x < crop_w as i32 && out_y >= 0 && out_y < crop_h as i32 {
-                color_image.put_pixel(out_x as u32, out_y as u32, Rgb([out_r, out_g, out_b]));
-            }
-        }
-    }
-
-    let quality = 100;
-
-    let output_mask =
-        image::imageops::crop_imm(&mask_bitmap, min_x_u32, min_y_u32, crop_w, crop_h).to_image();
-
-    let mut color_buf = Cursor::new(Vec::with_capacity(32768));
-    color_image
-        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
-            &mut color_buf,
-            quality,
-        ))
+/// A mask as `patchData` stores it.
+fn encode_mask(mask: &GrayImage) -> Result<String, String> {
+    let mut buffer = Cursor::new(Vec::with_capacity(32768));
+    mask.write_to(&mut buffer, image::ImageFormat::Png)
         .map_err(|e| e.to_string())?;
-    let color_base64 = general_purpose::STANDARD.encode(color_buf.get_ref());
-
-    let mut mask_buf = Cursor::new(Vec::with_capacity(32768));
-    output_mask
-        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
-            &mut mask_buf,
-            quality,
-        ))
-        .map_err(|e| e.to_string())?;
-    let mask_base64 = general_purpose::STANDARD.encode(mask_buf.get_ref());
-
-    let result_json = serde_json::json!({
-        "color": color_base64,
-        "mask": mask_base64,
-        "offsetX": min_x_u32,
-        "offsetY": min_y_u32,
-        "width": crop_w,
-        "height": crop_h,
-        "isSrgbEncoded": is_raw
-    })
-    .to_string();
-
-    Ok(result_json)
+    Ok(general_purpose::STANDARD.encode(buffer.get_ref()))
 }
 
 /// How an AI edit fills its area.
@@ -485,13 +401,10 @@ fn encode_generated_patch(
             95,
         ))
         .map_err(|e| e.to_string())?;
-    let mut mask_buf = Cursor::new(Vec::with_capacity(32768));
-    mask.write_to(&mut mask_buf, image::ImageFormat::Png)
-        .map_err(|e| e.to_string())?;
 
     Ok(serde_json::json!({
         "color": general_purpose::STANDARD.encode(color_buf.get_ref()),
-        "mask": general_purpose::STANDARD.encode(mask_buf.get_ref()),
+        "mask": encode_mask(&mask)?,
         "offsetX": min_x,
         "offsetY": min_y,
         "width": crop_w,
@@ -520,11 +433,18 @@ pub async fn invoke_generative_replace_with_mask_def(
 
     let (source_image, is_raw) =
         prepare_source_image(&state, &current_adjustments, &patch_definition.id)?;
-    let mask = patch_mask(
+    let mask_definition = mask_definition(&patch_definition);
+    let warped_image = resolve_warped_image_for_masks(
         &state,
-        &patch_definition,
+        &current_adjustments,
+        std::slice::from_ref(&mask_definition),
+    );
+    let mask = patch_mask(
+        &mask_definition,
         &current_adjustments,
         source_image.dimensions(),
+        1.0,
+        warped_image.as_ref(),
     )?;
     let source_image = Arc::new(source_image);
 
@@ -570,7 +490,110 @@ pub fn cancel_generative_replace(state: tauri::State<'_, AppState>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::{Luma, Rgba, RgbaImage};
+    use image::{Luma, Rgb32FImage, Rgba, RgbaImage};
+
+    fn painted_stroke(kind: &str, points: &[(f64, f64)], brush_size: f64) -> Value {
+        let points: Vec<Value> = points
+            .iter()
+            .map(|(x, y)| serde_json::json!({ "x": x, "y": y }))
+            .collect();
+        serde_json::json!({
+            "id": "p", "name": "Repair", "visible": true, "invert": false, "prompt": "",
+            "patchData": null, "isPainting": true,
+            "subMasks": [{
+                "id": "s", "type": kind, "visible": true, "mode": "additive",
+                "parameters": {
+                    "sourceX": 500.0, "sourceY": 420.0,
+                    "lines": [{
+                        "tool": "brush", "brushSize": brush_size, "feather": 0.3, "flow": 100.0,
+                        "density": 100.0, "buildUp": true, "fillLoops": true, "points": points,
+                    }],
+                },
+            }],
+        })
+    }
+
+    fn soft_photo(width: u32, height: u32) -> DynamicImage {
+        DynamicImage::ImageRgb32F(Rgb32FImage::from_fn(width, height, |x, y| {
+            let (x, y) = (x as f32 / width as f32, y as f32 / height as f32);
+            Rgb([0.2 + 0.3 * x, 0.3 + 0.2 * y, 0.5 + 0.1 * (x * 20.0).sin()])
+        }))
+    }
+
+    /// While it is painted a repair is drawn on the small preview; it must lie where the saved
+    /// one does, also on a turned and straightened photo.
+    #[test]
+    fn a_painted_repair_looks_like_the_saved_one() {
+        let (size, scale) = ((1200, 800), 0.5f32);
+        let photo = soft_photo(size.0, size.1);
+        let preview = soft_photo(600, 400);
+        for geometry in [
+            serde_json::json!({}),
+            serde_json::json!({ "orientationSteps": 1, "flipHorizontal": true, "rotation": 4.0 }),
+        ] {
+            let mut edit = geometry.clone();
+            let points = [(250.0, 300.0), (380.0, 340.0)];
+            edit["aiPatches"] = serde_json::json!([painted_stroke("clone", &points, 90.0)]);
+            let painted = take_painted_repair(&mut edit).unwrap();
+            assert_eq!(edit["aiPatches"], serde_json::json!([]));
+
+            let source = (500.0, 420.0);
+            let saved = cleanup_repair(&painted, &geometry, (size, 1.0), source, true).unwrap();
+            let saved = draw_repair(&photo, saved)
+                .resize_exact(600, 400, image::imageops::FilterType::Triangle)
+                .into_rgb32f();
+            let shown = draw_painted_repair(&preview, scale, &painted, &geometry, true)
+                .unwrap()
+                .into_rgb32f();
+            let before = preview.to_rgb32f();
+            let largest = |a: &Rgb32FImage, b: &Rgb32FImage| {
+                let differences = a.as_raw().iter().zip(b.as_raw());
+                differences.fold(0.0f32, |most, (a, b)| most.max((a - b).abs()))
+            };
+            assert!(largest(&shown, &before) > 0.05, "{geometry}");
+            let error = largest(&shown, &saved);
+            assert!(error < 0.02, "{geometry}: {error}");
+        }
+    }
+
+    #[test]
+    fn an_edit_without_a_stroke_being_painted_stays_as_it_is() {
+        let mut edit = serde_json::json!({ "aiPatches": [{ "id": "a" }] });
+        assert!(take_painted_repair(&mut edit).is_none());
+        assert_eq!(edit["aiPatches"].as_array().unwrap().len(), 1);
+    }
+
+    /// One live frame of a stroke, at the size a 2560 px preview is painted at.
+    /// `cargo test painted_repair_timing -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measurement"]
+    fn painted_repair_timing() {
+        for (width, height) in [(914u32, 610u32), (1828, 1219)] {
+            let preview = soft_photo(width, height);
+            let scale = width as f32 / 6000.0;
+            for (name, brush_size) in [("small", 100.0), ("large", 800.0)] {
+                let points: Vec<(f64, f64)> = (0..200)
+                    .map(|i| {
+                        (
+                            800.0 + i as f64 * 15.0,
+                            2000.0 + (i as f64 / 20.0).sin() * 500.0,
+                        )
+                    })
+                    .collect();
+                let painted =
+                    serde_json::from_value(painted_stroke("heal", &points, brush_size)).unwrap();
+                let started = std::time::Instant::now();
+                for _ in 0..5 {
+                    draw_painted_repair(&preview, scale, &painted, &serde_json::json!({}), true)
+                        .unwrap();
+                }
+                println!(
+                    "{width} px, {name} brush: {:?} a frame",
+                    started.elapsed() / 5
+                );
+            }
+        }
+    }
 
     /// Around the filled area a stored patch holds the photo, not black, and the mask is exact.
     #[test]

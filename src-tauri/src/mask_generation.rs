@@ -208,14 +208,6 @@ impl<'a> MaskPhotoSource<'a> {
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 #[serde(crate = "serde")]
 #[serde(rename_all = "camelCase")]
-pub struct PatchData {
-    pub color: String,
-    pub mask: String,
-}
-
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
-#[serde(crate = "serde")]
-#[serde(rename_all = "camelCase")]
 pub struct AiPatchDefinition {
     pub id: String,
     pub name: String,
@@ -223,7 +215,7 @@ pub struct AiPatchDefinition {
     pub invert: bool,
     pub prompt: String,
     #[serde(default)]
-    pub patch_data: Option<PatchData>,
+    pub patch_data: Option<Value>,
     #[serde(default = "default_opacity")]
     pub opacity: f32,
     pub sub_masks: Vec<SubMask>,
