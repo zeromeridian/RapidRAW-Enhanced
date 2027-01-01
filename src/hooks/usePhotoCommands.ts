@@ -242,7 +242,7 @@ export function usePhotoCommands({
         historyLabel: createdFromHistoryLabel(sourcePath, t, snapshot?.label),
         snapshotId: snapshot?.id ?? null,
       });
-      autoStackCreatedImages([{ sourcePath, outputPath }]);
+      await autoStackCreatedImages([{ sourcePath, outputPath }]);
       if (activeAlbumId) await refreshAlbumTree();
       await refreshImageList();
     };

@@ -125,9 +125,6 @@ details are in `RELEASE_NOTES.MD`.
   New installs show a smaller Productivity set (Apply Preset, Auto
   Adjust, Cull); the rest start hidden in Customize toolbar. Denoise is
   in the Photo and right-click menus, not the toolbar.
-  An expanded stack's cells share one shade, joined across the gaps,
-  24 grey levels from the normal cell in every theme; in Graphite the
-  grid and filmstrip sit on a lighter ground (95) with cells at 103.
 - **Square corners** inside the window (one theme setting in `styles.css`);
   circles such as slider knobs and colour dots, and the macOS window
   corners, stay round.
@@ -144,12 +141,11 @@ details are in `RELEASE_NOTES.MD`.
   mark; text fields keep Cut, Copy, Paste and Select All. E and I open
   Export and Info in the Library too.
 - Manual image stacks with collapse/expand, Lightroom Classic-style stack
-  marks (an expanded stack's photos share a lighter band with grip bars at
-  its ends; the top shows a count square, the other members a small
-  stack icon; in the grid and filmstrip every stacked photo is drawn
-  slightly smaller, a collapsed stack and an expanded stack's top inside
-  a light frame, the other members framed by the band; the count
-  square, the grips and Alt/Option+S collapse or expand the stack), drag
+  marks (in the grid and filmstrip every stacked photo, collapsed or
+  expanded, has a clearly darker cell, with grip bars where the stack
+  starts and ends; the top shows a count square, the other members a
+  small stack icon; the count square, the grips and Alt/Option+S
+  collapse or expand the stack), drag
   ordering,
   move-to-top covers, and matching Develop-filmstrip presentation. Stacking a
   selection adds it to, or merges, the stacks it touches (Lightroom's Group
@@ -210,8 +206,8 @@ details are in `RELEASE_NOTES.MD`.
   **Open in → Original File** opens a non-RAW file itself and refreshes its
   thumbnail when it is saved.
 - Rejected, Selected, Deferred, and Unflagged states with keyboard shortcuts,
-  thumbnail badges, rejected-image dimming (the whole thumbnail cell in the
-  grid, list and filmstrip; the photo in culling), filtering, and rejected-file
+  thumbnail badges, rejected-image dimming (the photo in the grid, filmstrip
+  and culling; the whole row in the list), filtering, and rejected-file
   deletion for the currently loaded folder view (bottom-bar button and
   **Delete Rejected Files** in the photo, Library background and Develop
   right-click menus).
@@ -287,11 +283,15 @@ details are in `RELEASE_NOTES.MD`.
   the current view, large and faint in the grid tile's corner (a soft
   blend keeps it visible on dark and bright photos) and bold in the
   filmstrip.
-- **Cell shading like Lightroom Classic's**: grid and filmstrip thumbnails
-  sit in a thin frame that turns bright behind the active photo, with a
-  dark edge around the photo so it stands out, and mid-grey behind the
-  selected ones (per theme); hover outlines the frame. The filmstrip also
-  dims every photo but the active one and widens the active one's frame.
+- **Cells like Lightroom Classic's**: grid and filmstrip cells touch,
+  parted only by a thin line (greys per theme). The cell turns bright
+  behind the active photo, with a dark edge around the photo, and mid-grey
+  behind the selected ones; hover outlines it. A colour label colours the
+  whole cell; on an active or selected photo it frames the photo instead.
+  A rating shows as stars under the photo (display only). In the grid the
+  file name, file type and EXIF stand above the photo; with EXIF on hover
+  its lines keep their place. The filmstrip also dims every photo but the
+  active one and draws the active one a little smaller.
 - Compact neutral file-type badges in Library grid and list metadata, using a
   shared `RAW` label for camera formats, `DNG` for DNG files (as the filters
   tell them apart) and normalized labels such as `JPG` and

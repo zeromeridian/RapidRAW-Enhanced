@@ -142,7 +142,12 @@ export const getChangedXmpStackPaths = (previousStacks: ImageStack[], nextStacks
   );
 };
 
+/**
+ * The stacks with those the `images`' XMP describes taken from there. A known member leaves its stack only when its
+ * XMP was read and does not name it; XMP says nothing about exports, virtual copies and photos still being read.
+ */
 export function mergeXmpImageStacks(stacks: ImageStack[], images: ImageFile[]): ImageStack[] {
+  const pendingPaths = new Set(images.filter((image) => image.metadataPending).map((image) => image.path));
   const membersByStack = new Map<string, ImageFile[]>();
   for (const image of images) {
     if (!image.xmpStack?.id) continue;
@@ -154,7 +159,7 @@ export function mergeXmpImageStacks(stacks: ImageStack[], images: ImageFile[]): 
   const importedStacks: ImageStack[] = [];
   for (const [id, members] of membersByStack) {
     if (members.length < 2) continue;
-    // XMP leaves out the stack's local-only members (exports) and its origin; keep what this install knows.
+    // XMP also leaves out the stack's origin; keep what this install knows.
     const knownStack = stacks.find((stack) => stack.id === id);
     // A RAW and its JPEG share one sidecar (`IMG_1.xmp`), so both read whichever stack fields were written last:
     // the same order, and both or neither the cover. This install's own stack then settles what XMP cannot.
@@ -163,26 +168,27 @@ export function mergeXmpImageStacks(stacks: ImageStack[], images: ImageFile[]): 
       (left, right) =>
         (left.xmpStack?.order ?? 0) - (right.xmpStack?.order ?? 0) || knownIndex(left) - knownIndex(right),
     );
-    const claimedCovers = members.filter((member) => member.xmpStack?.isCover);
-    const cover =
-      claimedCovers.length === 1
-        ? claimedCovers[0]
-        : members.find((member) => member.path === knownStack?.coverPath) ||
-          members.find((member) => member.is_raw) ||
-          members[0];
     const localPaths = knownStack?.localPaths || [];
     const memberPaths = members.map((member) => member.path);
+    const keptPaths = (knownStack?.paths ?? []).filter(
+      (path) =>
+        !memberPaths.includes(path) && (localPaths.includes(path) || path.includes('?vc=') || pendingPaths.has(path)),
+    );
+    const paths = [...memberPaths, ...keptPaths];
+    const claimedCovers = members.filter((member) => member.xmpStack?.isCover);
+    const coverPath =
+      claimedCovers.length === 1
+        ? claimedCovers[0].path
+        : (paths.find((path) => path === knownStack?.coverPath) ??
+          (members.find((member) => member.is_raw) ?? members[0]).path);
+    const cover = members.find((member) => member.path === coverPath) ?? members[0];
     importedStacks.push(
       withLocalPaths(
         {
           ...(knownStack?.origin && { origin: knownStack.origin }),
           id,
-          paths: [
-            cover.path,
-            ...memberPaths.filter((path) => path !== cover.path),
-            ...localPaths.filter((path) => !memberPaths.includes(path)),
-          ],
-          coverPath: cover.path,
+          paths: [coverPath, ...paths.filter((path) => path !== coverPath)],
+          coverPath,
           collapsed: cover.xmpStack?.collapsed ?? members[0].xmpStack?.collapsed ?? true,
         },
         localPaths,

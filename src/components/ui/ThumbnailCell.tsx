@@ -1,9 +1,10 @@
+import type { CSSProperties } from 'react';
 import { Blend, Hourglass, Layers, Maximize2, SlidersHorizontal, Star } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { ImageFlag } from '../../utils/imageFlags';
 import { PairBadgePart, StackMemberPosition, StackVisualInfo } from '../../utils/imageGrouping';
-import { useColorLabels } from '../../hooks/useColorLabels';
+import type { ShownColorLabel } from '../../hooks/useColorLabels';
 import { toggleStacksOfPaths } from '../../hooks/useLibraryActions';
 import { useProcessStore } from '../../store/useProcessStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
@@ -16,42 +17,160 @@ import Text from './Text';
  * colours (`--app-cell*`, `themes.ts`).
  */
 
+/** The width of the app's scroll bars in pixels (`::-webkit-scrollbar` in `styles.css`), kept free of cells. */
+export const SCROLLBAR_WIDTH = 10;
+
 export interface ThumbnailState {
   isActive: boolean;
   isSelected: boolean;
   /** Draws the hover ring without the pointer, e.g. while a context menu is open on the cell. */
   isForcedHover?: boolean;
-  /** A photo of an expanded stack: a `shaded` cell takes the stack shading while not selected. */
-  isInStack?: boolean;
 }
 
-/** Whether a photo is shown as part of an expanded stack (`StackBand`, the stack cell shading). */
+/** Whether a photo is shown as part of an expanded stack. */
 export const isInExpandedStack = (info?: StackVisualInfo): info is StackVisualInfo => !!info && !info.collapsed;
 
+/** How much of a label's colour its cell takes; the rest is grey, so the photos beside it keep their look. */
+const LABEL_TINT = '55%';
+/** The greys under a label's colour, the same in every theme so the text on it stays readable (4.2:1 or more). */
+const LABEL_TINT_GREYS = { plain: 'rgb(95 95 95)', stacked: 'rgb(54 54 54)' };
+
+const hasCellTint = (label: ShownColorLabel | null): label is ShownColorLabel => label !== null && label.slot !== null;
+
 /**
- * Where a cell draws its state:
- * - `shaded`: Lightroom Classic's cell shading (Plan item 113) on a thumbnail's frame, the cell
- *   itself with padding around its content (grid, filmstrip); hover draws an outline in the frame,
- *   and an idle cell is `bg-cell`, or `bg-cell-stack` in an expanded stack. The active cell also
- *   draws a dark hairline around its content, between the bright frame and the photo (owner,
- *   2026-12-15: the active photo must stand out), so the content goes last in the cell.
- *   Keep `RejectedDim` inside the content, so a rejected photo keeps its shaded frame.
- * - `inset`: an outline on an overlay inside a large preview (culling).
- * - `row`: an outline on an overlay inside a list row (the row tints its own background).
- * Overlays go last in the cell, above `RejectedDim`, so a dimmed photo keeps a clear mark.
+ * The shading and text colour of a whole grid or filmstrip cell, Lightroom Classic style (Plan items 113 and 181):
+ * bright for the active photo, mid-grey for selected ones, else the label's colour, else the cell's grey; a
+ * stacked photo's cell is clearly darker. Only a thin line parts neighbouring cells. An active or selected
+ * photo shows its label's colour in `PhotoFrame` instead. A Custom label has no colour and shows its swatch only.
  */
-export type ThumbnailStatePlacement = 'shaded' | 'inset' | 'row';
+export function shadedCell({
+  isActive,
+  isSelected,
+  isForcedHover = false,
+  isStacked,
+  label,
+}: ThumbnailState & { isStacked: boolean; label: ShownColorLabel | null }): {
+  className: string;
+  style?: CSSProperties;
+} {
+  const base = 'border-r border-b border-cell-line';
+  if (isActive) return { className: clsx(base, 'bg-cell-active text-cell-active-text') };
+  if (isSelected) return { className: clsx(base, 'bg-cell-selected text-black') };
+  const hover = isForcedHover
+    ? 'ring-2 ring-inset ring-hover-color'
+    : 'hover:ring-2 hover:ring-inset hover:ring-hover-color';
+  if (hasCellTint(label)) {
+    const grey = isStacked ? LABEL_TINT_GREYS.stacked : LABEL_TINT_GREYS.plain;
+    return {
+      // Red is the one label colour too dark for black text.
+      className: clsx(base, hover, label.slot === 'red' ? 'text-white' : 'text-black'),
+      style: { backgroundColor: `color-mix(in srgb, ${label.color} ${LABEL_TINT}, ${grey})` },
+    };
+  }
+  return { className: clsx(base, hover, isStacked ? 'bg-cell-stack' : 'bg-cell', 'text-text-primary') };
+}
+
+/**
+ * An overlay exactly over a photo. `ratio` (width / height) fits it to a photo shown whole inside the `relative`
+ * photo area; without one it fills the area. `className` gives its stacking layer.
+ */
+const PhotoOverlay = ({
+  ratio,
+  className,
+  style,
+}: {
+  ratio?: number | null;
+  className: string;
+  style: CSSProperties;
+}) => (
+  <div
+    className={clsx(
+      'absolute inset-0 flex items-center justify-center pointer-events-none [container-type:size]',
+      className,
+    )}
+  >
+    <div
+      style={{
+        ...style,
+        width: ratio ? `min(100cqw, ${ratio} * 100cqh)` : '100%',
+        height: ratio ? `min(100cqh, 100cqw / ${ratio})` : '100%',
+      }}
+    />
+  </div>
+);
+
+/**
+ * The line around an active or selected photo: its label's colour, or a dark hairline that parts the active photo
+ * from its bright cell (owner, 2026-12-15). Place it in the `relative` photo area, over the photo.
+ */
+export const PhotoFrame = ({
+  isActive,
+  isSelected,
+  label,
+  ratio,
+}: ThumbnailState & { label: ShownColorLabel | null; ratio?: number | null }) => {
+  const isMarked = isActive || isSelected;
+  const labelColor = isMarked && hasCellTint(label) ? label.color : null;
+  if (!labelColor && !isActive) return null;
+  return (
+    <PhotoOverlay
+      ratio={ratio}
+      className="z-10"
+      style={{ boxShadow: labelColor ? `inset 0 0 0 3px ${labelColor}` : 'inset 0 0 0 1px rgb(0 0 0 / 0.6)' }}
+    />
+  );
+};
+
+const MAX_RATING = 5;
+
+/** The line under a photo: its rating in stars (dots up to five), and its label's swatch with the label's name. */
+export const CellFooter = ({
+  rating,
+  label,
+  height,
+  compact = false,
+}: {
+  rating: number;
+  label: ShownColorLabel | null;
+  height: number;
+  compact?: boolean;
+}) => (
+  <div className="relative flex shrink-0 items-center justify-center" style={{ height }}>
+    {rating > 0 && (
+      <div className={clsx('flex items-center', compact ? 'gap-px' : 'gap-0.5')}>
+        {Array.from({ length: MAX_RATING }, (_, index) =>
+          index < rating ? (
+            <Star key={index} size={compact ? 9 : 12} className="fill-current" />
+          ) : (
+            <span key={index} className={clsx('flex justify-center', compact ? 'w-[9px]' : 'w-3')}>
+              <span className="h-0.5 w-0.5 rounded-full bg-current opacity-70" />
+            </span>
+          ),
+        )}
+      </div>
+    )}
+    {label && (
+      <span
+        className={clsx('absolute right-0.5 rounded-full ring-1 ring-black/40', compact ? 'h-2 w-2' : 'h-2.5 w-2.5')}
+        style={{ backgroundColor: label.color }}
+        data-tooltip={label.name}
+      />
+    )}
+  </div>
+);
+
+/**
+ * Where an outline marks the state of a photo without a cell of its own; on an overlay that goes last, above
+ * `RejectedDim`, so a dimmed photo keeps a clear mark:
+ * - `inset`: inside a large preview (culling).
+ * - `row`: inside a list row (the row tints its own background).
+ */
+export type ThumbnailStatePlacement = 'inset' | 'row';
 
 const STATE_CLASSES: Record<
   ThumbnailStatePlacement,
   { active: string; selected: string; forcedHover: string; idle: string }
 > = {
-  shaded: {
-    active: 'bg-cell-active [&>:last-child]:ring-1 [&>:last-child]:ring-black/60',
-    selected: 'bg-cell-selected',
-    forcedHover: 'ring-2 ring-inset ring-hover-color',
-    idle: 'hover:ring-2 hover:ring-inset hover:ring-hover-color',
-  },
   inset: {
     active: 'ring-2 ring-inset ring-cell-active',
     selected: 'ring-2 ring-inset ring-cell-selected',
@@ -67,27 +186,26 @@ const STATE_CLASSES: Record<
 };
 
 export function thumbnailStateClass(
-  { isActive, isSelected, isForcedHover = false, isInStack = false }: ThumbnailState,
+  { isActive, isSelected, isForcedHover = false }: ThumbnailState,
   placement: ThumbnailStatePlacement,
 ): string {
   const classes = STATE_CLASSES[placement];
   if (isActive) return classes.active;
   if (isSelected) return classes.selected;
-  const idle = isForcedHover ? classes.forcedHover : classes.idle;
-  return placement === 'shaded' ? clsx(isInStack ? 'bg-cell-stack' : 'bg-cell', idle) : idle;
+  return isForcedHover ? classes.forcedHover : classes.idle;
 }
 
 /**
- * Dims a rejected photo with everything on it (number, text and badges), Lightroom Classic style,
- * in the theme's `--app-cell-rejected`. Place it over the cell's content and before its state
- * overlay; `className` gives its stacking layer.
+ * Dims a rejected photo with the marks on it, Lightroom Classic style, in the theme's
+ * `--app-cell-rejected`. Place it over the photo (`ratio` as in `PhotoOverlay`) or over a whole list
+ * row, before its state overlay.
  */
-export function RejectedDim({ flag, className }: { flag: ImageFlag; className: string }) {
+export function RejectedDim({ flag, ratio, className }: { flag: ImageFlag; ratio?: number | null; className: string }) {
   if (flag !== ImageFlag.Rejected) return null;
-  return <div className={clsx('absolute inset-0 bg-cell-rejected pointer-events-none', className)} />;
+  return <PhotoOverlay ratio={ratio} className={className} style={{ backgroundColor: 'var(--color-cell-rejected)' }} />;
 }
 
-const badgeSlotClass = (shown: boolean, maxWidth: 'max-w-3' | 'max-w-7' | 'max-w-10', spaced: boolean) =>
+const badgeSlotClass = (shown: boolean, maxWidth: 'max-w-3' | 'max-w-10', spaced: boolean) =>
   clsx(
     'flex items-center transition-all duration-200 ease-out overflow-hidden',
     shown ? `${maxWidth} opacity-100 scale-100` : 'max-w-0 opacity-0 scale-75 pointer-events-none',
@@ -95,13 +213,11 @@ const badgeSlotClass = (shown: boolean, maxWidth: 'max-w-3' | 'max-w-7' | 'max-w
   );
 
 /**
- * The badge pill in a thumbnail's top right corner (edited, AI upscaled, LUT not saved, colour
- * label, rating, RAW+JPEG group), over a soft shade that keeps it readable on bright photos.
+ * The badge pill in a thumbnail's top right corner (edited, AI upscaled, LUT not saved, RAW+JPEG
+ * group). The rating and the colour label are shown by the cell (`CellFooter`, `shadedCell`).
  * `compact` is the filmstrip's size.
  */
 export function ThumbnailBadges({
-  tags,
-  rating,
   isEdited,
   isUpscaled = false,
   unsavedLutName,
@@ -109,8 +225,6 @@ export function ThumbnailBadges({
   pairParts,
   compact = false,
 }: {
-  tags?: string[] | null;
-  rating: number;
   isEdited: boolean;
   isUpscaled?: boolean;
   /** The name of a LUT the photo carries that this computer's LUT folder does not have. */
@@ -124,114 +238,78 @@ export function ThumbnailBadges({
   const { t } = useTranslation();
   const displayEditIcon = useSettingsStore((s) => s.appSettings?.displayEditIcon ?? true);
 
-  const colorLabel = useColorLabels().labelOf(tags);
-
   const hasEditIcon = isEdited && displayEditIcon;
   const hasLutIcon = unsavedLutName !== undefined;
   const hasIconBefore = hasEditIcon || isUpscaled || hasLutIcon;
-  const hasColorLabel = !!colorLabel;
-  const hasRating = rating > 0;
   const hasGroupBadge = !!groupBadge;
   const hasPairParts = !!pairParts?.length;
-  const hasAnyBadge = hasIconBefore || hasColorLabel || hasRating || hasGroupBadge || hasPairParts;
+  const hasAnyBadge = hasIconBefore || hasGroupBadge || hasPairParts;
 
   return (
-    <>
+    <div
+      className={clsx(
+        'absolute flex items-center justify-end z-10 pointer-events-none',
+        compact ? 'top-1 right-1' : 'top-1.5 right-1.5',
+      )}
+    >
       <div
         className={clsx(
-          'absolute top-0 right-0 bg-linear-to-bl via-black/0 to-transparent pointer-events-none z-0 transition-opacity duration-200 ease-in-out',
-          compact ? 'w-3/4 h-3/4 from-black/25' : 'w-1/2 h-1/2 from-black/20',
-          hasAnyBadge ? 'opacity-100' : 'opacity-0',
-        )}
-      />
-
-      <div
-        className={clsx(
-          'absolute flex items-center justify-end z-10 pointer-events-none',
-          compact ? 'top-1 right-1' : 'top-1.5 right-1.5',
+          'rounded-full h-5 px-1.5 flex items-center justify-center gap-0 pointer-events-auto transition-all duration-200 ease-out origin-top-right bg-black/45',
+          hasAnyBadge ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none',
         )}
       >
+        <div className={clsx('text-white', badgeSlotClass(hasEditIcon, 'max-w-3', false))}>
+          <SlidersHorizontal size={12} />
+        </div>
+
         <div
-          className={clsx(
-            'rounded-full h-5 px-1.5 flex items-center justify-center gap-0 pointer-events-auto transition-all duration-200 ease-out origin-top-right bg-black/30 shadow-md',
-            hasAnyBadge ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none',
-          )}
+          className={clsx('text-white', badgeSlotClass(isUpscaled, 'max-w-3', hasEditIcon))}
+          data-tooltip={isUpscaled ? t('adjustments.details.aiUpscale') : undefined}
         >
-          <div className={clsx('text-white', badgeSlotClass(hasEditIcon, 'max-w-3', false))}>
-            <SlidersHorizontal size={12} />
-          </div>
+          <Maximize2 size={12} />
+        </div>
 
-          <div
-            className={clsx('text-white', badgeSlotClass(isUpscaled, 'max-w-3', hasEditIcon))}
-            data-tooltip={isUpscaled ? t('adjustments.details.aiUpscale') : undefined}
-          >
-            <Maximize2 size={12} />
-          </div>
+        <div
+          className={clsx('text-white', badgeSlotClass(hasLutIcon, 'max-w-3', hasEditIcon || isUpscaled))}
+          data-tooltip={hasLutIcon ? t('ui.lut.notSavedMark', { name: unsavedLutName }) : undefined}
+        >
+          <Blend size={12} />
+        </div>
 
-          <div
-            className={clsx('text-white', badgeSlotClass(hasLutIcon, 'max-w-3', hasEditIcon || isUpscaled))}
-            data-tooltip={hasLutIcon ? t('ui.lut.notSavedMark', { name: unsavedLutName }) : undefined}
-          >
-            <Blend size={12} />
-          </div>
-
-          <div
-            className={clsx('justify-center shrink-0', badgeSlotClass(hasColorLabel, 'max-w-3', hasIconBefore))}
-            data-tooltip={colorLabel?.name}
-          >
-            <div
-              className="w-3 h-3 rounded-full transition-colors duration-200"
-              style={{ backgroundColor: colorLabel ? colorLabel.color : 'transparent' }}
-            />
-          </div>
-
-          <div
-            className={clsx('gap-0.5 shrink-0', badgeSlotClass(hasRating, 'max-w-7', hasIconBefore || hasColorLabel))}
-          >
-            <Text variant={TextVariants.small} color={TextColors.white}>
-              {rating}
+        <div
+          className={clsx('shrink-0 rounded-sm', badgeSlotClass(hasGroupBadge, 'max-w-10', hasIconBefore))}
+          data-tooltip={groupBadge?.label}
+        >
+          <Layers size={12} className="text-white" />
+          {!!groupBadge?.count && (
+            <Text variant={TextVariants.small} color={TextColors.white} className="ml-0.5">
+              {groupBadge.count}
             </Text>
-            <Star size={12} className="text-white fill-white" />
-          </div>
-
-          <div
-            className={clsx(
-              'shrink-0 rounded-sm',
-              badgeSlotClass(hasGroupBadge, 'max-w-10', hasIconBefore || hasColorLabel || hasRating),
-            )}
-            data-tooltip={groupBadge?.label}
-          >
-            <Layers size={12} className="text-white" />
-            {!!groupBadge?.count && (
-              <Text variant={TextVariants.small} color={TextColors.white} className="ml-0.5">
-                {groupBadge.count}
-              </Text>
-            )}
-          </div>
-
-          {pairParts && hasPairParts && (
-            <div
-              className={clsx(
-                'flex items-center gap-1 shrink-0 text-[10px] font-semibold leading-none',
-                (hasIconBefore || hasColorLabel || hasRating || hasGroupBadge) && 'ml-1.5',
-              )}
-            >
-              {pairParts.map(({ label, dropped }) =>
-                dropped ? (
-                  <s key={label} className="text-white/55" data-tooltip={t('pairs.droppedSide', { type: label })}>
-                    {label}
-                  </s>
-                ) : (
-                  <span key={label} className="text-white">
-                    {label}
-                  </span>
-                ),
-              )}
-            </div>
           )}
         </div>
+
+        {pairParts && hasPairParts && (
+          <div
+            className={clsx(
+              'flex items-center gap-1 shrink-0 text-[10px] font-semibold leading-none',
+              (hasIconBefore || hasGroupBadge) && 'ml-1.5',
+            )}
+          >
+            {pairParts.map(({ label, dropped }) =>
+              dropped ? (
+                <s key={label} className="text-white/55" data-tooltip={t('pairs.droppedSide', { type: label })}>
+                  {label}
+                </s>
+              ) : (
+                <span key={label} className="text-white">
+                  {label}
+                </span>
+              ),
+            )}
+          </div>
+        )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -242,45 +320,35 @@ const startsStack = (position: StackMemberPosition) => position === 'first' || p
 const endsStack = (position: StackMemberPosition) => position === 'last' || position === 'only';
 
 /**
- * Behind each photo of an expanded stack, Lightroom Classic style (Plan item 82): one band in the
- * stack's cell shading joins the stack's cells across the `gap` between them, exactly as tall as the
- * cells and ending at the stack's first and last cells, so neighbouring stacks and rows stay apart.
- * Grip bars in the gap before and after the stack collapse it. Place it first in a `relative` cell
- * wrapper.
+ * Lightroom Classic's grip bars (Plan item 82) at the left edge of a stack's first cell and the right edge of its
+ * last, both on a collapsed stack's one cell; a click collapses or expands the stack. They lie in the cell's
+ * padding, so they never cover the photo. Place them in the `relative` cell.
  */
-export const StackBand = ({ info, gap, path }: { info?: StackVisualInfo; gap: number; path: string }) => {
+export const StackGrips = ({ info, path }: { info?: StackVisualInfo; path: string }) => {
   const { t } = useTranslation();
-  if (!isInExpandedStack(info)) return null;
-  const half = gap / 2;
-  const starts = startsStack(info.position);
-  const ends = endsStack(info.position);
-  const grip = (side: 'left' | 'right') => (
+  if (!info) return null;
+  const grip = (edgeClass: 'left-0' | 'right-0') => (
     <button
       type="button"
-      className="absolute top-0 bottom-0 flex items-center justify-center gap-px pointer-events-auto cursor-pointer opacity-60 hover:opacity-100"
-      style={{ [side]: -half, width: half }}
+      className={clsx(
+        'absolute inset-y-0 z-30 flex w-1.5 items-center justify-center gap-px cursor-pointer opacity-60 hover:opacity-100',
+        edgeClass,
+      )}
       data-tooltip={t('ui.bottomBar.tooltips.toggleStack')}
       onClick={(event) => {
         event.stopPropagation();
         toggleStackOfPath(path);
       }}
     >
-      <span className="w-px h-6 max-h-[40%] bg-text-secondary" />
-      <span className="w-px h-6 max-h-[40%] bg-text-secondary" />
+      <span className="w-px h-6 max-h-[40%] bg-current" />
+      <span className="w-px h-6 max-h-[40%] bg-current" />
     </button>
   );
   return (
-    <div
-      className={clsx(
-        'absolute top-0 bottom-0 pointer-events-none bg-cell-stack',
-        starts && 'rounded-l-md',
-        ends && 'rounded-r-md',
-      )}
-      style={{ left: starts ? 0 : -half, right: ends ? 0 : -half }}
-    >
-      {starts && grip('left')}
-      {ends && grip('right')}
-    </div>
+    <>
+      {startsStack(info.position) && grip('left-0')}
+      {endsStack(info.position) && grip('right-0')}
+    </>
   );
 };
 
@@ -345,24 +413,6 @@ export const CameraPreviewMark = ({ path, compact = false }: { path: string; com
   );
 };
 
-/**
- * The frame of a stack's top photo, collapsed or expanded (Plan item 160): an inset line in
- * `--app-cell-stack-frame` around the image area, 2 px (`compact`, the filmstrip's: 1 px). The other
- * photos of an expanded stack get none (owner, 2026-12-19): drawn smaller by
- * `thumbnailPaddingClass`, the stack band around them is their frame. A collapsed stack has no band,
- * so its tile always gets the frame, also when a filter makes another photo stand in for the top.
- * Grid and filmstrip only (not the list). Place it in the `relative` image area.
- */
-export const StackFrame = ({ info, compact = false }: { info?: StackVisualInfo; compact?: boolean }) =>
-  info && (info.isCover || info.collapsed) ? (
-    <div
-      className={clsx(
-        'absolute inset-0 z-20 ring-inset ring-cell-stack-frame pointer-events-none',
-        compact ? 'ring-1' : 'ring-2',
-      )}
-    />
-  ) : null;
-
 /** `StackCornerMark` in a photo's top left corner. Place it in the `relative` image area. */
 export const StackMarks = (props: StackMarkProps) => {
   if (!props.info) return null;
@@ -372,21 +422,3 @@ export const StackMarks = (props: StackMarkProps) => {
     </div>
   );
 };
-
-/** A `shaded` cell's padding: the grid's, the filmstrip's, and the active filmstrip photo's wider one. */
-export type ThumbnailPadding = 'grid' | 'filmstrip' | 'filmstripActive';
-
-/** Each padding, and the same grown by 4 % of the cell on every side for a stacked photo. */
-const PADDING_CLASSES: Record<ThumbnailPadding, { plain: string; stacked: string }> = {
-  grid: { plain: 'p-1.5', stacked: 'p-[calc(0.375rem_+_4%)]' },
-  filmstrip: { plain: 'p-1', stacked: 'p-[calc(0.25rem_+_4%)]' },
-  filmstripActive: { plain: 'p-2', stacked: 'p-[calc(0.5rem_+_4%)]' },
-};
-
-/**
- * The padding of a `shaded` cell (grid, filmstrip): every stacked photo is drawn about 8 % smaller
- * (Plan item 160), so the top photo's `StackFrame`, or the stack band around the others, reads as a
- * frame set in from the cell.
- */
-export const thumbnailPaddingClass = (padding: ThumbnailPadding, stackVisual?: StackVisualInfo): string =>
-  stackVisual ? PADDING_CLASSES[padding].stacked : PADDING_CLASSES[padding].plain;

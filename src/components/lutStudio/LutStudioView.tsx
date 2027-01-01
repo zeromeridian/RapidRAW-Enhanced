@@ -561,7 +561,7 @@ export default function LutStudioView({ requestThumbnails, thumbnailAspectRatio 
           )}
         </div>
 
-        <div className="shrink-0 flex flex-col gap-1 p-2 bg-cell-ground rounded-lg" style={{ height: filmstripHeight }}>
+        <div className="shrink-0 flex flex-col gap-1 p-2 bg-cell rounded-lg" style={{ height: filmstripHeight }}>
           <Text variant={TextVariants.small}>{t('lutStudio.photos.title', { count: images.length })}</Text>
           <div className="flex-1 min-h-0 flex gap-2">
             <div className="flex-1 min-w-0">

@@ -529,7 +529,7 @@ export default function ImportSettingsModal({
               )}
             </div>
 
-            <div className="flex-1 min-h-0 flex flex-col bg-cell-ground px-3 py-2">
+            <div className="flex-1 min-h-0 flex flex-col bg-cell px-3 py-2">
               <ImportSourceGrid
                 candidates={candidates}
                 checked={checked}

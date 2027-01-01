@@ -15,19 +15,28 @@ import { getImageFlag } from '../../utils/imageFlags';
 import ImageFlagBadge from '../ui/ImageFlagBadge';
 import {
   CameraPreviewMark,
+  CellFooter,
+  PhotoFrame,
   RejectedDim,
-  StackBand,
+  SCROLLBAR_WIDTH,
   StackCornerMark,
-  StackFrame,
+  StackGrips,
   ThumbnailBadges,
-  isInExpandedStack,
-  thumbnailPaddingClass,
-  thumbnailStateClass,
+  shadedCell,
 } from '../ui/ThumbnailCell';
+import { useColorLabels } from '../../hooks/useColorLabels';
 import { useCtrlClickMenuGuard } from '../../hooks/useCtrlClickMenuGuard';
 
-const HORIZONTAL_PADDING = 4;
-const ITEM_GAP = 8;
+// A cell's parts around the photo in pixels: its padding, the line that parts cells, and the rating under the photo.
+const CELL_PADDING = 6;
+const CELL_LINE = 1;
+const CELL_FOOTER_HEIGHT = 14;
+
+/** A cell's width for a photo of `ratio` (width / height), in whole pixels so the lines between cells stay even. */
+const getCellWidth = (cellHeight: number, ratio: number) => {
+  const photoHeight = Math.max(1, cellHeight - 2 * CELL_PADDING - CELL_LINE - CELL_FOOTER_HEIGHT);
+  return Math.round(photoHeight * ratio) + 2 * CELL_PADDING + CELL_LINE;
+};
 
 interface ImageLayer {
   id: string;
@@ -58,7 +67,6 @@ const FilmstripThumbnail = memo(
     onContextMenu,
     onImageSelect,
     thumbnailAspectRatio,
-    itemHeight: _itemHeight,
     index,
     setRatio,
     stackBadge,
@@ -71,7 +79,6 @@ const FilmstripThumbnail = memo(
     onContextMenu?: (event: any, path: string) => void;
     onImageSelect?: (path: string, event: any) => void;
     thumbnailAspectRatio: ThumbnailAspectRatio;
-    itemHeight: number;
     index: number;
     setRatio: (index: number, ratio: number) => void;
     stackBadge?: GroupBadgeInfo;
@@ -81,11 +88,13 @@ const FilmstripThumbnail = memo(
     const thumbData = useProcessStore((s) => s.thumbnails[imageFile.path]);
 
     const [layers, setLayers] = useState<ImageLayer[]>([]);
+    const [photoRatio, setPhotoRatio] = useState<number | null>(null);
 
     const [currentPath, setCurrentPath] = useState(imageFile.path);
     if (currentPath !== imageFile.path) {
       setCurrentPath(imageFile.path);
       setLayers([]);
+      setPhotoRatio(null);
     }
 
     const pathRef = useRef(imageFile.path);
@@ -101,6 +110,11 @@ const FilmstripThumbnail = memo(
     const { path, tags, is_edited: isEdited } = imageFile;
     const rating = imageRatings?.[path] || 0;
     const imageFlag = getImageFlag(tags);
+    const colorLabel = useColorLabels().labelOf(tags);
+    const stackVisual = stackBadge?.stackVisual;
+    const cell = shadedCell({ isActive, isSelected, isStacked: !!stackVisual, label: colorLabel });
+    // A photo filling its area (Cover) needs no ratio for the frame and dimming over it.
+    const shownRatio = thumbnailAspectRatio === ThumbnailAspectRatio.Contain ? photoRatio : null;
     const isVirtualCopy = path.includes('?vc=');
 
     const cleanPath = path.split('?')[0];
@@ -116,6 +130,7 @@ const FilmstripThumbnail = memo(
         img.onload = () => {
           const ratio = img.naturalWidth / img.naturalHeight;
           setRatio(index, ratio);
+          setPhotoRatio(ratio);
 
           if (isInitialLoad.current) {
             setTimeout(() => {
@@ -171,14 +186,10 @@ const FilmstripThumbnail = memo(
     return (
       <div
         className={clsx(
-          'h-full w-full rounded-md cursor-pointer shrink-0 group relative transition-all duration-150',
-          // The active photo's frame is twice as wide, so it reads as a clear border (owner, 2026-12-15).
-          thumbnailPaddingClass(isActive ? 'filmstripActive' : 'filmstrip', stackBadge?.stackVisual),
-          thumbnailStateClass(
-            { isActive, isSelected, isInStack: isInExpandedStack(stackBadge?.stackVisual) },
-            'shaded',
-          ),
+          'h-full w-full flex flex-col cursor-pointer shrink-0 group relative transition-colors duration-150',
+          cell.className,
         )}
+        style={{ ...cell.style, padding: CELL_PADDING }}
         {...ctrlClickMenuGuard}
         onClick={(e: any) => {
           e.stopPropagation();
@@ -187,8 +198,9 @@ const FilmstripThumbnail = memo(
         onContextMenu={(e: any) => onContextMenu?.(e, path)}
         data-tooltip={truncatedTitle}
       >
-        <div className="relative w-full h-full overflow-hidden">
-          <StackFrame info={stackBadge?.stackVisual} compact />
+        <StackGrips info={stackVisual} path={path} />
+        {/* The active photo is a little smaller, so its bright cell reads as a clear border (owner, 2026-12-15). */}
+        <div className={clsx('relative flex-1 min-h-0 overflow-hidden', isActive && 'm-1')}>
           <CameraPreviewMark path={path} compact />
           <ImageFlagBadge flag={imageFlag} className="absolute bottom-1 left-2 z-30 pointer-events-none" />
           {layers.length > 0 ? (
@@ -204,13 +216,6 @@ const FilmstripThumbnail = memo(
                   }}
                   onTransitionEnd={() => handleTransitionEnd(layer.id)}
                 >
-                  {thumbnailAspectRatio === ThumbnailAspectRatio.Contain && (
-                    <img
-                      alt=""
-                      className="absolute inset-0 w-full h-full object-cover blur-md scale-110 opacity-50"
-                      src={layer.url}
-                    />
-                  )}
                   <img
                     alt={truncatedTitle}
                     className={`${imageClasses} ${
@@ -224,8 +229,8 @@ const FilmstripThumbnail = memo(
               ))}
             </div>
           ) : (
-            <div className="w-full h-full flex items-center justify-center bg-cell">
-              <ImageIcon size={24} className="text-text-secondary animate-pulse" />
+            <div className="w-full h-full flex items-center justify-center">
+              <ImageIcon size={24} className="opacity-60 animate-pulse" />
             </div>
           )}
 
@@ -237,12 +242,15 @@ const FilmstripThumbnail = memo(
               isActive ? 'opacity-0' : 'opacity-100',
             )}
           />
+          {layers.length > 0 && (
+            <PhotoFrame isActive={isActive} isSelected={isSelected} label={colorLabel} ratio={shownRatio} />
+          )}
 
           {/* The stack mark, then Lightroom Classic's filmstrip number (the photo's place in the list,
               bold), side by side in the corner so the number is never covered (owner, 2026-12-15). */}
           <div className="absolute top-0.5 left-0.5 z-20 flex items-center gap-1 pointer-events-none">
             <StackCornerMark
-              info={stackBadge?.stackVisual}
+              info={stackVisual}
               count={stackBadge?.count}
               label={stackBadge?.label}
               path={path}
@@ -254,14 +262,10 @@ const FilmstripThumbnail = memo(
           </div>
 
           <ThumbnailBadges
-            tags={tags}
-            rating={rating}
             isEdited={isEdited}
             // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
             groupBadge={
-              stackBadge?.label && !stackBadge.stackVisual
-                ? { label: stackBadge.label, count: stackBadge.count }
-                : undefined
+              stackBadge?.label && !stackVisual ? { label: stackBadge.label, count: stackBadge.count } : undefined
             }
             pairParts={pairParts}
             compact
@@ -286,8 +290,9 @@ const FilmstripThumbnail = memo(
             </>
           )}
 
-          <RejectedDim flag={imageFlag} className="z-30" />
+          <RejectedDim flag={imageFlag} ratio={shownRatio} className="z-30" />
         </div>
+        <CellFooter rating={rating} label={colorLabel} height={CELL_FOOTER_HEIGHT} compact />
       </div>
     );
   },
@@ -308,37 +313,22 @@ const FilmstripCell = ({
   groupBadgeInfo,
 }: any) => {
   const imageFile = imageList[columnIndex];
-  const fullWidth = style.width as number;
-  const contentWidth = fullWidth - ITEM_GAP;
 
   return (
-    <div
-      style={{
-        ...style,
-        height: '100%',
-        left: (style.left as number) + HORIZONTAL_PADDING,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'flex-start',
-      }}
-    >
-      <div style={{ width: contentWidth, height: itemHeight, position: 'relative' }}>
-        <StackBand info={groupBadgeInfo?.get(imageFile.path)?.stackVisual} gap={ITEM_GAP} path={imageFile.path} />
-        <FilmstripThumbnail
-          imageFile={imageFile}
-          imageRatings={imageRatings}
-          isActive={selectedPath === imageFile.path}
-          isSelected={multiSelectedPaths.includes(imageFile.path)}
-          onContextMenu={onContextMenu}
-          onImageSelect={onImageSelect}
-          thumbnailAspectRatio={thumbnailAspectRatio}
-          itemHeight={itemHeight}
-          index={columnIndex}
-          setRatio={setRatio}
-          stackBadge={groupBadgeInfo?.get(imageFile.path)}
-          pairParts={getTilePairParts(groupBadgeInfo, imageFile)}
-        />
-      </div>
+    <div style={{ ...style, height: itemHeight }}>
+      <FilmstripThumbnail
+        imageFile={imageFile}
+        imageRatings={imageRatings}
+        isActive={selectedPath === imageFile.path}
+        isSelected={multiSelectedPaths.includes(imageFile.path)}
+        onContextMenu={onContextMenu}
+        onImageSelect={onImageSelect}
+        thumbnailAspectRatio={thumbnailAspectRatio}
+        index={columnIndex}
+        setRatio={setRatio}
+        stackBadge={groupBadgeInfo?.get(imageFile.path)}
+        pairParts={getTilePairParts(groupBadgeInfo, imageFile)}
+      />
     </div>
   );
 };
@@ -372,27 +362,20 @@ const FilmstripList = ({
   // item height), so the opening photo is kept centred until the user scrolls or picks another photo.
   const followsOpeningPhoto = useRef(true);
 
+  // Cells fill the strip, above the scroll bar when they need one.
   const itemHeight = useMemo(() => {
-    const baseHeight = Math.max(20, height - 20);
-    const expandedHeight = Math.max(20, height - 8);
-
-    let totalWidthExpanded = HORIZONTAL_PADDING * 2;
+    let totalWidth = 0;
     for (let i = 0; i < data.imageList.length; i++) {
       const ratio = data.thumbnailAspectRatio === ThumbnailAspectRatio.Cover ? 1 : ratioMapRef.current[i] || 1.5;
-      totalWidthExpanded += expandedHeight * ratio + ITEM_GAP;
+      totalWidth += getCellWidth(height, ratio);
     }
-
-    if (totalWidthExpanded <= width) {
-      return expandedHeight;
-    }
-
-    return baseHeight;
+    return totalWidth <= width ? height : height - SCROLLBAR_WIDTH;
   }, [data.imageList.length, data.thumbnailAspectRatio, height, width, ratioMapVersion]);
 
   const getColumnWidth = useCallback(
     (index: number) => {
       const ratio = data.thumbnailAspectRatio === ThumbnailAspectRatio.Cover ? 1 : ratioMapRef.current[index] || 1.5;
-      return itemHeight * ratio + ITEM_GAP;
+      return getCellWidth(itemHeight, ratio);
     },
     [data.thumbnailAspectRatio, itemHeight, ratioMapVersion],
   );

@@ -3,7 +3,7 @@ import { List, useListCallbackRef } from 'react-window';
 import { ChevronUp, ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { Row } from './LibraryItems';
+import { Row, gridCellHeight } from './LibraryItems';
 import { useShallow } from 'zustand/react/shallow';
 import { useLibraryStore } from '../../../store/useLibraryStore';
 import {
@@ -19,6 +19,7 @@ import { TextColors, TextVariants, TextWeights, TEXT_COLOR_KEYS } from '../../..
 import { ExifOverlay } from '../../ui/AppProperties';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { lightsOutClip } from '../../../utils/lightsOut';
+import { SCROLLBAR_WIDTH } from '../../ui/ThumbnailCell';
 import type { LibrarySection } from '../../../utils/libraryViews';
 
 function ListHeader({ widths, setWidths, containerRef, sortCriteria, onSortChange }: any) {
@@ -322,15 +323,12 @@ export default function LibraryGrid(props: any) {
     if (gridSize.width === 0 || imageList.length === 0) return null;
 
     const isListView = libraryDisplayMode === LibraryDisplayMode.List;
-    const OUTER_PADDING = isListView ? 0 : 12;
-    const ITEM_GAP = isListView ? 0 : 12;
     const minThumbWidth = clampThumbnailSize(thumbnailSize || 240);
 
-    const availableWidth = gridSize.width - OUTER_PADDING * 2;
-    const columnCount = isListView
-      ? 1
-      : Math.max(1, Math.floor((availableWidth + ITEM_GAP) / (minThumbWidth + ITEM_GAP)));
-    const itemWidth = isListView ? availableWidth : (availableWidth - ITEM_GAP * (columnCount - 1)) / columnCount;
+    // Grid cells touch, in whole pixels so the lines between them stay even, and end before the scroll bar.
+    const availableWidth = isListView ? gridSize.width : gridSize.width - SCROLLBAR_WIDTH;
+    const columnCount = isListView ? 1 : Math.max(1, Math.floor(availableWidth / minThumbWidth));
+    const itemWidth = isListView ? availableWidth : Math.floor(availableWidth / columnCount);
 
     const totalBase =
       listColumnWidths.thumbnail +
@@ -343,7 +341,7 @@ export default function LibraryGrid(props: any) {
         : 0);
 
     const listRowHeight = Math.max(36, Math.min(300, (availableWidth * listColumnWidths.thumbnail) / totalBase));
-    const rowHeight = isListView ? listRowHeight : itemWidth + ITEM_GAP;
+    const rowHeight = isListView ? listRowHeight : gridCellHeight(itemWidth, exifOverlay);
     const headerHeight = 40;
 
     const rows: any[] = [];
@@ -395,9 +393,6 @@ export default function LibraryGrid(props: any) {
       rows,
       itemWidth,
       rowHeight,
-      listRowHeight,
-      OUTER_PADDING,
-      ITEM_GAP,
       columnCount,
       isListView,
       headerHeight,
@@ -409,6 +404,7 @@ export default function LibraryGrid(props: any) {
     libraryDisplayMode,
     collapsedGroups,
     thumbnailSize,
+    exifOverlay,
     listColumnWidths.thumbnail,
   ]);
 
@@ -519,7 +515,7 @@ export default function LibraryGrid(props: any) {
       .map((row) =>
         row.images.map((image: ImageFile, i: number) => ({
           path: image.path,
-          center: i * (gridData.itemWidth + gridData.ITEM_GAP) + gridData.itemWidth / 2,
+          center: (i + 0.5) * gridData.itemWidth,
         })),
       );
     setLibrary({ libraryGridRows: navRows });
@@ -542,9 +538,7 @@ export default function LibraryGrid(props: any) {
       imageRatings,
       baseFolderPath: currentFolderPath,
       itemWidth: gridData.itemWidth,
-      itemHeight: gridData.isListView ? gridData.listRowHeight : gridData.itemWidth,
-      outerPadding: gridData.OUTER_PADDING,
-      gap: gridData.ITEM_GAP,
+      itemHeight: gridData.rowHeight,
       isListView: gridData.isListView,
       columnWidths: listColumnWidths,
       queueThumbnailRequest,
@@ -571,7 +565,7 @@ export default function LibraryGrid(props: any) {
   const getItemSize = useCallback(
     (index: number) => {
       if (!gridData) return 0;
-      if (gridData.rows[index].type === 'footer') return gridData.isListView ? 24 : gridData.OUTER_PADDING;
+      if (gridData.rows[index].type === 'footer') return 24;
       return gridData.rows[index].type === 'header' ? gridData.headerHeight : gridData.rowHeight;
     },
     [gridData],
@@ -605,8 +599,8 @@ export default function LibraryGrid(props: any) {
   return (
     <div
       ref={libraryContainerRef}
-      // The grid's cells sit on the cell ground, as the filmstrip's do; list rows keep the pane's colour.
-      className={clsx('flex-1 w-full h-full', !gridData.isListView && 'bg-cell-ground')}
+      // The empty area around the grid's cells has their shade, as the filmstrip's; list rows keep the pane's.
+      className={clsx('flex-1 w-full h-full', !gridData.isListView && 'bg-cell')}
       onClick={props.onClearSelection}
       onContextMenu={props.onEmptyAreaContextMenu}
     >

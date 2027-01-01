@@ -59,7 +59,7 @@ export const mergeWithoutDialog = async (
       settings,
     });
     const savedPath: string = await invoke(Invokes.SaveMerge, { settings });
-    if (readMergeCreateStack(appSettings)) stackImagesUnder(savedPath, sourcePaths);
+    if (readMergeCreateStack(appSettings)) await stackImagesUnder(savedPath, sourcePaths);
     await refreshImageList();
 
     const notes = [i18n.t('modals.merge.saved', { name: savedPath.split(/[\\/]/).pop() })];

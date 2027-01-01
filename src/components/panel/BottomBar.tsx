@@ -501,7 +501,7 @@ export default function BottomBar({
         copyNameSuffix: getEnabledCopySuffix(appSettings),
         historyLabel: createdFromHistoryLabel(productivityPaths[0], t),
       });
-      autoStackCreatedImages([{ sourcePath: productivityPaths[0], outputPath }]);
+      await autoStackCreatedImages([{ sourcePath: productivityPaths[0], outputPath }]);
       await refreshAfterDuplicate();
     } catch (err) {
       console.error('Failed to duplicate file:', err);
@@ -518,7 +518,7 @@ export default function BottomBar({
         copyNameSuffix: getEnabledCopySuffix(appSettings),
         historyLabel: createdFromHistoryLabel(productivityPaths[0], t),
       });
-      autoStackCreatedImages([{ sourcePath: productivityPaths[0], outputPath }]);
+      await autoStackCreatedImages([{ sourcePath: productivityPaths[0], outputPath }]);
       await refreshAfterDuplicate();
     } catch (err) {
       console.error('Failed to create virtual copy:', err);
@@ -1291,7 +1291,7 @@ export default function BottomBar({
           style={{ height: isFilmstripVisible ? `${filmstripHeight}px` : '0px' }}
         >
           <div
-            className={clsx('w-full p-2 bg-cell-ground', isToolbarShown ? 'rounded-b-lg' : 'rounded-lg')}
+            className={clsx('w-full bg-cell', isToolbarShown ? 'rounded-b-lg' : 'rounded-lg')}
             style={{ height: `${filmstripHeight}px` }}
           >
             <Filmstrip

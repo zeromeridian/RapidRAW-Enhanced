@@ -78,7 +78,7 @@ export function useProductivityActions(refreshImageList: () => Promise<void>) {
     try {
       const savedPath: string = await invoke(Invokes.SaveMerge, { settings });
       rememberMergeSettings(kind, settings, createStack);
-      if (createStack) stackImagesUnder(savedPath, sourcePaths);
+      if (createStack) await stackImagesUnder(savedPath, sourcePaths);
       await refreshImageList();
       useLibraryStore.getState().setLibrary({
         libraryActivePath: savedPath,

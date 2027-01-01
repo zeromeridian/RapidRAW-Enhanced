@@ -5,6 +5,30 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.63.0-dev-grid-cells — 2027-01-01
+
+### Library and filmstrip
+
+- Calmer cells in the style of Lightroom Classic: they touch, parted only by a
+  thin line, with no second background colour between them. The filmstrip no
+  longer shows a blurred copy behind each photo.
+- In the grid, the file name, file type and EXIF stand above the photo instead
+  of over it. With EXIF set to show on hover, its lines keep their place, so
+  nothing moves or covers the photo.
+- A colour label colours the whole cell. On an active or selected photo, the
+  label's colour frames the photo instead.
+- Ratings are shown as stars under the photo.
+- Stacked photos have clearly darker cells, whether the stack is open or
+  closed, with grip bars where it starts and ends. They are no longer drawn
+  smaller or framed.
+- Rejecting a photo dims the photo only; its name and rating stay readable.
+
+### Fixes
+
+- Photo Merge with Create Stack (HDR, Panorama, Focus Stack, Burst Denoise and
+  Long Exposure) reliably stacks the merged photo with its sources.
+- New physical and virtual copies reliably stay in their original's stack.
+
 ## 2.62.2-dev-menu-button — 2027-01-01
 
 ### Interface

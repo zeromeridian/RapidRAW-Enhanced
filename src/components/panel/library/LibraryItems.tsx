@@ -24,14 +24,15 @@ import { getDisplayFilename, getFileTypeBadgeLabel } from '../../../utils/output
 import { getImageFlag } from '../../../utils/imageFlags';
 import ImageFlagBadge from '../../ui/ImageFlagBadge';
 import {
-  RejectedDim,
-  StackBand,
-  StackFrame,
-  StackMarks,
   CameraPreviewMark,
+  CellFooter,
+  PhotoFrame,
+  RejectedDim,
+  StackGrips,
+  StackMarks,
   ThumbnailBadges,
   isInExpandedStack,
-  thumbnailPaddingClass,
+  shadedCell,
   thumbnailStateClass,
 } from '../../ui/ThumbnailCell';
 import { writeLibraryDragPayload } from '../../../utils/libraryDragDrop';
@@ -52,8 +53,14 @@ const STACK_DRAG_TYPE = 'application/x-thisisraw-stack';
 // Joins a row's image paths into one effect dependency; NUL cannot occur in a file path.
 const PATH_KEY_SEPARATOR = '\u0000';
 
-// Corner radius of a grid thumbnail (`rounded-md`), so Lights Out lights exactly its shape.
-const THUMBNAIL_RADIUS = 6;
+// A grid cell's lines in pixels: the file name, each line of EXIF under it, and the rating under the photo.
+const CELL_NAME_HEIGHT = 18;
+const CELL_EXIF_LINE_HEIGHT = 14;
+const CELL_FOOTER_HEIGHT = 18;
+
+/** A grid cell's height: its photo area is square, with the lines above and below it added. */
+export const gridCellHeight = (itemWidth: number, exifOverlay: ExifOverlay) =>
+  itemWidth + CELL_NAME_HEIGHT + (exifOverlay === ExifOverlay.Off ? 0 : 2 * CELL_EXIF_LINE_HEIGHT) + CELL_FOOTER_HEIGHT;
 
 interface ImageLayer {
   id: string;
@@ -100,6 +107,7 @@ const ThumbnailComponent = ({
 
   const [showPlaceholder, setShowPlaceholder] = useState(false);
   const [layers, setLayers] = useState<ImageLayer[]>([]);
+  const [photoRatio, setPhotoRatio] = useState<number | null>(null);
   const [stackDropEdge, setStackDropEdge] = useState<StackDropEdge | null>(null);
   const [isStackDragging, setIsStackDragging] = useState(false);
 
@@ -107,6 +115,7 @@ const ThumbnailComponent = ({
   if (currentPath !== path) {
     setCurrentPath(path);
     setLayers([]);
+    setPhotoRatio(null);
   }
 
   const pathRef = useRef(path);
@@ -182,23 +191,29 @@ const ThumbnailComponent = ({
 
   const imageFlag = getImageFlag(tags);
 
-  const isAlways = exifOverlay === ExifOverlay.Always;
+  const colorLabel = useColorLabels().labelOf(tags);
+  const cell = shadedCell({ isActive, isSelected, isForcedHover, isStacked: !!stackVisual, label: colorLabel });
+
+  // A photo filling its area (Cover) needs no ratio for the frame and dimming over it.
+  const shownRatio = thumbnailAspectRatio === ThumbnailAspectRatio.Contain ? photoRatio : null;
+
   const isHover = exifOverlay === ExifOverlay.Hover;
-  const showFileTypeBadge = exifOverlay !== ExifOverlay.Off;
+  const showsExif = exifOverlay !== ExifOverlay.Off;
+  const shotDetails = [
+    { Icon: IconShutter, value: shutter, tooltip: t('library.items.tooltipShutterSpeed') },
+    { Icon: IconAperture, value: fNumber, tooltip: t('library.items.tooltipAperture') },
+    { Icon: IconIso, value: iso, tooltip: t('library.items.tooltipIso') },
+    { Icon: IconFocalLength, value: focal, tooltip: t('library.items.tooltipFocalLength') },
+  ];
 
   return (
     <div
       className={clsx(
-        // Exactly its grid slot (`itemWidth` square): `aspect-square` let content stretch the cell over
-        // the row gap, so rows touched and the stack band stopped short of the cells.
-        'w-full h-full rounded-md cursor-pointer group relative transition-all duration-150',
-        thumbnailPaddingClass('grid', stackVisual),
-        thumbnailStateClass(
-          { isActive, isSelected, isForcedHover, isInStack: isInExpandedStack(stackVisual) },
-          'shaded',
-        ),
+        'w-full h-full p-1.5 cursor-pointer group relative transition-colors duration-150',
+        cell.className,
         isStackDragging && 'opacity-50',
       )}
+      style={cell.style}
       data-bench-id="thumbnail"
       draggable
       {...ctrlClickMenuGuard}
@@ -240,9 +255,42 @@ const ThumbnailComponent = ({
           )}
         />
       )}
-      <div className="relative w-full h-full overflow-hidden flex flex-col transform-gpu [-webkit-mask-image:-webkit-radial-gradient(white,black)]">
-        <ImageFlagBadge flag={imageFlag} className="absolute bottom-1.5 left-2 z-30 pointer-events-none" />
-        <div className="@container relative w-full flex-1 min-h-0 z-0">
+      <StackGrips info={stackVisual} path={path} />
+      <div className="relative w-full h-full flex flex-col">
+        <div
+          className="flex shrink-0 items-start justify-between gap-1 px-0.5 text-xs leading-4"
+          style={{ height: CELL_NAME_HEIGHT }}
+        >
+          <span className="min-w-0 truncate">{baseName}</span>
+          <span className="flex shrink-0 items-center gap-1 text-[10px] font-semibold">
+            {isVirtualCopy && <span data-tooltip={t('library.items.tooltipVirtualCopy')}>VC</span>}
+            {showsExif && <span>{fileTypeLabel}</span>}
+          </span>
+        </div>
+        {showsExif && (
+          // On hover only, the lines keep their room, so nothing moves or covers the photo (owner, 2027-01-01).
+          <div
+            className={clsx(
+              'shrink-0 overflow-hidden px-0.5 text-[10px] tabular-nums',
+              isHover && 'opacity-0 transition-opacity duration-150 group-hover:opacity-100',
+            )}
+            style={{ height: 2 * CELL_EXIF_LINE_HEIGHT, lineHeight: `${CELL_EXIF_LINE_HEIGHT}px` }}
+          >
+            <div className="truncate" data-tooltip={t('library.items.tooltipResolution')}>
+              {resolution || '-'}
+            </div>
+            <div className="flex items-center gap-2 whitespace-nowrap">
+              {shotDetails.map(({ Icon, value, tooltip }) => (
+                <span key={tooltip} className="flex items-center gap-1" data-tooltip={tooltip}>
+                  <Icon className="w-2.5 h-2.5" />
+                  {value || '-'}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="@container relative w-full flex-1 min-h-0 z-0 overflow-hidden">
+          <ImageFlagBadge flag={imageFlag} className="absolute bottom-1.5 left-1.5 z-30 pointer-events-none" />
           {number !== undefined && (
             // Lightroom Classic's cell number: large and faint in the corner, over the photo with
             // a weak difference blend, so it shows on dark and bright photos and beside them alike.
@@ -250,9 +298,16 @@ const ThumbnailComponent = ({
               {number}
             </span>
           )}
-          <StackFrame info={stackVisual} />
           <StackMarks info={stackVisual} count={groupBadgeCount} label={groupBadgeLabel} path={path} />
           <CameraPreviewMark path={path} />
+          <ThumbnailBadges
+            isEdited={!!isEdited}
+            isUpscaled={!!isUpscaled}
+            unsavedLutName={isLutNotSaved(lut, lutFingerprints) ? lut.name : undefined}
+            // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
+            groupBadge={groupBadgeLabel && !stackVisual ? { label: groupBadgeLabel } : undefined}
+            pairParts={pairParts}
+          />
           {layers.length > 0 && (
             <div className="absolute inset-0 w-full h-full">
               {layers.map((layer) => (
@@ -275,25 +330,32 @@ const ThumbnailComponent = ({
                     decoding="async"
                     loading="lazy"
                     src={layer.url}
-                    onLoad={() => onLoad(path)}
+                    onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => {
+                      if (naturalHeight > 0) setPhotoRatio(naturalWidth / naturalHeight);
+                      onLoad(path);
+                    }}
                   />
                 </div>
               ))}
             </div>
           )}
+          {layers.length > 0 && (
+            <PhotoFrame isActive={isActive} isSelected={isSelected} label={colorLabel} ratio={shownRatio} />
+          )}
+          <RejectedDim flag={imageFlag} ratio={shownRatio} className="z-30" />
 
           {layers.length === 0 &&
             showPlaceholder &&
             (isCloudPlaceholder ? (
               <div
-                className="absolute inset-0 w-full h-full flex items-center justify-center bg-cell"
+                className="absolute inset-0 w-full h-full flex items-center justify-center"
                 data-tooltip={t('library.items.cloudPlaceholder')}
               >
-                <CloudOff className="text-text-secondary" />
+                <CloudOff className="opacity-60" />
               </div>
             ) : (
-              <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-cell">
-                <ImageIcon className="text-text-secondary animate-pulse" />
+              <div className="absolute inset-0 w-full h-full flex items-center justify-center">
+                <ImageIcon className="opacity-60 animate-pulse" />
               </div>
             ))}
 
@@ -307,218 +369,13 @@ const ThumbnailComponent = ({
           )}
         </div>
 
-        <ThumbnailBadges
-          tags={tags}
-          rating={rating}
-          isEdited={!!isEdited}
-          isUpscaled={!!isUpscaled}
-          unsavedLutName={isLutNotSaved(lut, lutFingerprints) ? lut.name : undefined}
-          // A stack shows its own marks (`StackMarks`); the pill keeps the RAW+JPEG grouping badge.
-          groupBadge={groupBadgeLabel && !stackVisual ? { label: groupBadgeLabel } : undefined}
-          pairParts={pairParts}
-        />
+        <CellFooter rating={rating} label={colorLabel} height={CELL_FOOTER_HEIGHT} />
 
-        <div
-          className={clsx(
-            'absolute bottom-0 left-0 right-0 h-16 transition-opacity duration-300 pointer-events-none z-10',
-            'bg-linear-to-t from-black/70 to-transparent',
-            isAlways ? 'opacity-0' : isHover ? 'opacity-100 group-hover:opacity-0' : 'opacity-100',
-          )}
-        />
-
-        <div
-          className={clsx(
-            'w-full transition-[grid-template-rows] duration-300 ease-in-out grid shrink-0 z-0',
-            isAlways ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
-          )}
-          aria-hidden="true"
-        >
-          <div className="min-h-0 overflow-hidden pointer-events-none invisible">
-            <div className="flex flex-col p-2 pb-1.5">
-              <div className="flex items-center justify-between gap-1 shrink-0">
-                <Text variant={TextVariants.small} className="min-w-0 flex-1 truncate pr-1">
-                  {baseName}
-                </Text>
-                <div className="flex shrink-0 items-center gap-1">
-                  {showFileTypeBadge && (
-                    <Text variant={TextVariants.small} className="rounded-sm border px-1 py-0.5 text-[8px] font-bold">
-                      {fileTypeLabel}
-                    </Text>
-                  )}
-                  {isVirtualCopy && (
-                    <Text variant={TextVariants.small} className="px-1.5 py-0.5 font-bold">
-                      VC
-                    </Text>
-                  )}
-                </div>
-              </div>
-              <div className="pt-1.5 pb-0.5 flex flex-wrap items-center gap-x-2.5 shrink-0">
-                <div className="flex items-center gap-1">
-                  <IconShutter className="w-2.5 h-2.5" />
-                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                    {shutter || '-'}
-                  </Text>
-                </div>
-                <div className="flex items-center gap-1">
-                  <IconAperture className="w-2.5 h-2.5" />
-                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                    {fNumber || '-'}
-                  </Text>
-                </div>
-                <div className="flex items-center gap-1">
-                  <IconIso className="w-2.5 h-2.5" />
-                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                    {iso || '-'}
-                  </Text>
-                </div>
-                <div className="flex items-center gap-1">
-                  <IconFocalLength className="w-2.5 h-2.5" />
-                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                    {focal || '-'}
-                  </Text>
-                </div>
-                <div className="flex items-center gap-1">
-                  <ImageIcon className="w-2.5 h-2.5" />
-                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                    {resolution || '-'}
-                  </Text>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div
-          className={clsx(
-            'absolute bottom-0 left-0 right-0 flex flex-col p-2 pb-1.5 transition-all duration-300 ease-in-out z-20',
-            isAlways
-              ? 'bg-surface border-t border-border-color/50 pointer-events-auto'
-              : isHover
-                ? 'bg-transparent group-hover:bg-surface/60 backdrop-blur-none group-hover:backdrop-blur-md border-t border-transparent group-hover:border-border-color/50 pointer-events-none group-hover:pointer-events-auto'
-                : 'bg-transparent border-t border-transparent pointer-events-none',
-          )}
-        >
-          <div className="flex items-center justify-between gap-1 shrink-0">
-            <Text
-              variant={TextVariants.small}
-              className={clsx(
-                'min-w-0 flex-1 truncate pr-1 transition-colors duration-300',
-                isAlways ? 'text-white' : isHover ? 'text-white group-hover:text-white' : 'text-white',
-              )}
-            >
-              {baseName}
-            </Text>
-            <div className="flex shrink-0 items-center gap-1">
-              {showFileTypeBadge && (
-                <Text
-                  as="div"
-                  variant={TextVariants.small}
-                  weight={TextWeights.bold}
-                  className={clsx(
-                    'shrink-0 rounded-sm border px-1 py-0.5 text-[8px] font-bold tracking-wide transition-colors duration-300',
-                    isAlways
-                      ? 'border-border-color/70 bg-bg-primary/60 text-text-secondary'
-                      : 'border-white/20 bg-black/35 text-white/85 backdrop-blur-xs group-hover:border-border-color/70 group-hover:bg-bg-primary/60 group-hover:text-text-secondary group-hover:backdrop-blur-none',
-                  )}
-                >
-                  {fileTypeLabel}
-                </Text>
-              )}
-              {isVirtualCopy && (
-                <Text
-                  as="div"
-                  variant={TextVariants.small}
-                  weight={TextWeights.bold}
-                  className={clsx(
-                    'shrink-0 px-1.5 py-0.5 rounded-full transition-colors duration-300 font-bold pointer-events-auto',
-                    isAlways
-                      ? 'bg-border-color/30 text-text-primary shadow-none'
-                      : isHover
-                        ? 'bg-black/30 text-white backdrop-blur-xs shadow-md group-hover:bg-border-color/30 group-hover:text-text-primary group-hover:shadow-none group-hover:backdrop-blur-none'
-                        : 'bg-black/30 text-white backdrop-blur-xs shadow-md',
-                  )}
-                  data-tooltip={t('library.items.tooltipVirtualCopy')}
-                >
-                  VC
-                </Text>
-              )}
-            </div>
-          </div>
-
-          <div
-            className={clsx(
-              'grid transition-[grid-template-rows,opacity] duration-300 ease-in-out shrink-0',
-              isAlways
-                ? 'grid-rows-[1fr] opacity-100'
-                : isHover
-                  ? 'grid-rows-[0fr] opacity-0 group-hover:grid-rows-[1fr] group-hover:opacity-100'
-                  : 'grid-rows-[0fr] opacity-0',
-            )}
-          >
-            <div className="overflow-hidden min-h-0">
-              <div
-                className={clsx(
-                  'pt-1.5 pb-0.5 flex flex-wrap items-center gap-x-2.5 shrink-0 transition-transform duration-300 ease-in-out',
-                  isAlways ? 'translate-y-0' : isHover ? 'translate-y-3 group-hover:translate-y-0' : 'translate-y-3',
-                )}
-              >
-                <div
-                  className="flex items-center gap-1 text-text-secondary"
-                  data-tooltip={t('library.items.tooltipShutterSpeed')}
-                >
-                  <IconShutter className="w-2.5 h-2.5" />
-                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                    {shutter || '-'}
-                  </Text>
-                </div>
-                <div
-                  className="flex items-center gap-1 text-text-secondary"
-                  data-tooltip={t('library.items.tooltipAperture')}
-                >
-                  <IconAperture className="w-2.5 h-2.5" />
-                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                    {fNumber || '-'}
-                  </Text>
-                </div>
-                <div
-                  className="flex items-center gap-1 text-text-secondary"
-                  data-tooltip={t('library.items.tooltipIso')}
-                >
-                  <IconIso className="w-2.5 h-2.5" />
-                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                    {iso || '-'}
-                  </Text>
-                </div>
-                <div
-                  className="flex items-center gap-1 text-text-secondary"
-                  data-tooltip={t('library.items.tooltipFocalLength')}
-                >
-                  <IconFocalLength className="w-2.5 h-2.5" />
-                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                    {focal || '-'}
-                  </Text>
-                </div>
-                <div
-                  className="flex items-center gap-1 text-text-secondary"
-                  data-tooltip={t('library.items.tooltipResolution')}
-                >
-                  <ImageIcon className="w-2.5 h-2.5" />
-                  <Text variant={TextVariants.small} className="text-[9px] font-medium tracking-wide">
-                    {resolution || '-'}
-                  </Text>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <RejectedDim flag={imageFlag} className="z-30" />
         {duplicateGroup && (
-          <DuplicateRoleControl
-            group={duplicateGroup}
-            path={path}
-            className="absolute top-1.5 left-1/2 z-40 -translate-x-1/2"
-          />
+          // At the photo's bottom edge, above the rating, clear of the name, the count square and the badges.
+          <div className="absolute left-1/2 z-40 -translate-x-1/2" style={{ bottom: CELL_FOOTER_HEIGHT + 6 }}>
+            <DuplicateRoleControl group={duplicateGroup} path={path} className="relative" />
+          </div>
         )}
       </div>
     </div>
@@ -897,8 +754,6 @@ const RowComponent = ({
   baseFolderPath,
   itemWidth,
   itemHeight,
-  outerPadding,
-  gap,
   isListView,
   columnWidths,
   queueThumbnailRequest,
@@ -1008,13 +863,6 @@ const RowComponent = ({
   }, [cloudPathsKey, queueThumbnailRequest]);
 
   if (row.type === 'footer') return null;
-  const shiftedStyle = {
-    ...style,
-    transform: (style.transform as string).replace(
-      /translateY\(([^)]+)\)/,
-      (_: string, y: string) => `translateY(${parseFloat(y) + outerPadding}px)`,
-    ),
-  };
 
   const duplicateGroup: DuplicateGroup | null = row.section?.kind === 'duplicate' ? row.section.group : null;
 
@@ -1041,14 +889,12 @@ const RowComponent = ({
     return (
       <div
         style={{
-          ...shiftedStyle,
+          ...style,
           left: 0,
           width: '100%',
-          paddingLeft: outerPadding === 0 ? 12 : outerPadding,
-          paddingRight: outerPadding === 0 ? 12 : outerPadding,
           boxSizing: 'border-box',
         }}
-        className="flex items-end pb-2 pt-2"
+        className="flex items-end px-3 pb-2 pt-2"
       >
         <div className="flex items-center gap-2 w-full border-b border-border-color/50 pb-1">
           <button
@@ -1099,12 +945,11 @@ const RowComponent = ({
   return (
     <div
       style={{
-        ...shiftedStyle,
-        left: outerPadding,
-        right: outerPadding,
+        ...style,
+        left: 0,
+        right: 0,
         width: isListView ? '100%' : 'auto',
         display: 'flex',
-        gap: gap,
         paddingLeft: isListView ? '8px' : '0px',
         paddingRight: isListView ? '8px' : '0px',
         boxSizing: 'border-box',
@@ -1131,17 +976,13 @@ const RowComponent = ({
         return (
           <div
             key={imageFile.path}
-            {...lightsOutTarget(
-              multiSelectedSet.size < 2 || multiSelectedSet.has(imageFile.path),
-              isListView ? 0 : THUMBNAIL_RADIUS,
-            )}
+            {...lightsOutTarget(multiSelectedSet.size < 2 || multiSelectedSet.has(imageFile.path))}
             style={{
               width: isListView ? '100%' : itemWidth,
               height: itemHeight,
               position: 'relative',
             }}
           >
-            {!isListView && <StackBand info={stackBadge?.stackVisual} gap={gap} path={imageFile.path} />}
             {isListView ? (
               <ListItem
                 isActive={activePath === imageFile.path}

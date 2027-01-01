@@ -50,18 +50,22 @@ export const getStackTargetPath = (paths: string[]): string | undefined => {
   return [libraryActivePath, selectedPath].find((path) => path && paths.includes(path)) ?? paths[0];
 };
 
-export const saveImageStacks = (update: (stacks: ImageStack[]) => ImageStack[]) => {
+/** Shows the updated stacks at once; resolves when they are saved, also in the photos' sidecars. */
+export const saveImageStacks = async (update: (stacks: ImageStack[]) => ImageStack[]) => {
   const { appSettings, handleSettingsChange } = useSettingsStore.getState();
   if (!appSettings) return;
   const stacks = appSettings.imageStacks || [];
   const imageStacks = update(stacks);
-  if (imageStacks !== stacks) void handleSettingsChange({ ...appSettings, imageStacks });
+  if (imageStacks !== stacks) await handleSettingsChange({ ...appSettings, imageStacks });
 };
 
 export const stackImages = (paths: string[], coverPath: string) =>
   saveImageStacks((stacks) => createImageStack(stacks, paths, coverPath));
 
-/** Stacks `paths` with `topPath` on top, even when they join a stack that another photo tops. */
+/**
+ * Stacks `paths` with `topPath` on top, even when they join a stack that another photo tops. Wait for it before
+ * listing the photos again: a listing reads the stacks from the sidecars and would bring the old ones back.
+ */
 export const stackImagesUnder = (topPath: string, paths: string[]) =>
   saveImageStacks((stacks) => {
     const stacked = createImageStack(stacks, [topPath, ...paths], topPath);
