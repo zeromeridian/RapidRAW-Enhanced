@@ -18,6 +18,7 @@ use crate::app_state::AppState;
 use crate::get_cached_full_warped_image;
 
 mod brush_strokes;
+mod loop_fill;
 mod smart_brush;
 
 use brush_strokes::{paint_tiles, stroke_cache, stroke_tiles};
@@ -485,6 +486,10 @@ struct BrushLine {
     /// before `2.53.3` do not, and keep their look.
     #[serde(default)]
     build_up: bool,
+    /// Covers what the stroke encloses too (`loop_fill`); strokes of AI edits, Clone and Heal since
+    /// `2.60.0`.
+    #[serde(default)]
+    fill_loops: bool,
 }
 
 fn default_brush_feather() -> f32 {

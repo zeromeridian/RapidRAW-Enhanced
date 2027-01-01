@@ -5,6 +5,16 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.60.0-dev-retouch — 2026-12-31
+
+### Develop
+
+- In AI edits, Clone and Heal, circle something with the brush and its inside
+  is painted too. You don't have to meet the start exactly: ending within a
+  brush width of it is enough. A loop painted with the eraser clears its
+  inside. The Brush in Masks still paints rings as rings, and strokes you
+  painted before look the same.
+
 ## 2.59.1-dev-retouch — 2026-12-31
 
 ### Develop

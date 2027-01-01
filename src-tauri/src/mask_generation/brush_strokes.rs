@@ -2,6 +2,7 @@
 //! gets and however many there are: an update redraws only the tiles its new points reach, and the
 //! finished strokes are kept as one bitmap (`generate_brush_bitmap`).
 
+use super::loop_fill::{Enclosed, ends_meet};
 use super::smart_brush::SmartStroke;
 use super::{BitmapCache, BrushLine, smoothstep};
 use image::GrayImage;
@@ -192,7 +193,7 @@ pub(super) fn stroke_tiles(
     if line.points.is_empty() || radius <= 0.0 {
         return Vec::new();
     }
-    let points: Vec<(f32, f32)> = line
+    let mut points: Vec<(f32, f32)> = line
         .points
         .iter()
         .map(|p| {
@@ -202,6 +203,14 @@ pub(super) fn stroke_tiles(
             )
         })
         .collect();
+    let enclosed = line
+        .fill_loops
+        .then(|| Enclosed::new(&points, radius))
+        .flatten();
+    // The brush also covers the rest of the way to the start.
+    if enclosed.is_some() && ends_meet(&points, radius) {
+        points.push(points[0]);
+    }
     let segments: Vec<Segment> = if let [start] = points[..] {
         vec![Segment {
             start,
@@ -245,9 +254,11 @@ pub(super) fn stroke_tiles(
                     near.push((segment, reach));
                 }
             }
-            if near.is_empty() {
+            let enclosed = enclosed.as_ref().and_then(|area| area.in_tile(tile));
+            if near.is_empty() && enclosed.is_none() {
                 return None;
             }
+            enclosed.hash(&mut hasher);
             let build_up = build_up.as_ref().map(|build_up| {
                 build_up.flow.to_bits().hash(&mut hasher);
                 let mut near = Vec::new();
@@ -276,6 +287,17 @@ pub(super) fn stroke_tiles(
             let mut drawn = draw_tile(tile, &near, radius, feather);
             if let Some((build_up, samples)) = &build_up {
                 build_up.build(tile, samples, radius, &mut drawn);
+            }
+            if let Some(enclosed) = &enclosed {
+                let flow = build_up.as_ref().map_or(1.0, |(build_up, _)| build_up.flow);
+                let full = (flow * 255.0).round() as u8;
+                for (value, _) in drawn
+                    .iter_mut()
+                    .zip(enclosed)
+                    .filter(|(_, inside)| **inside)
+                {
+                    *value = (*value).max(full);
+                }
             }
             if let Some((stroke, area)) = area {
                 stroke.keep_similar(&area, tile, &mut drawn);
@@ -564,6 +586,133 @@ mod tests {
                 &soft(&click, (0.5, 30.0), false, 1.0)
             ) <= 1
         );
+    }
+
+    /// Part of a circle of radius 140 around (300, 200), from the right, as a stroke of a brush of
+    /// 40 that fills its loops or not.
+    fn ring(turns: f64, feather: f32, flow: f32, fill_loops: bool) -> Value {
+        let points: Vec<(f64, f64)> = (0..=100)
+            .map(|i| {
+                let angle = turns * std::f64::consts::TAU * f64::from(i) / 100.0;
+                (300.0 + 140.0 * angle.cos(), 200.0 + 140.0 * angle.sin())
+            })
+            .collect();
+        let mut line = line(&points, "brush");
+        line["brushSize"] = json!(40.0);
+        line["feather"] = json!(feather);
+        line["flow"] = json!(flow);
+        line["buildUp"] = json!(true);
+        line["fillLoops"] = json!(fill_loops);
+        line
+    }
+
+    fn draw_at(lines: &[Value], scale: f32) -> GrayImage {
+        generate_brush_bitmap(
+            &json!({ "lines": lines }),
+            (600.0 * scale) as u32,
+            (400.0 * scale) as u32,
+            scale,
+            (0.0, 0.0),
+            BRUSH_DEFAULT_FLOW,
+            None,
+        )
+    }
+
+    #[test]
+    fn a_closed_loop_covers_its_inside_and_an_open_one_does_not() {
+        for feather in [0.0, 1.0] {
+            for scale in [0.5, 1.0, 2.0] {
+                // A full circle, one that stops a little short, and one that overshoots.
+                for turns in [1.0, 0.97, 1.1] {
+                    let plain = draw_at(&[ring(turns, feather, 100.0, false)], scale);
+                    let filled = draw_at(&[ring(turns, feather, 100.0, true)], scale);
+                    for (x, y, value) in filled.enumerate_pixels() {
+                        let (px, py) = (f64::from(x), f64::from(y));
+                        let scale = f64::from(scale);
+                        let from_middle = (px / scale - 300.0).hypot(py / scale - 200.0);
+                        let old = plain.get_pixel(x, y)[0];
+                        if from_middle < 137.0 {
+                            assert!(
+                                value[0] >= 240,
+                                "{turns} {feather} {scale}: {value:?} at {x}, {y}"
+                            );
+                        }
+                        // Nothing is added outside the ring, but where the join is painted.
+                        let at_join =
+                            (px / scale - 440.0).abs() < 40.0 && (py / scale - 200.0).abs() < 60.0;
+                        if from_middle > 143.0 && !at_join {
+                            assert!(value[0].abs_diff(old) <= 2, "{turns}: {x}, {y}");
+                        }
+                    }
+                }
+                let open = [0.8, 0.9].map(|turns| {
+                    let filled = draw_at(&[ring(turns, feather, 100.0, true)], scale);
+                    (
+                        filled,
+                        draw_at(&[ring(turns, feather, 100.0, false)], scale),
+                    )
+                });
+                assert!(open.iter().all(|(filled, plain)| filled == plain));
+            }
+        }
+    }
+
+    /// What filling loops adds to one update while a stroke is painted on a 2560 × 1707 preview.
+    /// Run with `cargo test --lib -- --ignored --nocapture loop_fill_timing`.
+    #[test]
+    #[ignore = "measures time"]
+    fn loop_fill_timing() {
+        for radius in [5.0_f32, 20.0, 80.0] {
+            let sweeps: Vec<(f32, f32)> = (0..40)
+                .flat_map(|pass| {
+                    let y = 100.0 + pass as f32 * 1.5 * radius.min(25.0);
+                    (0..=100).map(move |i| {
+                        let along = if pass % 2 == 0 { i } else { 100 - i };
+                        (100.0 + along as f32 * 23.0, y)
+                    })
+                })
+                .collect();
+            let circle: Vec<(f32, f32)> = (0..=300)
+                .map(|i| {
+                    let angle = i as f32 / 300.0 * std::f32::consts::TAU;
+                    (1280.0 + 800.0 * angle.cos(), 850.0 + 800.0 * angle.sin())
+                })
+                .collect();
+            for (name, points) in [("sweeps", sweeps), ("circle", circle)] {
+                let start = std::time::Instant::now();
+                let found = super::Enclosed::new(&points, radius).is_some();
+                println!("radius {radius}, {name}: {:?}, {found}", start.elapsed());
+            }
+        }
+    }
+
+    #[test]
+    fn a_filled_loop_has_the_strokes_flow_and_the_eraser_clears_it() {
+        let half = draw_at(&[ring(1.0, 0.5, 50.0, true)], 1.0);
+        assert!(half.get_pixel(300, 200)[0].abs_diff(128) <= 1);
+
+        let cover = json!({ "tool": "brush", "brushSize": 900.0, "feather": 0.0,
+            "points": [{ "x": 300.0, "y": 200.0 }] });
+        let mut eraser = ring(1.0, 0.5, 100.0, true);
+        eraser["tool"] = json!("eraser");
+        let erased = draw_at(&[cover, eraser], 1.0);
+        assert_eq!(erased.get_pixel(300, 200)[0], 0);
+        assert_eq!(erased.get_pixel(300, 20)[0], 255);
+    }
+
+    #[test]
+    fn close_soft_passes_fill_evenly() {
+        // Passes 1.6 radii apart: the paint touches, so what lies between is enclosed.
+        let mut line = line(&sweep(4, 32.0), "brush");
+        line["brushSize"] = json!(40.0);
+        line["feather"] = json!(1.0);
+        line["fillLoops"] = json!(true);
+        let drawn = draw_at(&[line], 1.0);
+        for x in 120..480 {
+            for y in 122..214 {
+                assert!(drawn.get_pixel(x, y)[0] >= 240, "{x}, {y}");
+            }
+        }
     }
 
     #[test]

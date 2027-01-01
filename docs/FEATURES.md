@@ -1282,6 +1282,10 @@ details are in `RELEASE_NOTES.MD`.
   and Density (the most they build up to; how much the eraser removes),
   both 100 by default. Strokes painted before `2.53.3` build up only
   between strokes.
+  In AI edits, Clone and Heal a closed loop covers its inside too: circle
+  an object to select all of it. A loop is closed when its paint leaves no
+  gap or it ends within a brush width of its start; the eraser clears the
+  inside of its loops. The mask Brush paints rings as rings.
   The former Flow mask is a Brush with low Flow: old Flow parts open as
   Brush parts with the same look. The Masks and AI panels each have their
   own brush, whose Size, Feather, Flow and Density are remembered across

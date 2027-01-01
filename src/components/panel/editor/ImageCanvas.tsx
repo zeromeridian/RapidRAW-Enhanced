@@ -67,6 +67,8 @@ interface DrawnLine {
   density?: number;
   /** Builds up where it comes back over itself; strokes painted before `2.53.3` do not. */
   buildUp?: boolean;
+  /** Covers what the stroke encloses too; the strokes of AI edits, Clone and Heal since `2.60.0`. */
+  fillLoops?: boolean;
   points: Array<Coord>;
   /** Paints only what looks like the photo under the brush (Plan item 176). */
   smart?: boolean;
@@ -1816,8 +1818,9 @@ const ImageCanvas = memo(
         density: strokeDensity,
         buildUp: true,
         ...(isSmartStroke && { smart: true }),
+        ...(isAiEditing && { fillLoops: true }),
       }),
-      [brushImageSpaceSize, brushSettings?.feather, strokeFlow, strokeDensity, isSmartStroke],
+      [brushImageSpaceSize, brushSettings?.feather, strokeFlow, strokeDensity, isSmartStroke, isAiEditing],
     );
 
     /**
