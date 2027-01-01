@@ -5,6 +5,13 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.63.2-dev-grid-cells — 2027-01-01
+
+### Library and filmstrip
+
+- The thin line after a stack's last photo has a shade of its own, so you can
+  see where a stack ends, also when another stack follows.
+
 ## 2.63.1-dev-grid-cells — 2027-01-01
 
 ### Library

@@ -30,6 +30,9 @@ export interface ThumbnailState {
 /** Whether a photo is shown as part of an expanded stack. */
 export const isInExpandedStack = (info?: StackVisualInfo): info is StackVisualInfo => !!info && !info.collapsed;
 
+const startsStack = (position: StackMemberPosition) => position === 'first' || position === 'only';
+const endsStack = (position: StackMemberPosition) => position === 'last' || position === 'only';
+
 /** How much of a label's colour its cell takes; the rest is grey, so the photos beside it keep their look. */
 const LABEL_TINT = '55%';
 /** The greys under a label's colour, the same in every theme so the text on it stays readable (4.2:1 or more). */
@@ -40,34 +43,38 @@ const hasCellTint = (label: ShownColorLabel | null): label is ShownColorLabel =>
 /**
  * The shading and text colour of a whole grid or filmstrip cell, Lightroom Classic style (Plan items 113 and 181):
  * bright for the active photo, mid-grey for selected ones, else the label's colour, else the cell's grey; a
- * stacked photo's cell is clearly darker. Only a thin line parts neighbouring cells. An active or selected
- * photo shows its label's colour in `PhotoFrame` instead. A Custom label has no colour and shows its swatch only.
+ * stacked photo's cell is clearly darker. Only a thin line parts neighbouring cells, in a shade of its own after
+ * a stack's last cell, so two stacks side by side stay apart. An active or selected photo shows its label's
+ * colour in `PhotoFrame` instead. A Custom label has no colour and shows its swatch only.
  */
 export function shadedCell({
   isActive,
   isSelected,
   isForcedHover = false,
-  isStacked,
+  stack,
   label,
-}: ThumbnailState & { isStacked: boolean; label: ShownColorLabel | null }): {
+}: ThumbnailState & { stack?: StackVisualInfo; label: ShownColorLabel | null }): {
   className: string;
   style?: CSSProperties;
 } {
-  const base = 'border-r border-b border-cell-line';
+  const base = clsx(
+    'border-r border-b border-b-cell-line',
+    stack && endsStack(stack.position) ? 'border-r-cell-stack-end' : 'border-r-cell-line',
+  );
   if (isActive) return { className: clsx(base, 'bg-cell-active text-cell-active-text') };
   if (isSelected) return { className: clsx(base, 'bg-cell-selected text-black') };
   const hover = isForcedHover
     ? 'ring-2 ring-inset ring-hover-color'
     : 'hover:ring-2 hover:ring-inset hover:ring-hover-color';
   if (hasCellTint(label)) {
-    const grey = isStacked ? LABEL_TINT_GREYS.stacked : LABEL_TINT_GREYS.plain;
+    const grey = stack ? LABEL_TINT_GREYS.stacked : LABEL_TINT_GREYS.plain;
     return {
       // Red is the one label colour too dark for black text.
       className: clsx(base, hover, label.slot === 'red' ? 'text-white' : 'text-black'),
       style: { backgroundColor: `color-mix(in srgb, ${label.color} ${LABEL_TINT}, ${grey})` },
     };
   }
-  return { className: clsx(base, hover, isStacked ? 'bg-cell-stack' : 'bg-cell', 'text-text-primary') };
+  return { className: clsx(base, hover, stack ? 'bg-cell-stack' : 'bg-cell', 'text-text-primary') };
 }
 
 /**
@@ -315,9 +322,6 @@ export function ThumbnailBadges({
 
 /** Collapses or expands the stack `path` belongs to (its count square and grip bars, as in Lightroom Classic). */
 const toggleStackOfPath = (path: string) => toggleStacksOfPaths([path]);
-
-const startsStack = (position: StackMemberPosition) => position === 'first' || position === 'only';
-const endsStack = (position: StackMemberPosition) => position === 'last' || position === 'only';
 
 /**
  * Lightroom Classic's grip bars (Plan item 82) at the left edge of a stack's first cell and the right edge of its

@@ -195,6 +195,7 @@
   --color-hover-color: var(--app-hover-color);
   --color-cell: var(--app-cell);
   --color-cell-stack: var(--app-cell-stack);
+  --color-cell-stack-end: var(--app-cell-stack-end);
   --color-cell-line: var(--app-cell-line);
   --color-cell-active: var(--app-cell-active);
   --color-cell-active-text: var(--app-cell-active-text);

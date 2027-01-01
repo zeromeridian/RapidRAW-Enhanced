@@ -112,7 +112,7 @@ const FilmstripThumbnail = memo(
     const imageFlag = getImageFlag(tags);
     const colorLabel = useColorLabels().labelOf(tags);
     const stackVisual = stackBadge?.stackVisual;
-    const cell = shadedCell({ isActive, isSelected, isStacked: !!stackVisual, label: colorLabel });
+    const cell = shadedCell({ isActive, isSelected, stack: stackVisual, label: colorLabel });
     // A photo filling its area (Cover) needs no ratio for the frame and dimming over it.
     const shownRatio = thumbnailAspectRatio === ThumbnailAspectRatio.Contain ? photoRatio : null;
     const isVirtualCopy = path.includes('?vc=');

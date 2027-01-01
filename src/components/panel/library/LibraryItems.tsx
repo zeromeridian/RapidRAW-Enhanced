@@ -192,7 +192,7 @@ const ThumbnailComponent = ({
   const imageFlag = getImageFlag(tags);
 
   const colorLabel = useColorLabels().labelOf(tags);
-  const cell = shadedCell({ isActive, isSelected, isForcedHover, isStacked: !!stackVisual, label: colorLabel });
+  const cell = shadedCell({ isActive, isSelected, isForcedHover, stack: stackVisual, label: colorLabel });
 
   // A photo filling its area (Cover) needs no ratio for the frame and dimming over it.
   const shownRatio = thumbnailAspectRatio === ThumbnailAspectRatio.Contain ? photoRatio : null;

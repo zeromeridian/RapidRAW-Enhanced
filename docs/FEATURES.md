@@ -143,7 +143,8 @@ details are in `RELEASE_NOTES.MD`.
 - Manual image stacks with collapse/expand, Lightroom Classic-style stack
   marks (in the grid and filmstrip every stacked photo, collapsed or
   expanded, has a clearly darker cell, with grip bars where the stack
-  starts and ends; the top shows a count square, the other members a
+  starts and ends and a line of its own shade after its last photo; the
+  top shows a count square, the other members a
   small stack icon; the count square, the grips and Alt/Option+S
   collapse or expand the stack), drag
   ordering,

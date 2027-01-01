@@ -12,16 +12,24 @@ const grey = (level: number) => `rgb(${level}, ${level}, ${level})`;
 /**
  * A theme's thumbnail cell colours (`ThumbnailCell.tsx`), as grey levels after Lightroom Classic (owner,
  * 2027-01-01: few shades, nothing but a thin line between cells). `cell` is every photo's cell and the empty
- * area around the cells, `stack` the clearly darker cell of a stacked photo, `line` the line between cells.
+ * area around the cells, `stack` the clearly darker cell of a stacked photo, `line` the line between cells,
+ * `stackEnd` that line after a stack's last cell, a subtle step beyond both cell greys (owner, 2027-01-01).
  * `active` stands out most (Plan item 113; brighter than LrC's 196 on dark themes, owner 2026-12-15). The
  * selected cell lies midway between it and the nearer of the two others, so it is apart from all three.
  */
-const cellColors = ({ cell, stack, line, active }: { cell: number; stack: number; line: number; active: number }) => {
+const cellColors = ({
+  cell,
+  stack,
+  line,
+  stackEnd,
+  active,
+}: Record<'cell' | 'stack' | 'line' | 'stackEnd' | 'active', number>) => {
   const nearest = Math.abs(active - cell) < Math.abs(active - stack) ? cell : stack;
   return {
     '--app-cell': grey(cell),
     '--app-cell-stack': grey(stack),
     '--app-cell-line': grey(line),
+    '--app-cell-stack-end': grey(stackEnd),
     '--app-cell-active': grey(active),
     '--app-cell-active-text': grey(active > 127 ? 0 : 255),
     '--app-cell-selected': grey(Math.round((nearest + active) / 2)),
@@ -37,7 +45,7 @@ export const THEMES: Array<ThemeProps> = [
     // Separation by grey levels as in Graphite, about halfway to it but still dark (Plan item 175, owner
     // 2026-12-29). Labels at 178 keep 4.5:1 on the controls' 68.
     cssVariables: {
-      ...cellColors({ cell: 48, stack: 20, line: 8, active: 235 }),
+      ...cellColors({ cell: 48, stack: 20, line: 8, stackEnd: 96, active: 235 }),
       '--app-bg-primary': 'rgb(18, 18, 18)',
       '--app-bg-secondary': 'rgb(32, 32, 32)',
       '--app-surface': 'rgb(48, 48, 48)',
@@ -62,7 +70,7 @@ export const THEMES: Array<ThemeProps> = [
     splashImage: '/splash-dark.jpg',
     cssVariables: {
       // The cell is Lightroom Classic's measured filmstrip ground (95).
-      ...cellColors({ cell: 95, stack: 54, line: 36, active: 235 }),
+      ...cellColors({ cell: 95, stack: 54, line: 36, stackEnd: 140, active: 235 }),
       '--app-bg-primary': 'rgb(22, 22, 22)',
       '--app-bg-secondary': 'rgb(44, 44, 44)',
       '--app-surface': 'rgb(70, 70, 70)',
@@ -86,7 +94,7 @@ export const THEMES: Array<ThemeProps> = [
     splashImage: '/splash-light.jpg',
     cssVariables: {
       // The active cell is darker than the light panels, standing out the way a bright one does on dark.
-      ...cellColors({ cell: 241, stack: 196, line: 172, active: 115 }),
+      ...cellColors({ cell: 241, stack: 196, line: 172, stackEnd: 120, active: 115 }),
       '--app-bg-primary': 'rgb(245, 245, 245)',
       '--app-bg-secondary': 'rgb(255, 255, 255)',
       '--app-surface': 'rgb(241, 241, 241)',
@@ -108,7 +116,7 @@ export const THEMES: Array<ThemeProps> = [
     name: 'settings.themes.grey',
     splashImage: '/splash-grey.jpg',
     cssVariables: {
-      ...cellColors({ cell: 108, stack: 62, line: 42, active: 245 }),
+      ...cellColors({ cell: 108, stack: 62, line: 42, stackEnd: 152, active: 245 }),
       '--app-bg-primary': 'rgb(112, 112, 112)',
       '--app-bg-secondary': 'rgb(118, 118, 118)',
       '--app-surface': 'rgb(108, 108, 108)',
