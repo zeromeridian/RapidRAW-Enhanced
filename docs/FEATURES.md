@@ -1290,8 +1290,7 @@ details are in `RELEASE_NOTES.MD`.
   Brush parts with the same look. The Masks and AI panels each have their
   own brush, whose Size, Feather, Flow and Density are remembered across
   photos and relaunches; a new Brush component starts at the last Opacity
-  set on one. Every brush shows its size as a light and dark outline,
-  Clone and Heal also before a source is picked.
+  set on one. Every brush shows its size as a light and dark outline.
 - **Smart Brush** (a switch on the mask Brush): strokes painted while it is
   on cover, or with the eraser clear, only areas that look like the photo
   under the middle of the brush, by colour, tone and texture, and follow its
@@ -1334,8 +1333,12 @@ details are in `RELEASE_NOTES.MD`.
   so it follows AI Denoise, Super Resolution and the edits before it in the
   list, and keeps a RAW file's highlight detail. Heal takes the source's
   detail and the brightness and colour around the painted area. The repair
-  shows under the brush while painting. Repairs made
-  before `2.61.0` keep their stored pixels until they are painted on or get a
+  shows under the brush while painting. The source is found automatically:
+  the place nearby whose surroundings match best, inside the crop when it
+  has room. Every stroke is a spot of its own; Shift adds to the selected
+  spot and the eraser trims it. The source can be dragged, picked with
+  Command/Ctrl-click, or changed to the next best with **New Source**.
+  Repairs made before `2.61.0` keep their stored pixels until they are painted on or get a
   new source.
 - Clear green enabled styling and dimmed neutral styling for shared toggle
   switches throughout the application.

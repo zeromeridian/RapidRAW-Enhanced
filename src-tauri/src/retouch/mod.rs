@@ -9,6 +9,7 @@ mod membrane;
 mod noise;
 pub mod object_removal;
 pub mod removal_models;
+pub mod source_search;
 
 use image::{GrayImage, RgbaImage};
 

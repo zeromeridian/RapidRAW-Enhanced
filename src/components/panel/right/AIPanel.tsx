@@ -33,6 +33,7 @@ import {
   Wand2,
   Send,
   FolderOpen,
+  Shuffle,
   SquaresIntersect,
   type LucideIcon,
 } from 'lucide-react';
@@ -67,6 +68,7 @@ import {
   supportsObjectRemoval,
 } from '../../../utils/inpaintMode';
 import { createSubMask } from '../../../utils/maskUtils';
+import { createAiPatch, nextPatchNumber } from '../../../utils/cleanupSpots';
 import { selectBrushTool, updateBrushSettings } from '../../../utils/brushSettings';
 import Text from '../../ui/Text';
 import PanelHeader from '../../ui/PanelHeader';
@@ -305,7 +307,8 @@ export default function AIPanel() {
   const setCustomEscapeHandler = useUIStore((s) => s.setCustomEscapeHandler);
 
   const { setAdjustments } = useEditorActions();
-  const { handleGenerativeReplace, handleDeleteAiPatch, handleGenerateAiForegroundMask } = useAiMasking();
+  const { handleGenerativeReplace, handleDeleteAiPatch, handleGenerateAiForegroundMask, handleManualCleanup } =
+    useAiMasking();
   const appSettings = useSettingsStore((s) => s.appSettings);
   const aiProvider = appSettings?.aiProvider || 'cpu';
 
@@ -361,6 +364,7 @@ export default function AIPanel() {
   const isAltHeld = useIsAltHeld();
   const [isSettingsPanelEverOpened, setIsSettingsPanelEverOpened] = useState(false);
   const hasPerformedInitialSelection = useRef(false);
+  const activeCleanupType = useRef<Mask | null>(null);
   const [analyzingSubMaskId, setAnalyzingSubMaskId] = useState<string | null>(null);
   const [copiedPatch, setCopiedPatch] = useState<AiPatch | null>(null);
   const [copiedSubMask, setCopiedSubMask] = useState<SubMask | null>(null);
@@ -395,12 +399,18 @@ export default function AIPanel() {
 
   useEffect(() => {
     if (activePatchContainerId) {
-      const patchExists = adjustments.aiPatches?.some((p) => p.id === activePatchContainerId);
-      if (!patchExists) {
-        onSelectPatchContainer(null);
-        onSelectSubMask(null);
-      } else if (!activeSubMaskId) {
-        const container = adjustments.aiPatches?.find((p) => p.id === activePatchContainerId);
+      const container = adjustments.aiPatches?.find((p) => p.id === activePatchContainerId);
+      if (!container) {
+        // Undo took the spot back: Clone and Heal go on with the one before it, so the tool stays.
+        const spot = (adjustments.aiPatches ?? [])
+          .filter((p) => isStandalonePatch(p) && p.subMasks[0].type === activeCleanupType.current)
+          .at(-1);
+        onSelectPatchContainer(spot?.id ?? null);
+        onSelectSubMask(spot?.subMasks[0].id ?? null);
+        return;
+      }
+      activeCleanupType.current = isStandalonePatch(container) ? container.subMasks[0].type : null;
+      if (!activeSubMaskId) {
         if (
           container &&
           container.subMasks.length === 1 &&
@@ -514,37 +524,17 @@ export default function AIPanel() {
 
     let name: string;
     if (type === Mask.QuickEraser) {
-      const count =
-        (adjustments.aiPatches || []).filter((p: AiPatch) =>
-          p.subMasks.some((sm: SubMask) => sm.type === Mask.QuickEraser),
-        ).length + 1;
-      name = t('editor.ai.patches.quickErase', { count });
+      name = t('editor.ai.patches.quickErase', { count: nextPatchNumber(adjustments.aiPatches, type) });
     } else if (type === Mask.Clone) {
-      const count =
-        (adjustments.aiPatches || []).filter((p: AiPatch) => p.subMasks.some((sm: SubMask) => sm.type === Mask.Clone))
-          .length + 1;
-      name = t('editor.ai.patches.clone', { count });
+      name = t('editor.ai.patches.clone', { count: nextPatchNumber(adjustments.aiPatches, type) });
     } else if (type === Mask.Heal) {
-      const count =
-        (adjustments.aiPatches || []).filter((p: AiPatch) => p.subMasks.some((sm: SubMask) => sm.type === Mask.Heal))
-          .length + 1;
-      name = t('editor.ai.patches.heal', { count });
+      name = t('editor.ai.patches.heal', { count: nextPatchNumber(adjustments.aiPatches, type) });
     } else {
       const count = (adjustments.aiPatches || []).length + 1;
       name = t('editor.ai.patches.aiEdit', { count });
     }
 
-    const newContainer: AiPatch = {
-      id: uuidv4(),
-      invert: false,
-      isLoading: false,
-      name: name,
-      patchData: null,
-      prompt: '',
-      subMasks: [subMask],
-      visible: true,
-    };
-
+    const newContainer = createAiPatch(name, subMask);
     setAdjustments((prev: Adjustments) => ({ ...prev, aiPatches: [...(prev.aiPatches || []), newContainer] }));
     onSelectPatchContainer(newContainer.id);
 
@@ -1228,6 +1218,7 @@ export default function AIPanel() {
                   isGeneratingAi={isGeneratingAi}
                   isGeneratingAiMask={isGeneratingAiMask}
                   onGenerativeReplace={handleGenerativeReplace}
+                  onNewSource={handleManualCleanup}
                   collapsibleState={collapsibleState}
                   setCollapsibleState={setCollapsibleState}
                   isGenerativeAvailable={isGenerativeAvailable}
@@ -1678,6 +1669,7 @@ function SettingsPanel({
   isGeneratingAi,
   isGeneratingAiMask: _isGeneratingAiMask,
   onGenerativeReplace,
+  onNewSource,
   collapsibleState,
   setCollapsibleState,
   isGenerativeAvailable,
@@ -1906,6 +1898,18 @@ function SettingsPanel({
                     eraser: t('editor.ai.brush.erase'),
                   }}
                 />
+              )}
+
+              {isCloneOrHealPatch && (
+                <Button
+                  className="w-full"
+                  data-tooltip={t('editor.ai.settings.newSourceTooltip')}
+                  disabled={isBusy || !activeSubMask.parameters?.lines?.length}
+                  onClick={() => onNewSource(activeSubMask.id, (activeSubMask.parameters?.sourceVariant ?? -1) + 1)}
+                >
+                  {displayContainer.isLoading ? <Loader2 size={16} className="animate-spin" /> : <Shuffle size={16} />}
+                  {t('editor.ai.settings.newSourceButton')}
+                </Button>
               )}
             </>
           )}

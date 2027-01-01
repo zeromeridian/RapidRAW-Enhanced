@@ -400,6 +400,8 @@ pub struct AppState {
     pub sidecar_scan_token: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     /// The running AI edit's cancel flag (`inpainting::invoke_generative_replace_with_mask_def`).
     pub inpaint_task_token: Mutex<Option<Arc<AtomicBool>>>,
+    /// The sources of the Clone and Heal strokes being painted, kept from frame to frame.
+    pub painted_sources: Mutex<Vec<crate::inpainting::PaintedSource>>,
     /// Bumped by every Import source listing; older listings stop (`photo_import::scan_import_source`).
     pub import_scan_generation: AtomicUsize,
     /// The open Photo Merge dialog's session (`merge::start_merge`), replaced by the next.

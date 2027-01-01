@@ -51,7 +51,7 @@ pub struct Canvas<'a> {
 
 impl Canvas<'_> {
     /// The colour at `x`, `y`, or at the nearest pixel of the photo.
-    fn rgb(&self, x: i64, y: i64) -> [f32; 3] {
+    pub fn rgb(&self, x: i64, y: i64) -> [f32; 3] {
         let (width, height) = (self.size.0 as i64, self.size.1 as i64);
         let (x, y) = (x.clamp(0, width - 1), y.clamp(0, height - 1));
         let start = (y * width + x) as usize * self.channels;

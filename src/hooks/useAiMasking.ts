@@ -7,6 +7,7 @@ import { useEditorActions } from './useEditorActions';
 import { Adjustments, AiPatch, MaskContainer, Coord, pickWarpGeometry } from '../utils/adjustments';
 import { Mask, SubMask } from '../components/panel/right/Masks';
 import { Invokes } from '../components/ui/AppProperties';
+import { getCleanupSource, getStrokesCenter } from '../utils/cleanupSpots';
 import { aiSubMasksToMake } from '../utils/maskUtils';
 import { canRemoveObjects, getQuickEraserMode, InpaintMode } from '../utils/inpaintMode';
 import { useSettingsStore } from '../store/useSettingsStore';
@@ -43,15 +44,34 @@ export function useAiMasking() {
     [setAdjustments],
   );
 
+  /**
+   * Makes the repair of the Clone or Heal component `subMaskId`. Without a source yet, or with a `sourceVariant`
+   * (0 the best source, 1 the next best…), the backend looks for one.
+   */
   const handleManualCleanup = useCallback(
-    async (subMaskId: string, sourceX: number, sourceY: number) => {
+    async (subMaskId: string, sourceVariant?: number) => {
       const { selectedImage, adjustments, patchesSentToBackend } = useEditorStore.getState();
       if (!selectedImage?.path) return;
 
-      const patchId = adjustments.aiPatches.find((p: AiPatch) =>
-        p.subMasks.some((sm: SubMask) => sm.id === subMaskId),
-      )?.id;
+      const patch = adjustments.aiPatches.find((p: AiPatch) => p.subMasks.some((sm: SubMask) => sm.id === subMaskId));
+      const patchId = patch?.id;
       if (!patchId) return;
+      const parameters = patch.subMasks.find((sm: SubMask) => sm.id === subMaskId)?.parameters;
+      const source = getCleanupSource(parameters);
+      const center = getStrokesCenter(parameters?.lines);
+      const usedSource = sourceVariant === undefined ? source : null;
+      const variant = sourceVariant ?? 0;
+
+      // The found source, unless another was picked meanwhile; strokes painted meanwhile take it along.
+      const withFoundSource = (sm: SubMask, found: Coord): SubMask => {
+        const current = getCleanupSource(sm.parameters);
+        const isUnchanged = current?.x === source?.x && current?.y === source?.y;
+        const moved = getStrokesCenter(sm.parameters?.lines);
+        if (sm.id !== subMaskId || usedSource || !isUnchanged || !center || !moved) return sm;
+        const sourceX = found.x + moved.x - center.x;
+        const sourceY = found.y + moved.y - center.y;
+        return { ...sm, parameters: { ...sm.parameters, sourceX, sourceY, sourceVariant: variant } };
+      };
 
       setAdjustments((prev: Partial<Adjustments>) => ({
         ...prev,
@@ -59,21 +79,24 @@ export function useAiMasking() {
       }));
 
       try {
-        const patchDefinitionForBackend = adjustments.aiPatches.find((p: AiPatch) => p.id === patchId);
-
-        const newPatchDataJson: any = await invoke('generate_manual_cleanup_patch', {
-          currentAdjustments: adjustments,
-          patchDefinition: patchDefinitionForBackend,
-          sourcePoint: [sourceX, sourceY],
-        });
-
-        const newPatchData = JSON.parse(newPatchDataJson);
+        const { patchData, sourcePoint } = await invoke<{ patchData: any; sourcePoint: [number, number] }>(
+          'generate_manual_cleanup_patch',
+          {
+            currentAdjustments: adjustments,
+            patchDefinition: patch,
+            sourcePoint: usedSource && [usedSource.x, usedSource.y],
+            sourceVariant: variant,
+          },
+        );
         patchesSentToBackend.delete(patchId);
 
+        const found = { x: sourcePoint[0], y: sourcePoint[1] };
         setAdjustments((prev: Partial<Adjustments>) => ({
           ...prev,
           aiPatches: prev.aiPatches?.map((p: AiPatch) =>
-            p.id === patchId ? { ...p, patchData: newPatchData, isLoading: false } : p,
+            p.id === patchId
+              ? { ...p, patchData, isLoading: false, subMasks: p.subMasks.map((sm) => withFoundSource(sm, found)) }
+              : p,
           ),
         }));
       } catch (err: any) {

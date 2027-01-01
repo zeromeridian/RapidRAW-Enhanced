@@ -50,7 +50,16 @@ import {
 } from '../../../utils/cropUtils';
 import { lightsOutTarget } from '../../../utils/lightsOut';
 import { applyCrop } from '../../../hooks/useEditorActions';
-import { stripSentMaskData } from '../../../utils/maskUtils';
+import { createSubMask, stripSentMaskData } from '../../../utils/maskUtils';
+import {
+  createAiPatch,
+  getCleanupSource,
+  getStrokesCenter,
+  isCleanupType,
+  nextPatchNumber,
+  withCleanupStroke,
+  withPickedSource,
+} from '../../../utils/cleanupSpots';
 import { smartBrushTolerance } from '../../../utils/brushSettings';
 
 interface CursorPreview {
@@ -126,6 +135,30 @@ function smoothStrokePoints(points: Array<Coord>): Array<Coord> {
   return smoothed;
 }
 
+/** A straight stroke from `start` to `end`, in framed-image pixels. */
+const straightStrokePoints = (start: Coord, end: Coord): Array<Coord> => {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const steps = Math.max(Math.ceil(Math.hypot(dx, dy)), 2);
+  return Array.from({ length: steps + 1 }, (_, i) => ({
+    x: start.x + (dx * i) / steps,
+    y: start.y + (dy * i) / steps,
+  }));
+};
+
+/** How far the pointer may move, in canvas pixels, for a press to still count as a click. */
+const CLICK_TOLERANCE = 5;
+
+/** `patch` as a live preview draws it: the repair made anew from its strokes and source. */
+const asPaintedRepair = (patch: AiPatch): AiPatch => ({ ...patch, isPainting: true, patchData: null });
+
+/** `patches` with `previewed` in its place, or last when new, and the repairs of `pendingIds` (components) drawn live too. */
+const withPreviewedPatch = (patches: AiPatch[], previewed: AiPatch, pendingIds: string[]): AiPatch[] =>
+  (patches.some((patch) => patch.id === previewed.id) ? patches : [...patches, previewed]).map((patch) => {
+    if (patch.id === previewed.id) return previewed;
+    return patch.subMasks.some((subMask) => pendingIds.includes(subMask.id)) ? asPaintedRepair(patch) : patch;
+  });
+
 interface ImageCanvasProps {
   appSettings: AppSettings | null;
   activeAiPatchContainerId: string | null;
@@ -152,7 +185,7 @@ interface ImageCanvasProps {
   maskOverlayUrl: string | null;
   onGenerateAiMask(id: string | null, start: Coord, end: Coord): void;
   onLiveMaskPreview?: (previewMaskDef: any) => void;
-  onManualCleanup?(subMaskId: string, sourceX: number, sourceY: number): Promise<void> | void;
+  onManualCleanup?(subMaskId: string): Promise<void> | void;
   onQuickErase(subMaskId: string | null, startPoint: Coord, endpoint: Coord): void;
   onSelectAiSubMask(id: string | null): void;
   onSelectMask(id: string | null): void;
@@ -802,38 +835,9 @@ const MaskOverlay = memo(
     }
 
     if (subMask.type === Mask.Brush || subMask.type === Mask.Clone || subMask.type === Mask.Heal) {
-      const { lines = [], sourceX, sourceY } = p;
-
-      let dx = 0;
-      let dy = 0;
-      let hasSource = false;
-
-      if (
-        (subMask.type === Mask.Clone || subMask.type === Mask.Heal) &&
-        sourceX !== undefined &&
-        sourceY !== undefined &&
-        lines.length > 0
-      ) {
-        let minX = Infinity,
-          minY = Infinity,
-          maxX = -Infinity,
-          maxY = -Infinity;
-        for (const line of lines) {
-          for (const pt of line.points) {
-            if (pt.x < minX) minX = pt.x;
-            if (pt.x > maxX) maxX = pt.x;
-            if (pt.y < minY) minY = pt.y;
-            if (pt.y > maxY) maxY = pt.y;
-          }
-        }
-        if (minX !== Infinity) {
-          const cx = (minX + maxX) / 2;
-          const cy = (minY + maxY) / 2;
-          dx = sourceX - cx;
-          dy = sourceY - cy;
-          hasSource = true;
-        }
-      }
+      const { lines = [] } = p;
+      const source = isCleanupType(subMask.type) ? getCleanupSource(p) : null;
+      const center = source && getStrokesCenter(lines);
 
       return (
         <Group
@@ -849,7 +853,8 @@ const MaskOverlay = memo(
                 <OptimizedBrushLine key={i} line={line} scale={scale} cropX={cropX} cropY={cropY} />
               ))}
 
-            {hasSource &&
+            {source &&
+              center &&
               isSelected &&
               lines.map((line: DrawnLine, i: number) => (
                 <SourcePreviewLine
@@ -858,14 +863,14 @@ const MaskOverlay = memo(
                   scale={scale}
                   cropX={cropX}
                   cropY={cropY}
-                  dx={dx}
-                  dy={dy}
+                  dx={source.x - center.x}
+                  dy={source.y - center.y}
                 />
               ))}
           </Group>
 
-          {sourceX !== undefined && sourceY !== undefined && isSelected && (
-            <Group x={(sourceX - cropX) * scale} y={(sourceY - cropY) * scale}>
+          {source && isSelected && (
+            <Group x={(source.x - cropX) * scale} y={(source.y - cropY) * scale}>
               <Circle
                 radius={6 / stageScale}
                 stroke="white"
@@ -1386,6 +1391,15 @@ const ImageCanvas = memo(
 
     /** The last Clone or Heal repair, after the ones before it. */
     const cleanupQueue = useRef<Promise<void>>(Promise.resolve());
+    /** The Clone and Heal components whose saved repair is not there yet, once per repair. */
+    const pendingRepairs = useRef<Array<string>>([]);
+    /** The edit a Clone or Heal stroke makes once it is painted; null when it joins the active one. */
+    const newSpot = useRef<AiPatch | null>(null);
+    /** Where the straight line of a Shift-click in Clone or Heal starts, until the stroke ends. */
+    const straightLineStart = useRef<Coord | null>(null);
+    /** Clone's or Heal's source while it is dragged, and from the pointer to it. */
+    const [draggedSource, setDraggedSource] = useState<Coord | null>(null);
+    const sourceGrab = useRef<Coord | null>(null);
 
     const paddingX = imageRenderSize.width * 0.5;
     const paddingY = imageRenderSize.height * 0.5;
@@ -1753,19 +1767,13 @@ const ImageCanvas = memo(
 
     const isBrushActive =
       isRelightPainting ||
-      ((isMasking || isAiEditing) &&
-        (activeSubMask?.type === Mask.Brush ||
-          activeSubMask?.type === Mask.Clone ||
-          activeSubMask?.type === Mask.Heal));
-    const isManualCleanupActive =
-      isAiEditing && (activeSubMask?.type === Mask.Clone || activeSubMask?.type === Mask.Heal);
+      ((isMasking || isAiEditing) && (activeSubMask?.type === Mask.Brush || isCleanupType(activeSubMask?.type)));
+    const isManualCleanupActive = isAiEditing && isCleanupType(activeSubMask?.type);
 
     // The next click sets the point Clone or Heal copies from, instead of painting.
-    const isPickingCleanupSource =
-      isManualCleanupActive && (activeSubMask?.parameters?.sourceX === undefined || isCtrlPressed);
+    const isPickingCleanupSource = isManualCleanupActive && isCtrlPressed;
 
-    const isCloneOrHealActive =
-      (isMasking || isAiEditing) && (activeSubMask?.type === Mask.Clone || activeSubMask?.type === Mask.Heal);
+    const isCloneOrHealActive = (isMasking || isAiEditing) && isCleanupType(activeSubMask?.type);
 
     const strokeFlow = brushSettings?.flow ?? 100;
     const strokeDensity = brushSettings?.density ?? 100;
@@ -1911,7 +1919,7 @@ const ImageCanvas = memo(
               }
             : {
                 ...current,
-                aiPatches: current.aiPatches.map((p) => (p.id === container.id ? (container as AiPatch) : p)),
+                aiPatches: withPreviewedPatch(current.aiPatches, container as AiPatch, pendingRepairs.current),
               },
         }));
       }
@@ -1942,59 +1950,156 @@ const ImageCanvas = memo(
 
     useEffect(() => endStrokePreview, [endStrokePreview]);
 
-    /** Previews the active component with `line` (in framed-image pixels), which is not saved yet. */
-    const previewStroke = useCallback(
-      (line: DrawnLine) => {
-        if (!activeContainer || !activeSubMask) return;
-        const { parameters } = activeSubMask;
-        const previewSubMask = {
-          ...activeSubMask,
-          parameters: { ...parameters, ...smartStrokeParameters, lines: [...(parameters?.lines || []), line] },
+    /** Previews `container` with its component `id` holding `parameters`, which are not saved yet. */
+    const previewParameters = useCallback(
+      (container: MaskContainer | AiPatch, id: string, parameters: SubMask['parameters']) => {
+        const changed = {
+          ...container,
+          subMasks: container.subMasks.map((sm: SubMask) => (sm.id === id ? { ...sm, parameters } : sm)),
         };
-        scheduleStrokePreview({
-          ...activeContainer,
-          ...(isManualCleanupActive && { isPainting: true, patchData: null }),
-          subMasks: activeContainer.subMasks.map((sm: SubMask) => (sm.id === activeSubMask.id ? previewSubMask : sm)),
-        });
+        scheduleStrokePreview(isManualCleanupActive ? asPaintedRepair(changed as AiPatch) : changed);
       },
-      [activeContainer, activeSubMask, smartStrokeParameters, isManualCleanupActive, scheduleStrokePreview],
+      [isManualCleanupActive, scheduleStrokePreview],
     );
 
-    /** Adds `line` (in framed-image pixels) to the active component. */
-    const commitStroke = useCallback(
+    /** The component a stroke goes to, in its container: the active one, or a new Clone or Heal spot's. */
+    const strokeTarget = useCallback((): { container: MaskContainer | AiPatch; subMask: SubMask } | null => {
+      if (newSpot.current) return { container: newSpot.current, subMask: newSpot.current.subMasks[0] };
+      return activeContainer && activeSubMask ? { container: activeContainer, subMask: activeSubMask } : null;
+    }, [activeContainer, activeSubMask]);
+
+    const withStroke = useCallback(
+      (parameters: SubMask['parameters'], line: DrawnLine): SubMask['parameters'] =>
+        isManualCleanupActive
+          ? withCleanupStroke(parameters, line)
+          : { ...parameters, ...smartStrokeParameters, lines: [...(parameters?.lines || []), line] },
+      [isManualCleanupActive, smartStrokeParameters],
+    );
+
+    /** Previews `line` (in framed-image pixels), which is not saved yet, where it will go. */
+    const previewStroke = useCallback(
       (line: DrawnLine) => {
-        const activeId = isMasking ? activeMaskId : activeAiSubMaskId;
-        const parameters = activeSubMask?.parameters;
-        updateSubMask(activeId, {
-          parameters: { ...parameters, ...smartStrokeParameters, lines: [...(parameters?.lines || []), line] },
-        });
-        if (!isManualCleanupActive || !activeId || !onManualCleanup || parameters?.sourceX === undefined) {
-          endStrokePreview();
-          return;
-        }
-        // The live picture stays until the saved repair is there, or the next stroke shows its own.
-        previewStroke(line);
-        const repair = cleanupQueue.current.then(() =>
-          onManualCleanup(activeId, parameters.sourceX, parameters.sourceY),
-        );
+        const target = strokeTarget();
+        if (target) previewParameters(target.container, target.subMask.id, withStroke(target.subMask.parameters, line));
+      },
+      [strokeTarget, withStroke, previewParameters],
+    );
+
+    /** Makes the saved repair of the Clone or Heal component `id`, after the ones already waiting. */
+    const repairSpot = useCallback(
+      (id: string) => {
+        pendingRepairs.current.push(id);
+        const repair = cleanupQueue.current.then(() => onManualCleanup?.(id));
         cleanupQueue.current = repair;
+        // The live picture stays until the saved repair is there, or the next stroke shows its own.
         repair.finally(() => {
-          if (cleanupQueue.current === repair && !isDrawing.current) endStrokePreview();
+          pendingRepairs.current.splice(pendingRepairs.current.indexOf(id), 1);
+          if (cleanupQueue.current === repair && !isDrawing.current && !sourceGrab.current) endStrokePreview();
         });
       },
+      [onManualCleanup, endStrokePreview],
+    );
+
+    /** Saves `line` (in framed-image pixels) where it goes. */
+    const commitStroke = useCallback(
+      (line: DrawnLine) => {
+        const target = strokeTarget();
+        if (!target) return;
+        const { container, subMask } = target;
+        const parameters = withStroke(subMask.parameters, line);
+        if (newSpot.current) {
+          const spot = { ...newSpot.current, subMasks: [{ ...subMask, parameters }] };
+          newSpot.current = null;
+          setAdjustments((prev: Adjustments) => ({ ...prev, aiPatches: [...(prev.aiPatches || []), spot] }));
+          onSelectAiPatchContainer?.(spot.id);
+          onSelectAiSubMask(subMask.id);
+        } else {
+          updateSubMask(subMask.id, { parameters });
+        }
+        if (isManualCleanupActive) {
+          previewParameters(container, subMask.id, parameters);
+          repairSpot(subMask.id);
+        } else {
+          endStrokePreview();
+        }
+      },
       [
-        isMasking,
-        activeMaskId,
-        activeAiSubMaskId,
-        activeSubMask,
-        smartStrokeParameters,
+        strokeTarget,
+        withStroke,
+        setAdjustments,
+        onSelectAiPatchContainer,
+        onSelectAiSubMask,
         updateSubMask,
         isManualCleanupActive,
-        onManualCleanup,
-        previewStroke,
+        previewParameters,
+        repairSpot,
         endStrokePreview,
       ],
     );
+
+    /** An edit for the next Clone or Heal spot, like the active one but without strokes or a source. */
+    const createSpot = useCallback(
+      (type: Mask): AiPatch =>
+        createAiPatch(
+          t(type === Mask.Heal ? 'editor.ai.patches.heal' : 'editor.ai.patches.clone', {
+            count: nextPatchNumber(adjustments.aiPatches, type),
+          }),
+          createSubMask(type, selectedImage),
+        ),
+      [t, adjustments.aiPatches, selectedImage],
+    );
+
+    /** Shows the active Clone or Heal spot with its source at `source`, or saves it there. */
+    const moveCleanupSource = useCallback(
+      (source: Coord, isSaved: boolean) => {
+        if (!activeContainer || !activeSubMask) return;
+        const parameters = withPickedSource(activeSubMask.parameters, source);
+        const hasStrokes = parameters.lines?.length > 0;
+        if (hasStrokes) previewParameters(activeContainer, activeSubMask.id, parameters);
+        if (!isSaved) return;
+        updateSubMask(activeSubMask.id, { parameters });
+        if (hasStrokes) repairSpot(activeSubMask.id);
+      },
+      [activeContainer, activeSubMask, previewParameters, updateSubMask, repairSpot],
+    );
+
+    /** The pointer's place on the photo, in framed-image pixels. */
+    const getPhotoPointer = useCallback(
+      (e: React.PointerEvent): Coord | null => {
+        const stage = maskStageRef.current;
+        if (!stage) return null;
+        stage.setPointersPositions(e.nativeEvent);
+        const pos = getCanvasPointer(stage);
+        const { scale } = imageRenderSize;
+        return pos && { x: pos.x / scale + cropX, y: pos.y / scale + cropY };
+      },
+      [getCanvasPointer, imageRenderSize, cropX, cropY],
+    );
+
+    const handleSourceDragStart = (e: React.PointerEvent, source: Coord) => {
+      e.stopPropagation();
+      const pointer = e.button === 0 ? getPhotoPointer(e) : null;
+      if (!pointer) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      sourceGrab.current = { x: source.x - pointer.x, y: source.y - pointer.y };
+    };
+
+    const handleSourceDragMove = (e: React.PointerEvent) => {
+      const grab = sourceGrab.current;
+      const pointer = grab && getPhotoPointer(e);
+      if (!grab || !pointer) return;
+      const source = { x: pointer.x + grab.x, y: pointer.y + grab.y };
+      setDraggedSource(source);
+      moveCleanupSource(source, false);
+    };
+
+    const handleSourceDragEnd = (e: React.PointerEvent) => {
+      if (!sourceGrab.current) return;
+      sourceGrab.current = null;
+      setDraggedSource(null);
+      if (draggedSource && e.type === 'pointerup') moveCleanupSource(draggedSource, true);
+      else if (draggedSource) endStrokePreview();
+    };
 
     const brushCursorPreview = useMemo(() => {
       const radius = Math.max(0.1, brushStageSize / 2);
@@ -2078,11 +2183,19 @@ const ImageCanvas = memo(
       dragStartPointer.current = null;
       currentLine.current = null;
       lastBrushPoint.current = null;
+      newSpot.current = null;
+      straightLineStart.current = null;
       setPreviewBox(null);
       previewBoxRef.current = null;
       setLocalInitialDrawParams(null);
       endStrokePreview();
     }, [isToolActive, endStrokePreview]);
+
+    // A source drag ends with its spot's selection (undo, Escape), which fires no pointer event.
+    useEffect(() => {
+      sourceGrab.current = null;
+      setDraggedSource(null);
+    }, [activeAiSubMaskId]);
 
     useEffect(() => {
       if (!isMasking && !isAiEditing) {
@@ -2121,44 +2234,17 @@ const ImageCanvas = memo(
       const processContainers = (containers: any[], isAi: boolean) => {
         containers.forEach((container) => {
           container.subMasks.forEach((sm: SubMask) => {
-            if (sm.type !== Mask.Clone && sm.type !== Mask.Heal) return;
-            const lines = sm.parameters?.lines || [];
-            if (lines.length === 0) return;
-
-            let minX = Infinity,
-              minY = Infinity,
-              maxX = -Infinity,
-              maxY = -Infinity;
-            for (const line of lines) {
-              for (const pt of line.points) {
-                if (pt.x < minX) minX = pt.x;
-                if (pt.x > maxX) maxX = pt.x;
-                if (pt.y < minY) minY = pt.y;
-                if (pt.y > maxY) maxY = pt.y;
-              }
-            }
-            if (minX === Infinity) return;
-
-            const drawingCenterX = (minX + maxX) / 2;
-            const drawingCenterY = (minY + maxY) / 2;
-
-            const sourceX = sm.parameters?.sourceX;
-            const sourceY = sm.parameters?.sourceY;
-
-            let cx = drawingCenterX;
-            let cy = drawingCenterY;
-
-            if (sourceX !== undefined && sourceY !== undefined) {
-              cx = (drawingCenterX + sourceX) / 2;
-              cy = (drawingCenterY + sourceY) / 2;
-            }
+            if (!isCleanupType(sm.type)) return;
+            const center = getStrokesCenter(sm.parameters?.lines);
+            if (!center) return;
+            const source = getCleanupSource(sm.parameters) ?? center;
 
             markers.push({
               id: sm.id,
               containerId: container.id,
               type: sm.type,
-              cx,
-              cy,
+              cx: (center.x + source.x) / 2,
+              cy: (center.y + source.y) / 2,
               isAi,
             });
           });
@@ -2310,28 +2396,13 @@ const ImageCanvas = memo(
           return;
         }
 
-        if (isManualCleanupActive && activeSubMask) {
+        if (isManualCleanupActive) {
           const isCtrlPressedLocal = e.evt.ctrlKey || e.evt.metaKey || (window as any).ctrlKeyDown;
-          if (isCtrlPressedLocal || activeSubMask.parameters?.sourceX === undefined) {
+          if (isCtrlPressedLocal) {
             const pos = getCanvasPointer(e.target.getStage());
             if (!pos) return;
-
             const { scale } = imageRenderSize;
-            const x = pos.x / scale + cropX;
-            const y = pos.y / scale + cropY;
-
-            const activeId = activeAiSubMaskId;
-            if (activeId) {
-              updateSubMask(activeId, {
-                parameters: { ...activeSubMask.parameters, sourceX: x, sourceY: y },
-              });
-
-              if (onManualCleanup && activeSubMask.parameters?.lines?.length > 0) {
-                onManualCleanup(activeId, x, y);
-              }
-            }
-
-            if (e.evt && e.evt.cancelable) e.evt.preventDefault();
+            moveCleanupSource({ x: pos.x / scale + cropX, y: pos.y / scale + cropY }, true);
             return;
           }
         }
@@ -2368,32 +2439,28 @@ const ImageCanvas = memo(
           } else {
             effectiveTool = baseTool;
           }
-          const isShiftClick = isBrushActive && e.evt.shiftKey && lastBrushPoint.current;
+          if (isManualCleanupActive && activeSubMask) {
+            const strokes: Array<DrawnLine> = activeSubMask.parameters?.lines ?? [];
+            const isErasing = effectiveTool === ToolType.Eraser;
+            if (isErasing && strokes.length === 0) return;
+            // Every stroke is a spot with a source of its own; the eraser and Shift stay with the active one, where a
+            // Shift-click also draws a straight line from the last stroke's end (`handleUp`).
+            const joinsSpot = strokes.length === 0 || isErasing || e.evt.shiftKey;
+            newSpot.current = joinsSpot ? null : createSpot(activeSubMask.type);
+            straightLineStart.current = e.evt.shiftKey ? (strokes.at(-1)?.points.at(-1) ?? null) : null;
+          }
+          const isShiftClick = isBrushActive && !isManualCleanupActive && e.evt.shiftKey && lastBrushPoint.current;
 
           if (isShiftClick) {
             const { scale } = imageRenderSize;
-            const startImageSpace = lastBrushPoint.current!;
             const endImageSpace = {
               x: pos.x / scale + cropX,
               y: pos.y / scale + cropY,
             };
 
-            const dx = endImageSpace.x - startImageSpace.x;
-            const dy = endImageSpace.y - startImageSpace.y;
-            const distance = Math.sqrt(dx * dx + dy * dy);
-            const steps = Math.max(Math.ceil(distance), 2);
-            const interpolatedPoints: Coord[] = [];
-            for (let i = 0; i <= steps; i++) {
-              const t = i / steps;
-              interpolatedPoints.push({
-                x: startImageSpace.x + dx * t,
-                y: startImageSpace.y + dy * t,
-              });
-            }
-
             const imageSpaceLine: DrawnLine = {
               ...strokeSettings,
-              points: interpolatedPoints,
+              points: straightStrokePoints(lastBrushPoint.current!, endImageSpace),
               tool: effectiveTool,
             };
 
@@ -2448,6 +2515,8 @@ const ImageCanvas = memo(
         showsLiveRepair,
         strokeSettings,
         commitStroke,
+        createSpot,
+        moveCleanupSource,
         isAiSubjectActive,
         isParametricActive,
         isDepthPickActive,
@@ -2683,7 +2752,7 @@ const ImageCanvas = memo(
 
         const dx = box.end.x - box.start.x;
         const dy = box.end.y - box.start.y;
-        if (Math.sqrt(dx * dx + dy * dy) < 5) {
+        if (Math.sqrt(dx * dx + dy * dy) < CLICK_TOLERANCE) {
           endPoint = { x: startPoint.x, y: startPoint.y };
         }
 
@@ -2721,6 +2790,16 @@ const ImageCanvas = memo(
 
       if (isBrushActive) {
         const imageSpaceLine = toImageSpaceLine(line);
+        const lineStart = straightLineStart.current;
+        straightLineStart.current = null;
+        const [first] = line.points;
+        const isClick = line.points.every((p) => Math.hypot(p.x - first.x, p.y - first.y) < CLICK_TOLERANCE);
+        if (lineStart && isClick) {
+          imageSpaceLine.points = straightStrokePoints(lineStart, {
+            x: first.x / scale + cropX,
+            y: first.y / scale + cropY,
+          });
+        }
         if (isRelightPainting) {
           commitRelightRemoveLine(imageSpaceLine);
           setRelightStroke(null);
@@ -3035,6 +3114,9 @@ const ImageCanvas = memo(
       [setEditor],
     );
 
+    /** Where the active Clone or Heal spot copies from, also while that is dragged. */
+    const cleanupSource = isCloneOrHealActive ? (draggedSource ?? getCleanupSource(activeSubMask?.parameters)) : null;
+
     const currentActiveSubMaskId = activeAiSubMaskId || activeMaskId;
     const maskOpacity =
       showOriginal || (isSliderDragging && !isBrushStrokeActive && !isMaskShapeDragging) || isMaskInteractionActive
@@ -3158,6 +3240,7 @@ const ImageCanvas = memo(
 
             <div className="absolute inset-0 pointer-events-none z-50">
               {!isDrawing.current &&
+                !draggedSource &&
                 cloneHealMarkers.map((m) => {
                   const left = (m.cx - cropX) * imageRenderSize.scale + imageRenderSize.offsetX;
                   const top = (m.cy - cropY) * imageRenderSize.scale + imageRenderSize.offsetY;
@@ -3201,26 +3284,26 @@ const ImageCanvas = memo(
                   );
                 })}
 
-              {!isDrawing.current &&
-                activeSubMask &&
-                (activeSubMask.type === Mask.Clone || activeSubMask.type === Mask.Heal) &&
-                activeSubMask.parameters?.sourceX !== undefined &&
-                activeSubMask.parameters?.sourceY !== undefined && (
-                  <div
-                    className="absolute pointer-events-auto rounded-full"
-                    style={{
-                      left:
-                        (activeSubMask.parameters.sourceX - cropX) * imageRenderSize.scale + imageRenderSize.offsetX,
-                      top: (activeSubMask.parameters.sourceY - cropY) * imageRenderSize.scale + imageRenderSize.offsetY,
-                      width: 32,
-                      height: 32,
-                      transform: `translate(-50%, -50%) scale(${1 / maxSafeScale})`,
-                      transformOrigin: 'center',
-                      cursor: 'crosshair',
-                    }}
-                    data-tooltip={t('editor.masks.tooltips.selectNewSourcePoint', { modifier: modifierKey })}
-                  />
-                )}
+              {!isDrawing.current && cleanupSource && (
+                <div
+                  className="absolute pointer-events-auto rounded-full"
+                  style={{
+                    left: (cleanupSource.x - cropX) * imageRenderSize.scale + imageRenderSize.offsetX,
+                    top: (cleanupSource.y - cropY) * imageRenderSize.scale + imageRenderSize.offsetY,
+                    width: 32,
+                    height: 32,
+                    transform: `translate(-50%, -50%) scale(${1 / maxSafeScale})`,
+                    transformOrigin: 'center',
+                    cursor: draggedSource ? 'grabbing' : 'grab',
+                    touchAction: 'none',
+                  }}
+                  data-tooltip={t('editor.masks.tooltips.selectNewSourcePoint', { modifier: modifierKey })}
+                  onPointerDown={(e) => handleSourceDragStart(e, cleanupSource)}
+                  onPointerMove={handleSourceDragMove}
+                  onPointerUp={handleSourceDragEnd}
+                  onPointerCancel={handleSourceDragEnd}
+                />
+              )}
             </div>
           </div>
 
@@ -3290,14 +3373,20 @@ const ImageCanvas = memo(
                           activeContainer &&
                           sortedSubMasks.map((subMask: SubMask) => {
                             const activeId = isMasking ? activeMaskId : activeAiSubMaskId;
-                            const renderSubMask =
-                              subMask.id === activeId && localInitialDrawParams
-                                ? { ...subMask, parameters: localInitialDrawParams }
-                                : subMask;
+                            let renderSubMask = subMask;
+                            if (subMask.id === activeId && localInitialDrawParams) {
+                              renderSubMask = { ...subMask, parameters: localInitialDrawParams };
+                            } else if (subMask.id === activeId && draggedSource) {
+                              const parameters = withPickedSource(subMask.parameters, draggedSource);
+                              renderSubMask = { ...subMask, parameters };
+                            }
 
-                            const isCloneOrHeal = renderSubMask.type === Mask.Clone || renderSubMask.type === Mask.Heal;
-                            const isThisSubMaskActive = renderSubMask.id === activeId;
-                            const isActivelyDrawingThis = isThisSubMaskActive && isDrawing.current;
+                            const isCloneOrHeal = isCleanupType(renderSubMask.type);
+                            // The active spot steps back while the next one is painted.
+                            const isThisSubMaskActive =
+                              renderSubMask.id === activeId && !(isDrawing.current && newSpot.current);
+                            const isActivelyDrawingThis =
+                              isThisSubMaskActive && (isDrawing.current || draggedSource !== null);
                             const isHoveringThisMarker = hoveredMarkerId === renderSubMask.id;
 
                             let showBrushStrokes = true;
@@ -3313,7 +3402,7 @@ const ImageCanvas = memo(
                                 adjustments={adjustments}
                                 imageHeight={effectiveImageDimensions.height}
                                 imageWidth={effectiveImageDimensions.width}
-                                isSelected={renderSubMask.id === activeId}
+                                isSelected={isThisSubMaskActive}
                                 isToolActive={isToolActive}
                                 showBrushStrokes={showBrushStrokes}
                                 key={renderSubMask.id}

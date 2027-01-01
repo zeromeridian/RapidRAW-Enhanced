@@ -5,6 +5,22 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.62.0-dev-retouch — 2026-12-31
+
+### Develop
+
+- Clone and Heal find their source by themselves: paint over a spot, and the
+  best matching place nearby is used, so an edge or a texture goes on through
+  the repair. You no longer pick a source first.
+- Every stroke is a spot of its own with its own source. Hold Shift to add to
+  the selected spot (Shift-click draws a straight line); the eraser trims it.
+- Drag the source marker to copy from somewhere else, with the repair shown
+  live. Command/Ctrl-click still picks a source.
+- New Source, in the edit's properties, tries the next best place.
+- Adding to or erasing from a repair no longer shifts what is already
+  repaired.
+- A Clone edit with "heal" in its name clones again instead of healing.
+
 ## 2.61.2-dev-retouch — 2026-12-31
 
 ### Develop

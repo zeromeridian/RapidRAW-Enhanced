@@ -784,6 +784,8 @@
           "generative": "Generative",
           "object": "Object"
         },
+        "newSourceButton": "New Source",
+        "newSourceTooltip": "Copy from the next best matching place",
         "objectDesc": "Removes people and larger objects with their shadows and reflections. Run it again for a different result. Downloads 2.7 GB the first time and works best with 8 GB or more of graphics memory.",
         "objectSetup": "Needs your graphics card. Turn on GPU Acceleration for the built-in AI in Settings.",
         "placeholder": "e.g., a field of flowers",
@@ -1155,7 +1157,7 @@
       "tooltips": {
         "addToCurrent": "Add {{name}} to Current Mask or Create New (Right-click)",
         "createNew": "Create New {{name}} Mask",
-        "selectNewSourcePoint": "{{modifier}} + Click to select a new source point",
+        "selectNewSourcePoint": "Drag to move the source, or {{modifier}} + Click to pick a new one",
         "showMore": "Show More Mask Types"
       }
     },

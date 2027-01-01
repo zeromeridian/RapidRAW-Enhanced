@@ -1000,8 +1000,8 @@ fn process_preview_job(
     let fn_start = std::time::Instant::now();
     let _interactive = state.interactive_work.begin();
     let context = get_or_init_gpu_context(&state, app_handle)?;
-    // A Clone or Heal stroke being painted is drawn on the small preview, every frame anew.
-    let painted_repair = inpainting::take_painted_repair(&mut adjustments_json);
+    // Clone and Heal strokes being painted are drawn on the small preview, every frame anew.
+    let painted_repairs = inpainting::take_painted_repairs(&mut adjustments_json);
     hydrate_adjustments(&state, &mut adjustments_json);
     let adjustments_clone = adjustments_json;
 
@@ -1036,7 +1036,7 @@ fn process_preview_job(
     // Classic does: it keeps up with the pointer, and the release renders it sharp again.
     let divisor = interactive_divisor / interactive_scale.unwrap_or(1.0).clamp(0.1, 1.0);
     // A painted repair changes the source itself, so that is made at the frame's size already.
-    let (preview_dim, divisor) = if painted_repair.is_some() && divisor > 1.0 {
+    let (preview_dim, divisor) = if !painted_repairs.is_empty() && divisor > 1.0 {
         ((preview_dim as f32 / divisor) as u32, 1.0)
     } else {
         (preview_dim, divisor)
@@ -1072,20 +1072,23 @@ fn process_preview_job(
     };
     drop(cached_preview_lock);
 
-    if let Some(painted) = painted_repair {
+    if !painted_repairs.is_empty() {
         let scale = preview.image.width() as f32 / loaded_image.image.width().max(1) as f32;
-        if let Some(image) = inpainting::draw_painted_repair(
+        if let Some(image) = inpainting::draw_painted_repairs(
             &preview.image,
             scale,
-            &painted,
+            &painted_repairs,
             &adjustments_clone,
             loaded_image.is_raw,
+            &mut state.painted_sources.lock().unwrap(),
         ) {
             let mut hasher = DefaultHasher::new();
             preview.id.hash(&mut hasher);
-            serde_json::to_string(&painted.sub_masks)
-                .unwrap_or_default()
-                .hash(&mut hasher);
+            for painted in &painted_repairs {
+                serde_json::to_string(&painted.sub_masks)
+                    .unwrap_or_default()
+                    .hash(&mut hasher);
+            }
             preview.id = hasher.finish();
             preview.image = Arc::new(image);
         }
@@ -3024,6 +3027,7 @@ pub fn run() {
             duplicate_task_token: Arc::new(Mutex::new(None)),
             sidecar_scan_token: Arc::new(Mutex::new(None)),
             inpaint_task_token: Mutex::new(None),
+            painted_sources: Mutex::new(Vec::new()),
             import_scan_generation: AtomicUsize::new(0),
             merge_session: Arc::new(Mutex::new(None)),
             merge_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),

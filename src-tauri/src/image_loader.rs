@@ -1202,7 +1202,8 @@ mod tests {
 
     /// Heals a soft round spot on the RAW `THISISRAW_HEAL_PHOTO`, in the full decode and the one
     /// of thumbnails, and writes the surroundings before and after as PNG into
-    /// `THISISRAW_HEAL_RESULTS`. `THISISRAW_HEAL_AREA` is `x,y,radius,dx,dy` in pixels.
+    /// `THISISRAW_HEAL_RESULTS`. `THISISRAW_HEAL_AREA` is `x,y,radius,dx,dy` in pixels; without
+    /// `dx,dy` the source is searched for.
     #[test]
     #[ignore = "needs a RAW photo"]
     fn heals_a_raw_photo_alike_at_full_size_and_for_thumbnails() {
@@ -1213,7 +1214,7 @@ mod tests {
             .split(',')
             .map(|n| n.parse().unwrap())
             .collect();
-        let [x, y, radius, dx, dy] = area[..] else {
+        let [x, y, radius, ref source @ ..] = area[..] else {
             panic!("x,y,radius,dx,dy")
         };
         let side = radius as u32 * 2 + 1;
@@ -1222,12 +1223,40 @@ mod tests {
             let soft = (radius as f32 - distance) / (radius as f32 * 0.2);
             image::Luma([(soft.clamp(0.0, 1.0) * 255.0) as u8])
         });
+        let bytes = fs::read(&photo).unwrap();
+        let (dx, dy) = if let [dx, dy] = *source {
+            (dx, dy)
+        } else {
+            let settings = AppSettings::default();
+            let name = photo.to_string_lossy();
+            let image = load_base_image_from_bytes(&bytes, &name, false, &settings, None)
+                .unwrap()
+                .into_rgb32f();
+            let started = std::time::Instant::now();
+            let source = crate::retouch::source_search::SourceSearch {
+                canvas: Canvas {
+                    pixels: image.as_raw(),
+                    channels: 3,
+                    size: image.dimensions(),
+                },
+                is_linear: true,
+                mask: &mask,
+                offset: ((x - radius) as u32, (y - radius) as u32),
+                kind: crate::retouch::cleanup::RepairKind::Heal,
+            }
+            .find(
+                crate::retouch::source_search::Area::of_size(image.dimensions()),
+                0,
+            )
+            .unwrap();
+            println!("source {source:?} in {:?}", started.elapsed());
+            source
+        };
         let edit = serde_json::json!({ "aiPatches": [{ "id": "heal", "patchData": {
             "live": "heal", "sourceDx": dx, "sourceDy": dy, "isLinear": true,
             "mask": encoded(mask), "offsetX": x - radius, "offsetY": y - radius,
         } }] });
 
-        let bytes = fs::read(&photo).unwrap();
         let name = photo.file_stem().unwrap().to_string_lossy();
         let mut full_width = 0;
         for (decode, is_fast) in [("full", false), ("thumbnail", true)] {
