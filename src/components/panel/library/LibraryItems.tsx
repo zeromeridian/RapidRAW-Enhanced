@@ -53,14 +53,20 @@ const STACK_DRAG_TYPE = 'application/x-thisisraw-stack';
 // Joins a row's image paths into one effect dependency; NUL cannot occur in a file path.
 const PATH_KEY_SEPARATOR = '\u0000';
 
-// A grid cell's lines in pixels: the file name, each line of EXIF under it, and the rating under the photo.
+// A grid cell's lines in pixels: the file name, each line of EXIF under it, the gap between that text and the
+// photo (a portrait photo fills its area to the top), and the rating under the photo.
 const CELL_NAME_HEIGHT = 18;
 const CELL_EXIF_LINE_HEIGHT = 14;
+const CELL_TEXT_GAP = 8;
 const CELL_FOOTER_HEIGHT = 18;
 
 /** A grid cell's height: its photo area is square, with the lines above and below it added. */
 export const gridCellHeight = (itemWidth: number, exifOverlay: ExifOverlay) =>
-  itemWidth + CELL_NAME_HEIGHT + (exifOverlay === ExifOverlay.Off ? 0 : 2 * CELL_EXIF_LINE_HEIGHT) + CELL_FOOTER_HEIGHT;
+  itemWidth +
+  CELL_NAME_HEIGHT +
+  (exifOverlay === ExifOverlay.Off ? 0 : 2 * CELL_EXIF_LINE_HEIGHT) +
+  CELL_TEXT_GAP +
+  CELL_FOOTER_HEIGHT;
 
 interface ImageLayer {
   id: string;
@@ -289,7 +295,10 @@ const ThumbnailComponent = ({
             </div>
           </div>
         )}
-        <div className="@container relative w-full flex-1 min-h-0 z-0 overflow-hidden">
+        <div
+          className="@container relative w-full flex-1 min-h-0 z-0 overflow-hidden"
+          style={{ marginTop: CELL_TEXT_GAP }}
+        >
           <ImageFlagBadge flag={imageFlag} className="absolute bottom-1.5 left-1.5 z-30 pointer-events-none" />
           {number !== undefined && (
             // Lightroom Classic's cell number: large and faint in the corner, over the photo with

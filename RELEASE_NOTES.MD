@@ -5,6 +5,13 @@ The newest release appears first. Entries contain only concise, user-facing
 changes so each version can be copied directly into a GitHub Release
 description.
 
+## 2.63.3-dev-grid-cells — 2027-01-01
+
+### Library
+
+- In the grid, the file name and EXIF keep a clear gap to the photo, also when
+  the photo is in portrait orientation.
+
 ## 2.63.2-dev-grid-cells — 2027-01-01
 
 ### Library and filmstrip
